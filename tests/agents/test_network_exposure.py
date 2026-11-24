@@ -76,6 +76,28 @@ class NetworkExposureTests(unittest.IsolatedAsyncioTestCase):
                 await agent.execute(TaskRequest("network.exposure", "x", "operator", parameters))
         self.assertEqual(calls, [])
 
+
+    async def test_caps_endpoint_product_and_result_size(self):
+        agent, calls = self.make_agent()
+        limited = NetworkExposureAgent(
+            executor=agent._executor, manifest=agent.manifest,
+            authorized_targets=frozenset({"example.com", "192.0.2.10"}),
+            authorized_ports=frozenset({22, 443}), max_endpoints=3,
+        )
+        with self.assertRaises(ValueError):
+            await limited.execute(TaskRequest("network.exposure", "x", "operator",
+                                               {"targets": ["example.com", "192.0.2.10"],
+                                                "ports": [22, 443]}))
+        self.assertEqual(calls, [])
+
+    async def test_rejects_scoped_ipv6_and_non_ascii_hostnames(self):
+        agent, calls = self.make_agent()
+        for target in ("fe80::1%eth0", "exämple.com"):
+            with self.assertRaises(ValueError):
+                await agent.execute(TaskRequest("network.exposure", "x", "operator",
+                                                  {"targets": [target], "ports": [443]}))
+        self.assertEqual(calls, [])
+
     async def test_rejects_wrong_task_and_resource_overflow(self):
         agent, calls = self.make_agent()
         with self.assertRaises(ValueError):

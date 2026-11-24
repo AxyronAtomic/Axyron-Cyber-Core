@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import json
 from typing import Any
 
 from core.contracts import AgentManifest, TaskRequest
@@ -28,6 +29,7 @@ class NetworkExposureAgent:
         authorized_ports: frozenset[int],
         max_targets: int = 10,
         max_ports: int = 32,
+        max_endpoints: int = 128,
     ) -> None:
         if not isinstance(manifest, AgentManifest):
             raise TypeError("manifest must be an AgentManifest")
@@ -41,12 +43,15 @@ class NetworkExposureAgent:
             raise ValueError("max_targets must be an integer from 1 to 25")
         if not isinstance(max_ports, int) or isinstance(max_ports, bool) or not 1 <= max_ports <= 64:
             raise ValueError("max_ports must be an integer from 1 to 64")
+        if not isinstance(max_endpoints, int) or isinstance(max_endpoints, bool) or not 1 <= max_endpoints <= 256:
+            raise ValueError("max_endpoints must be an integer from 1 to 256")
         self._targets = frozenset(self._normalize_target(x) for x in authorized_targets)
         self._ports = frozenset(self._validate_port(x) for x in authorized_ports)
         self._executor = executor
         self._manifest = manifest
         self._max_targets = max_targets
         self._max_ports = max_ports
+        self._max_endpoints = max_endpoints
 
     @staticmethod
     def _normalize_target(value: str) -> str:
@@ -62,7 +67,7 @@ class NetworkExposureAgent:
                 raise ValueError("invalid hostname")
             labels = host.split(".")
             if any(not label or len(label) > 63 or label[0] == "-" or label[-1] == "-"
-                   or not all(ch.isalnum() or ch == "-" for ch in label) for label in labels):
+                   or not label.isascii() or not all(ch.isalnum() or ch == "-" for ch in label) for label in labels):
                 raise ValueError("invalid hostname")
             return host
 
@@ -100,6 +105,8 @@ class NetworkExposureAgent:
             raise PermissionError("task contains targets outside the configured authorization scope")
         if set(ports) - self._ports:
             raise PermissionError("task contains ports outside the configured authorization scope")
+        if len(targets) * len(ports) > self._max_endpoints:
+            raise ValueError("endpoint count exceeds configured limit")
 
         findings: list[dict[str, Any]] = []
         for target in targets:
@@ -119,7 +126,15 @@ class NetworkExposureAgent:
                 )
                 if not isinstance(result, dict):
                     raise TypeError("network exposure tool must return a dictionary")
-                findings.append({"target": target, "port": port, "result": result})
+                try:
+                    encoded = json.dumps(result, sort_keys=True, separators=(",", ":"),
+                                         ensure_ascii=True, allow_nan=False)
+                except (TypeError, ValueError) as exc:
+                    raise ValueError("network exposure result must be finite JSON data") from exc
+                if len(encoded.encode("utf-8")) > 8192:
+                    raise ValueError("network exposure result exceeds 8 KiB")
+                safe_result = json.loads(encoded)
+                findings.append({"target": target, "port": port, "result": safe_result})
 
         return {
             "agent_id": self._manifest.agent_id,

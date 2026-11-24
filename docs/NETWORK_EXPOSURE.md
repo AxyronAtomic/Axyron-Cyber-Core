@@ -6,9 +6,10 @@ hostname/IP + TCP port pair to the registered `network.exposure.inspect` tool.
 
 ## Scope controls
 
-- Exact configured hostnames/IP addresses only; no URLs, CIDRs, ranges, or wildcards.
+- Exact configured ASCII hostnames/IP addresses only; no URLs, CIDRs, ranges, scoped IPv6 identifiers, or wildcards.
 - Explicit configured TCP ports only (1–65535).
-- Defaults cap each task at 10 targets and 32 ports; hard maxima are 25 and 64.
+- Defaults cap each task at 10 targets, 32 ports, and 128 endpoint pairs; hard maxima are 25 targets, 64 ports, and 256 endpoint pairs.
+- Each tool result must be finite JSON data no larger than 8 KiB.
 - Duplicate targets and ports are rejected.
 - Every endpoint is independently authorized by the Security Kernel using
   action `inspect` and resource `hostname:port`.
