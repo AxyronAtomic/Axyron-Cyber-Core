@@ -13,6 +13,7 @@ import stat
 import sys
 import tempfile
 import time
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Awaitable, Callable, Mapping, Sequence
@@ -67,7 +68,8 @@ class RestrictedProcessRunner:
     def __init__(self, *, allowed_commands: frozenset[tuple[str, ...]],
                  limits: ProcessLimits = ProcessLimits(),
                  work_root: str | Path | None = None,
-                 max_concurrent_processes: int = 2) -> None:
+                 max_concurrent_processes: int = 2,
+                 cgroup_root: str | Path | None = None) -> None:
         if sys.platform != "linux":
             raise NotImplementedError(
                 "resource-limited process execution is currently supported only on Linux"
@@ -88,6 +90,7 @@ class RestrictedProcessRunner:
             resolved.add((str(path), *command[1:]))
         self._allowed = frozenset(resolved)
         self._limits = limits
+        self._cgroup_root = Path(cgroup_root) if cgroup_root is not None else None
         self._process_slots = asyncio.Semaphore(max_concurrent_processes)
         self._work_root = self._prepare_work_root(work_root) if work_root else None
 
@@ -114,7 +117,8 @@ class RestrictedProcessRunner:
         # multithreaded parent process; then replace it with the target program.
         return (
             "import os, resource, sys\n"
-            "target = sys.argv[2:]\n"
+            "gate_fd = int(sys.argv[2])\n"
+            "target = sys.argv[3:]\n"
             "if not target: raise SystemExit(126)\n"
             f"resource.setrlimit(resource.RLIMIT_CPU, ({limits.cpu_seconds}, {limits.cpu_seconds}))\n"
             f"resource.setrlimit(resource.RLIMIT_AS, ({limits.memory_bytes}, {limits.memory_bytes}))\n"
@@ -122,6 +126,9 @@ class RestrictedProcessRunner:
             f"resource.setrlimit(resource.RLIMIT_NOFILE, ({limits.open_files}, {limits.open_files}))\n"
             "resource.setrlimit(resource.RLIMIT_CORE, (0, 0))\n"
             "os.umask(0o077)\n"
+            "gate = os.read(gate_fd, 1)\n"
+            "os.close(gate_fd)\n"
+            "if gate != b'G': raise SystemExit(125)\n"
             "os.execv(target[0], target)\n"
         )
 
@@ -151,6 +158,12 @@ class RestrictedProcessRunner:
         child_env = {key: os.environ[key] for key in self._ENV_KEYS if key in os.environ}
         child_env.update(env or {})
         limits = self._limits
+        lease = None
+        if self._cgroup_root is not None:
+            from core.agent_runtime.cgroup_v2 import CgroupV2Lease
+            lease = await asyncio.to_thread(
+                CgroupV2Lease.create, str(self._cgroup_root), uuid.uuid4().hex
+            )
         started = time.monotonic()
         stdout_data = bytearray()
         stderr_data = bytearray()
@@ -194,14 +207,53 @@ class RestrictedProcessRunner:
 
         with tempfile.TemporaryDirectory(prefix="axyron-agent-", dir=self._work_root) as workdir:
             os.chmod(workdir, 0o700)
-            process = await asyncio.create_subprocess_exec(
-                sys.executable, "-I", "-c", self._wrapper(limits), "--",
-                executable, *argv[1:],
-                cwd=workdir, env=child_env,
-                stdin=asyncio.subprocess.DEVNULL,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                start_new_session=True,
-            )
+            gate_read, gate_write = os.pipe()
+            try:
+                process = await asyncio.create_subprocess_exec(
+                    sys.executable, "-I", "-c", self._wrapper(limits), "--",
+                    str(gate_read), executable, *argv[1:],
+                    cwd=workdir, env=child_env,
+                    stdin=asyncio.subprocess.DEVNULL,
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                    start_new_session=True, pass_fds=(gate_read,),
+                )
+            except BaseException:
+                os.close(gate_read)
+                os.close(gate_write)
+                if lease is not None:
+                    await asyncio.to_thread(lease.close)
+                raise
+            os.close(gate_read)
+            attach_task = None
+            try:
+                # The wrapper applies rlimits, then blocks on the inherited pipe.
+                # Attach while it is still unable to exec the allowlisted target.
+                if lease is not None:
+                    attach_task = asyncio.create_task(
+                        asyncio.to_thread(lease.attach_pre_exec_child, process.pid)
+                    )
+                    await asyncio.shield(attach_task)
+                if os.write(gate_write, b"G") != 1:
+                    raise OSError("failed to release the pre-exec child gate")
+            except BaseException:
+                # Cancelling an asyncio.to_thread await does not stop its worker
+                # thread. Join attachment before tearing down its cgroup lease.
+                if attach_task is not None:
+                    await asyncio.gather(attach_task, return_exceptions=True)
+                os.close(gate_write)
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                await process.wait()
+                if lease is not None:
+                    await asyncio.to_thread(lease.close)
+                raise
+            finally:
+                try:
+                    os.close(gate_write)
+                except OSError:
+                    pass
             assert process.stdout is not None and process.stderr is not None
             readers = [
                 asyncio.create_task(drain(process.stdout, stdout_data)),
@@ -216,6 +268,8 @@ class RestrictedProcessRunner:
                 cancellation_monitor.cancel()
                 await asyncio.gather(cancellation_monitor, return_exceptions=True)
                 await asyncio.gather(*readers, return_exceptions=True)
+                if lease is not None:
+                    await asyncio.to_thread(lease.close)
 
             async def shielded_cleanup() -> None:
                 cleanup_task = asyncio.create_task(cleanup_process_group())
@@ -240,6 +294,8 @@ class RestrictedProcessRunner:
             except BaseException:
                 await shielded_cleanup()
                 raise
+            if lease is not None:
+                await asyncio.to_thread(lease.close)
             if cancellation_observed.is_set():
                 raise TaskCancellationRequested("subprocess stopped after cooperative cancellation")
             if overflow.is_set():

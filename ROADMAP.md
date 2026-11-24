@@ -71,7 +71,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Initial fixed-command process-agent adapter registered through the orchestrator, with deny-by-default authorization and cooperative cancellation
 - [x] Read-only Linux namespace/cgroup-v2/seccomp capability preflight, including required controllers, seccomp actions, mountinfo verification, traversal/symlink rejection and read-only filesystem checks (does not claim enforcement)
 - [x] Native helper unprivileged user/mount/network/PID namespace self-test with UID/GID mapping, private mount propagation, bounded tmpfs scratch-mount probe and disposable pivot_root into an empty tmpfs root (self-test only; no workload sandbox)
-- [ ] Per-agent resource budgets and isolation, filesystem/network namespaces, seccomp/cgroups enforcement, and Windows/macOS enforcement
+- [ ] Per-agent resource budgets and isolation, filesystem/network namespaces, complete seccomp policy, cgroup migration protection, and Windows/macOS enforcement
 
 ## Phase 2 — Security Kernel and trust controls
 - [ ] Identity and authentication
@@ -129,10 +129,10 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Per-agent tool allowlists and target scopes
 - [ ] Input/output schema validation and output sanitization
 - [ ] Policy check before every tool invocation
-- [ ] Complete sandboxed local execution and least-privilege credentials (Linux runner MVP documented separately; not production isolation)
+- [ ] Complete sandboxed local execution and least-privilege credentials (Linux runner now has an optional delegated-cgroup pre-exec gate; filesystem/network isolation and production containment remain incomplete)
 - [x] Initial orchestrator-integrated fixed-command Linux process agent; command and arguments come only from trusted local configuration
 - [x] Process-wide bounded concurrency with cancellation-safe queued launches (per runner instance)
-- [x] Initial delegated cgroup v2 lease API verifies the cgroup2 filesystem/mountpoint, requires pre-enabled cpu/memory/pids controllers, applies and reads back cpu.max/memory.max/pids.max, and keeps cleanup retryable (not wired into launcher; integration tests pending)\n- [ ] Command/network/resource limits and execution timeouts
+- [x] Delegated cgroup v2 leases verify the cgroup2 filesystem/mountpoint, require pre-enabled cpu/memory/pids controllers, apply/read back resource limits and support retryable cleanup; RestrictedProcessRunner can attach its blocked pre-exec child before releasing it (integration tests authored; local execution pending)\n- [ ] Command/network/resource limits and execution timeouts
 - [ ] Tool provenance, execution logs and evidence capture
 - [ ] Prompt/tool injection defenses and malicious-output handling
 - [ ] Safe cancellation, cleanup and rollback where possible

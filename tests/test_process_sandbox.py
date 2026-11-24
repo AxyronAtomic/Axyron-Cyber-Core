@@ -6,6 +6,7 @@ import sys
 import tempfile
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 from core.agent_runtime.process_sandbox import (
     ProcessLimitExceeded, ProcessLimits, RestrictedProcessRunner,
@@ -264,6 +265,61 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
                     await runner.run(command, cancellation_check=cancelled)
                 self.assertTrue(pid_file.exists())
                 self._assert_pid_stopped(int(pid_file.read_text()))
+        asyncio.run(run())
+
+
+    def test_cgroup_child_is_attached_before_allowlisted_command_executes(self):
+        async def run():
+            with tempfile.TemporaryDirectory() as directory:
+                marker = Path(directory) / "executed"
+                command = (sys.executable, "-c", f"open({str(marker)!r}, 'w').write('ran')")
+                class FakeLease:
+                    attached = False
+                    closed = False
+                    def attach_pre_exec_child(self, pid):
+                        if marker.exists():
+                            raise AssertionError("target ran before cgroup attachment")
+                        self.attached = True
+                    def close(self):
+                        if not self.attached:
+                            raise AssertionError("lease closed before child attachment")
+                        self.closed = True
+                lease = FakeLease()
+                with patch("core.agent_runtime.cgroup_v2.CgroupV2Lease.create", return_value=lease):
+                    runner = RestrictedProcessRunner(
+                        allowed_commands=frozenset({command}),
+                        limits=ProcessLimits(wall_time_seconds=5),
+                        cgroup_root="/delegated/cgroup",
+                    )
+                    result = await runner.run(command)
+                self.assertEqual(result.returncode, 0)
+                self.assertTrue(marker.exists())
+                self.assertTrue(lease.attached)
+                self.assertTrue(lease.closed)
+        asyncio.run(run())
+
+    def test_cgroup_attachment_failure_never_releases_child_to_exec(self):
+        async def run():
+            with tempfile.TemporaryDirectory() as directory:
+                marker = Path(directory) / "must-not-run"
+                command = (sys.executable, "-c", f"open({str(marker)!r}, 'w').write('unsafe')")
+                class FakeLease:
+                    closed = False
+                    def attach_pre_exec_child(self, pid):
+                        raise PermissionError("simulated cgroup attach failure")
+                    def close(self):
+                        self.closed = True
+                lease = FakeLease()
+                with patch("core.agent_runtime.cgroup_v2.CgroupV2Lease.create", return_value=lease):
+                    runner = RestrictedProcessRunner(
+                        allowed_commands=frozenset({command}),
+                        limits=ProcessLimits(wall_time_seconds=5),
+                        cgroup_root="/delegated/cgroup",
+                    )
+                    with self.assertRaises(PermissionError):
+                        await runner.run(command)
+                self.assertFalse(marker.exists())
+                self.assertTrue(lease.closed)
         asyncio.run(run())
 
 

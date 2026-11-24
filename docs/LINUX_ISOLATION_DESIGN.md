@@ -146,3 +146,29 @@ prove kernel cgroup enforcement. A real integration test still requires a
 Linux environment with an explicitly delegated cgroup v2 subtree. The runner
 does not yet use this lease manager, and workload execution remains outside
 the native isolation backend.
+
+
+## Parent-controlled pre-exec gate and cgroup runner integration
+
+The restricted process runner now starts its wrapper with an inherited,
+close-on-exec pipe descriptor. The wrapper first applies its per-process
+resource limits, then blocks reading the gate. When a delegated cgroup root is
+configured, the parent creates and configures a fresh lease, attaches the
+blocked wrapper PID to the child cgroup, verifies membership, and only then
+writes the one-byte release token. A failed attachment closes the gate without
+a release token, kills and reaps the child, and closes the lease; the approved
+command is never exec'd outside the configured cgroup.
+
+The cgroup root is an explicit local configuration input. When it is omitted,
+the runner retains its existing rlimit-only behavior, but still uses the
+pre-exec gate to keep process startup sequencing explicit. A configured but
+unavailable or incorrectly delegated cgroup fails closed before workload
+execution. The runner does not create host-wide delegation or enable
+controllers.
+
+This is a process-placement and resource-control integration, not a complete
+sandbox. Filesystem and network isolation, a trusted root filesystem,
+comprehensive seccomp policy, descendant containment against deliberate
+cgroup migration, and native workload launch integration remain outstanding.
+Tests for ordering and fail-closed attachment are authored; they have not yet
+been executed in a local Linux environment.
