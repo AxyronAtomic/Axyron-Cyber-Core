@@ -1,29 +1,37 @@
-"""Asset discovery agent scope and authorization regressions."""
+"""Asset discovery agent scope and Security Kernel regressions."""
 import unittest
 
+from core.audit import InMemoryAuditTrail
 from core.contracts import AgentManifest, TaskRequest
+from core.identity import InMemoryIdentityStore
+from core.permissions import CapabilitySet
+from core.permissions.tool import ToolPermission, ToolPermissionSet
 from core.permissions.tool_executor import AuthorizedToolExecutor
 from core.permissions.tool_registry import ToolManifest, handler_digest
+from core.policy_engine.kernel import SecurityKernelAuthorizer
 from security.asset_discovery import AssetDiscoveryAgent
-
-
-class AllowAuthorizer:
-    def authorize_tool(self, **kwargs):
-        from core.policy_engine.decision import PolicyDecision
-        return PolicyDecision(True, "test-authorized")
 
 
 class AssetDiscoveryTests(unittest.IsolatedAsyncioTestCase):
     def make_agent(self, scope=frozenset({"example.com", "192.0.2.10"})):
         calls = []
-        executor = AuthorizedToolExecutor(authorizer=AllowAuthorizer())
+        permissions = ToolPermissionSet()
         handler = lambda target: calls.append(target) or {"status": "inventory-only"}
-        executor.register(
-            ToolManifest("asset.inspect", "Asset inventory lookup", "1.0.0",
-                         "test-fixture", handler_digest(handler)),
-            handler,
+        digest = handler_digest(handler)
+        permissions.grant(ToolPermission(
+            "asset-inspect-permission", "asset-discovery", "asset.inspect",
+            "inspect", "*", True, "1.0.0", digest,
+        ))
+        kernel = SecurityKernelAuthorizer(
+            identities=InMemoryIdentityStore(), capabilities=CapabilitySet(),
+            audit=InMemoryAuditTrail(), tool_permissions=permissions,
         )
-        manifest = AgentManifest("asset-discovery", "Asset Discovery", frozenset({"asset.discovery"}))
+        manifest = AgentManifest("asset-discovery", "Asset Discovery",
+                                 frozenset({"asset.discovery"}))
+        kernel.register_agent(manifest)
+        executor = AuthorizedToolExecutor(authorizer=kernel)
+        executor.register(ToolManifest("asset.inspect", "Asset inventory lookup",
+                                       "1.0.0", "test-fixture", digest), handler)
         return AssetDiscoveryAgent(executor=executor, manifest=manifest,
                                    authorized_targets=scope), calls
 
@@ -55,7 +63,8 @@ class AssetDiscoveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_wrong_task_type_and_target_overflow(self):
         agent, calls = self.make_agent()
         with self.assertRaises(ValueError):
-            await agent.execute(TaskRequest("port.scan", "x", "operator", {"targets": ["example.com"]}))
+            await agent.execute(TaskRequest("port.scan", "x", "operator",
+                                             {"targets": ["example.com"]}))
         with self.assertRaises(ValueError):
             await agent.execute(TaskRequest("asset.discovery", "x", "operator",
                                              {"targets": ["example.com"] * 26}))
