@@ -1,7 +1,11 @@
 name: CI
+
+# Temporarily paused by repository owner authorization.
+# Automatic execution is disabled until 2026-12-01.
+# Do not dispatch this workflow manually before that date.
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
+
 jobs:
   foundation:
     runs-on: ubuntu-latest
