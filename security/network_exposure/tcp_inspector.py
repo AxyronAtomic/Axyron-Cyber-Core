@@ -61,6 +61,11 @@ class TCPConnectInspector:
             raise ValueError("total_timeout_seconds must be between 0.1 and 10.0")
         if not callable(resolver):
             raise TypeError("resolver must be callable")
+        resolver_budget = getattr(resolver, "max_duration_seconds", None)
+        if (isinstance(resolver_budget, (int, float))
+                and not isinstance(resolver_budget, bool)
+                and resolver_budget > total_timeout_seconds):
+            raise ValueError("isolated resolver wall-time limit must not exceed inspector total timeout")
 
         normalized: dict[str, frozenset[str]] = {}
         for raw_host, raw_addresses in allowed_addresses.items():

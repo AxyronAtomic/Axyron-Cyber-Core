@@ -111,6 +111,11 @@ class ProcessIsolatedResolver:
         self._call_lock = threading.Lock()
 
     @property
+    def max_duration_seconds(self) -> float:
+        """Maximum child runtime configured on the dedicated process runner."""
+        return float(self._runner.limits.wall_time_seconds)
+
+    @property
     def __axyron_identity_material__(self) -> str:
         return json.dumps({
             "worker_source_sha256": hashlib.sha256(

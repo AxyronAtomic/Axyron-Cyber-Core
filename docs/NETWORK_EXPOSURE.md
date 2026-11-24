@@ -53,12 +53,12 @@ removed services. The inventory hash chain detects accidental or unauthorized
 record alteration but is not externally signed or immutable against an attacker
 who can rewrite the database and recompute the chain.
 
-The agent invokes endpoints sequentially. The orchestrator enforces its configured
-task timeout, but cancelling an asyncio wrapper around a worker thread does not
-terminate that thread or its in-flight socket call. A process-isolated worker
-supervisor is still required for hard cancellation and resource reclamation.
-Full test execution and platform-specific socket behavior require a real Python
-test environment.
+The agent invokes endpoints sequentially. The DNS lookup can optionally use
+`ProcessIsolatedResolver`, but cancelling the agent's asyncio wrapper around its
+synchronous tool thread does not immediately stop that thread. The resolver
+process is bounded by its own wall-time limit; TCP connect calls remain bounded
+by their socket timeouts. End-to-end cancellation and resource reclamation still
+require integration tests on the target Linux distributions.
 
 ## Isolated DNS resolver adapter
 
@@ -69,9 +69,10 @@ a strict JSON response containing canonical numeric IP addresses. The worker
 performs DNS lookup only; the parent inspector still enforces the configured
 hostname-to-IP allowlist and performs TCP connects itself.
 
-Configure the runner with
+Configure a dedicated runner with
 `ProcessIsolatedResolver.allowed_command()` in its exact command allowlist and
-`ProcessLimits.wall_time_seconds` at no more than 10 seconds. The adapter refuses
+`ProcessLimits.wall_time_seconds` at no more than 10 seconds and no greater than
+the `TCPConnectInspector.total_timeout_seconds` budget. The adapter refuses
 to initialize unless the exact command is allowlisted and input/output limits
 are sufficiently large. It does not fall back to a thread-based resolver. Worker
 timeouts, malformed output, non-zero exit, stderr output, and protocol violations
@@ -79,7 +80,8 @@ propagate as inspection failures. The adapter must be called outside an active
 asyncio event loop; the existing network-exposure tool dispatch runs synchronous
 handlers in a worker thread.
 
-The adapter's protocol and failure paths have regression tests, but it has not yet been exercised against a real Linux resolver process. Calls through this synchronous adapter are serialized because the process runner owns asyncio primitives and each invocation creates a fresh event loop.
+The adapter's protocol and failure paths have regression tests, but it has not yet been exercised against a real Linux resolver process. Calls through this synchronous adapter are serialized because the process runner owns asyncio primitives and each invocation creates a fresh event loop. Keep this runner dedicated to the resolver; do not share it with unrelated event loops.
+
 The runner's process-group and resource controls are not equivalent to a network
 namespace or DNS egress policy. Do not enable it in production until process
 timeout, descendant cleanup, cancellation, and DNS behavior have been verified

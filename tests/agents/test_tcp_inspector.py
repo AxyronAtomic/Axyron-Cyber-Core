@@ -81,6 +81,20 @@ class TCPConnectInspectorTests(unittest.TestCase):
         )
         self.assertEqual(failed("example.test", 443)["status"], "resolution_failed")
 
+    def test_rejects_isolated_resolver_budget_longer_than_inspection_budget(self):
+        class BoundedResolver:
+            max_duration_seconds = 5.0
+
+            def __call__(self, host, port):
+                return ("192.0.2.10",)
+
+        with self.assertRaisesRegex(ValueError, "must not exceed inspector total timeout"):
+            TCPConnectInspector(
+                allowed_addresses={"example.test": frozenset({"192.0.2.10"})},
+                total_timeout_seconds=4.0,
+                resolver=BoundedResolver(),
+            )
+
     def test_slow_dns_expires_budget_without_starting_socket_activity(self):
         def slow_resolver(host, port):
             time.sleep(0.12)
