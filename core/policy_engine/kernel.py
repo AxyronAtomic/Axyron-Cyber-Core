@@ -55,8 +55,25 @@ class SecurityKernelAuthorizer:
             if not self._capabilities.allows(approver_id,"task.approve",resource):
                 return self._deny(task,action,resource,"approver-lacks-approval-capability")
         try:
-            self._approvals.consume(approval_id,task_id=task.task_id,principal_id=principal.principal_id,
-                                    action=action,resource=resource,approver_id=approver_id)
+            decision = self._approvals.decision(approval_id)
+            if decision is None:
+                return self._deny(task,action,resource,"approval-decision-missing")
+            if decision.expires_at <= datetime.now(decision.expires_at.tzinfo):
+                return self._deny(task,action,resource,"approval-expired")
+            if decision.action != action or decision.resource != resource or decision.task_id != task.task_id:
+                return self._deny(task,action,resource,"approval-scope-mismatch")
+            if decision.principal_id != principal.principal_id:
+                return self._deny(task,action,resource,"approval-principal-mismatch")
+            if not decision.approved:
+                return self._deny(task,action,resource,"approval-not-approved")
+            self._approvals.consume(
+                approval_id,
+                task_id=task.task_id,
+                principal_id=principal.principal_id,
+                action=action,
+                resource=resource,
+                approver_id=approver_id,
+            )
         except ValueError as exc:
             return self._deny(task,action,resource,str(exc))
         return self._record(task,action,resource,True,"authorized-after-human-approval")
