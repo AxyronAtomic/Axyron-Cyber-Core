@@ -26,3 +26,24 @@ approved scope. Those controls are not supplied by this orchestration agent.
 The agent deliberately does not implement raw sockets, port scanning, banner
 grabbing, or vulnerability exploitation. A future adapter must be separately
 reviewed, permission-bound, and tested before deployment.
+
+## Bounded TCP connect-only adapter
+
+`TCPConnectInspector` provides an optional registered-tool handler. It performs
+only TCP handshakes: no application payload, banner grabbing, protocol probing,
+or exploitation. A hostname must have an explicit allowlist of IP addresses.
+Every DNS answer must be in that allowlist; otherwise the entire resolution is
+rejected. The socket connects to the checked numeric address, not the hostname,
+so the connection does not trigger a second DNS lookup.
+
+The adapter defaults to a 1-second per-address timeout and at most four resolved
+addresses. It returns bounded structured observations and does not expose raw
+socket errors. It is not automatically registered or enabled: deployment must
+register the handler with the Tool Registry and grant the exact tool permission
+through the Security Kernel. The tool handler digest identifies code, not its
+runtime allowlist configuration; protect and review that configuration as a
+separate deployment policy.
+
+The adapter does not provide a global task deadline. Keep the agent's endpoint
+cap and the adapter's per-host address cap small. Full test execution and
+platform-specific socket behavior still require a real Python test environment.

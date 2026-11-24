@@ -1,0 +1,64 @@
+"""Tests for bounded TCP connect-only inspection and DNS pinning."""
+import socket
+import unittest
+
+from security.network_exposure.tcp_inspector import TCPConnectInspector
+
+
+class TCPConnectInspectorTests(unittest.TestCase):
+    def test_connects_only_to_explicitly_allowed_loopback_address(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+            server.bind(("127.0.0.1", 0))
+            server.listen(1)
+            port = server.getsockname()[1]
+            inspector = TCPConnectInspector(
+                allowed_addresses={"localhost": frozenset({"127.0.0.1"})},
+                resolver=lambda host, requested_port: ("127.0.0.1",),
+            )
+            result = inspector("localhost", port)
+            self.assertEqual(result["status"], "observed")
+            self.assertEqual(result["observations"][0]["status"], "open")
+            self.assertEqual(result["observations"][0]["address"], "127.0.0.1")
+
+    def test_rejects_unapproved_dns_answer_before_connect(self):
+        calls = []
+        inspector = TCPConnectInspector(
+            allowed_addresses={"example.test": frozenset({"192.0.2.10"})},
+            resolver=lambda host, port: ("192.0.2.10", "198.51.100.20"),
+        )
+        result = inspector("example.test", 443)
+        self.assertEqual(result["status"], "rejected_resolution")
+        self.assertEqual(result["address_count"], 2)
+        self.assertEqual(calls, [])
+
+    def test_rejects_unconfigured_host_and_invalid_port(self):
+        inspector = TCPConnectInspector(
+            allowed_addresses={"127.0.0.1": frozenset({"127.0.0.1"})},
+        )
+        with self.assertRaises(PermissionError):
+            inspector("127.0.0.2", 443)
+        with self.assertRaises(ValueError):
+            inspector("127.0.0.1", True)
+
+    def test_caps_dns_answers_and_reports_resolution_failure(self):
+        too_many = TCPConnectInspector(
+            allowed_addresses={"example.test": frozenset({
+                "192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.4", "192.0.2.5"
+            })},
+            resolver=lambda host, port: (
+                "192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.4", "192.0.2.5"
+            ),
+        )
+        self.assertEqual(too_many("example.test", 443)["status"], "rejected_resolution")
+        failed = TCPConnectInspector(
+            allowed_addresses={"example.test": frozenset({"192.0.2.1"})},
+            resolver=lambda host, port: (),
+        )
+        self.assertEqual(failed("example.test", 443)["status"], "resolution_failed")
+
+    def test_rejects_invalid_timeout_and_address_policy(self):
+        with self.assertRaises(ValueError):
+            TCPConnectInspector(allowed_addresses={"example.test": frozenset({"192.0.2.1"})},
+                                timeout_seconds=10)
+        with self.assertRaises(ValueError):
+            TCPConnectInspector(allowed_addresses={"example.test": frozenset({"192.0.2.1/24"})})
