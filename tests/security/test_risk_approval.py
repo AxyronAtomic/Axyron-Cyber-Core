@@ -30,18 +30,25 @@ class RiskApprovalTests(unittest.IsolatedAsyncioTestCase):
         assessment=RiskClassifier().classify("delete","credential:alice")
         self.assertEqual(assessment.level,RiskLevel.CRITICAL); self.assertTrue(assessment.approval_required)
 
-    def test_approval_expires(self):
+    def test_expired_approval_is_denied(self):
         gate=ApprovalGate(default_ttl_seconds=0.001)
         req=gate.request("t1","alice","delete","production","critical")
         import time; time.sleep(0.01)
         decision=gate.decide(req.approval_id,"admin",True,"reviewed")
         self.assertFalse(decision.approved)
 
-    def test_self_approval_is_identifiable(self):
+    def test_scope_mismatch_is_denied(self):
         gate=ApprovalGate()
         req=gate.request("t1","alice","delete","production","critical")
-        decision=gate.decide(req.approval_id,"alice",True,"self")
-        self.assertTrue(decision.approved)
-        self.assertEqual(decision.decided_by,"alice")
+        gate.decide(req.approval_id,"admin",True,"reviewed")
+        with self.assertRaises(ValueError): gate.consume(req.approval_id,task_id="t2",principal_id="alice",
+                                                        action="delete",resource="production",approver_id="alice")
+
+    def test_self_approval_is_denied(self):
+        gate=ApprovalGate()
+        req=gate.request("t1","alice","delete","production","critical")
+        gate.decide(req.approval_id,"alice",True,"self")
+        with self.assertRaises(ValueError): gate.consume(req.approval_id,task_id="t1",principal_id="alice",
+                                                        action="delete",resource="production",approver_id="alice")
 
 if __name__=="__main__": unittest.main()

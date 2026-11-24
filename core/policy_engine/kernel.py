@@ -9,8 +9,9 @@ from .decision import PolicyDecision
 from .risk import RiskClassifier
 
 class SecurityKernelAuthorizer:
-    def __init__(self, *, identities: IdentityStore, capabilities: CapabilitySet, audit: AuditTrail,
-                 risk: RiskClassifier | None = None, approvals: ApprovalGate | None = None) -> None:
+    def __init__(self, *, identities: IdentityStore, capabilities: CapabilitySet,
+                 audit: AuditTrail, risk: RiskClassifier | None = None,
+                 approvals: ApprovalGate | None = None) -> None:
         self._identities, self._capabilities, self._audit = identities, capabilities, audit
         self._risk, self._approvals = risk or RiskClassifier(), approvals
 
@@ -24,20 +25,32 @@ class SecurityKernelAuthorizer:
         if not self._capabilities.allows(principal.principal_id, action, resource):
             return self._deny(task, action, resource, "missing-or-invalid-capability")
         risk = self._risk.classify(action, resource)
-        if risk.approval_required:
-            if self._approvals is None:
-                return self._deny(task, action, resource, "human-approval-required")
-            approved = self._approvals.find_approved(task_id=task.task_id, principal_id=principal.principal_id,
-                                                     action=action, resource=resource, approver_id=principal.principal_id)
-            if approved is None:
-                pending = self._approvals.request(task.task_id, principal.principal_id, action, resource, risk.level.value)
-                self._record(task, action, resource, False, f"human-approval-requested:{pending.approval_id}")
-                return PolicyDecision(False, f"Human approval required: {pending.approval_id}")
+        if not risk.approval_required:
+            return self._record(task, action, resource, True, "authorized")
+        if self._approvals is None:
+            return self._deny(task, action, resource, "human-approval-required")
+        pending = self._pending_for(task, principal.principal_id, action, resource)
+        if pending is not None:
+            decision = self._approvals.decision(pending.approval_id)
+            if decision is None:
+                return self._deny(task, action, resource, "human-approval-pending")
             try:
-                self._approvals.consume(approved)
-            except ValueError:
-                return self._deny(task, action, resource, "approval-replay-or-race")
-        return self._record(task, action, resource, True, "authorized")
+                self._approvals.consume(pending.approval_id, task_id=task.task_id,
+                                        principal_id=principal.principal_id, action=action,
+                                        resource=resource, approver_id=principal.principal_id)
+            except ValueError as exc:
+                return self._deny(task, action, resource, str(exc))
+            return self._record(task, action, resource, True, "authorized-after-human-approval")
+        req = self._approvals.request(task.task_id, principal.principal_id, action, resource, risk.level.value)
+        self._record(task, action, resource, False, f"human-approval-requested:{req.approval_id}")
+        return PolicyDecision(False, f"Human approval required: {req.approval_id}")
+
+    def _pending_for(self, task, principal_id, action, resource):
+        for req in tuple(self._approvals._pending.values()):
+            if (req.task_id == task.task_id and req.principal_id == principal_id
+                and req.action == action and req.resource == resource):
+                return req
+        return None
 
     def _deny(self, task, action, resource, reason):
         return self._record(task, action, resource, False, reason)
