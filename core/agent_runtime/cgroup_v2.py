@@ -143,6 +143,33 @@ def _read(fd: int, name: str) -> str:
         os.close(handle)
 
 
+def _mode_allows_write(mode: int, owner_uid: int, owner_gid: int,
+                      workload_uid: int, workload_gid: int) -> bool:
+    """Conservatively determine whether POSIX permissions grant workload write access."""
+    if workload_uid == owner_uid:
+        return bool(mode & stat.S_IWUSR)
+    if workload_gid == owner_gid:
+        return bool(mode & stat.S_IWGRP)
+    return bool(mode & stat.S_IWOTH)
+
+
+def _assert_workload_cannot_write(fd: int, name: str,
+                                  workload_uid: int, workload_gid: int) -> None:
+    """Fail closed if the workload identity can write a cgroup control file."""
+    handle = os.open(name, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=fd)
+    try:
+        metadata = os.fstat(handle)
+        if _mode_allows_write(
+            metadata.st_mode, metadata.st_uid, metadata.st_gid,
+            workload_uid, workload_gid,
+        ):
+            raise PermissionError(
+                f"workload identity has write access to protected cgroup control {name}"
+            )
+    finally:
+        os.close(handle)
+
+
 def _write(fd: int, name: str, value: str) -> None:
     handle = os.open(name, os.O_WRONLY | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=fd)
     try:
@@ -165,13 +192,29 @@ class CgroupV2Lease:
 
     @classmethod
     def create(cls, delegated_path: str, workload_id: str,
-               limits: CgroupV2Limits | None = None):
+               limits: CgroupV2Limits | None = None,
+               workload_uid: int | None = None,
+               workload_gid: int | None = None):
         if not isinstance(workload_id, str) or not _NAME.fullmatch(workload_id):
             raise ValueError("workload_id must be a lowercase safe identifier")
         limits = limits or CgroupV2Limits()
+        if (workload_uid is None) != (workload_gid is None):
+            raise ValueError("workload UID/GID must be supplied together")
+        if workload_uid is not None:
+            if (isinstance(workload_uid, bool) or not isinstance(workload_uid, int)
+                    or workload_uid <= 0
+                    or isinstance(workload_gid, bool) or not isinstance(workload_gid, int)
+                    or workload_gid <= 0):
+                raise ValueError("workload UID/GID must be positive integers")
         parent = _open_dir(delegated_path)
         try:
             _verify_cgroup2_mount(parent, delegated_path)
+            if workload_uid is not None:
+                # The parent is the common ancestor needed for migration out of
+                # the child. The workload must not have write access to it.
+                _assert_workload_cannot_write(
+                    parent, "cgroup.procs", workload_uid, workload_gid
+                )
             available = set(_read(parent, "cgroup.controllers").split())
             enabled = {v.lstrip("+") for v in _read(parent, "cgroup.subtree_control").split()}
             if not _REQUIRED.issubset(available) or not _REQUIRED.issubset(enabled):
@@ -181,6 +224,10 @@ class CgroupV2Lease:
             try:
                 child = os.open(workload_id, os.O_RDONLY | os.O_DIRECTORY |
                                 os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=parent)
+                if workload_uid is not None:
+                    _assert_workload_cannot_write(
+                        child, "cgroup.procs", workload_uid, workload_gid
+                    )
                 _write(child, "cpu.max", f"{limits.cpu_quota_us} {limits.cpu_period_us}")
                 _write(child, "memory.max", str(limits.memory_max_bytes))
                 _write(child, "pids.max", str(limits.pids_max))

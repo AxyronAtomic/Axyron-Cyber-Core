@@ -91,7 +91,7 @@ async def _terminate_and_close_cgroup_safely(lease) -> None:
         raise
 
 
-async def _create_cgroup_lease_safely(root: Path):
+async def _create_cgroup_lease_safely(root: Path, identity: ProcessIdentity):
     """Do not leak a lease when the awaiting task is cancelled during thread I/O."""
     from core.agent_runtime.cgroup_v2 import CgroupV2Lease
 
@@ -282,7 +282,7 @@ class RestrictedProcessRunner:
                 os.chown(workdir, self._workload_identity.uid, self._workload_identity.gid)
                 os.chmod(workdir, 0o700)
             if self._cgroup_root is not None:
-                lease = await _create_cgroup_lease_safely(self._cgroup_root)
+                lease = await _create_cgroup_lease_safely(self._cgroup_root, self._workload_identity)
             try:
                 gate_read, gate_write = os.pipe()
             except BaseException:

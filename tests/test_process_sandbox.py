@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from core.agent_runtime.process_sandbox import (
     ProcessIdentity, ProcessLimitExceeded, ProcessLimits, RestrictedProcessRunner,
+    _create_cgroup_lease_safely,
 )
 
 
@@ -268,6 +269,18 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
         asyncio.run(run())
 
 
+    def test_cgroup_rejects_workload_writable_parent(self):
+        from core.agent_runtime.cgroup_v2 import _assert_workload_cannot_write
+        import stat
+        with patch("core.agent_runtime.cgroup_v2.os.open", return_value=42),              patch("core.agent_runtime.cgroup_v2.os.fstat") as fstat,              patch("core.agent_runtime.cgroup_v2.os.close"):
+            fstat.return_value = type("Meta", (), {
+                "st_mode": stat.S_IFREG | stat.S_IWUSR,
+                "st_uid": 65534,
+                "st_gid": 65534,
+            })()
+            with self.assertRaises(PermissionError):
+                _assert_workload_cannot_write(1, "cgroup.procs", 65534, 65534)
+
     def test_cgroup_requires_dedicated_workload_identity(self):
         command = (sys.executable, "-c", "pass")
         with self.assertRaises(ValueError):
@@ -361,7 +374,7 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
             with patch("core.agent_runtime.cgroup_v2.CgroupV2Lease.create",
                        side_effect=slow_create):
                 task = asyncio.create_task(
-                    _create_cgroup_lease_safely(Path("/delegated/cgroup"))
+                    _create_cgroup_lease_safely(Path("/delegated/cgroup"), ProcessIdentity(65534, 65534))
                 )
                 await asyncio.sleep(0.01)
                 task.cancel()
