@@ -52,6 +52,14 @@ class RiskApprovalTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError): gate.consume(req.approval_id,task_id="t1",principal_id="alice",
                                                         action="delete",resource="production",approver_id="alice")
 
+    def test_approval_decision_scope_is_checked_before_consume(self):
+        gate=ApprovalGate(InMemoryApprovalStore())
+        req=gate.request("t1","alice","task.execute","task:delete:production","critical")
+        gate.decide(req.approval_id,"admin",True,"reviewed")
+        with self.assertRaises(ValueError):
+            gate.consume(req.approval_id,task_id="t1",principal_id="alice",
+                         action="task.execute",resource="task:delete:other",approver_id="admin")
+
 if __name__=="__main__": unittest.main()
 
 
