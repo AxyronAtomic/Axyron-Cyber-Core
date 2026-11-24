@@ -34,4 +34,4 @@ service process.
 The runner is not yet wired into the orchestrator's agent registry. In-process
 agents remain in-process and do not receive these protections. Production adoption
 requires an explicit process-agent contract, OS-specific enforcement, adversarial
-tests and a reviewed policy for executable/argument/environment allowlists.
+tests and a reviewed policy for exact command and environment allowlists.

@@ -50,7 +50,7 @@ class ProcessLimitExceeded(RuntimeError):
 
 
 class ProcessSandbox:
-    """Run one allowlisted executable in a private working directory on Linux.
+    """Run one exact allowlisted command in a private working directory on Linux.
 
     The child receives CPU, address-space, file-size, file-descriptor and core
     dump limits. The process group is terminated on timeout, output overflow,
@@ -59,21 +59,23 @@ class ProcessSandbox:
 
     _ENV_KEYS = frozenset({"LANG", "LC_ALL", "TZ"})
 
-    def __init__(self, *, allowed_executables: frozenset[str],
+    def __init__(self, *, allowed_commands: frozenset[tuple[str, ...]],
                  limits: ProcessLimits = ProcessLimits(),
                  work_root: str | Path | None = None) -> None:
         if sys.platform != "linux":
             raise NotImplementedError(
                 "resource-limited process execution is currently supported only on Linux"
             )
-        if not allowed_executables:
-            raise ValueError("at least one executable must be explicitly allowlisted")
-        resolved: set[str] = set()
-        for item in allowed_executables:
-            path = Path(item).expanduser().resolve(strict=True)
+        if not allowed_commands:
+            raise ValueError("at least one exact command must be explicitly allowlisted")
+        resolved: set[tuple[str, ...]] = set()
+        for command in allowed_commands:
+            if (not command or any(not isinstance(arg, str) or "\\x00" in arg for arg in command)):
+                raise ValueError("allowlisted commands must be non-empty NUL-free argument tuples")
+            path = Path(command[0]).expanduser().resolve(strict=True)
             if not path.is_file() or not os.access(path, os.X_OK):
-                raise ValueError("allowlisted executable must be an executable file")
-            resolved.add(str(path))
+                raise ValueError("allowlisted command executable must be an executable file")
+            resolved.add((str(path), *command[1:]))
         self._allowed = frozenset(resolved)
         self._limits = limits
         self._work_root = Path(work_root).expanduser() if work_root else None
@@ -102,8 +104,9 @@ class ProcessSandbox:
         if not argv or any(not isinstance(arg, str) or "\x00" in arg for arg in argv):
             raise ValueError("argv must contain non-empty, NUL-free strings")
         executable = str(Path(argv[0]).expanduser().resolve(strict=True))
-        if executable not in self._allowed:
-            raise PermissionError("executable is not in the local allowlist")
+        approved_command = (executable, *argv[1:])
+        if approved_command not in self._allowed:
+            raise PermissionError("exact command and arguments are not in the local allowlist")
         if env is not None:
             if any(key not in self._ENV_KEYS or not isinstance(value, str)
                    or "\x00" in value for key, value in env.items()):

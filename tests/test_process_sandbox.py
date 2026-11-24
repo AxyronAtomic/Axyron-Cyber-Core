@@ -14,7 +14,7 @@ class ProcessSandboxTests(unittest.TestCase):
     def test_allowlisted_process_runs_without_shell(self):
         async def run():
             sandbox = ProcessSandbox(
-                allowed_executables=frozenset({sys.executable}),
+                allowed_commands=frozenset({(sys.executable, '-c', "print('safe')")}),
                 limits=ProcessLimits(wall_time_seconds=5),
             )
             result = await sandbox.run([sys.executable, "-c", "print('safe')"])
@@ -24,7 +24,7 @@ class ProcessSandboxTests(unittest.TestCase):
 
     def test_unlisted_executable_is_rejected(self):
         async def run():
-            sandbox = ProcessSandbox(allowed_executables=frozenset({sys.executable}))
+            sandbox = ProcessSandbox(allowed_commands=frozenset({(sys.executable, "-c", "pass")}))
             with self.assertRaises(PermissionError):
                 await sandbox.run(["/bin/echo", "no"])
         asyncio.run(run())
@@ -32,7 +32,7 @@ class ProcessSandboxTests(unittest.TestCase):
     def test_output_budget_terminates_child(self):
         async def run():
             sandbox = ProcessSandbox(
-                allowed_executables=frozenset({sys.executable}),
+                allowed_commands=frozenset({(sys.executable, "-c", "while True: print('x'*1000)")}),
                 limits=ProcessLimits(max_output_bytes=128, wall_time_seconds=5),
             )
             with self.assertRaises(ProcessLimitExceeded):
@@ -42,16 +42,25 @@ class ProcessSandboxTests(unittest.TestCase):
     def test_wall_clock_budget_terminates_child(self):
         async def run():
             sandbox = ProcessSandbox(
-                allowed_executables=frozenset({sys.executable}),
+                allowed_commands=frozenset({(sys.executable, "-c", "import time; time.sleep(10)")}),
                 limits=ProcessLimits(wall_time_seconds=0.1),
             )
             with self.assertRaises(TimeoutError):
                 await sandbox.run([sys.executable, "-c", "import time; time.sleep(10)"])
         asyncio.run(run())
 
+    def test_arguments_must_match_exact_allowlisted_command(self):
+        async def run():
+            sandbox = ProcessSandbox(
+                allowed_commands=frozenset({(sys.executable, "-c", "print('approved')")})
+            )
+            with self.assertRaises(PermissionError):
+                await sandbox.run([sys.executable, "-c", "print('unapproved')"])
+        asyncio.run(run())
+
     def test_environment_is_restricted(self):
         async def run():
-            sandbox = ProcessSandbox(allowed_executables=frozenset({sys.executable}))
+            sandbox = ProcessSandbox(allowed_commands=frozenset({(sys.executable, "-c", "pass")}))
             with self.assertRaises(ValueError):
                 await sandbox.run([sys.executable, "-c", "pass"], env={"LD_PRELOAD": "/tmp/x"})
         asyncio.run(run())
