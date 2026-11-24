@@ -53,11 +53,20 @@ class ProcessIsolatedResolverTests(unittest.TestCase):
         with self.assertRaises(ResolverExecutionError):
             ProcessIsolatedResolver(runner=runner, max_addresses=1)("example.test", 443)
 
-    def test_propagates_process_timeout_without_fallback(self):
+    def test_wraps_process_timeout_without_fallback(self):
         runner = self.make_runner()
         runner.run.side_effect = TimeoutError("worker timeout")
-        with self.assertRaisesRegex(TimeoutError, "worker timeout"):
+        with self.assertRaisesRegex(ResolverExecutionError, "execution failed") as caught:
             ProcessIsolatedResolver(runner=runner)("example.test", 443)
+        self.assertIsInstance(caught.exception.__cause__, TimeoutError)
+        runner.run.assert_awaited_once()
+
+    def test_wraps_process_launch_failure_without_fallback(self):
+        runner = self.make_runner()
+        runner.run.side_effect = OSError("cannot launch worker")
+        with self.assertRaisesRegex(ResolverExecutionError, "execution failed") as caught:
+            ProcessIsolatedResolver(runner=runner)("example.test", 443)
+        self.assertIsInstance(caught.exception.__cause__, OSError)
         runner.run.assert_awaited_once()
 
     def test_rejects_invalid_response_schema(self):

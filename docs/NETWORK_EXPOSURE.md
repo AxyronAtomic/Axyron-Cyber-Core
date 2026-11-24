@@ -75,8 +75,10 @@ Configure a dedicated runner with
 the `TCPConnectInspector.total_timeout_seconds` budget. The adapter refuses
 to initialize unless the exact command is allowlisted and input/output limits
 are sufficiently large. It does not fall back to a thread-based resolver. Worker
-timeouts, malformed output, non-zero exit, stderr output, and protocol violations
-propagate as inspection failures. The adapter must be called outside an active
+timeouts and process-launch failures are wrapped as `ResolverExecutionError`, while malformed output,
+non-zero exit, stderr output, and protocol violations also propagate as inspection
+failures. These failures are not converted into negative DNS answers and never
+trigger a thread-based fallback. The adapter must be called outside an active
 asyncio event loop; the existing network-exposure tool dispatch runs synchronous
 handlers in a worker thread.
 
