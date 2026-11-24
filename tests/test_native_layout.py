@@ -9,7 +9,7 @@ class NativeIsolationLayoutTests(unittest.TestCase):
             "SYS_pivot_root", "MS_REC | MS_PRIVATE", "MS_RDONLY",
             'mount("proc"', 'mount("tmpfs", "/dev"',
             'mount("tmpfs", "/tmp"', 'mount("tmpfs", "/run"',
-            'mount("tmpfs", "/work"', "PR_SET_NO_NEW_PRIVS",
+            'mount("tmpfs", "/work"', "PR_SET_NO_NEW_PRIVS", "capset(", "PR_CAP_AMBIENT",
         ):
             self.assertIn(token, source)
 

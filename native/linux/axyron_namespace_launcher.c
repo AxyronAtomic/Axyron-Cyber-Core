@@ -25,6 +25,7 @@
 #include <linux/filter.h>
 #include <linux/seccomp.h>
 #include <linux/landlock.h>
+#include <linux/capability.h>
 #include <asm/unistd.h>
 #include <stddef.h>
 
@@ -89,6 +90,21 @@ static int close_inherited_fds(void) {
         max_fd = 1048576L;
     for (int fd = 3; fd < max_fd; ++fd)
         (void)close(fd);
+    return 1;
+}
+
+static int drop_workload_capabilities(void) {
+    struct __user_cap_header_struct header = {
+        .version = _LINUX_CAPABILITY_VERSION_3,
+        .pid = 0,
+    };
+    struct __user_cap_data_struct data[2] = {{0}, {0}};
+    if (capset(&header, data) != 0)
+        return fail("drop workload capabilities");
+#ifdef PR_CAP_AMBIENT_CLEAR_ALL
+    if (prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0) != 0)
+        return fail("clear ambient capabilities");
+#endif
     return 1;
 }
 
@@ -407,6 +423,7 @@ static int run_namespaced(const char *rootfs, char *const command[]) {
         if (getpid() != 1) _exit(70);
         if (!setup_rootfs(rootfs)) _exit(70);
         if (!install_workload_seccomp()) _exit(70);
+        if (!drop_workload_capabilities()) _exit(70);
         if (!close_inherited_fds()) _exit(70);
         if (command[0][0] != '/' || strchr(command[0], '\0') == NULL)
             return fail("workload executable must be an absolute path");
