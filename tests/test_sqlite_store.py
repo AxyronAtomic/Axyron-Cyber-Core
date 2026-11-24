@@ -2,6 +2,7 @@ from __future__ import annotations
 import asyncio
 import tempfile
 import unittest
+import threading
 from pathlib import Path
 from core.contracts import TaskResult, TaskStatus
 from core.state.sqlite_store import SQLiteStateStore
@@ -97,6 +98,32 @@ class SQLiteStateStoreTests(unittest.TestCase):
             con.execute("CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL)")
             con.execute("INSERT INTO metadata VALUES('schema_version','999')"); con.commit(); con.close()
             with self.assertRaises(RuntimeError): SQLiteStateStore(path)
+
+    def test_sqlite_io_does_not_block_event_loop(self):
+        async def run(path):
+            store=SQLiteStateStore(path)
+            entered=threading.Event()
+            release=threading.Event()
+            def hold_lock():
+                with store._lock:
+                    entered.set()
+                    release.wait(timeout=2)
+            holder=threading.Thread(target=hold_lock)
+            holder.start()
+            self.assertTrue(await asyncio.to_thread(entered.wait,1))
+            operation=asyncio.create_task(store.get("missing"))
+            await asyncio.sleep(0.03)
+            self.assertFalse(operation.done())
+            heartbeat=asyncio.Event()
+            asyncio.get_running_loop().call_soon(heartbeat.set)
+            await asyncio.wait_for(heartbeat.wait(),timeout=0.2)
+            release.set()
+            holder.join(timeout=1)
+            self.assertIsNone(await operation)
+            store.close()
+        with tempfile.TemporaryDirectory() as d:
+            asyncio.run(run(Path(d)/"state.db"))
+
     def test_closed_store_rejects_access(self):
         with tempfile.TemporaryDirectory() as d:
             store=SQLiteStateStore(Path(d)/"state.db"); store.close()
