@@ -64,3 +64,26 @@ The monitor does not perform network access, authentication to a vendor, or
 automatic response. Those responsibilities remain in separately reviewed
 connectors. Empty batches, source-identity mismatches, oversized batches and
 invalid source results fail closed.
+
+
+## Authenticated HTTPS connector boundary
+
+`security.soc.http_source` provides a provider-neutral HTTPS transport
+and JSON alert adapter for future telemetry integrations.
+
+The transport enforces HTTPS-only URLs, rejects URL-embedded credentials and
+fragments, refuses redirects, applies an explicit timeout, bounds response
+bytes, requires JSON content when a content type is supplied, and performs no
+implicit retries. Authentication is injected through a credential provider;
+the built-in bearer implementation only constructs the outbound
+`Authorization` header and does not persist credentials.
+
+`JSONSOCAlertConnector` expects a bounded provider response with `alerts` and
+`next_cursor` fields. Each alert must contain a stable source event ID,
+an opaque cursor, and a finding object. The connector maps this response into
+`SOCSourceBatch` so the existing monitor preserves principal-scoped
+cursor persistence and at-least-once replay-safe ingestion.
+
+This is deliberately **not** a vendor integration. Vendor endpoint paths,
+authentication lifecycle, pagination semantics, rate-limit policy and response
+schemas must be implemented and reviewed in a provider-specific adapter.
