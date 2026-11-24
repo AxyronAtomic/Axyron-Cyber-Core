@@ -7,13 +7,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Verify repository structure
+      - name: Verify canonical structure
         run: |
           test -f README.md
           test -f ROADMAP.md
-          test -f ARCHITECTURE.md
-          test -f SECURITY.md
-          test -d core
-          test -d security
-          test -d integrations
-          test -d tests
+          test -f docs/ARCHITECTURE.md
+          test -f docs/SECURITY.md
+          test -f config/policy.example.yaml
+          test -f Makefile
+          test -f bootstrap_repo.sh
+          for path in core/orchestrator core/agent_runtime core/policy_engine core/identity core/permissions core/secrets core/audit core/evidence core/event_bus security/soc security/threat_hunting security/incident_response security/malware security/redteam security/blueteam security/devsecops security/mcp_security security/agent_security integrations/github integrations/docker integrations/kubernetes integrations/linux integrations/cloud integrations/security_tools tests/security tests/agents tests/permissions tests/mcp tests/resilience; do test -d "$path"; done
+      - name: Validate bootstrap shell syntax
+        run: bash -n bootstrap_repo.sh
+      - name: Compile Python sources
+        run: python -m compileall -q core security integrations tests
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -p "test_*.py" -v
