@@ -157,6 +157,67 @@ class SQLiteAssetInventoryStore:
         status = "changed" if added or changed else "unchanged"
         return AssetChange(target, status, row[0], tuple(added), tuple(changed))
 
+    def append_with_change(
+        self, *, task_id: str, principal_id: str, target: str,
+        result: dict[str, object],
+    ) -> tuple[AssetChange, AssetObservation]:
+        """Atomically compare and append an observation for one exact target.
+
+        BEGIN IMMEDIATE serializes competing writers before the baseline is read,
+        so concurrent runs cannot both classify the same first observation as new.
+        """
+        for name, value in (("task_id", task_id), ("principal_id", principal_id), ("target", target)):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} is required")
+        encoded = self._canonical(result)
+        observed_at = datetime.now(timezone.utc)
+        observation_id = str(uuid4())
+        with self._lock:
+            self._ensure_open()
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                baseline = self._db.execute(
+                    """SELECT observation_id,result_json FROM asset_observations
+                       WHERE target=? ORDER BY sequence DESC LIMIT 1""",
+                    (target,),
+                ).fetchone()
+                if baseline is None:
+                    change = AssetChange(
+                        target, "new", None, tuple(sorted(result)), ()
+                    )
+                else:
+                    previous = json.loads(baseline[1])
+                    added, changed = _field_changes(previous, json.loads(encoded))
+                    change = AssetChange(
+                        target, "changed" if added or changed else "unchanged",
+                        baseline[0], tuple(added), tuple(changed),
+                    )
+                previous_row = self._db.execute(
+                    "SELECT digest FROM asset_observations ORDER BY sequence DESC LIMIT 1"
+                ).fetchone()
+                previous_digest = previous_row[0] if previous_row else ""
+                digest = self._digest(
+                    observation_id, task_id, principal_id, target, encoded,
+                    observed_at.isoformat(), previous_digest,
+                )
+                self._db.execute(
+                    """INSERT INTO asset_observations
+                       (observation_id,task_id,principal_id,target,result_json,
+                        observed_at,previous_digest,digest)
+                       VALUES(?,?,?,?,?,?,?,?)""",
+                    (observation_id, task_id, principal_id, target, encoded,
+                     observed_at.isoformat(), previous_digest, digest),
+                )
+                self._db.execute("COMMIT")
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
+        observation = AssetObservation(
+            observation_id, task_id, principal_id, target, json.loads(encoded),
+            observed_at, previous_digest, digest,
+        )
+        return change, observation
+
     def list_for_target(self, target: str) -> tuple[AssetObservation, ...]:
         with self._lock:
             self._ensure_open()

@@ -142,11 +142,8 @@ class NetworkExposureAgent:
                     # Endpoint keys are deliberately distinct from host-level asset
                     # observations, preventing comparisons across unlike data types.
                     inventory_key = f"{target}:{port}/tcp"
-                    change = await asyncio.to_thread(
-                        self._inventory_store.compare_latest, inventory_key, safe_result
-                    )
-                    observation = await asyncio.to_thread(
-                        self._inventory_store.append,
+                    change, observation = await asyncio.to_thread(
+                        self._inventory_store.append_with_change,
                         task_id=task.task_id,
                         principal_id=task.requested_by,
                         target=inventory_key,
