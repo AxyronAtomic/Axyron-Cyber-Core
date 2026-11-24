@@ -11,6 +11,7 @@ from core.policy_engine.decision import Authorizer
 from core.state.store import CancellationPendingError, StateStore
 from core.memory.context import OperationalMemoryContextBuilder
 from core.memory.store import SQLiteOperationalMemoryStore
+from security.soc.triage import SOCTriageEngine
 
 @dataclass(frozen=True, slots=True)
 class _AgentRegistration:
@@ -18,13 +19,15 @@ class _AgentRegistration:
     manifest: AgentManifest
 
 class Orchestrator:
-    def __init__(self, *, authorizer: Authorizer, state: StateStore, events: EventBus, max_concurrency: int = 4, timeout_seconds: float = 60.0, max_attempts: int = 1, trusted_retry_agent_ids: frozenset[str] = frozenset(), memory_store: SQLiteOperationalMemoryStore | None = None) -> None:
+    def __init__(self, *, authorizer: Authorizer, state: StateStore, events: EventBus, max_concurrency: int = 4, timeout_seconds: float = 60.0, max_attempts: int = 1, trusted_retry_agent_ids: frozenset[str] = frozenset(), memory_store: SQLiteOperationalMemoryStore | None = None, soc_triage: SOCTriageEngine | None = None) -> None:
         if max_concurrency < 1 or timeout_seconds <= 0 or max_attempts < 1: raise ValueError("concurrency, timeout and attempts must be positive")
         if any(not isinstance(agent_id, str) or not agent_id.strip() for agent_id in trusted_retry_agent_ids): raise ValueError("trusted retry agent IDs must be non-empty strings")
         self._authorizer,self._state,self._events=authorizer,state,events
         self._semaphore=asyncio.Semaphore(max_concurrency); self._timeout,self._max_attempts=timeout_seconds,max_attempts
         self._trusted_retry_agent_ids=frozenset(trusted_retry_agent_ids); self._agents:dict[str,_AgentRegistration]={}
         self._memory_builder=OperationalMemoryContextBuilder(memory_store) if memory_store is not None else None
+        if soc_triage is not None and not isinstance(soc_triage, SOCTriageEngine): raise TypeError("soc_triage must be an SOCTriageEngine")
+        self._soc_triage=soc_triage
 
     def unregister(self, agent_id: str) -> bool:
         """Remove an agent from the trusted registry; future dispatches fail closed."""
@@ -52,6 +55,14 @@ class Orchestrator:
                      approval_id: str | None = None) -> TaskResult:
         started=datetime.now(timezone.utc)
         if not await self._state.create_if_absent(TaskResult(task.task_id,TaskStatus.PENDING,started_at=started)): raise ValueError("task_id already exists")
+        if self._soc_triage is not None:
+            validator=getattr(self._authorizer,"validate_auth_context",None)
+            if auth_context is None or not callable(validator) or not validator(auth_context, task.requested_by):
+                return await self._finish(TaskResult(
+                    task.task_id,TaskStatus.FAILED,
+                    error="SOC-enabled orchestration requires a valid authenticated context matching the requested principal.",
+                    started_at=started,
+                ))
         registration=next((item for item in self._agents.values() if task.task_type in item.manifest.supported_task_types),None)
         if registration is None: return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="No registered agent supports this task type.",started_at=started))
         agent=registration.agent
@@ -124,6 +135,27 @@ class Orchestrator:
                     if not isinstance(output,dict): raise TypeError("agent output must be a dictionary")
                     if await self._state.is_cancel_requested(task.task_id):
                         revoke_checkpoint(); return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="Cancellation became pending before success; external side effects require human review.",started_at=started))
+                    if self._soc_triage is not None and "findings" in output:
+                        validator=getattr(self._authorizer,"validate_auth_context",None)
+                        if auth_context is None or not callable(validator) or not validator(auth_context, task.requested_by):
+                            revoke_checkpoint()
+                            return await self._finish(TaskResult(
+                                task.task_id,TaskStatus.FAILED,
+                                error="SOC ingestion requires a valid authenticated principal context; agent output was not accepted.",
+                                started_at=started,
+                            ))
+                        summary=self._soc_triage.ingest(
+                            task_id=task.task_id,
+                            principal_id=auth_context.principal.principal_id,
+                            agent_id=manifest.agent_id,
+                            output={"findings": output["findings"]},
+                        )
+                        self._events.publish(Event("soc.ingestion.completed",task.task_id,{
+                            "agent_id":manifest.agent_id,
+                            "cases_created":summary.cases_created,
+                            "findings_created":summary.findings_created,
+                            "duplicates_suppressed":summary.duplicates_suppressed,
+                        }))
                     revoke_checkpoint(); return await self._finish(TaskResult(task.task_id,TaskStatus.SUCCEEDED,output=output,started_at=started))
                 except TaskCancellationRequested:
                     revoke_checkpoint(); return await self._finish(TaskResult(task.task_id,TaskStatus.CANCELLED,error="Agent acknowledged cooperative cancellation.",started_at=started))

@@ -91,6 +91,14 @@ class SecurityKernelAuthorizer:
             return self._deny(task, "tool.invoke", tool_resource, "tool-permission-denied")
         return self._record(task, "tool.invoke", tool_resource, True, "tool-authorized")
 
+    def validate_auth_context(self, context: AuthContext, principal_id: str) -> bool:
+        """Validate an authenticated context and bind it to the requested principal."""
+        if not isinstance(context, AuthContext) or not isinstance(principal_id, str):
+            return False
+        if context.principal.principal_id != principal_id or not context.principal.enabled:
+            return False
+        return self._identities.validate_context(context)
+
     def _trusted_agent(self, agent_id: str) -> bool:
         record = self._agent_trust.get(agent_id)
         return bool(record and record.enabled)

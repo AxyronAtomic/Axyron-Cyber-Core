@@ -123,7 +123,7 @@ def _fingerprint(finding: NormalizedFinding) -> str:
         "receipt_ids": sorted(finding.receipt_ids),
     }
     encoded = json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return sha256(b"axyron-soc-ingestion-v1\\0" + encoded.encode("utf-8")).hexdigest()
+    return sha256(b"axyron-soc-ingestion-v1\0" + encoded.encode("utf-8")).hexdigest()
 
 
 class SOCTriageEngine:

@@ -1,58 +1,39 @@
-# SOC agent-output ingestion and triage
+# Orchestrator-to-SOC ingestion boundary
 
-`security.soc.triage.SOCTriageEngine` is the first ingestion stage between an
-agent result and the durable SOC case store. It accepts a deliberately narrow
-version-1 output contract:
+When an `Orchestrator` is constructed with `soc_triage=SOCTriageEngine(...)`,
+a successful agent output containing a `findings` key is passed to the SOC
+triage engine before the task is finalized as successful.
 
-```python
-{
-    "findings": [{
-        "title": "Unexpected TLS listener",
-        "description": "Review service ownership",
-        "severity": "high",
-        "confidence": 0.91,
-        "asset": "edge-01",
-        "category": "network",
-        "evidence_ids": [],
-        "receipt_ids": [],
-    }]
-}
-```
+The integration has a strict identity gate:
 
-Only the `findings` top-level field is accepted. Every finding is normalized
-and validated before the first write. Unknown fields (including agent-supplied
-principal/task identity), invalid severity, non-finite confidence, oversized
-batches, duplicate references and malformed reference collections are rejected.
-The authenticated caller must supply `principal_id`; the engine never derives
-authority from model output or `TaskRequest.requested_by`.
+1. The caller supplies an `AuthContext` to `submit`.
+2. Before dispatch, the Security Kernel validates the credential-backed
+   context against its identity store and verifies that its principal matches
+   `TaskRequest.requested_by`. This gate applies to all tasks when SOC triage
+   integration is enabled, so a mismatched or absent context cannot cause the
+   agent to execute.
+3. The same context is validated again before findings are persisted, catching
+   credential revocation during agent execution.
+4. The authenticated principal ID, registered manifest's agent ID and
+   orchestrator-owned task ID are passed to triage. Agent output cannot set
+   or override any of these identities.
+5. Triage validates the complete findings batch and its evidence/receipt
+   references before persisting cases and findings.
+6. An event records the aggregate ingestion counts. Finding content is not
+   copied into the event payload.
 
-## Triage behavior
+If the identity context is absent, invalid, or belongs to another principal,
+the task is not marked successful and no SOC ingestion occurs. If ingestion
+raises an error after an agent has executed, the task is marked failed; this
+does not roll back any external side effect already performed by the agent.
+Such tasks require review and must not be blindly replayed.
 
-- Findings are grouped by exact task, principal, category and asset.
-- An active case with the same task/principal and deterministic category/asset
-  title is reused; resolved and closed cases are not silently reopened.
-- Exact duplicate findings are suppressed within the batch and on replay by
-  comparing normalized finding content already stored in that case.
-- A new case receives the highest severity among its initial findings.
-- Evidence and receipt references are integrity-checked and must resolve inside
-  the same task/principal scope before case creation.
-- The engine records findings and cases only. It does not contain hosts, block
-  traffic, execute tools, change permissions, close cases or claim an alert is
-  true.
+The integration is opt-in. An orchestrator without `soc_triage` behaves as
+before. Agent outputs without a `findings` key are not ingested. The current
+integration is synchronous and runs on the orchestrator event loop; use a
+bounded worker adapter before connecting a high-volume or blocking SOC store.
 
-## Limits and trust boundaries
-
-This is a synchronous ingestion primitive, not yet wired into the orchestrator's
-`TaskResult` lifecycle or a SIEM connector. Call it from a trusted application
-boundary after the task result has been authenticated and classified. Agent
-output remains untrusted evidence. The supplied principal ID must be obtained
-from the Security Kernel's authenticated context.
-
-Each case/finding write is transactional inside the case store, but a whole
-multi-finding batch is not one database transaction. A process crash can leave
-a partially ingested batch; replay is idempotent for identical findings and
-completes the remaining writes. Concurrent independent triage-engine instances
-can race while creating the same case because case correlation is not yet
-backed by a database uniqueness constraint. Production hardening still needs
-database-level idempotency keys, bounded pagination for large case histories,
-sanitization/redaction policy integration, and end-to-end orchestrator tests.
+This is an authenticated ingestion boundary, not a complete SIEM pipeline.
+It does not independently prove finding truth, execute response actions,
+close incidents, or provide atomic transactions across the agent and SOC
+database.
