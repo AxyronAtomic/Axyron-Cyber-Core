@@ -1,7 +1,7 @@
 """Strictly scoped network exposure assessment agent.
 
-The agent performs no socket operations itself. It delegates one exact
-(target, port) inspection at a time to a registered tool behind the Security Kernel.
+Each exact endpoint is authorized by the Security Kernel. Optional inventory
+persistence records endpoint-level observations and conservative change metadata.
 """
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from typing import Any
 
 from core.contracts import AgentManifest, TaskRequest
 from core.permissions.tool_executor import AuthorizedToolExecutor, ToolInvocation
+from security.asset_discovery.inventory import SQLiteAssetInventoryStore
 
 
 class NetworkExposureAgent:
@@ -30,6 +31,7 @@ class NetworkExposureAgent:
         max_targets: int = 10,
         max_ports: int = 32,
         max_endpoints: int = 128,
+        inventory_store: SQLiteAssetInventoryStore | None = None,
     ) -> None:
         if not isinstance(manifest, AgentManifest):
             raise TypeError("manifest must be an AgentManifest")
@@ -52,12 +54,13 @@ class NetworkExposureAgent:
         self._max_targets = max_targets
         self._max_ports = max_ports
         self._max_endpoints = max_endpoints
+        self._inventory_store = inventory_store
 
     @staticmethod
     def _normalize_target(value: str) -> str:
         if not isinstance(value, str) or not value or value != value.strip():
             raise ValueError("target must be a non-empty exact hostname or IP")
-        if "%" in value or any(ch in value for ch in ("/", "@", "?", "#", "\\", " ")):
+        if "%" in value or any(ch in value for ch in ("/", "@", "?", "#", "\\\\", " ")):
             raise ValueError("target must not be a URL, range, path, or scoped address")
         try:
             return str(ipaddress.ip_address(value))
@@ -134,7 +137,31 @@ class NetworkExposureAgent:
                 if len(encoded.encode("utf-8")) > 8192:
                     raise ValueError("network exposure result exceeds 8 KiB")
                 safe_result = json.loads(encoded)
-                findings.append({"target": target, "port": port, "result": safe_result})
+                finding: dict[str, Any] = {"target": target, "port": port, "result": safe_result}
+                if self._inventory_store is not None:
+                    # Endpoint keys are deliberately distinct from host-level asset
+                    # observations, preventing comparisons across unlike data types.
+                    inventory_key = f"{target}:{port}/tcp"
+                    change = await asyncio.to_thread(
+                        self._inventory_store.compare_latest, inventory_key, safe_result
+                    )
+                    observation = await asyncio.to_thread(
+                        self._inventory_store.append,
+                        task_id=task.task_id,
+                        principal_id=task.requested_by,
+                        target=inventory_key,
+                        result=safe_result,
+                    )
+                    finding.update({
+                        "inventory_key": inventory_key,
+                        "change_status": change.status,
+                        "baseline_observation_id": change.baseline_observation_id,
+                        "added_fields": list(change.added_fields),
+                        "changed_fields": list(change.changed_fields),
+                        "observation_id": observation.observation_id,
+                        "observation_digest": observation.digest,
+                    })
+                findings.append(finding)
 
         return {
             "agent_id": self._manifest.agent_id,

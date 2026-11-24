@@ -1,5 +1,7 @@
-"""Network exposure agent scope and Security Kernel regression tests."""
+"""Network exposure agent scope, authorization, and inventory integration tests."""
+import tempfile
 import unittest
+from pathlib import Path
 
 from core.audit import InMemoryAuditTrail
 from core.contracts import AgentManifest, TaskRequest
@@ -9,11 +11,12 @@ from core.permissions.tool import ToolPermission, ToolPermissionSet
 from core.permissions.tool_executor import AuthorizedToolExecutor
 from core.permissions.tool_registry import ToolManifest, handler_digest
 from core.policy_engine.kernel import SecurityKernelAuthorizer
+from security.asset_discovery.inventory import SQLiteAssetInventoryStore
 from security.network_exposure import NetworkExposureAgent
 
 
 class NetworkExposureTests(unittest.IsolatedAsyncioTestCase):
-    def make_agent(self):
+    def make_agent(self, inventory_store=None):
         calls = []
         handler = lambda target, port: calls.append((target, port)) or {"state": "observed"}
         digest = handler_digest(handler)
@@ -36,6 +39,7 @@ class NetworkExposureTests(unittest.IsolatedAsyncioTestCase):
             executor=executor, manifest=manifest,
             authorized_targets=frozenset({"example.com", "192.0.2.10"}),
             authorized_ports=frozenset({22, 443}),
+            inventory_store=inventory_store,
         )
         return agent, calls
 
@@ -76,7 +80,6 @@ class NetworkExposureTests(unittest.IsolatedAsyncioTestCase):
                 await agent.execute(TaskRequest("network.exposure", "x", "operator", parameters))
         self.assertEqual(calls, [])
 
-
     async def test_caps_endpoint_product_and_result_size(self):
         agent, calls = self.make_agent()
         limited = NetworkExposureAgent(
@@ -112,3 +115,28 @@ class NetworkExposureTests(unittest.IsolatedAsyncioTestCase):
             await limited.execute(TaskRequest("network.exposure", "x", "operator",
                                                {"targets": ["example.com"], "ports": [22, 443]}))
         self.assertEqual(calls, [])
+
+    async def test_persists_endpoint_observations_and_detects_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteAssetInventoryStore(Path(directory) / "inventory.sqlite3")
+            agent, calls = self.make_agent(store)
+            first = await agent.execute(TaskRequest(
+                "network.exposure", "run-1", "operator",
+                {"targets": ["example.com"], "ports": [443]},
+            ))
+            first_finding = first["findings"][0]
+            self.assertEqual(first_finding["change_status"], "new")
+            self.assertEqual(first_finding["inventory_key"], "example.com:443/tcp")
+            self.assertEqual(len(store.list_for_target("example.com:443/tcp")), 1)
+
+            second = await agent.execute(TaskRequest(
+                "network.exposure", "run-2", "operator",
+                {"targets": ["example.com"], "ports": [443]},
+            ))
+            second_finding = second["findings"][0]
+            self.assertEqual(second_finding["change_status"], "unchanged")
+            self.assertEqual(second_finding["baseline_observation_id"],
+                             first_finding["observation_id"])
+            self.assertTrue(store.verify())
+            self.assertEqual(len(calls), 2)
+            store.close()
