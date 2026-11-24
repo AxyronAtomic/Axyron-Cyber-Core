@@ -81,8 +81,21 @@ class ProcessLimitExceeded(RuntimeError):
 async def _terminate_and_close_cgroup_safely(lease) -> None:
     """Kill descendants and reap cgroup membership despite caller cancellation."""
     async def dispose() -> None:
-        await asyncio.to_thread(lease.terminate_and_wait_empty)
-        await asyncio.to_thread(lease.close)
+        failures: list[BaseException] = []
+        try:
+            await asyncio.to_thread(lease.terminate_and_wait_empty)
+        except BaseException as exc:
+            failures.append(exc)
+        try:
+            # Attempt descriptor/lease cleanup even if kernel termination failed.
+            # close() remains fail-closed when cgroup.procs is still populated.
+            await asyncio.to_thread(lease.close)
+        except BaseException as exc:
+            failures.append(exc)
+        if len(failures) == 1:
+            raise failures[0]
+        if failures:
+            raise BaseExceptionGroup("cgroup termination and close both failed", failures)
 
     cleanup = asyncio.create_task(dispose())
     try:

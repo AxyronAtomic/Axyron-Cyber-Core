@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from core.agent_runtime.process_sandbox import (
     ProcessIdentity, ProcessLimitExceeded, ProcessLimits, RestrictedProcessRunner,
-    _create_cgroup_lease_safely,
+    _create_cgroup_lease_safely, _terminate_and_close_cgroup_safely,
 )
 
 
@@ -462,6 +462,36 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
                 self.assertTrue(lease.closed)
         asyncio.run(run())
 
+
+    def test_cgroup_close_is_attempted_when_termination_fails(self):
+        class Lease:
+            closed = False
+            def terminate_and_wait_empty(self):
+                raise TimeoutError("simulated cgroup kill timeout")
+            def close(self):
+                self.closed = True
+
+        lease = Lease()
+        async def run():
+            with self.assertRaisesRegex(TimeoutError, "kill timeout"):
+                await _terminate_and_close_cgroup_safely(lease)
+        asyncio.run(run())
+        self.assertTrue(lease.closed)
+
+    def test_cgroup_cleanup_preserves_both_termination_and_close_failures(self):
+        class Lease:
+            def terminate_and_wait_empty(self):
+                raise TimeoutError("termination failed")
+            def close(self):
+                raise RuntimeError("lease remains populated")
+
+        async def run():
+            with self.assertRaises(BaseExceptionGroup) as caught:
+                await _terminate_and_close_cgroup_safely(Lease())
+            self.assertEqual(len(caught.exception.exceptions), 2)
+            self.assertIsInstance(caught.exception.exceptions[0], TimeoutError)
+            self.assertIsInstance(caught.exception.exceptions[1], RuntimeError)
+        asyncio.run(run())
 
     def test_cgroup_lease_creation_is_cleaned_up_when_caller_is_cancelled(self):
         async def run():
