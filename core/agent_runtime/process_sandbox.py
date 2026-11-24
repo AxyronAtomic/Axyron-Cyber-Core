@@ -198,6 +198,16 @@ class RestrictedProcessRunner:
         self._process_slots = asyncio.Semaphore(max_concurrent_processes)
         self._work_root = self._prepare_work_root(work_root) if work_root else None
 
+    @property
+    def limits(self) -> ProcessLimits:
+        """Expose immutable execution limits so adapters can verify their budget."""
+        return self._limits
+
+    @property
+    def allowed_commands(self) -> frozenset[tuple[str, ...]]:
+        """Return the exact immutable command allowlist for deployment checks."""
+        return self._allowed
+
     @staticmethod
     def _prepare_work_root(work_root: str | Path) -> Path:
         """Create or validate a private, user-owned directory for child workspaces."""
