@@ -41,3 +41,10 @@ current runner.
 Do not solve this with a privileged setuid helper or Python `preexec_fn`.
 Do not assume that an existing namespace path means namespace creation is
 permitted. The application must not rewrite host-wide kernel settings.
+
+
+## Staged helper artifact integrity gate
+
+The verify_linux_helper_artifact function validates a staged helper through an open file descriptor using O_NOFOLLOW, then checks regular-file type, expected owner, absence of group/world write permissions, executable mode, single-link status, stable file metadata during hashing and an externally pinned SHA-256 digest. It does not install or execute a helper and does not set the backend-enforced flag. The expected digest and owner must come from a trusted release channel, not from the helper itself or model output.
+
+This is an installation-time integrity check, not a safe execution primitive. A future privileged launcher must re-open and verify the exact descriptor it executes (using an fd-based execution mechanism such as execveat), enforce trusted parent-directory ownership, and establish namespaces, mounts, cgroups, seccomp and privilege dropping before target code starts. Reopening by pathname after this check would introduce a time-of-check/time-of-use race.

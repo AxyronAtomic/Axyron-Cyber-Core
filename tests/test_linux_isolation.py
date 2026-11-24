@@ -7,6 +7,7 @@ from pathlib import Path
 from core.agent_runtime.linux_isolation import (
     LinuxIsolationProbe,
     require_linux_isolation,
+    verify_linux_helper_artifact,
 )
 
 
@@ -123,6 +124,95 @@ class LinuxIsolationProbeTests(unittest.TestCase):
             (root / "sys").symlink_to(target, target_is_directory=True)
             result = LinuxIsolationProbe(root).inspect(is_linux=True)
             self.assertFalse(result.cgroup_delegation_writable)
+
+
+    def test_helper_artifact_accepts_pinned_trusted_file(self):
+        import hashlib
+        import os
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "axyron-isolation-helper"
+            payload = b"reviewed helper fixture"
+            path.write_bytes(payload)
+            path.chmod(0o500)
+            result = verify_linux_helper_artifact(
+                path, expected_sha256=hashlib.sha256(payload).hexdigest(),
+                expected_uid=os.getuid()
+            )
+            self.assertEqual(result.sha256, hashlib.sha256(payload).hexdigest())
+            self.assertEqual(result.owner_uid, os.getuid())
+            self.assertEqual(result.size, len(payload))
+
+    def test_helper_artifact_rejects_digest_mismatch(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "helper"
+            path.write_bytes(b"not trusted")
+            path.chmod(0o500)
+            with self.assertRaisesRegex(PermissionError, "SHA-256"):
+                verify_linux_helper_artifact(
+                    path, expected_sha256="0" * 64, expected_uid=os.getuid()
+                )
+
+    def test_helper_artifact_rejects_writable_file(self):
+        import hashlib
+        import os
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "helper"
+            payload = b"helper"
+            path.write_bytes(payload)
+            path.chmod(0o700)
+            with self.assertRaisesRegex(PermissionError, "writable"):
+                verify_linux_helper_artifact(
+                    path, expected_sha256=hashlib.sha256(payload).hexdigest(),
+                    expected_uid=os.getuid()
+                )
+
+    def test_helper_artifact_rejects_wrong_owner(self):
+        import hashlib
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "helper"
+            payload = b"helper"
+            path.write_bytes(payload)
+            path.chmod(0o500)
+            with self.assertRaisesRegex(PermissionError, "owner"):
+                verify_linux_helper_artifact(
+                    path, expected_sha256=hashlib.sha256(payload).hexdigest(),
+                    expected_uid=path.stat().st_uid + 1
+                )
+
+    def test_helper_artifact_rejects_symlink(self):
+        import hashlib
+        import os
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "target"
+            link = Path(directory) / "helper"
+            payload = b"helper"
+            target.write_bytes(payload)
+            target.chmod(0o500)
+            link.symlink_to(target)
+            with self.assertRaises(PermissionError):
+                verify_linux_helper_artifact(
+                    link, expected_sha256=hashlib.sha256(payload).hexdigest(),
+                    expected_uid=os.getuid()
+                )
+
+    def test_helper_artifact_rejects_invalid_digest(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "helper"
+            path.write_bytes(b"helper")
+            path.chmod(0o500)
+            with self.assertRaisesRegex(ValueError, "lowercase 64-character"):
+                verify_linux_helper_artifact(
+                    path, expected_sha256="not-a-digest", expected_uid=os.getuid()
+                )
+
 
 
 if __name__ == "__main__":

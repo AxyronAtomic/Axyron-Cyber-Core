@@ -170,3 +170,84 @@ def require_linux_isolation(readiness: LinuxIsolationReadiness) -> None:
         raise RuntimeError(
             "Linux isolated execution is unavailable: " + "; ".join(readiness.blockers)
         )
+
+
+@dataclass(frozen=True, slots=True)
+class LinuxHelperArtifact:
+    """Verified metadata for a staged helper; this does not authorize execution."""
+
+    path: Path
+    sha256: str
+    owner_uid: int
+    mode: int
+    size: int
+
+
+def verify_linux_helper_artifact(
+    path: str | Path,
+    *,
+    expected_sha256: str,
+    expected_uid: int = 0,
+) -> LinuxHelperArtifact:
+    """Verify a staged helper binary without executing it.
+
+    The file is opened with O_NOFOLLOW and inspected through the descriptor.
+    Callers must not treat this pathname-based result as an execution token:
+    a production launcher must re-open, verify and execute the same file
+    descriptor (for example with execveat) to avoid a verify/use race.
+    """
+    import hashlib
+    import hmac
+
+    if (not isinstance(expected_sha256, str)
+            or len(expected_sha256) != 64
+            or any(char not in "0123456789abcdef" for char in expected_sha256)):
+        raise ValueError("expected_sha256 must be a lowercase 64-character SHA-256 digest")
+    if isinstance(expected_uid, bool) or not isinstance(expected_uid, int) or expected_uid < 0:
+        raise ValueError("expected_uid must be a non-negative integer")
+
+    candidate = Path(path)
+    flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(candidate, flags)
+    except OSError as exc:
+        raise PermissionError("helper artifact cannot be opened without following symlinks") from exc
+
+    try:
+        before = os.fstat(descriptor)
+        if not stat.S_ISREG(before.st_mode):
+            raise PermissionError("helper artifact must be a regular file")
+        if before.st_uid != expected_uid:
+            raise PermissionError("helper artifact owner does not match trusted uid")
+        if before.st_mode & 0o022:
+            raise PermissionError("helper artifact must not be group- or world-writable")
+        if not before.st_mode & 0o111:
+            raise PermissionError("helper artifact must have an executable bit")
+        if before.st_nlink != 1:
+            raise PermissionError("helper artifact must not have additional hard links")
+
+        digest = hashlib.sha256()
+        while True:
+            chunk = os.read(descriptor, 1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+        after = os.fstat(descriptor)
+        stable_before = (before.st_dev, before.st_ino, before.st_size,
+                         before.st_mtime_ns, before.st_ctime_ns)
+        stable_after = (after.st_dev, after.st_ino, after.st_size,
+                        after.st_mtime_ns, after.st_ctime_ns)
+        if stable_before != stable_after:
+            raise PermissionError("helper artifact changed while being verified")
+        actual = digest.hexdigest()
+        if not hmac.compare_digest(actual, expected_sha256):
+            raise PermissionError("helper artifact SHA-256 does not match trusted digest")
+        return LinuxHelperArtifact(
+            path=candidate,
+            sha256=actual,
+            owner_uid=after.st_uid,
+            mode=stat.S_IMODE(after.st_mode),
+            size=after.st_size,
+        )
+    finally:
+        os.close(descriptor)

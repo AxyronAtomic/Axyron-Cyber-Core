@@ -214,11 +214,11 @@ Percentages represent implemented and documented deliverables, not elapsed effor
 | Phase 0 — Product foundation | 77% |
 | Phase 1 — Core runtime | 95% |
 | Phases 2–5, 7–8 | 0% |
-| Phase 6 — Tool and local execution gateway | 50% |
+| Phase 6 — Tool and local execution gateway | 60% |
 | Phase 9 — Verification and resilience | 10% |
 | Phase 10 — Installation and production readiness | 0% |
 
-Phase 6 now verifies cgroup2 through procfs mountinfo, rejects cgroup path traversal and symlink redirection, and checks read-only filesystem state in addition to controllers and seccomp actions. This remains preflight only; enforcement is still absent. Phase 9 has only its initial regression-coverage tranche in place. Tests have not yet been executed locally; no pass rate or validation completion is claimed.
+Phase 6 now verifies cgroup2 through procfs mountinfo, rejects cgroup path traversal and symlink redirection, checks read-only filesystem state, and validates staged helper artifact ownership, mode, link count, stability and pinned SHA-256. These are preflight and artifact-integrity controls only; no privileged helper is executed and isolation enforcement is still absent. Phase 9 has only its initial regression-coverage tranche in place. Tests have not yet been executed locally; no pass rate or validation completion is claimed.
 
 ## Definition of done
 
