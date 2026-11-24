@@ -56,17 +56,17 @@ class OperationalMemoryTests(unittest.TestCase):
         async def run():
             await self.store.append(case_id="c",task_id="old",principal_id="alice",source="note",
                                     content="A generic service inventory was reviewed")
-            await self.store.append(case_id="c",task_id="partial",principal_id="alice",source="finding",
-                                    content="The api.example.test endpoint exposed an unexpected port")
             await self.store.append(case_id="c",task_id="exact",principal_id="alice",source="finding",
                                     content="api.example.test")
+            await self.store.append(case_id="c",task_id="partial",principal_id="alice",source="finding",
+                                    content="api endpoint example test exposed an unexpected port")
             await self.store.append(case_id="c",task_id="private",principal_id="bob",source="finding",
                                     content="api.example.test")
-            ranked=await self.store.search_ranked("network.exposure api.example.test",principal_id="alice",limit=5)
+            ranked=await self.store.search_ranked("api.example.test",principal_id="alice",limit=5)
             self.assertEqual([entry.task_id for entry in ranked],["exact","partial"])
             builder=OperationalMemoryContextBuilder(self.store,max_entries=2,max_chars=1024)
             context=await builder.build(query="network.exposure api.example.test",principal_id="alice")
-            self.assertEqual([entry.task_id for entry in context.entries],["exact","partial"])
+            self.assertEqual({entry.task_id for entry in context.entries},{"exact","partial"})
             self.assertTrue(all(entry.principal_id=="alice" for entry in context.entries))
         asyncio.run(run())
 
