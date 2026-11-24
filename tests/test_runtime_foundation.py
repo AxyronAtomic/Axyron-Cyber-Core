@@ -42,6 +42,39 @@ class RuntimeFoundationTests(unittest.TestCase):
             self.assertIn("denied", result.error.lower())
         asyncio.run(run())
 
+    def test_running_state_is_persisted_before_agent_finishes(self) -> None:
+        async def run() -> None:
+            store = InMemoryStateStore()
+            entered = asyncio.Event()
+            release = asyncio.Event()
+
+            class BlockingAgent(_Agent):
+                async def execute(self, task: TaskRequest) -> dict[str, object]:
+                    entered.set()
+                    await release.wait()
+                    return {"done": True}
+
+            engine = Orchestrator(authorizer=_Allow(), state=store, events=EventBus())
+            engine.register(BlockingAgent())
+            task = TaskRequest("inventory", "localhost", "test")
+            pending = asyncio.create_task(engine.submit(task))
+            await entered.wait()
+            self.assertEqual((await store.get(task.task_id)).status, TaskStatus.RUNNING)
+            release.set()
+            self.assertEqual((await pending).status, TaskStatus.SUCCEEDED)
+        asyncio.run(run())
+
+    def test_duplicate_task_id_is_rejected(self) -> None:
+        async def run() -> None:
+            store = InMemoryStateStore()
+            engine = Orchestrator(authorizer=_Allow(), state=store, events=EventBus())
+            engine.register(_Agent())
+            task = TaskRequest("inventory", "localhost", "test")
+            await engine.submit(task)
+            with self.assertRaises(ValueError):
+                await engine.submit(task)
+        asyncio.run(run())
+
     def test_authorized_task_executes_and_persists(self) -> None:
         async def run() -> None:
             store = InMemoryStateStore()
