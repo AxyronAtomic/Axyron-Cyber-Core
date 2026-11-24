@@ -65,6 +65,29 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
                 await sandbox.run([sys.executable, "-c", "pass"], env={"LD_PRELOAD": "/tmp/x"})
         asyncio.run(run())
 
+    def test_cooperative_cancellation_terminates_process_group(self):
+        async def run():
+            from core.agent_runtime.base import TaskCancellationRequested
+            requested = False
+            async def check():
+                return requested
+            sandbox = RestrictedProcessRunner(
+                allowed_commands=frozenset({(sys.executable, "-c", "import time; time.sleep(10)")}),
+                limits=ProcessLimits(wall_time_seconds=5),
+            )
+            async def request():
+                nonlocal requested
+                await asyncio.sleep(0.1)
+                requested = True
+            requester = asyncio.create_task(request())
+            with self.assertRaises(TaskCancellationRequested):
+                await sandbox.run(
+                    [sys.executable, "-c", "import time; time.sleep(10)"],
+                    cancellation_check=check,
+                )
+            await requester
+        asyncio.run(run())
+
     def test_resource_limits_reject_invalid_values(self):
         with self.assertRaises(ValueError):
             ProcessLimits(memory_bytes=0)

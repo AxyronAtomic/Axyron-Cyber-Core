@@ -14,7 +14,9 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping, Sequence
+from typing import Awaitable, Callable, Mapping, Sequence
+
+from core.agent_runtime.base import TaskCancellationRequested
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,7 +104,8 @@ class RestrictedProcessRunner:
         )
 
     async def run(self, argv: Sequence[str], *,
-                  env: Mapping[str, str] | None = None) -> ProcessResult:
+                  env: Mapping[str, str] | None = None,
+                  cancellation_check: Callable[[], Awaitable[bool]] | None = None) -> ProcessResult:
         if not argv or any(not isinstance(arg, str) or "\x00" in arg for arg in argv):
             raise ValueError("argv must contain non-empty, NUL-free strings")
         executable = str(Path(argv[0]).expanduser().resolve(strict=True))
@@ -130,6 +133,18 @@ class RestrictedProcessRunner:
                 os.killpg(process.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+
+        cancellation_observed = asyncio.Event()
+
+        async def monitor_cancellation() -> None:
+            if cancellation_check is None:
+                return
+            while process is not None and process.returncode is None:
+                if await cancellation_check():
+                    cancellation_observed.set()
+                    terminate_group()
+                    return
+                await asyncio.sleep(0.05)
 
         async def drain(stream: asyncio.StreamReader, destination: bytearray) -> None:
             nonlocal output_total
@@ -160,26 +175,35 @@ class RestrictedProcessRunner:
                 asyncio.create_task(drain(process.stdout, stdout_data)),
                 asyncio.create_task(drain(process.stderr, stderr_data)),
             ]
+            cancellation_monitor = asyncio.create_task(monitor_cancellation())
             try:
                 await asyncio.wait_for(
-                    asyncio.gather(process.wait(), *readers),
+                    asyncio.gather(process.wait(), *readers, cancellation_monitor),
                     timeout=limits.wall_time_seconds,
                 )
             except asyncio.TimeoutError:
                 terminate_group()
                 await process.wait()
+                cancellation_monitor.cancel()
+                await asyncio.gather(cancellation_monitor, return_exceptions=True)
                 await asyncio.gather(*readers, return_exceptions=True)
                 raise TimeoutError("allowlisted process exceeded its wall-clock limit")
             except asyncio.CancelledError:
                 terminate_group()
                 await process.wait()
+                cancellation_monitor.cancel()
+                await asyncio.gather(cancellation_monitor, return_exceptions=True)
                 await asyncio.gather(*readers, return_exceptions=True)
                 raise
             except BaseException:
                 terminate_group()
                 await process.wait()
+                cancellation_monitor.cancel()
+                await asyncio.gather(cancellation_monitor, return_exceptions=True)
                 await asyncio.gather(*readers, return_exceptions=True)
                 raise
+            if cancellation_observed.is_set():
+                raise TaskCancellationRequested("subprocess stopped after cooperative cancellation")
             if overflow.is_set():
                 raise ProcessLimitExceeded("process exceeded combined output limit")
             return ProcessResult(
