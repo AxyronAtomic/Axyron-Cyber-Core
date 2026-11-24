@@ -97,23 +97,54 @@ class SQLiteOperationalMemoryStore:
                 raise
         return OperationalMemoryEntry(mid,cid,tid,pid,source,content,json.loads(meta),created,previous,digest)
 
-    async def list_for_case(self,case_id,*,limit=100):
-        return await self._list("case_id",case_id,limit)
+    async def list_for_case(self,case_id,*,principal_id,limit=100):
+        """Return case history only for the authenticated principal's scope."""
+        return await self._list("case_id",case_id,principal_id,limit)
 
-    async def list_for_task(self,task_id,*,limit=100):
-        return await self._list("task_id",task_id,limit)
+    async def list_for_task(self,task_id,*,principal_id,limit=100):
+        """Return task history only for the authenticated principal's scope."""
+        return await self._list("task_id",task_id,principal_id,limit)
 
-    async def _list(self,column,value,limit):
-        if column not in ("case_id","task_id"): raise ValueError("unsupported scope")
-        if not isinstance(value,str) or not value.strip(): raise ValueError(f"{column} must be non-empty")
-        if not isinstance(limit,int) or isinstance(limit,bool) or not 1<=limit<=1000: raise ValueError("limit must be 1..1000")
-        rows=await asyncio.to_thread(self._list_sync,column,value,limit)
+    async def search(self,query,*,principal_id,case_id=None,task_id=None,limit=20):
+        """Deterministic substring retrieval, always constrained to one principal."""
+        if not isinstance(query,str) or not query.strip() or len(query)>512:
+            raise ValueError("query must contain 1..512 characters")
+        if not isinstance(principal_id,str) or not principal_id.strip():
+            raise ValueError("principal_id must be non-empty")
+        for name,value in (("case_id",case_id),("task_id",task_id)):
+            if value is not None and (not isinstance(value,str) or not value.strip()):
+                raise ValueError(f"{name} must be non-empty when supplied")
+        if not isinstance(limit,int) or isinstance(limit,bool) or not 1<=limit<=100:
+            raise ValueError("limit must be 1..100")
+        rows=await asyncio.to_thread(self._search_sync,query,principal_id,case_id,task_id,limit)
         return [OperationalMemoryEntry(r[0],r[1],r[2],r[3],r[4],r[5],json.loads(r[6]),datetime.fromisoformat(r[7]),r[8],r[9]) for r in rows]
 
-    def _list_sync(self,column,value,limit):
+    async def _list(self,column,value,principal_id,limit):
+        if column not in ("case_id","task_id"): raise ValueError("unsupported scope")
+        if not isinstance(value,str) or not value.strip(): raise ValueError(f"{column} must be non-empty")
+        if not isinstance(principal_id,str) or not principal_id.strip(): raise ValueError("principal_id must be non-empty")
+        if not isinstance(limit,int) or isinstance(limit,bool) or not 1<=limit<=1000: raise ValueError("limit must be 1..1000")
+        rows=await asyncio.to_thread(self._list_sync,column,value,principal_id,limit)
+        return [OperationalMemoryEntry(r[0],r[1],r[2],r[3],r[4],r[5],json.loads(r[6]),datetime.fromisoformat(r[7]),r[8],r[9]) for r in rows]
+
+    def _list_sync(self,column,value,principal_id,limit):
         with self._lock:
             self._ensure_open()
-            return self._db.execute(f"SELECT memory_id,case_id,task_id,principal_id,source,content,metadata,created_at,previous_digest,digest FROM operational_memory WHERE {column}=? ORDER BY sequence DESC LIMIT ?",(value,limit)).fetchall()[::-1]
+            return self._db.execute(f"SELECT memory_id,case_id,task_id,principal_id,source,content,metadata,created_at,previous_digest,digest FROM operational_memory WHERE {column}=? AND principal_id=? ORDER BY sequence DESC LIMIT ?",(value,principal_id,limit)).fetchall()[::-1]
+
+    def _search_sync(self,query,principal_id,case_id,task_id,limit):
+        clauses=["principal_id=?","instr(lower(content),lower(?))>0"]
+        params=[principal_id,query]
+        if case_id is not None:
+            clauses.append("case_id=?"); params.append(case_id)
+        if task_id is not None:
+            clauses.append("task_id=?"); params.append(task_id)
+        params.append(limit)
+        sql=("SELECT memory_id,case_id,task_id,principal_id,source,content,metadata,created_at,previous_digest,digest "
+             "FROM operational_memory WHERE "+" AND ".join(clauses)+" ORDER BY sequence DESC LIMIT ?")
+        with self._lock:
+            self._ensure_open()
+            return self._db.execute(sql,params).fetchall()[::-1]
 
     async def verify(self):
         return await asyncio.to_thread(self._verify_sync)
