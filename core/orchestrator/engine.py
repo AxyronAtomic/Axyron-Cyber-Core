@@ -27,7 +27,11 @@ class Orchestrator:
         """Remove an agent from the trusted registry; future dispatches fail closed."""
         if not isinstance(agent_id, str) or not agent_id.strip():
             raise ValueError("agent_id must be a non-empty string")
-        return self._agents.pop(agent_id, None) is not None
+        removed=self._agents.pop(agent_id, None) is not None
+        if removed:
+            revoke_agent=getattr(self._authorizer,"revoke_agent",None)
+            if callable(revoke_agent): revoke_agent(agent_id)
+        return removed
 
     async def cancel_task(self, task_id: str) -> bool:
         accepted=await self._state.request_cancel(task_id)
@@ -38,6 +42,8 @@ class Orchestrator:
         manifest=agent.manifest
         if manifest.agent_id in self._agents: raise ValueError(f"duplicate agent id: {manifest.agent_id}")
         self._agents[manifest.agent_id]=_AgentRegistration(agent=agent, manifest=manifest)
+        register_agent=getattr(self._authorizer,"register_agent",None)
+        if callable(register_agent): register_agent(manifest)
 
     async def submit(self, task: TaskRequest, *, auth_context: AuthContext | None = None,
                      approval_id: str | None = None) -> TaskResult:
