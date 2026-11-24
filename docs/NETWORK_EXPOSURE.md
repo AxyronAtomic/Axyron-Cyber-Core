@@ -40,9 +40,9 @@ The adapter defaults to a 1-second per-address timeout and at most four resolved
 addresses. It returns bounded structured observations and does not expose raw
 socket errors. It is not automatically registered or enabled: deployment must
 register the handler with the Tool Registry and grant the exact tool permission
-through the Security Kernel. The tool handler digest identifies code, not its
-runtime allowlist configuration; protect and review that configuration as a
-separate deployment policy.
+through the Security Kernel. The inspector exposes canonical identity material so the tool handler digest
+also binds its allowlist, timeout, address cap, and resolver implementation.
+Keep the resolver and configuration under deployment change control.
 
 The adapter does not provide a global task deadline or parallel execution.
 The agent currently invokes endpoints sequentially. Keep the agent's endpoint
