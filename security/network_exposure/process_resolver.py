@@ -117,14 +117,22 @@ class ProcessIsolatedResolver:
 
     @property
     def __axyron_identity_material__(self) -> str:
+        limits = self._runner.limits
         return json.dumps({
             "worker_source_sha256": hashlib.sha256(
                 _DNS_WORKER_SOURCE.encode("utf-8")
             ).hexdigest(),
+            "command": list(self._command),
             "max_addresses": self._max_addresses,
-            "wall_time_seconds": self._runner.limits.wall_time_seconds,
-            "max_input_bytes": self._runner.limits.max_input_bytes,
-            "max_output_bytes": self._runner.limits.max_output_bytes,
+            "process_limits": {
+                "cpu_seconds": limits.cpu_seconds,
+                "memory_bytes": limits.memory_bytes,
+                "file_size_bytes": limits.file_size_bytes,
+                "open_files": limits.open_files,
+                "max_output_bytes": limits.max_output_bytes,
+                "max_input_bytes": limits.max_input_bytes,
+                "wall_time_seconds": limits.wall_time_seconds,
+            },
         }, sort_keys=True, separators=(",", ":"))
 
     def __call__(self, host: str, port: int) -> tuple[str, ...]:

@@ -110,6 +110,13 @@ class ProcessIsolatedResolverTests(unittest.TestCase):
 
         asyncio.run(invoke())
 
+    def test_identity_material_binds_exact_command_and_resource_limits(self):
+        resolver = ProcessIsolatedResolver(runner=self.make_runner())
+        material = json.loads(resolver.__axyron_identity_material__)
+        self.assertEqual(material["command"], list(ProcessIsolatedResolver.allowed_command()))
+        self.assertEqual(material["process_limits"]["wall_time_seconds"], 2.0)
+        self.assertEqual(material["process_limits"]["memory_bytes"], 512 * 1024 * 1024)
+
     def test_binds_worker_and_limits_into_identity_material(self):
         resolver = ProcessIsolatedResolver(runner=self.make_runner())
         self.assertIn("worker_source_sha256", resolver.__axyron_identity_material__)
