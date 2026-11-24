@@ -55,6 +55,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Agent registry, discovery and capability declarations
 - [ ] Task planning, delegation and controlled hand-offs
 - [x] Initial SQLite local task-state adapter with atomic task-ID reservation and guarded lifecycle transitions
+- [x] SQLite I/O dispatched to worker threads so synchronous database operations do not block the asyncio event loop (regression test added; execution pending)
 - [x] Initial durable task history lookup by status
 - [x] Append-only task checkpoints with SHA-256 integrity verification and schema migration
 - [x] Runtime capability for checkpoint-aware agents, scoped to active execution
