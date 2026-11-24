@@ -32,24 +32,34 @@ class RiskApprovalTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(assessment.level,RiskLevel.CRITICAL); self.assertTrue(assessment.approval_required)
 
     def test_expired_approval_is_denied(self):
-        gate=ApprovalGate(default_ttl_seconds=0.001)
+        gate=ApprovalGate(InMemoryApprovalStore(), default_ttl_seconds=0.001)
         req=gate.request("t1","alice","delete","production","critical")
         import time; time.sleep(0.01)
         decision=gate.decide(req.approval_id,"admin",True,"reviewed")
         self.assertFalse(decision.approved)
 
     def test_scope_mismatch_is_denied(self):
-        gate=ApprovalGate()
+        gate=ApprovalGate(InMemoryApprovalStore())
         req=gate.request("t1","alice","delete","production","critical")
         gate.decide(req.approval_id,"admin",True,"reviewed")
         with self.assertRaises(ValueError): gate.consume(req.approval_id,task_id="t2",principal_id="alice",
                                                         action="delete",resource="production",approver_id="alice")
 
     def test_self_approval_is_denied(self):
-        gate=ApprovalGate()
+        gate=ApprovalGate(InMemoryApprovalStore())
         req=gate.request("t1","alice","delete","production","critical")
         gate.decide(req.approval_id,"alice",True,"self")
         with self.assertRaises(ValueError): gate.consume(req.approval_id,task_id="t1",principal_id="alice",
                                                         action="delete",resource="production",approver_id="alice")
 
 if __name__=="__main__": unittest.main()
+
+
+    def test_decided_approval_does_not_hide_new_request(self):
+        gate=ApprovalGate(InMemoryApprovalStore())
+        first=gate.request("t1","alice","task.execute","task:delete:production","critical")
+        gate.decide(first.approval_id,"admin",True,"reviewed")
+        second=gate.request("t1","alice","task.execute","task:delete:production","critical")
+        pending=gate.find_pending(task_id="t1",principal_id="alice",action="task.execute",resource="task:delete:production")
+        self.assertIsNotNone(pending)
+        self.assertEqual(pending.approval_id,second.approval_id)

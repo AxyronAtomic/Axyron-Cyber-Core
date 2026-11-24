@@ -63,7 +63,11 @@ class ApprovalGate:
             resource=resource,
         ):
             request = self._store.get_request(approval_id)
-            if request is not None and datetime.now(timezone.utc) < request.expires_at.astimezone(timezone.utc):
+            if (
+                request is not None
+                and self._store.get_decision(approval_id) is None
+                and datetime.now(timezone.utc) < request.expires_at.astimezone(timezone.utc)
+            ):
                 return request
         return None
 
