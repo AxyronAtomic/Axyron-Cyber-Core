@@ -57,6 +57,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Durable local state and task history
 - [ ] Integrity-checked checkpoints and resume
 - [x] Initial timeout, cancellation and bounded-attempt controls
+- [x] Initial persisted running-state transition and duplicate task-ID rejection
 - [x] Initial concurrency limit
 - [ ] Retry backoff, durable cancellation and failure recovery
 - [ ] Per-agent resource budgets and isolation
