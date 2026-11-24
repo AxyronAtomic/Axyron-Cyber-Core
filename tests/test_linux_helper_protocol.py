@@ -30,8 +30,9 @@ class LinuxHelperProtocolTests(unittest.TestCase):
         cls.binary = Path(cls._temp.name) / "axyron-isolation-helper"
         subprocess.run(
             [compiler, "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2",
-             "-D_FORTIFY_SOURCE=2", "-fstack-protector-strong",
-             "-Wl,-z,relro,-z,now", str(SOURCE), "-o", str(cls.binary)],
+             "-D_FORTIFY_SOURCE=2", "-fstack-protector-strong", "-fPIE",
+             "-Wl,-z,relro,-z,now,-z,noexecstack", "-pie",
+             str(SOURCE), "-o", str(cls.binary)],
             check=True, capture_output=True, text=True,
         )
 
@@ -43,10 +44,13 @@ class LinuxHelperProtocolTests(unittest.TestCase):
     def invoke(self, payload: bytes) -> subprocess.CompletedProcess[bytes]:
         return subprocess.run([str(self.binary)], input=payload, capture_output=True, check=False)
 
-    def test_valid_request_is_parsed_but_never_executed(self):
+    def test_valid_request_runs_namespace_self_test_without_launching_workload(self):
         result = self.invoke(frame())
-        self.assertEqual(result.returncode, 78)
-        self.assertIn(b"enforcement is not implemented", result.stderr)
+        self.assertIn(result.returncode, (0, 78), result.stderr.decode(errors="replace"))
+        if result.returncode == 0:
+            self.assertEqual(result.stderr, b"")
+        else:
+            self.assertIn(b"namespace setup unavailable", result.stderr)
 
     def test_bad_magic_is_rejected(self):
         self.assertEqual(self.invoke(frame(magic=b"NOPE")).returncode, 64)

@@ -1,20 +1,30 @@
+#define _GNU_SOURCE
 /*
- * Axyron-Core Linux helper protocol gate.
+ * Axyron-Core Linux helper protocol gate and namespace self-test.
  *
- * This binary intentionally does NOT launch workloads. It validates a small,
- * bounded request frame and then refuses with EX_UNAVAILABLE until a reviewed
- * namespace/cgroup/seccomp backend is implemented. Never setuid/setgid this file.
+ * The self-test creates short-lived namespaces but NEVER launches a workload.
+ * A successful namespace probe is not authorization or a sandbox guarantee.
+ * Never install this binary setuid/setgid.
  */
+#include <errno.h>
+#include <fcntl.h>
+#include <sched.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mount.h>
+#include <sys/prctl.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #define HEADER_SIZE 26u
 #define MAX_BODY_SIZE 66u
 #define MAX_WORKLOAD_ID 64u
 #define EXIT_PROTOCOL 64
 #define EXIT_UNAVAILABLE 78
+#define EXIT_INTERNAL 70
 
 static int read_exact(uint8_t *dst, size_t length) {
     size_t offset = 0;
@@ -45,6 +55,138 @@ static int valid_workload_id(const uint8_t *value, size_t length) {
               c == '.' || c == '_' || c == '-')) return 0;
     }
     return 1;
+}
+
+static int write_all(int fd, const char *data, size_t length) {
+    size_t offset = 0;
+    while (offset < length) {
+        ssize_t count = write(fd, data + offset, length - offset);
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) return 0;
+        offset += (size_t)count;
+    }
+    return 1;
+}
+
+static int write_proc_map(pid_t pid, const char *name,
+                          unsigned long inside_id, unsigned long outside_id) {
+    char path[96];
+    char line[96];
+    int path_len = snprintf(path, sizeof(path), "/proc/%ld/%s", (long)pid, name);
+    int line_len = snprintf(line, sizeof(line), "%lu %lu 1\n", inside_id, outside_id);
+    if (path_len <= 0 || (size_t)path_len >= sizeof(path) ||
+        line_len <= 0 || (size_t)line_len >= sizeof(line)) return 0;
+    int fd = open(path, O_WRONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) return 0;
+    int ok = write_all(fd, line, (size_t)line_len);
+    int saved = errno;
+    if (close(fd) != 0) ok = 0;
+    errno = saved;
+    return ok;
+}
+
+static int write_setgroups_deny(pid_t pid) {
+    char path[96];
+    int length = snprintf(path, sizeof(path), "/proc/%ld/setgroups", (long)pid);
+    if (length <= 0 || (size_t)length >= sizeof(path)) return 0;
+    int fd = open(path, O_WRONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) return 0;
+    int ok = write_all(fd, "deny\n", 5);
+    int saved = errno;
+    if (close(fd) != 0) ok = 0;
+    errno = saved;
+    return ok;
+}
+
+static int namespace_child(int ready_fd, int release_fd,
+                           uid_t host_uid, gid_t host_gid) {
+    char ready = 'R';
+    char release = 'N';
+    if (unshare(CLONE_NEWUSER) != 0) return 1;
+    if (!write_all(ready_fd, &ready, 1)) return 1;
+    close(ready_fd);
+    ssize_t got;
+    do { got = read(release_fd, &release, 1); } while (got < 0 && errno == EINTR);
+    close(release_fd);
+    if (got != 1 || release != 'G') return 1;
+
+    if (setresgid(0, 0, 0) != 0 || setresuid(0, 0, 0) != 0) return 1;
+    if (getuid() != 0 || geteuid() != 0 || getgid() != 0 || getegid() != 0)
+        return 1;
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) return 1;
+    if (unshare(CLONE_NEWNS | CLONE_NEWNET | CLONE_NEWPID) != 0) return 1;
+    if (mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL) != 0) return 1;
+
+    pid_t init_pid = fork();
+    if (init_pid < 0) return 1;
+    if (init_pid == 0) {
+        if (getpid() != 1) _exit(1);
+        _exit(0);
+    }
+    int status = 0;
+    while (waitpid(init_pid, &status, 0) < 0) {
+        if (errno != EINTR) return 1;
+    }
+    (void)host_uid;
+    (void)host_gid;
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : 1;
+}
+
+static int namespace_self_test(void) {
+    uid_t host_uid = getuid();
+    gid_t host_gid = getgid();
+    int ready_pipe[2];
+    int release_pipe[2];
+    if (pipe2(ready_pipe, O_CLOEXEC) != 0 ||
+        pipe2(release_pipe, O_CLOEXEC) != 0) {
+        fputs("namespace: pipe setup unavailable\n", stderr);
+        return EXIT_UNAVAILABLE;
+    }
+
+    pid_t child = fork();
+    if (child < 0) {
+        close(ready_pipe[0]); close(ready_pipe[1]);
+        close(release_pipe[0]); close(release_pipe[1]);
+        fputs("namespace: child creation unavailable\n", stderr);
+        return EXIT_UNAVAILABLE;
+    }
+    if (child == 0) {
+        close(ready_pipe[0]);
+        close(release_pipe[1]);
+        int result = namespace_child(ready_pipe[1], release_pipe[0],
+                                     host_uid, host_gid);
+        _exit(result);
+    }
+
+    close(ready_pipe[1]);
+    close(release_pipe[0]);
+    char ready = 0;
+    ssize_t got;
+    do { got = read(ready_pipe[0], &ready, 1); } while (got < 0 && errno == EINTR);
+    close(ready_pipe[0]);
+
+    int mapped = 0;
+    if (got == 1 && ready == 'R') {
+        mapped = write_setgroups_deny(child) &&
+                 write_proc_map(child, "uid_map", 0, (unsigned long)host_uid) &&
+                 write_proc_map(child, "gid_map", 0, (unsigned long)host_gid);
+    }
+    char release = mapped ? 'G' : 'N';
+    (void)write_all(release_pipe[1], &release, 1);
+    close(release_pipe[1]);
+
+    int status = 0;
+    while (waitpid(child, &status, 0) < 0) {
+        if (errno != EINTR) {
+            fputs("namespace: child wait failed\n", stderr);
+            return EXIT_INTERNAL;
+        }
+    }
+    if (!mapped || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        fputs("namespace: required unprivileged namespace setup unavailable\n", stderr);
+        return EXIT_UNAVAILABLE;
+    }
+    return 0;
 }
 
 int main(void) {
@@ -85,10 +227,9 @@ int main(void) {
     }
 
     /*
-     * A valid frame is not authorization. The future service-side registry,
-     * policy engine, descriptor verification and OS isolation backend are
-     * deliberately absent. Refuse every launch until those controls exist.
+     * Namespace self-test only. It creates user, mount, network and PID
+     * namespaces, makes mount propagation private and exits without launching
+     * any workload. This does not implement filesystem/cgroup/seccomp policy.
      */
-    fputs("unavailable: native isolation enforcement is not implemented\n", stderr);
-    return EXIT_UNAVAILABLE;
+    return namespace_self_test();
 }
