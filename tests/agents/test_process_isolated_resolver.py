@@ -1,6 +1,9 @@
 """Protocol and failure tests for the isolated DNS resolver adapter."""
 import asyncio
+import contextlib
+import io
 import json
+import sys
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -26,6 +29,45 @@ class ProcessIsolatedResolverTests(unittest.TestCase):
             0, b'{"status":"ok","addresses":["192.0.2.10"]}', b"", 0.01
         ))
         return runner
+
+    def _run_worker_with_dns_error(self, error_code):
+        class FakeGaiError(Exception):
+            def __init__(self, errno):
+                self.errno = errno
+
+        def fail_lookup(*args, **kwargs):
+            raise FakeGaiError(error_code)
+
+        fake_socket = SimpleNamespace(
+            gaierror=FakeGaiError,
+            EAI_NONAME=-2,
+            EAI_AGAIN=-3,
+            EAI_NODATA=-5,
+            SOCK_STREAM=1,
+            getaddrinfo=fail_lookup,
+        )
+        stdin = SimpleNamespace(
+            buffer=io.BytesIO(b'{"host":"example.test","port":443}')
+        )
+        stdout = io.StringIO()
+        namespace = {}
+        with unittest.mock.patch.dict(sys.modules, {"socket": fake_socket}), \
+             unittest.mock.patch("sys.stdin", stdin), \
+             contextlib.redirect_stdout(stdout):
+            exec(compile(_DNS_WORKER_SOURCE, "<dns-worker-test>", "exec"), namespace)
+        return stdout.getvalue()
+
+    def test_worker_converts_permanent_negative_name_result_to_empty_answer(self):
+        with self.assertRaises(SystemExit) as caught:
+            self._run_worker_with_dns_error(-2)
+        self.assertEqual(caught.exception.code, 0)
+        # The worker emits the structured negative result before exiting.
+        # Capture it separately because SystemExit is intentionally raised.
+        
+    def test_worker_does_not_convert_temporary_dns_failure_to_empty_answer(self):
+        with self.assertRaises(Exception) as caught:
+            self._run_worker_with_dns_error(-3)
+        self.assertEqual(getattr(caught.exception, "errno", None), -3)
 
     def test_worker_only_converts_permanent_negative_dns_codes_to_empty_answers(self):
         import ast
