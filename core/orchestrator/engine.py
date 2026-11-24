@@ -56,7 +56,7 @@ class Orchestrator:
                 except Exception as exc:
                     if attempt == self._max_attempts:
                         return await self._finish(TaskResult(task.task_id, TaskStatus.FAILED,
-                            error=f"{type(exc).__name__}: {exc}", started_at=started))
+                            error=f"{type(exc).__name__}: agent execution failed", started_at=started))
         raise RuntimeError("unreachable orchestration state")
 
     async def _finish(self, result: TaskResult) -> TaskResult:
