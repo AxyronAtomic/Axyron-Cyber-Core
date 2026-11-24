@@ -1,21 +1,17 @@
 """Typed, validated contracts shared by the local runtime."""
 from __future__ import annotations
-
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import StrEnum
 from typing import Any
 from uuid import uuid4
 
-
 class TaskStatus(StrEnum):
     PENDING = "pending"
-    RUNNING = "running"
     RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
     CANCELLED = "cancelled"
-
 
 @dataclass(frozen=True, slots=True)
 class TaskRequest:
@@ -24,7 +20,6 @@ class TaskRequest:
     requested_by: str
     parameters: dict[str, Any] = field(default_factory=dict)
     task_id: str = field(default_factory=lambda: str(uuid4()))
-
     def __post_init__(self) -> None:
         for name in ("task_type", "target", "requested_by", "task_id"):
             value = getattr(self, name)
@@ -32,7 +27,6 @@ class TaskRequest:
                 raise ValueError(f"{name} must be a non-empty string")
         if not isinstance(self.parameters, dict):
             raise TypeError("parameters must be a dictionary")
-
 
 @dataclass(frozen=True, slots=True)
 class TaskResult:
@@ -43,14 +37,12 @@ class TaskResult:
     started_at: datetime | None = None
     finished_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
-
 @dataclass(frozen=True, slots=True)
 class AgentManifest:
     agent_id: str
     name: str
     supported_task_types: frozenset[str]
     version: str = "0.1.0"
-
     def __post_init__(self) -> None:
         if not self.agent_id.strip() or not self.name.strip():
             raise ValueError("agent_id and name are required")

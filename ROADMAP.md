@@ -51,15 +51,17 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Initial in-process typed event bus
 - [x] Initial async task orchestrator with concurrency and timeout bounds
 - [ ] Full agent lifecycle, isolation and resource accounting
-- [ ] Durable task/job model, scheduler and recovery
+- [ ] Durable scheduler, complete job model and automatic recovery orchestration
 - [ ] Agent registry, discovery and capability declarations
 - [ ] Task planning, delegation and controlled hand-offs
-- [ ] Durable local state and task history
+- [x] Initial SQLite local task-state adapter with atomic task-ID reservation and guarded lifecycle transitions
+- [x] Initial durable task history lookup by status
 - [ ] Integrity-checked checkpoints and resume
 - [x] Initial timeout, cancellation and bounded-attempt controls
 - [x] Initial persisted running-state transition and duplicate task-ID rejection
 - [x] Initial concurrency limit
-- [ ] Retry backoff, durable cancellation and failure recovery
+- [x] Initial interrupted-task recovery that fails closed and requires human review (no automatic replay)
+- [ ] Retry backoff, durable cancellation and complete failure recovery
 - [ ] Per-agent resource budgets and isolation
 
 ## Phase 2 — Security Kernel and trust controls

@@ -18,6 +18,11 @@ Axyron-Core is an independent autonomous engine dedicated exclusively to cyberse
 - The supported operating systems, GUI framework, installer format and minimum hardware requirements will be specified during deployment engineering.
 - Model inference and approved dataset exchange use separate, versioned Axyron Platform API contracts.
 
+## Local state and task lifecycle
+The initial durable state adapter uses SQLite with WAL mode, full synchronous commits, a schema version, atomic task-ID reservation and guarded task-state transitions. The local service initializes and integrity-checks its per-user database before accepting health requests. Interrupted pending/running tasks are marked failed and require human review; they are never replayed automatically because cybersecurity actions may have side effects. The default database path follows Windows LocalAppData, macOS Application Support, or Linux XDG state-directory conventions. The in-memory adapter remains for tests and development only. Request parameters and credentials are not persisted by this initial adapter.
+
+Start the local service with `python -m core.cli serve`; override the database path with `--state-db`. Check it with `python -m core.cli status`.
+
 ## Data lifecycle
 Operational logs, incidents and evidence remain operational data by default. Approved retrieval knowledge can be used as context without changing model weights. Only curated, sanitized and authorized examples can enter a training dataset. Axyron Platform manages dataset storage, training jobs, model evaluation and model promotion.
 
@@ -36,9 +41,9 @@ Operational logs, incidents and evidence remain operational data by default. App
 Deny by default, least privilege, scoped capabilities, and human approval for high-impact operations. Secrets must never be exposed in prompts, logs or training datasets.
 
 ## Getting started
-Run `bash bootstrap_repo.sh` and then `make check) using Python 3.12. This is the developer bootstrap, not yet a finished end-user installer.
+Run `bash bootstrap_repo.sh` and then `make check` using Python 3.12. This is the developer bootstrap, not yet a finished end-user installer.
 
-The runtime foundation now includes typed task contracts, an event bus, agent interface, bounded orchestrator, fail-closed authorization contract, in-memory state adapter, and a loopback-only read-only health service. Durable persistence, production policy integration, GUI, packaging and full installer are still pending. The implementation sequence and completion criteria are tracked in [ROADMAP.md](ROADMAP.md).
+The runtime foundation includes typed task contracts, an event bus, agent interface, bounded orchestrator, fail-closed authorization contract, atomic task admission, SQLite task-state persistence and a loopback-only health service. Durable scheduling, full checkpoint/resume, production policy integration, GUI, packaging and full installer remain pending. The implementation sequence and completion criteria are tracked in [ROADMAP.md](ROADMAP.md).
 
 ## Documentation
 - [Architecture](docs/ARCHITECTURE.md)

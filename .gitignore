@@ -9,3 +9,11 @@ build/
 .pytest_cache/
 .mypy_cache/
 .coverage
+
+# Local runtime state
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+*.db-wal
+*.db-shm
