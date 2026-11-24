@@ -13,7 +13,7 @@ class TaskCancellationRequested(Exception):
 
 @dataclass(frozen=True, slots=True)
 class AgentExecutionContext:
-    """Narrow checkpoint capability; agents never receive the state-store handle."""
+    """Narrow checkpoint and cancellation capabilities; agents never receive the state-store handle."""
     task_id: str
     _write_checkpoint: CheckpointWriter
     _check_cancellation: CancellationChecker

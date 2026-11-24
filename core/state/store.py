@@ -8,6 +8,10 @@ class CheckpointStore(Protocol):
     async def list_checkpoints(self, task_id: str) -> list[CheckpointRecord]: ...
     async def verify_checkpoint(self, checkpoint: CheckpointRecord) -> bool: ...
 
+class CancellationPendingError(RuntimeError):
+    """A success result cannot be committed after cancellation was requested."""
+
+
 class StateStore(Protocol):
     async def create_if_absent(self, result: TaskResult) -> bool: ...
     async def save(self, result: TaskResult) -> None: ...
@@ -32,6 +36,11 @@ class InMemoryStateStore:
         if current is None:
             raise KeyError("task does not exist")
         _validate_transition(current.status, result.status)
+        if (result.status is TaskStatus.SUCCEEDED
+                and result.task_id in self._cancel_requests):
+            raise CancellationPendingError(
+                "cancellation was requested before task success could be committed"
+            )
         self._items[result.task_id] = result
 
     async def get(self, task_id: str) -> TaskResult | None:

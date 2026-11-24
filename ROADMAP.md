@@ -66,7 +66,6 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Initial concurrency limit
 - [x] Initial interrupted-task recovery that fails closed and requires human review (no automatic replay)
 - [x] Automatic retries disabled by default; retry requires both an agent idempotency declaration and an exact agent-ID allowlist in trusted orchestrator configuration
-- [x] Durable cooperative cancellation requests and agent acknowledgement checkpoints (external process termination remains out of scope)
 - [ ] Retry backoff, forced process cancellation, and complete failure recovery
 - [x] Linux restricted subprocess runner MVP: executable allowlist, CPU/address-space/file-size/file-descriptor/output/wall-clock limits (not a complete sandbox)
 - [ ] Per-agent resource budgets and isolation, filesystem/network namespaces, seccomp/cgroups, and Windows/macOS enforcement

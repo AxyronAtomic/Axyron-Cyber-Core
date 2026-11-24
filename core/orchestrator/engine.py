@@ -6,7 +6,7 @@ from core.agent_runtime.base import Agent, AgentExecutionContext, TaskCancellati
 from core.contracts import TaskRequest, TaskResult, TaskStatus
 from core.event_bus.bus import Event, EventBus
 from core.policy_engine.decision import Authorizer
-from core.state.store import StateStore
+from core.state.store import CancellationPendingError, StateStore
 
 class Orchestrator:
     def __init__(self, *, authorizer: Authorizer, state: StateStore, events: EventBus,
@@ -110,6 +110,14 @@ class Orchestrator:
                     revoke_checkpoint()
                     return await self._finish(TaskResult(task.task_id, TaskStatus.CANCELLED,
                         error="Agent acknowledged cooperative cancellation.", started_at=started))
+                except CancellationPendingError:
+                    revoke_checkpoint()
+                    return await self._finish(TaskResult(
+                        task.task_id, TaskStatus.FAILED,
+                        error=("Cancellation was requested but the agent did not acknowledge it; "
+                               "external side effects require human review."),
+                        started_at=started,
+                    ))
                 except asyncio.CancelledError:
                     revoke_checkpoint()
                     await self._finish(TaskResult(task.task_id, TaskStatus.CANCELLED,

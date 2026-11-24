@@ -8,7 +8,7 @@ from pathlib import Path
 from core.event_bus.bus import Event, EventBus
 from core.orchestrator.engine import Orchestrator
 from core.policy_engine.decision import DenyAllAuthorizer, PolicyDecision
-from core.state.store import InMemoryStateStore
+from core.state.store import CancellationPendingError, InMemoryStateStore
 
 class _Agent:
     manifest = AgentManifest("test-agent", "Test agent", frozenset({"inventory"}))
@@ -224,3 +224,42 @@ class RuntimeFoundationTests(unittest.TestCase):
         asyncio.run(run())
 
 if __name__ == "__main__": unittest.main()
+
+
+    def test_ignored_cancellation_cannot_commit_success_in_memory(self):
+        async def run():
+            store = InMemoryStateStore()
+            entered, release = asyncio.Event(), asyncio.Event()
+            class IgnoringAgent(_Agent):
+                async def execute(self, task):
+                    entered.set()
+                    await release.wait()
+                    return {"done": True}
+            engine = Orchestrator(authorizer=_Allow(), state=store, events=EventBus())
+            engine.register(IgnoringAgent())
+            task = TaskRequest("inventory", "localhost", "test")
+            running = asyncio.create_task(engine.submit(task))
+            await entered.wait()
+            self.assertTrue(await engine.cancel_task(task.task_id))
+            release.set()
+            result = await running
+            self.assertEqual(result.status, TaskStatus.FAILED)
+            self.assertIn("did not acknowledge", result.error)
+            self.assertNotEqual((await store.get(task.task_id)).status, TaskStatus.SUCCEEDED)
+        asyncio.run(run())
+
+    def test_sqlite_atomically_rejects_success_after_cancel_request(self):
+        async def run(path):
+            store = SQLiteStateStore(path)
+            task = TaskRequest("inventory", "localhost", "test")
+            from datetime import datetime, timezone
+            from core.contracts import TaskResult
+            await store.create_if_absent(TaskResult(task.task_id, TaskStatus.PENDING))
+            await store.save(TaskResult(task.task_id, TaskStatus.RUNNING))
+            self.assertTrue(await store.request_cancel(task.task_id))
+            with self.assertRaises(CancellationPendingError):
+                await store.save(TaskResult(task.task_id, TaskStatus.SUCCEEDED, output={"unsafe": True}))
+            self.assertEqual((await store.get(task.task_id)).status, TaskStatus.RUNNING)
+            store.close()
+        with tempfile.TemporaryDirectory() as directory:
+            asyncio.run(run(Path(directory) / "state.db"))

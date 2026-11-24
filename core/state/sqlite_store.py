@@ -9,7 +9,7 @@ from pathlib import Path
 from threading import RLock
 from uuid import uuid4
 from core.contracts import CheckpointRecord, TaskResult, TaskStatus
-from core.state.store import _validate_transition
+from core.state.store import CancellationPendingError, _validate_transition
 
 _SCHEMA_VERSION = 3
 _MAX_CHECKPOINT_BYTES = 1_048_576
@@ -174,6 +174,15 @@ class SQLiteStateStore:
                 if row is None:
                     raise KeyError("task does not exist")
                 _validate_transition(TaskStatus(row[0]), result.status)
+                if result.status is TaskStatus.SUCCEEDED:
+                    cancellation = self._connection.execute(
+                        "SELECT 1 FROM cancellation_requests WHERE task_id=?",
+                        (result.task_id,),
+                    ).fetchone()
+                    if cancellation is not None:
+                        raise CancellationPendingError(
+                            "cancellation was requested before task success could be committed"
+                        )
                 self._connection.execute(
                     "UPDATE tasks SET status=?,payload=?,updated_at=? WHERE task_id=?",
                     (result.status.value, payload, result.finished_at.isoformat(), result.task_id),
