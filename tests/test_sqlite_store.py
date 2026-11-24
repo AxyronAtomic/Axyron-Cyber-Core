@@ -49,6 +49,47 @@ class SQLiteStateStoreTests(unittest.TestCase):
             self.assertEqual(recovered.status,TaskStatus.FAILED)
             store.close()
         with tempfile.TemporaryDirectory() as d: asyncio.run(run(Path(d)/"state.db"))
+    def test_checkpoints_are_append_only_sequenced_and_verifiable(self):
+        async def run(path):
+            store=SQLiteStateStore(path)
+            await store.create_if_absent(TaskResult("checkpoint-task",TaskStatus.PENDING))
+            await store.save(TaskResult("checkpoint-task",TaskStatus.RUNNING))
+            first=await store.save_checkpoint("checkpoint-task",{"step":1,"cursor":"alpha"})
+            second=await store.save_checkpoint("checkpoint-task",{"step":2,"cursor":"beta"})
+            self.assertEqual([first.sequence,second.sequence],[1,2])
+            self.assertTrue(await store.verify_checkpoint(first))
+            self.assertEqual(len(await store.list_checkpoints("checkpoint-task")),2)
+            forged=type(first)(first.checkpoint_id,first.task_id,first.sequence,{"step":99},first.digest,first.created_at)
+            self.assertFalse(await store.verify_checkpoint(forged))
+            self.assertTrue(await store.integrity_check())
+            store.close()
+        with tempfile.TemporaryDirectory() as d: asyncio.run(run(Path(d)/"state.db"))
+
+    def test_checkpoint_requires_running_task_and_is_size_limited(self):
+        async def run(path):
+            store=SQLiteStateStore(path)
+            await store.create_if_absent(TaskResult("pending",TaskStatus.PENDING))
+            with self.assertRaises(ValueError):
+                await store.save_checkpoint("pending",{"step":1})
+            await store.save(TaskResult("pending",TaskStatus.RUNNING))
+            with self.assertRaises(ValueError):
+                await store.save_checkpoint("pending",{"blob":"x"*(1024*1024)})
+            store.close()
+        with tempfile.TemporaryDirectory() as d: asyncio.run(run(Path(d)/"state.db"))
+
+    def test_schema_v1_migrates_to_checkpoint_schema_v2(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"state.db"; con=sqlite3.connect(path)
+            con.execute("CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL)")
+            con.execute("INSERT INTO metadata VALUES('schema_version','1')")
+            con.commit(); con.close()
+            store=SQLiteStateStore(path)
+            version=store._connection.execute("SELECT value FROM metadata WHERE key='schema_version'").fetchone()[0]
+            self.assertEqual(version,"2")
+            self.assertTrue(store._connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='checkpoints'").fetchone())
+            store.close()
+
     def test_store_rejects_unknown_schema(self):
         import sqlite3
         with tempfile.TemporaryDirectory() as d:

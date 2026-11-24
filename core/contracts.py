@@ -48,3 +48,14 @@ class AgentManifest:
             raise ValueError("agent_id and name are required")
         if not self.supported_task_types:
             raise ValueError("an agent must declare at least one task type")
+
+
+@dataclass(frozen=True, slots=True)
+class CheckpointRecord:
+    """Immutable, integrity-verifiable snapshot for a running task."""
+    checkpoint_id: str
+    task_id: str
+    sequence: int
+    payload: dict[str, Any]
+    digest: str
+    created_at: datetime

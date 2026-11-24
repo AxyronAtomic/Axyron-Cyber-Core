@@ -56,7 +56,8 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Task planning, delegation and controlled hand-offs
 - [x] Initial SQLite local task-state adapter with atomic task-ID reservation and guarded lifecycle transitions
 - [x] Initial durable task history lookup by status
-- [ ] Integrity-checked checkpoints and resume
+- [x] Append-only task checkpoints with SHA-256 integrity verification and schema migration
+- [ ] Safe checkpoint resume after explicit human approval and agent revalidation
 - [x] Initial timeout, cancellation and bounded-attempt controls
 - [x] Initial persisted running-state transition and duplicate task-ID rejection
 - [x] Initial concurrency limit

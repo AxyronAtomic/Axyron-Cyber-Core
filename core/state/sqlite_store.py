@@ -1,17 +1,20 @@
-"""Durable SQLite task state with atomic creation and guarded transitions."""
+"""Durable SQLite task state and immutable integrity-checked checkpoints."""
 from __future__ import annotations
+import hashlib
 import json
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
-from core.contracts import TaskResult, TaskStatus
+from uuid import uuid4
+from core.contracts import CheckpointRecord, TaskResult, TaskStatus
 from core.state.store import _validate_transition
 
-_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 2
+_MAX_CHECKPOINT_BYTES = 1_048_576
 
 class SQLiteStateStore:
-    """Local durable state adapter. Task payloads contain results, not request secrets."""
+    """Local durable state adapter; checkpoint snapshots are append-only."""
     def __init__(self, path: str | Path, *, timeout_seconds: float = 5.0) -> None:
         if timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
@@ -40,12 +43,16 @@ class SQLiteStateStore:
             raise
 
     def _initialize(self) -> None:
-        with self._connection:
-            self._connection.execute("CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-            row = self._connection.execute("SELECT value FROM metadata WHERE key='schema_version'").fetchone()
-            if row is None:
-                self._connection.execute("INSERT INTO metadata(key,value) VALUES('schema_version',?)", (str(_SCHEMA_VERSION),))
-            elif int(row[0]) != _SCHEMA_VERSION:
+        self._connection.execute("BEGIN IMMEDIATE")
+        try:
+            self._connection.execute(
+                "CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+            )
+            row = self._connection.execute(
+                "SELECT value FROM metadata WHERE key='schema_version'"
+            ).fetchone()
+            version = int(row[0]) if row else 0
+            if version not in (0, 1, _SCHEMA_VERSION):
                 raise RuntimeError("unsupported SQLite state schema version")
             self._connection.execute("""CREATE TABLE IF NOT EXISTS tasks (
                 task_id TEXT PRIMARY KEY,
@@ -54,6 +61,27 @@ class SQLiteStateStore:
                 updated_at TEXT NOT NULL
             )""")
             self._connection.execute("CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status)")
+            self._connection.execute("""CREATE TABLE IF NOT EXISTS checkpoints (
+                checkpoint_id TEXT PRIMARY KEY,
+                task_id TEXT NOT NULL REFERENCES tasks(task_id) ON DELETE RESTRICT,
+                sequence INTEGER NOT NULL CHECK(sequence > 0),
+                payload TEXT NOT NULL,
+                digest TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE(task_id, sequence)
+            )""")
+            self._connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_checkpoints_task ON checkpoints(task_id, sequence)"
+            )
+            self._connection.execute(
+                "INSERT INTO metadata(key,value) VALUES('schema_version',?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (str(_SCHEMA_VERSION),),
+            )
+            self._connection.execute("COMMIT")
+        except Exception:
+            self._connection.execute("ROLLBACK")
+            raise
 
     def _ensure_open(self) -> None:
         if self._closed:
@@ -62,10 +90,8 @@ class SQLiteStateStore:
     @staticmethod
     def _encode(result: TaskResult) -> str:
         payload = {
-            "task_id": result.task_id,
-            "status": result.status.value,
-            "output": result.output,
-            "error": result.error,
+            "task_id": result.task_id, "status": result.status.value,
+            "output": result.output, "error": result.error,
             "started_at": result.started_at.isoformat() if result.started_at else None,
             "finished_at": result.finished_at.isoformat(),
         }
@@ -83,6 +109,35 @@ class SQLiteStateStore:
             )
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
             raise RuntimeError("corrupt task record; refusing unsafe recovery") from exc
+
+    @staticmethod
+    def _canonical_payload(payload: dict[str, object]) -> str:
+        if not isinstance(payload, dict):
+            raise TypeError("checkpoint payload must be a dictionary")
+        encoded = json.dumps(payload, separators=(",", ":"), sort_keys=True,
+                             ensure_ascii=False, allow_nan=False)
+        if len(encoded.encode("utf-8")) > _MAX_CHECKPOINT_BYTES:
+            raise ValueError("checkpoint payload exceeds 1 MiB")
+        return encoded
+
+    @staticmethod
+    def _checkpoint_digest(task_id: str, sequence: int, payload: str) -> str:
+        material = f"axyron-checkpoint-v1\\0{task_id}\\0{sequence}\\0{payload}".encode("utf-8")
+        return hashlib.sha256(material).hexdigest()
+
+    @staticmethod
+    def _checkpoint_from_row(row) -> CheckpointRecord:
+        try:
+            payload = json.loads(row[3])
+            if not isinstance(payload, dict):
+                raise ValueError("checkpoint payload is not an object")
+            return CheckpointRecord(
+                checkpoint_id=row[0], task_id=row[1], sequence=row[2],
+                payload=payload, digest=row[4],
+                created_at=datetime.fromisoformat(row[5]),
+            )
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise RuntimeError("corrupt checkpoint record") from exc
 
     async def create_if_absent(self, result: TaskResult) -> bool:
         if result.status is not TaskStatus.PENDING:
@@ -126,16 +181,77 @@ class SQLiteStateStore:
     async def get(self, task_id: str) -> TaskResult | None:
         with self._lock:
             self._ensure_open()
-            row = self._connection.execute("SELECT payload FROM tasks WHERE task_id=?", (task_id,)).fetchone()
+            row = self._connection.execute(
+                "SELECT payload FROM tasks WHERE task_id=?", (task_id,)
+            ).fetchone()
         return self._decode(row[0]) if row else None
 
     async def list_by_status(self, status: TaskStatus) -> list[TaskResult]:
         with self._lock:
             self._ensure_open()
             rows = self._connection.execute(
-                "SELECT payload FROM tasks WHERE status=? ORDER BY updated_at,task_id", (status.value,)
+                "SELECT payload FROM tasks WHERE status=? ORDER BY updated_at,task_id",
+                (status.value,),
             ).fetchall()
         return [self._decode(row[0]) for row in rows]
+
+    async def save_checkpoint(self, task_id: str, payload: dict[str, object]) -> CheckpointRecord:
+        """Append a checkpoint only while the owning task is running."""
+        encoded = self._canonical_payload(payload)
+        created_at = datetime.now(timezone.utc)
+        with self._lock:
+            self._ensure_open()
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                task = self._connection.execute(
+                    "SELECT status FROM tasks WHERE task_id=?", (task_id,)
+                ).fetchone()
+                if task is None:
+                    raise KeyError("task does not exist")
+                if task[0] != TaskStatus.RUNNING.value:
+                    raise ValueError("checkpoints may only be written for running tasks")
+                row = self._connection.execute(
+                    "SELECT COALESCE(MAX(sequence),0)+1 FROM checkpoints WHERE task_id=?",
+                    (task_id,),
+                ).fetchone()
+                sequence = int(row[0])
+                digest = self._checkpoint_digest(task_id, sequence, encoded)
+                checkpoint_id = str(uuid4())
+                self._connection.execute(
+                    "INSERT INTO checkpoints(checkpoint_id,task_id,sequence,payload,digest,created_at) "
+                    "VALUES(?,?,?,?,?,?)",
+                    (checkpoint_id, task_id, sequence, encoded, digest, created_at.isoformat()),
+                )
+                self._connection.execute("COMMIT")
+                return CheckpointRecord(checkpoint_id, task_id, sequence, payload, digest, created_at)
+            except Exception:
+                self._connection.execute("ROLLBACK")
+                raise
+
+    async def list_checkpoints(self, task_id: str) -> list[CheckpointRecord]:
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                "SELECT checkpoint_id,task_id,sequence,payload,digest,created_at "
+                "FROM checkpoints WHERE task_id=? ORDER BY sequence", (task_id,),
+            ).fetchall()
+        return [self._checkpoint_from_row(row) for row in rows]
+
+    async def verify_checkpoint(self, checkpoint: CheckpointRecord) -> bool:
+        try:
+            encoded = self._canonical_payload(checkpoint.payload)
+            expected = self._checkpoint_digest(checkpoint.task_id, checkpoint.sequence, encoded)
+            if expected != checkpoint.digest:
+                return False
+            with self._lock:
+                self._ensure_open()
+                row = self._connection.execute(
+                    "SELECT digest,payload FROM checkpoints WHERE checkpoint_id=? AND task_id=? AND sequence=?",
+                    (checkpoint.checkpoint_id, checkpoint.task_id, checkpoint.sequence),
+                ).fetchone()
+            return row is not None and row[0] == expected and row[1] == encoded
+        except (TypeError, ValueError, RuntimeError):
+            return False
 
     async def recover_interrupted_tasks(self) -> int:
         """Mark unfinished tasks failed; never replay side-effecting cybersecurity actions."""
@@ -146,7 +262,7 @@ class SQLiteStateStore:
                 rows = self._connection.execute(
                     "SELECT payload FROM tasks WHERE status IN ('pending','running')"
                 ).fetchall()
-                now = datetime.now().astimezone()
+                now = datetime.now(timezone.utc)
                 for (payload,) in rows:
                     old = self._decode(payload)
                     failed = TaskResult(
@@ -155,7 +271,8 @@ class SQLiteStateStore:
                         started_at=old.started_at, finished_at=now,
                     )
                     self._connection.execute(
-                        "UPDATE tasks SET status='failed',payload=?,updated_at=? WHERE task_id=? AND status IN ('pending','running')",
+                        "UPDATE tasks SET status='failed',payload=?,updated_at=? "
+                        "WHERE task_id=? AND status IN ('pending','running')",
                         (self._encode(failed), now.isoformat(), old.task_id),
                     )
                 self._connection.execute("COMMIT")
@@ -168,7 +285,20 @@ class SQLiteStateStore:
         with self._lock:
             self._ensure_open()
             rows = self._connection.execute("PRAGMA integrity_check").fetchall()
-        return rows == [("ok",)]
+            checkpoints = self._connection.execute(
+                "SELECT checkpoint_id,task_id,sequence,payload,digest,created_at FROM checkpoints"
+            ).fetchall()
+        if rows != [("ok",)]:
+            return False
+        try:
+            for row in checkpoints:
+                record = self._checkpoint_from_row(row)
+                encoded = self._canonical_payload(record.payload)
+                if self._checkpoint_digest(record.task_id, record.sequence, encoded) != record.digest:
+                    return False
+        except (RuntimeError, TypeError, ValueError):
+            return False
+        return True
 
     def close(self) -> None:
         with self._lock:

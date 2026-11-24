@@ -1,7 +1,12 @@
 """State-store contract and in-memory development adapter."""
 from __future__ import annotations
 from typing import Protocol
-from core.contracts import TaskResult
+from core.contracts import CheckpointRecord, TaskResult
+
+class CheckpointStore(Protocol):
+    async def save_checkpoint(self, task_id: str, payload: dict[str, object]) -> CheckpointRecord: ...
+    async def list_checkpoints(self, task_id: str) -> list[CheckpointRecord]: ...
+    async def verify_checkpoint(self, checkpoint: CheckpointRecord) -> bool: ...
 
 class StateStore(Protocol):
     async def create_if_absent(self, result: TaskResult) -> bool: ...
