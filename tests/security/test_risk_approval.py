@@ -1,0 +1,33 @@
+import unittest
+from core.audit import InMemoryAuditTrail
+from core.contracts import TaskRequest
+from core.identity import InMemoryIdentityStore,PrincipalType,SecurityPrincipal
+from core.permissions import Capability,CapabilitySet
+from core.policy_engine.approval import ApprovalGate
+from core.policy_engine.kernel import SecurityKernelAuthorizer
+from core.policy_engine.risk import RiskClassifier,RiskLevel
+
+class RiskApprovalTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.ids=InMemoryIdentityStore(); self.ids.register(SecurityPrincipal("alice",PrincipalType.LOCAL_USER))
+        self.caps=CapabilitySet(); self.audit=InMemoryAuditTrail(); self.approvals=ApprovalGate()
+    async def test_high_risk_requires_approval(self):
+        self.caps.grant(Capability("c1","alice","task.execute","task:scan:production"))
+        auth=SecurityKernelAuthorizer(identities=self.ids,capabilities=self.caps,audit=self.audit,approvals=self.approvals)
+        result=await auth.authorize(TaskRequest("scan","production","alice"),"scanner")
+        self.assertFalse(result.allowed); self.assertIn("Human approval required",result.reason)
+    async def test_missing_approval_gate_fails_closed(self):
+        self.caps.grant(Capability("c1","alice","task.execute","task:delete:production"))
+        auth=SecurityKernelAuthorizer(identities=self.ids,capabilities=self.caps,audit=self.audit)
+        result=await auth.authorize(TaskRequest("delete","production","alice"),"scanner")
+        self.assertFalse(result.allowed); self.assertEqual(result.reason,"human-approval-required")
+    async def test_classifier_marks_delete_critical(self):
+        assessment=RiskClassifier().classify("delete","credential:alice")
+        self.assertEqual(assessment.level,RiskLevel.CRITICAL); self.assertTrue(assessment.approval_required)
+    def test_approval_is_single_use(self):
+        gate=ApprovalGate(); req=gate.request("t1","alice","delete","production", "critical")
+        decision=gate.decide(req.approval_id,"admin",True,"approved after review")
+        self.assertTrue(decision.approved)
+        with self.assertRaises(ValueError): gate.decide(req.approval_id,"admin",True,"reuse")
+
+if __name__=="__main__": unittest.main()
