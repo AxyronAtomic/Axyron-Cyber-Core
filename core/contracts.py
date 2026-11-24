@@ -11,6 +11,7 @@ from uuid import uuid4
 class TaskStatus(StrEnum):
     PENDING = "pending"
     RUNNING = "running"
+    RUNNING = "running"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
     CANCELLED = "cancelled"
