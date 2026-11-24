@@ -47,3 +47,26 @@ class OrchestratorAuthorizationRegressionTests(unittest.IsolatedAsyncioTestCase)
         orch.register(StubAgent())
         result=await orch.submit(TaskRequest("scan","host-1","alice"))
         self.assertEqual(result.status.value,"failed")
+
+
+class MutableManifestAgent:
+    def __init__(self):
+        self.manifest=AgentManifest("mutable","mutable",frozenset({"scan"}))
+    async def execute(self,task):
+        return {"executed": True}
+
+
+class AgentIdentityBoundaryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_agent_manifest_mutation_is_denied(self):
+        ids=InMemoryIdentityStore()
+        ids.register(SecurityPrincipal("alice",PrincipalType.LOCAL_USER))
+        caps=CapabilitySet()
+        caps.grant(Capability("cap-1","alice","task.execute","task:scan:host-1"))
+        authz=SecurityKernelAuthorizer(identities=ids,capabilities=caps,audit=InMemoryAuditTrail())
+        agent=MutableManifestAgent()
+        orch=Orchestrator(authorizer=authz,state=InMemoryStateStore(),events=EventBus())
+        orch.register(agent)
+        agent.manifest=AgentManifest("attacker","attacker",frozenset({"scan"}))
+        result=await orch.submit(TaskRequest("scan","host-1","alice"))
+        self.assertEqual(result.status.value,"failed")
+        self.assertIn("manifest changed",result.error)
