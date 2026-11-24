@@ -60,3 +60,10 @@ against a second coroutine cancellation so cancellation does not intentionally
 abandon child reaping. Descendants that escape the process session, become
 unkillable in kernel sleep, or exploit host-level privileges are outside this
 runner's guarantees; this is not a substitute for namespaces, cgroups or a VM.
+
+## Bounded process concurrency
+
+The runner has a process-wide `max_concurrent_processes` limit (default: two).
+A caller waiting for a slot has not spawned a child; cancelling that queued
+coroutine therefore cannot launch the configured command later. The limit is
+per runner instance, not a host-wide quota or per-agent fairness mechanism.

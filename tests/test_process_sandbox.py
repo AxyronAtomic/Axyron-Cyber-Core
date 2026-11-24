@@ -91,6 +91,74 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
             await requester
         asyncio.run(run())
 
+    def test_process_concurrency_limit_rejects_invalid_values(self):
+        command = (sys.executable, "-c", "pass")
+        for invalid in (0, -1, True, 1.5):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ValueError):
+                    RestrictedProcessRunner(
+                        allowed_commands=frozenset({command}),
+                        max_concurrent_processes=invalid,
+                    )
+
+    def test_process_concurrency_budget_serializes_launches(self):
+        async def run():
+            with tempfile.TemporaryDirectory() as directory:
+                marker = Path(directory) / "active"
+                first_code = (
+                    "import pathlib,time; "
+                    f"p=pathlib.Path({str(marker)!r}); p.write_text('active'); "
+                    "time.sleep(0.3); p.unlink()"
+                )
+                second_code = (
+                    "import pathlib; "
+                    f"print(pathlib.Path({str(marker)!r}).exists())"
+                )
+                first = (sys.executable, "-c", first_code)
+                second = (sys.executable, "-c", second_code)
+                runner = RestrictedProcessRunner(
+                    allowed_commands=frozenset({first, second}),
+                    limits=ProcessLimits(wall_time_seconds=3),
+                    max_concurrent_processes=1,
+                )
+                first_task = asyncio.create_task(runner.run(first))
+                for _ in range(100):
+                    if marker.exists():
+                        break
+                    await asyncio.sleep(0.01)
+                self.assertTrue(marker.exists(), "first process did not start")
+                second_task = asyncio.create_task(runner.run(second))
+                first_result, second_result = await asyncio.gather(first_task, second_task)
+                self.assertEqual(first_result.returncode, 0)
+                self.assertEqual(second_result.returncode, 0)
+                self.assertEqual(second_result.stdout.strip(), b"False")
+        asyncio.run(run())
+
+    def test_cancelled_queued_process_never_starts(self):
+        async def run():
+            with tempfile.TemporaryDirectory() as directory:
+                marker = Path(directory) / "must-not-exist"
+                first = (sys.executable, "-c", "import time; time.sleep(0.3)")
+                second = (
+                    sys.executable, "-c",
+                    f"open({str(marker)!r},'w').write('started')"
+                )
+                runner = RestrictedProcessRunner(
+                    allowed_commands=frozenset({first, second}),
+                    limits=ProcessLimits(wall_time_seconds=3),
+                    max_concurrent_processes=1,
+                )
+                first_task = asyncio.create_task(runner.run(first))
+                await asyncio.sleep(0.05)
+                queued = asyncio.create_task(runner.run(second))
+                await asyncio.sleep(0.05)
+                queued.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await queued
+                await first_task
+                self.assertFalse(marker.exists())
+        asyncio.run(run())
+
     def test_resource_limits_reject_invalid_values(self):
         with self.assertRaises(ValueError):
             ProcessLimits(memory_bytes=0)

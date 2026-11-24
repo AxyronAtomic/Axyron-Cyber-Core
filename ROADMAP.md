@@ -129,6 +129,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Policy check before every tool invocation
 - [ ] Complete sandboxed local execution and least-privilege credentials (Linux runner MVP documented separately; not production isolation)
 - [x] Initial orchestrator-integrated fixed-command Linux process agent; command and arguments come only from trusted local configuration
+- [x] Process-wide bounded concurrency with cancellation-safe queued launches (per runner instance)
 - [ ] Command/network/resource limits and execution timeouts
 - [ ] Tool provenance, execution logs and evidence capture
 - [ ] Prompt/tool injection defenses and malicious-output handling
@@ -212,7 +213,7 @@ Percentages represent implemented and documented deliverables, not elapsed effor
 | Phase 0 — Product foundation | 77% |
 | Phase 1 — Core runtime | 95% |
 | Phases 2–5, 7–8 | 0% |
-| Phase 6 — Tool and local execution gateway | 10% |
+| Phase 6 — Tool and local execution gateway | 20% |
 | Phase 9 — Verification and resilience | 10% |
 | Phase 10 — Installation and production readiness | 0% |
 

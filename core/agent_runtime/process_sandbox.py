@@ -66,13 +66,18 @@ class RestrictedProcessRunner:
 
     def __init__(self, *, allowed_commands: frozenset[tuple[str, ...]],
                  limits: ProcessLimits = ProcessLimits(),
-                 work_root: str | Path | None = None) -> None:
+                 work_root: str | Path | None = None,
+                 max_concurrent_processes: int = 2) -> None:
         if sys.platform != "linux":
             raise NotImplementedError(
                 "resource-limited process execution is currently supported only on Linux"
             )
         if not allowed_commands:
             raise ValueError("at least one exact command must be explicitly allowlisted")
+        if (isinstance(max_concurrent_processes, bool)
+                or not isinstance(max_concurrent_processes, int)
+                or max_concurrent_processes < 1):
+            raise ValueError("max_concurrent_processes must be a positive integer")
         resolved: set[tuple[str, ...]] = set()
         for command in allowed_commands:
             if (not command or any(not isinstance(arg, str) or "\x00" in arg for arg in command)):
@@ -83,6 +88,7 @@ class RestrictedProcessRunner:
             resolved.add((str(path), *command[1:]))
         self._allowed = frozenset(resolved)
         self._limits = limits
+        self._process_slots = asyncio.Semaphore(max_concurrent_processes)
         self._work_root = self._prepare_work_root(work_root) if work_root else None
 
     @staticmethod
@@ -122,6 +128,15 @@ class RestrictedProcessRunner:
     async def run(self, argv: Sequence[str], *,
                   env: Mapping[str, str] | None = None,
                   cancellation_check: Callable[[], Awaitable[bool]] | None = None) -> ProcessResult:
+        """Run under a process-wide concurrency budget; queued cancellation starts no child."""
+        async with self._process_slots:
+            return await self._run_once(
+                argv, env=env, cancellation_check=cancellation_check
+            )
+
+    async def _run_once(self, argv: Sequence[str], *,
+                        env: Mapping[str, str] | None = None,
+                        cancellation_check: Callable[[], Awaitable[bool]] | None = None) -> ProcessResult:
         if (not argv or not isinstance(argv[0], str) or not argv[0]
                 or any(not isinstance(arg, str) or "\x00" in arg for arg in argv)):
             raise ValueError("argv must contain a non-empty executable and NUL-free strings")
