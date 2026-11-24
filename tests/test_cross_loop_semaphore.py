@@ -95,5 +95,60 @@ class CrossLoopSemaphoreTests(unittest.TestCase):
         self.assertEqual(maximum_active, 2)
 
 
+    def test_waiters_are_served_in_fifo_order(self):
+        async def run():
+            semaphore = _CrossLoopSemaphore(1)
+            await semaphore.acquire()
+            first_entered = asyncio.Event()
+            release_first = asyncio.Event()
+            second_entered = asyncio.Event()
+
+            async def first():
+                async with semaphore:
+                    first_entered.set()
+                    await release_first.wait()
+
+            async def second():
+                async with semaphore:
+                    second_entered.set()
+
+            first_task = asyncio.create_task(first())
+            await asyncio.sleep(0.02)
+            second_task = asyncio.create_task(second())
+            await asyncio.sleep(0.02)
+
+            semaphore.release()
+            await asyncio.wait_for(first_entered.wait(), timeout=0.5)
+            self.assertFalse(second_entered.is_set())
+            release_first.set()
+            await asyncio.wait_for(second_entered.wait(), timeout=0.5)
+            await asyncio.gather(first_task, second_task)
+
+        asyncio.run(run())
+
+    def test_cancelled_front_waiter_does_not_block_following_waiter(self):
+        async def run():
+            semaphore = _CrossLoopSemaphore(1)
+            await semaphore.acquire()
+            cancelled = asyncio.create_task(semaphore.acquire())
+            await asyncio.sleep(0.02)
+            following_entered = asyncio.Event()
+
+            async def following():
+                async with semaphore:
+                    following_entered.set()
+
+            following_task = asyncio.create_task(following())
+            await asyncio.sleep(0.02)
+            cancelled.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await cancelled
+            semaphore.release()
+            await asyncio.wait_for(following_entered.wait(), timeout=0.5)
+            await following_task
+
+        asyncio.run(run())
+
+
 if __name__ == "__main__":
     unittest.main()
