@@ -49,30 +49,31 @@ class ApprovalGate:
         with self._lock:
             request = self._pending.pop(approval_id, None)
             if request is None: raise ValueError("approval is unknown, already decided, or consumed")
-            if datetime.now(timezone.utc) >= request.expires_at:
-                decision = ApprovalDecision(approval_id, False, datetime.now(timezone.utc),
-                                            decided_by, "approval expired")
-                self._decisions[approval_id] = decision
-                return decision
-            decision = ApprovalDecision(approval_id, bool(approved), datetime.now(timezone.utc),
-                                        decided_by, reason)
+            now = datetime.now(timezone.utc)
+            if now >= request.expires_at:
+                decision = ApprovalDecision(approval_id, False, now, decided_by, "approval expired")
+            else:
+                decision = ApprovalDecision(approval_id, bool(approved), now, decided_by, reason)
             self._decisions[approval_id] = decision
             return decision
 
-    def validate(self, approval_id: str, *, task_id: str, principal_id: str,
-                 action: str, resource: str) -> tuple[bool, str]:
+    def find_approved(self, *, task_id: str, principal_id: str, action: str, resource: str,
+                      approver_id: str) -> str | None:
         with self._lock:
-            request = self._pending.get(approval_id)
-            decision = self._decisions.get(approval_id)
-            if request is not None:
-                return False, "approval-not-decided"
-            if decision is None or not decision.approved:
-                return False, "approval-denied-or-unknown"
-            # A consumed decision is intentionally not reusable.
-            return False, "approval-already-consumed"
+            now = datetime.now(timezone.utc)
+            for approval_id, decision in self._decisions.items():
+                request = getattr(self, "_request_history", {}).get(approval_id)
+                if request is None:
+                    continue
+                if (decision.approved and decision.decided_by != approver_id
+                    and request.task_id == task_id and request.principal_id == principal_id
+                    and request.action == action and request.resource == resource
+                    and now < request.expires_at):
+                    return approval_id
+            return None
 
-    def decision(self, approval_id: str) -> ApprovalDecision | None:
-        with self._lock: return self._decisions.get(approval_id)
-
-    def request_for(self, approval_id: str) -> ApprovalRequest | None:
-        with self._lock: return self._pending.get(approval_id)
+    def consume(self, approval_id: str) -> ApprovalDecision:
+        with self._lock:
+            decision = self._decisions.pop(approval_id, None)
+            if decision is None: raise ValueError("approval unknown or already consumed")
+            return decision

@@ -25,29 +25,19 @@ class SecurityKernelAuthorizer:
             return self._deny(task, action, resource, "missing-or-invalid-capability")
         risk = self._risk.classify(action, resource)
         if risk.approval_required:
-            return self._authorize_high_risk(task, principal.principal_id, action, resource, risk.level.value)
+            if self._approvals is None:
+                return self._deny(task, action, resource, "human-approval-required")
+            approved = self._approvals.find_approved(task_id=task.task_id, principal_id=principal.principal_id,
+                                                     action=action, resource=resource, approver_id=principal.principal_id)
+            if approved is None:
+                pending = self._approvals.request(task.task_id, principal.principal_id, action, resource, risk.level.value)
+                self._record(task, action, resource, False, f"human-approval-requested:{pending.approval_id}")
+                return PolicyDecision(False, f"Human approval required: {pending.approval_id}")
+            try:
+                self._approvals.consume(approved)
+            except ValueError:
+                return self._deny(task, action, resource, "approval-replay-or-race")
         return self._record(task, action, resource, True, "authorized")
-
-    async def _authorize_high_risk(self, task, principal_id, action, resource, risk_level):
-        if self._approvals is None:
-            return self._deny(task, action, resource, "human-approval-required")
-        pending = [x for x in self._approvals._pending.values()
-                   if x.task_id == task.task_id and x.principal_id == principal_id
-                   and x.action == action and x.resource == resource]
-        if not pending:
-            request = self._approvals.request(task.task_id, principal_id, action, resource, risk_level)
-            self._record(task, action, resource, False, f"human-approval-requested:{request.approval_id}")
-            return PolicyDecision(False, f"Human approval required: {request.approval_id}")
-        request = pending[0]
-        decision = self._approvals.decision(request.approval_id)
-        if decision is None:
-            return self._deny(task, action, resource, "human-approval-pending")
-        # Approval decisions are single-use and cannot be replayed through the kernel.
-        if decision.decided_by == principal_id:
-            return self._deny(task, action, resource, "self-approval-forbidden")
-        if not decision.approved:
-            return self._deny(task, action, resource, "human-approval-denied")
-        return self._deny(task, action, resource, "approval-consumed-requires-fresh-request")
 
     def _deny(self, task, action, resource, reason):
         return self._record(task, action, resource, False, reason)
