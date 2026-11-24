@@ -6,13 +6,14 @@ Axyron-Core is an independent, autonomous cybersecurity engine. It is not the ge
 
 Axyron Platform owns the connection to and management of the AI model, and provides model inference to Axyron-Core through a secured API. Axyron-Core owns cybersecurity workflows, orchestration, agents, operational memory, tools, policy enforcement, controlled execution, evidence and the production of curated cybersecurity data.
 
-Axyron-Core must also be able to send approved, curated cybersecurity information and training examples to Axyron Platform for storage, dataset management, evaluation and future model training or fine-tuning. **Sending data does not itself train the model**: Axyron Platform owns the training pipeline and model lifecycle. Core must never upload raw operational data automatically.
+Axyron-Core also prepares approved cybersecurity information and training examples for Axyron Platform. Platform stores and governs datasets and owns model training/fine-tuning. Data submission is not training; raw operational data is never uploaded automatically.
 
-The model proposes and reasons; **Axyron-Core remains the authority that validates, authorizes and controls every tool action**. Model output is untrusted until validated.
+The model proposes and reasons; **Axyron-Core remains the authority that validates, authorizes and controls every tool action**.
 
 **Implementation language:** Python 3.12  
-**Model inference and training destination:** Axyron Platform API  
-**Deployment:** Axyron-Core runs independently; hosting target will be selected later.
+**Model inference and training destination:** Axyron Platform APIs  
+**Installation target:** installed and executed on the user's own computer  
+**Network posture:** outbound secured API connections by default; no public inbound service by default.
 
 ---
 
@@ -22,12 +23,13 @@ The model proposes and reasons; **Axyron-Core remains the authority that validat
 - [x] Python 3.12 selected as primary implementation language
 - [x] Independent cybersecurity mission defined
 - [x] Axyron Platform selected as model inference and data/training platform boundary
-- [x] Independent deployment boundary established
+- [x] Local installation on the user's own computer selected
 - [x] Initial architecture and security documentation added
 - [x] Example deny-by-default policy added
 - [x] Bootstrap script and Makefile added
 - [ ] Threat model review
 - [ ] Coding standards and contribution rules
+- [ ] Supported operating systems and minimum hardware defined
 
 ## Phase 1 — Core Runtime and agent operating system
 - [ ] Agent contracts, lifecycle and isolated runtime
@@ -35,7 +37,7 @@ The model proposes and reasons; **Axyron-Core remains the authority that validat
 - [ ] Task/job model, scheduler and orchestrator
 - [ ] Agent registry, discovery and capability declarations
 - [ ] Task planning, delegation and controlled hand-offs
-- [ ] Durable state and task history
+- [ ] Durable local state and task history
 - [ ] Integrity-checked checkpoints and resume
 - [ ] Bounded retries, timeouts, cancellation and failure handling
 - [ ] Concurrency limits and resource budgets
@@ -45,9 +47,9 @@ The model proposes and reasons; **Axyron-Core remains the authority that validat
 - [ ] RBAC/ABAC authorization
 - [ ] Deny-by-default policy engine
 - [ ] Capability-based permissions and scoped targets
-- [ ] Secrets management and redaction
+- [ ] Secrets management and redaction using OS-protected storage
 - [ ] Append-only audit trail
-- [ ] Evidence storage, hashes and integrity verification
+- [ ] Local evidence storage, hashes and integrity verification
 - [ ] Risk classification and human-approval workflow
 - [ ] Isolation boundaries and safe execution defaults
 
@@ -63,11 +65,9 @@ The model proposes and reasons; **Axyron-Core remains the authority that validat
 - [ ] Add safe model/API observability
 - [ ] Test authentication, malformed responses, outages and rate limits
 
-**Boundary:** Axyron Platform supplies model inference and owns model operations. Axyron-Core supplies the cybersecurity runtime, policies, agents, operational memory, tools and controlled execution.
-
 ## Phase 4 — Cybersecurity intelligence, operational memory and agent workflows
 - [ ] Security knowledge and retrieval layer with source/provenance tracking
-- [ ] Working memory, task memory and durable case history
+- [ ] Local working memory, task memory and durable case history
 - [ ] Context assembly and relevance filtering for model requests
 - [ ] Plan → validate → execute → observe → revise workflow
 - [ ] Multi-agent collaboration with explicit roles and bounded delegation
@@ -76,10 +76,9 @@ The model proposes and reasons; **Axyron-Core remains the authority that validat
 - [ ] Human review gates for high-impact decisions
 
 ## Phase 5 — Cybersecurity data curation and model-improvement pipeline
-Build a governed path for Axyron-Core to contribute useful cybersecurity knowledge to Axyron Platform.
 - [ ] Define a versioned data-submission API and dataset schema with Axyron Platform
 - [ ] Define data categories: sanitized findings, analyst corrections, incident summaries, detections, false positives, tool results and labeled examples
-- [ ] Separate operational memory/evidence from data approved for model training
+- [ ] Separate local operational memory/evidence from data approved for model training
 - [ ] Data minimization, sanitization and secret/credential/PII redaction
 - [ ] Track source, provenance, license/usage rights, timestamp, tenant and classification
 - [ ] Quality checks, deduplication, labeling and confidence scoring
@@ -93,15 +92,13 @@ Build a governed path for Axyron-Core to contribute useful cybersecurity knowled
 - [ ] Never train automatically on raw logs, secrets, customer data or unverified tool output
 - [ ] Keep retrieval/RAG knowledge updates distinct from model fine-tuning or retraining
 
-**Responsibility boundary:** Axyron-Core prepares and submits approved datasets. Axyron Platform stores and governs datasets and runs training/fine-tuning if supported. A training job must be separately approved, evaluated and versioned before any model is promoted.
-
-## Phase 6 — Tool, MCP and execution gateway
+## Phase 6 — Tool, MCP and local execution gateway
 - [ ] Tool registry and typed tool contracts
 - [ ] MCP registry and server identity/trust validation
 - [ ] Per-agent tool allowlists and target scopes
 - [ ] Input/output schema validation and output sanitization
 - [ ] Policy check before every tool invocation
-- [ ] Sandboxed execution and least-privilege credentials
+- [ ] Sandboxed local execution and least-privilege credentials
 - [ ] Command/network/resource limits and execution timeouts
 - [ ] Tool provenance, execution logs and evidence capture
 - [ ] Prompt/tool injection defenses and malicious-output handling
@@ -138,25 +135,31 @@ Build a governed path for Axyron-Core to contribute useful cybersecurity knowled
 - [ ] Prompt-injection and malicious-tool-output regression tests
 - [ ] Dataset privacy, provenance, poisoning and export-authorization tests
 - [ ] Model evaluation and training-data quality tests
-- [ ] MCP and tool gateway security tests
+- [ ] Local filesystem permissions, secret storage and network-exposure tests
+- [ ] Installer, upgrade, uninstall and data-preservation tests
 - [ ] Checkpoint, recovery, cancellation and retry tests
 - [ ] Load, concurrency and resource-exhaustion tests
 - [ ] End-to-end cybersecurity workflow tests
 - [ ] CI quality and security gates
 
-## Phase 10 — Independent deployment and production readiness
-- [ ] Choose deployment environment and topology
-- [ ] Containerized and reproducible deployment
-- [ ] Externalized configuration and secret injection
-- [ ] TLS, network boundaries and service authentication
-- [ ] Observability, metrics, tracing and operational runbooks
-- [ ] Backup, restore, key rotation and disaster recovery
-- [ ] Dependency scanning, SBOM and signed releases
-- [ ] Deployment hardening and rollback procedure
+## Phase 10 — Local installation and production readiness
+- [ ] Define supported operating systems and minimum hardware
+- [ ] Choose installer and packaging strategy for supported systems
+- [ ] Bundle or validate Python 3.12 runtime/dependencies for end-user installation
+- [ ] Build guided installer and first-run configuration
+- [ ] Configure local service/process lifecycle and startup behavior
+- [ ] Establish OS-protected local data, configuration and credential directories
+- [ ] Secure outbound TLS connections to Axyron Platform APIs
+- [ ] Keep inbound network access disabled by default
+- [ ] Provide update, rollback and clean uninstall mechanisms
+- [ ] Preserve or securely erase user data according to explicit uninstall choice
+- [ ] Add local diagnostics, logs, metrics and recovery runbooks
+- [ ] Backup, restore and key rotation
+- [ ] Dependency scanning, SBOM and signed installer/releases
 - [ ] Production acceptance and operational readiness review
 
 ---
 
 ## Definition of done
 
-A feature is complete only when implementation, tests, security controls, auditability, documentation and recovery behavior are validated. A directory or placeholder does not count as implementation. No model response may authorize or execute a tool action. No operational data may be sent for training without classification, sanitization, provenance, authorization and approval. Dataset submission is not the same as model training; training and model promotion remain controlled by Axyron Platform.
+A feature is complete only when implementation, tests, security controls, auditability, documentation and recovery behavior are validated. A directory or placeholder does not count as implementation. No model response may authorize or execute a tool action. No operational data may be sent for training without classification, sanitization, provenance, authorization and approval. Axyron-Core must install and run on the user's computer with secure local storage and outbound-only platform connectivity by default. Dataset submission is not the same as model training; training and model promotion remain controlled by Axyron Platform.
