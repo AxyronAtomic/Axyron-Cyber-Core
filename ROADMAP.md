@@ -41,7 +41,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Initial architecture and security documentation added
 - [x] Example deny-by-default policy added
 - [x] Bootstrap script and Makefile added
-- [ ] Threat model review
+- [x] Initial product threat model and Linux isolation security invariants documented (independent review pending)
 - [ ] Coding standards and contribution rules
 - [x] Progressive operating-system compatibility strategy defined
 - [ ] Supported operating systems, versions, architectures and minimum hardware defined
@@ -211,14 +211,14 @@ Percentages represent implemented and documented deliverables, not elapsed effor
 
 | Phase | Progress |
 |---|---:|
-| Phase 0 — Product foundation | 77% |
+| Phase 0 — Product foundation | 87% |
 | Phase 1 — Core runtime | 95% |
 | Phases 2–5, 7–8 | 0% |
 | Phase 6 — Tool and local execution gateway | 60% |
 | Phase 9 — Verification and resilience | 10% |
 | Phase 10 — Installation and production readiness | 0% |
 
-Phase 6 now verifies cgroup2 through procfs mountinfo, rejects cgroup path traversal and symlink redirection, checks read-only filesystem state, and validates staged helper artifact ownership, mode, link count, stability and pinned SHA-256. These are preflight and artifact-integrity controls only; no privileged helper is executed and isolation enforcement is still absent. Phase 9 has only its initial regression-coverage tranche in place. Tests have not yet been executed locally; no pass rate or validation completion is claimed.
+Phase 0 now has an initial product threat model and a Linux native-isolation decision contract; independent review remains pending. Phase 6 verifies cgroup2 through procfs mountinfo, rejects cgroup path traversal and symlink redirection, checks read-only filesystem state, and validates staged helper artifact ownership, mode, link count, stability and pinned SHA-256. These are preflight and artifact-integrity controls only; no privileged helper is executed and isolation enforcement is still absent. The native helper startup sequence, protocol, trust model and acceptance gates are documented but not implemented. Phase 9 has only its initial regression-coverage tranche in place. Tests have not yet been executed locally; no pass rate or validation completion is claimed.
 
 ## Definition of done
 
