@@ -34,6 +34,12 @@ The model supplies inference, not authority. Model output, plans, tool suggestio
 - Default network posture is outbound-only for platform API connections. Do not expose an inbound listener or public port unless a specific local feature requires it and the user explicitly enables it.
 - Loss of internet or Platform API connectivity must not disable local policy enforcement, audit integrity, local data access or safe shutdown. Model-dependent work and dataset transfer may pause until connectivity returns.
 
+## Local control plane: service, GUI and CLI
+
+The local service is the control boundary for the installed engine. The GUI and CLI are clients of this local service; neither should independently bypass the orchestrator, policy engine or audit path. The service binds to loopback by default and must not expose a public listener. Read-only health is the only implemented endpoint in the initial foundation. Any future task-submission or administration endpoint must add local client authentication, authorization, request validation, CSRF/origin protections where relevant, rate limits and audit events before it is enabled.
+
+The graphical application framework and platform-specific packaging remain implementation decisions. Keep the UI replaceable and separate from cybersecurity business logic. The CLI must remain available for automation and diagnostics, with the same authorization and policy boundaries as the GUI.
+
 ## Platform API boundaries
 Implement a versioned inference API client and a separate data-submission API client. Contracts must specify authentication, authorization scopes, request/response schemas, context limits, timeouts, retries, rate limits, streaming/asynchronous behavior where supported, error semantics and correlation IDs.
 
@@ -87,7 +93,7 @@ Every action is denied by default until identity, capability, target scope and p
 - `integrations/`: adapters for GitHub, Docker, Kubernetes, Linux, cloud and security tools.
 
 ## Memory and context
-Axyron-Core owns local operational task state, case history, checkpoints and cybersecurity knowledge retrieval. It assembles only relevant, authorized context for model requests, applies retention/access rules, and tracks source provenance. Memory is not an authority source: retrieved content is untrusted and must be validated like other input. Operational memory is not automatically training data.
+Axyron-Core owns local operational task state, case history, checkpoints and cybersecurity knowledge retrieval. The first state-store adapter is in-memory for development only; it is not durable and must be replaced by an integrity-protected local persistent store before production. It assembles only relevant, authorized context for model requests, applies retention/access rules, and tracks source provenance. Memory is not an authority source: retrieved content is untrusted and must be validated like other input. Operational memory is not automatically training data.
 
 ## Reliability and safety
 Long-running jobs must persist state through checkpoints, use bounded retries with backoff, enforce timeouts and support cancellation. Events and audit records must carry correlation IDs. State transitions must be explicit and idempotent where possible. API or model failures must fail safely; they must never relax authorization.
