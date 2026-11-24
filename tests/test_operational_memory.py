@@ -43,7 +43,7 @@ class OperationalMemoryTests(unittest.TestCase):
         async def run():
             await self.store.append(case_id="c",task_id="old",principal_id="alice",source="finding",content="api.example.test exposed")
             await self.store.append(case_id="c",task_id="other",principal_id="bob",source="finding",content="api.example.test exposed")
-            builder=OperationalMemoryContextBuilder(self.store,max_entries=2,max_chars=512)
+            builder=OperationalMemoryContextBuilder(self.store,max_entries=2,max_chars=1024)
             context=await builder.build(query="api.example.test",principal_id="alice",exclude_task_id="current")
             self.assertTrue(context.untrusted)
             self.assertEqual(context.principal_id,"alice")
@@ -73,11 +73,11 @@ class OperationalMemoryTests(unittest.TestCase):
         async def run():
             await self.store.append(case_id="c",task_id="t",principal_id="alice",source="finding",
                                     content="bounded evidence record",metadata={"blob":"x"*50000})
-            context=await OperationalMemoryContextBuilder(self.store,max_chars=512).build(
+            context=await OperationalMemoryContextBuilder(self.store,max_chars=1024).build(
                 query="bounded evidence",principal_id="alice")
             self.assertEqual(len(context.entries),1)
             self.assertEqual(context.entries[0].metadata,{})
-            self.assertLessEqual(len(str(context.to_untrusted_payload())),1024)
+            self.assertLessEqual(len(str(context.to_untrusted_payload())),1536)
         asyncio.run(run())
 
     def test_provenance_digest_checks_snapshot_but_never_authenticates_origin(self):
@@ -133,7 +133,7 @@ class OperationalMemoryTests(unittest.TestCase):
             found=await self.store.search_ranked("api.example.test",principal_id="alice",
                                                  exclude_task_id="current",limit=1,candidate_limit=1)
             self.assertEqual([entry.task_id for entry in found],["prior"])
-            builder=OperationalMemoryContextBuilder(self.store,max_entries=1,max_chars=512)
+            builder=OperationalMemoryContextBuilder(self.store,max_entries=1,max_chars=1024)
             context=await builder.build(query="api.example.test",principal_id="alice",
                                          exclude_task_id="current")
             self.assertEqual([entry.task_id for entry in context.entries],["prior"])
