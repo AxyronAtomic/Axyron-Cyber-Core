@@ -99,7 +99,7 @@ static int drop_workload_capabilities(void) {
         .pid = 0,
     };
     struct __user_cap_data_struct data[2] = {{0}, {0}};
-    if (capset(&header, data) != 0)
+    if (syscall(SYS_capset, &header, data) != 0)
         return fail("drop workload capabilities");
 #ifdef PR_CAP_AMBIENT_CLEAR_ALL
     if (prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0) != 0)
