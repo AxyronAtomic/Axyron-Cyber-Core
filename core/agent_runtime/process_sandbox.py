@@ -193,31 +193,37 @@ class RestrictedProcessRunner:
                 asyncio.create_task(drain(process.stderr, stderr_data)),
             ]
             cancellation_monitor = asyncio.create_task(monitor_cancellation())
+            async def cleanup_process_group() -> None:
+                # Kill the whole session even when its leader has already exited:
+                # descendants may still hold inherited stdout/stderr descriptors.
+                terminate_group()
+                await process.wait()
+                cancellation_monitor.cancel()
+                await asyncio.gather(cancellation_monitor, return_exceptions=True)
+                await asyncio.gather(*readers, return_exceptions=True)
+
+            async def shielded_cleanup() -> None:
+                cleanup_task = asyncio.create_task(cleanup_process_group())
+                try:
+                    await asyncio.shield(cleanup_task)
+                except asyncio.CancelledError:
+                    # A second cancellation must not abandon process reaping.
+                    await cleanup_task
+                    raise
+
             try:
                 await asyncio.wait_for(
                     asyncio.gather(process.wait(), *readers, cancellation_monitor),
                     timeout=limits.wall_time_seconds,
                 )
             except asyncio.TimeoutError:
-                terminate_group()
-                await process.wait()
-                cancellation_monitor.cancel()
-                await asyncio.gather(cancellation_monitor, return_exceptions=True)
-                await asyncio.gather(*readers, return_exceptions=True)
+                await shielded_cleanup()
                 raise TimeoutError("allowlisted process exceeded its wall-clock limit")
             except asyncio.CancelledError:
-                terminate_group()
-                await process.wait()
-                cancellation_monitor.cancel()
-                await asyncio.gather(cancellation_monitor, return_exceptions=True)
-                await asyncio.gather(*readers, return_exceptions=True)
+                await shielded_cleanup()
                 raise
             except BaseException:
-                terminate_group()
-                await process.wait()
-                cancellation_monitor.cancel()
-                await asyncio.gather(cancellation_monitor, return_exceptions=True)
-                await asyncio.gather(*readers, return_exceptions=True)
+                await shielded_cleanup()
                 raise
             if cancellation_observed.is_set():
                 raise TaskCancellationRequested("subprocess stopped after cooperative cancellation")

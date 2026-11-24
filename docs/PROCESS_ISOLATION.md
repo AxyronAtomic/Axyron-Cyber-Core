@@ -49,3 +49,14 @@ requires group and other permission bits to be clear. It does not silently
 weaken an existing directory's permissions. Each per-run temporary directory is
 created beneath that private root and explicitly set to mode `0700`. The root's
 parent path and host filesystem remain outside the runner's isolation boundary.
+
+## Process-group cleanup guarantees
+
+Timeouts, caller cancellation, output-budget overflow and cancellation-checker
+failures terminate the entire process session, not only its original leader.
+Cleanup waits for the leader and drains/cancels the pipe readers and cancellation
+monitor before the private temporary directory is removed. Cleanup is shielded
+against a second coroutine cancellation so cancellation does not intentionally
+abandon child reaping. Descendants that escape the process session, become
+unkillable in kernel sleep, or exploit host-level privileges are outside this
+runner's guarantees; this is not a substitute for namespaces, cgroups or a VM.

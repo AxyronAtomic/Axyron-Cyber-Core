@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -135,6 +136,68 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0)
                 self.assertEqual(result.stdout.strip(), b"0o700")
         asyncio.run(run())
+
+
+    def _assert_pid_stopped(self, pid: int) -> None:
+        # A killed orphan can briefly remain as a zombie until the system reaps it.
+        for _ in range(40):
+            try:
+                with open(f"/proc/{pid}/stat", encoding="ascii") as handle:
+                    state = handle.read().split()[2]
+                if state == "Z":
+                    return
+            except FileNotFoundError:
+                return
+            import time
+            time.sleep(0.025)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(pid, 0)
+
+    def test_timeout_kills_descendants_that_inherit_output_pipes(self):
+        async def run():
+            with tempfile.TemporaryDirectory() as directory:
+                pid_file = Path(directory) / "child.pid"
+                code = (
+                    "import subprocess,sys,time; "
+                    "p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(30)']); "
+                    f"open({str(pid_file)!r},'w').write(str(p.pid)); "
+                    "time.sleep(30)"
+                )
+                command = (sys.executable, "-c", code)
+                runner = RestrictedProcessRunner(
+                    allowed_commands=frozenset({command}),
+                    limits=ProcessLimits(wall_time_seconds=0.25),
+                )
+                with self.assertRaises(TimeoutError):
+                    await runner.run(command)
+                self.assertTrue(pid_file.exists())
+                self._assert_pid_stopped(int(pid_file.read_text()))
+        asyncio.run(run())
+
+    def test_cancellation_kills_descendants_and_reaps_process_group(self):
+        async def run():
+            with tempfile.TemporaryDirectory() as directory:
+                pid_file = Path(directory) / "child.pid"
+                code = (
+                    "import subprocess,sys,time; "
+                    "p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(30)']); "
+                    f"open({str(pid_file)!r},'w').write(str(p.pid)); "
+                    "time.sleep(30)"
+                )
+                command = (sys.executable, "-c", code)
+                runner = RestrictedProcessRunner(
+                    allowed_commands=frozenset({command}),
+                    limits=ProcessLimits(wall_time_seconds=5),
+                )
+                async def cancelled():
+                    return pid_file.exists()
+                from core.agent_runtime.base import TaskCancellationRequested
+                with self.assertRaises(TaskCancellationRequested):
+                    await runner.run(command, cancellation_check=cancelled)
+                self.assertTrue(pid_file.exists())
+                self._assert_pid_stopped(int(pid_file.read_text()))
+        asyncio.run(run())
+
 
 if __name__ == "__main__":
     unittest.main()

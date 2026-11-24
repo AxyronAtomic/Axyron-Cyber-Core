@@ -158,7 +158,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Integration credentials, scopes and health checks
 
 ## Phase 9 — Verification, resilience and security validation
-- [x] Initial regression coverage for subprocess limits, private work directories, durable cancellation and cancellation/success races (tests authored; local execution pending)
+- [x] Initial regression coverage for subprocess limits, private work directories, durable cancellation, cancellation/success races and process-group descendant cleanup (tests authored; local execution pending)
 - [ ] Unit tests for runtime, policy, identity and API clients
 - [ ] Integration tests with mocked Axyron Platform APIs
 - [ ] Contract tests against real platform APIs when available
