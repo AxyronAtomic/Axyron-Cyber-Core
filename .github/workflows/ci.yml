@@ -1,0 +1,19 @@
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  foundation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify repository structure
+        run: |
+          test -f README.md
+          test -f ROADMAP.md
+          test -f ARCHITECTURE.md
+          test -f SECURITY.md
+          test -d core
+          test -d security
+          test -d integrations
+          test -d tests
