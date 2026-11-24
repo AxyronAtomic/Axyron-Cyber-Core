@@ -5,11 +5,10 @@ fro
         if agent_manifest is not None and not self._agent_manifest_trusted(agent_id, agent_manifest):
             return self._deny(task,action,resource,"agent-manifest-integrity-failed")m datetime import datetime
 from core.audit.trail import AuditEvent, AuditTrail
-from core.contracts import TaskRequest
+from core.contracts import TaskRequest, AgentManifest
 from core.identity.models import AuthContext
 from core.identity.store import IdentityStore
 from core.agent_runtime.trust import AgentTrustRegistry, AgentTrustRecord, InMemoryAgentTrustRegistry, manifest_digest
-from core.contracts import AgentManifest
 from core.permissions.capability import CapabilitySet
 from .approval import ApprovalGate
 from .decision import PolicyDecision
@@ -48,7 +47,7 @@ class SecurityKernelAuthorizer:
         if principal is None: return self._deny(task,action,resource,"unknown-or-disabled-principal")
         if not isinstance(agent_id,str) or not agent_id.strip(): return self._deny(task,action,resource,"missing-agent-identity")
         if not self._trusted_agent(agent_id): return self._deny(task,action,resource,"unknown-or-revoked-agent")
-        if not self._capabilities.allows(principal.principal_id,action,resource):
+        if not self._capabilities.allows(principal.principal_id,action,resource,agent_id=agent_id):
             return self._deny(task,action,resource,"missing-or-invalid-capability")
         risk=self._risk.classify(action,resource)
         if not risk.approval_required: return self._record(task,action,resource,True,"authorized")
@@ -119,7 +118,7 @@ class SecurityKernelAuthorizer:
             return self._deny(task,action,resource,"agent-revoked-or-untrusted-before-dispatch")
         if agent_manifest is not None and not self._agent_manifest_trusted(agent_id, agent_manifest):
             return self._deny(task,action,resource,"agent-manifest-integrity-failed-before-dispatch")
-        if not self._capabilities.allows(principal.principal_id,action,resource):
+        if not self._capabilities.allows(principal.principal_id,action,resource,agent_id=agent_id):
             return self._deny(task,action,resource,"capability-revoked-or-expired-before-dispatch")
         return self._record(task,action,resource,True,"dispatch-revalidated")
 

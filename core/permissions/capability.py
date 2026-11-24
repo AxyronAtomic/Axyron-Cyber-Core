@@ -2,6 +2,7 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
+
 @dataclass(frozen=True, slots=True)
 class Capability:
     capability_id: str
@@ -10,19 +11,38 @@ class Capability:
     resource: str
     expires_at: datetime | None = None
     revoked: bool = False
-    def valid_for(self, principal_id: str, action: str, resource: str, now: datetime | None = None) -> bool:
-        if self.revoked or self.principal_id != principal_id or self.action != action or self.resource != resource: return False
+    agent_id: str | None = None
+
+    def valid_for(self, principal_id: str, action: str, resource: str,
+                  now: datetime | None = None, agent_id: str | None = None) -> bool:
+        if self.revoked or self.principal_id != principal_id or self.action != action or self.resource != resource:
+            return False
+        if self.agent_id is not None and self.agent_id != agent_id:
+            return False
         if self.expires_at is not None:
             current = now or datetime.now(timezone.utc)
-            if current.tzinfo is None or current >= self.expires_at: return False
+            if current.tzinfo is None or current >= self.expires_at:
+                return False
         return True
+
 class CapabilitySet:
-    def __init__(self) -> None: self._items: dict[str, Capability] = {}
+    def __init__(self) -> None:
+        self._items: dict[str, Capability] = {}
+
     def grant(self, capability: Capability) -> None:
-        if capability.capability_id in self._items: raise ValueError("capability already exists")
+        if capability.capability_id in self._items:
+            raise ValueError("capability already exists")
         self._items[capability.capability_id] = capability
+
     def revoke(self, capability_id: str) -> None:
         item = self._items.get(capability_id)
-        if item is not None: self._items[capability_id] = Capability(item.capability_id,item.principal_id,item.action,item.resource,item.expires_at,True)
-    def allows(self, principal_id: str, action: str, resource: str) -> bool:
-        return any(item.valid_for(principal_id, action, resource) for item in self._items.values())
+        if item is not None:
+            self._items[capability_id] = Capability(
+                item.capability_id, item.principal_id, item.action, item.resource,
+                item.expires_at, True, item.agent_id
+            )
+
+    def allows(self, principal_id: str, action: str, resource: str,
+               agent_id: str | None = None) -> bool:
+        return any(item.valid_for(principal_id, action, resource, agent_id=agent_id)
+                   for item in self._items.values())

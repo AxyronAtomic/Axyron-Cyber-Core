@@ -27,7 +27,9 @@ def manifest_digest(manifest: object) -> str:
 class InMemoryAgentTrustRegistry:
     def __init__(self) -> None: self._records: dict[str, AgentTrustRecord] = {}
     def register(self, record: AgentTrustRecord) -> None:
-        if record.agent_id in self._records: raise ValueError("agent trust record already exists")
+        existing = self._records.get(record.agent_id)
+        if existing is not None and existing.enabled:
+            raise ValueError("agent trust record already exists")
         self._records[record.agent_id]=record
     def get(self, agent_id: str) -> AgentTrustRecord | None: return self._records.get(agent_id)
     def revoke(self, agent_id: str) -> None:

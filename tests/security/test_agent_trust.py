@@ -1,4 +1,9 @@
 import unittest
+from core.audit import InMemoryAuditTrail
+from core.contracts import TaskRequest
+from core.identity import InMemoryIdentityStore, PrincipalType, SecurityPrincipal
+from core.permissions import Capability, CapabilitySet
+from core.policy_engine.kernel import SecurityKernelAuthorizer
 from core.agent_runtime.trust import AgentTrustRecord, InMemoryAgentTrustRegistry, manifest_digest
 from core.contracts import AgentManifest
 class AgentTrustTests(unittest.TestCase):
@@ -41,3 +46,30 @@ class AgentManifestIntegrityTests(unittest.IsolatedAsyncioTestCase):
         result=await authz.revalidate(TaskRequest("scan","host-1","alice"),"scanner",agent_manifest=manifest)
         self.assertFalse(result.allowed)
         self.assertIn("agent-revoked",result.reason)
+
+class AgentCapabilityBindingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_agent_bound_capability_does_not_authorize_other_agent(self):
+        ids=InMemoryIdentityStore()
+        ids.register(SecurityPrincipal("alice",PrincipalType.LOCAL_USER))
+        caps=CapabilitySet()
+        caps.grant(Capability("cap-scanner","alice","task.execute","task:scan:host-1",agent_id="scanner"))
+        audit=InMemoryAuditTrail()
+        authz=SecurityKernelAuthorizer(identities=ids,capabilities=caps,audit=audit)
+        scanner=AgentManifest("scanner","scanner",frozenset({"scan"}))
+        other=AgentManifest("other","other",frozenset({"scan"}))
+        authz.register_agent(scanner)
+        authz.register_agent(other)
+        denied=await authz.authorize(TaskRequest("scan","host-1","alice"),"other",agent_manifest=other)
+        allowed=await authz.authorize(TaskRequest("scan","host-1","alice"),"scanner",agent_manifest=scanner)
+        self.assertFalse(denied.allowed)
+        self.assertTrue(allowed.allowed)
+
+    async def test_revoked_agent_can_be_re_registered_with_new_manifest(self):
+        registry=InMemoryAgentTrustRegistry()
+        first=AgentManifest("scanner","scanner",frozenset({"scan"}),version="1.0.0")
+        second=AgentManifest("scanner","scanner-v2",frozenset({"scan"}),version="2.0.0")
+        registry.register(AgentTrustRecord("scanner",manifest_digest(first),"builtin:v1"))
+        registry.revoke("scanner")
+        registry.register(AgentTrustRecord("scanner",manifest_digest(second),"builtin:v2"))
+        self.assertTrue(registry.verify("scanner",manifest_digest(second)))
+        self.assertFalse(registry.verify("scanner",manifest_digest(first)))
