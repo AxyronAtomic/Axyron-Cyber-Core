@@ -25,7 +25,7 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 def serve(host: str = "127.0.0.1", port: int = 8765) -> None:
-    if host not in {"127.0.0.1", "::1", "localhost"}:
+    if host != "127.0.0.1":
         raise ValueError("The control service may bind only to loopback by default.")
     server = ThreadingHTTPServer((host, port), _Handler)
     try:
