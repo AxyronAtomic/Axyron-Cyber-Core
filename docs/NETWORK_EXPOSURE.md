@@ -74,7 +74,7 @@ Configure a dedicated runner with
 `ProcessLimits.wall_time_seconds` at no more than 10 seconds and no greater than
 the `TCPConnectInspector.total_timeout_seconds` budget. The adapter refuses
 to initialize unless the exact command is allowlisted and input/output limits
-are sufficiently large. It does not fall back to a thread-based resolver. Worker
+are sufficiently large. It does not fall back to a thread-based resolver. Only permanent negative DNS name results become empty answers; temporary resolver failures and system-level errors remain execution failures. Worker
 timeouts and process-launch failures are wrapped as `ResolverExecutionError`, while malformed output,
 non-zero exit, stderr output, and protocol violations also propagate as inspection
 failures. These failures are not converted into negative DNS answers and never
