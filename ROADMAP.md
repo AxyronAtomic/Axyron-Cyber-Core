@@ -142,7 +142,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Safe cancellation, cleanup and rollback where possible
 
 ## Phase 7 — Specialist cybersecurity agents
-- [x] Initial SOC alert-ingestion, triage, durable case/finding workflow, prioritization, reporting and cross-task correlation (multi-group SQLite ingestion is atomic with principal/task-scoped persistent deduplication; continuous monitoring and telemetry connectors pending; regression tests authored, local execution pending)
+- [x] Initial SOC alert-ingestion, triage, durable case/finding workflow, prioritization, reporting and cross-task correlation (multi-group SQLite ingestion is atomic with principal/task-scoped persistent deduplication; replay-safe source-monitoring coordinator and durable principal-scoped cursors implemented; vendor telemetry connectors, authentication and continuous scheduling remain pending; regression tests authored, local execution pending)
 - [ ] Threat-hunting agent
 - [ ] Vulnerability assessment agent
 - [ ] Incident-response agent

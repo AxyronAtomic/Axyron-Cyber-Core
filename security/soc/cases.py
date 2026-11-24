@@ -160,6 +160,13 @@ class SQLiteSOCCaseStore:
                     fingerprint TEXT NOT NULL,
                     PRIMARY KEY(principal_id, task_id, fingerprint)
                 );
+                CREATE TABLE IF NOT EXISTS soc_source_checkpoints (
+                    principal_id TEXT NOT NULL,
+                    source_id TEXT NOT NULL,
+                    cursor TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY(principal_id, source_id)
+                );
                 CREATE TRIGGER IF NOT EXISTS soc_findings_no_update
                     BEFORE UPDATE ON soc_findings BEGIN
                     SELECT RAISE(ABORT, 'SOC findings are append-only');
@@ -209,6 +216,42 @@ class SQLiteSOCCaseStore:
     def claim_fingerprint(self, *, task_id: str, principal_id: str,
                           fingerprint: str) -> bool:
         """Atomically claim a scoped deduplication key inside a write transaction."""
+    def get_source_cursor(self, *, principal_id: str, source_id: str | None) -> str | None:
+        principal_id = _required(principal_id, "principal_id", 256)
+        if source_id is None:
+            return None
+        source_id = _required(source_id, "source_id", 128)
+        with self._lock:
+            self._ensure_open()
+            row = self._db.execute(
+                "SELECT cursor FROM soc_source_checkpoints WHERE principal_id=? AND source_id=?",
+                (principal_id, source_id),
+            ).fetchone()
+            return None if row is None else row[0]
+
+    def save_source_cursor(self, *, principal_id: str, source_id: str,
+                           cursor: str) -> None:
+        principal_id = _required(principal_id, "principal_id", 256)
+        source_id = _required(source_id, "source_id", 128)
+        cursor = _required(cursor, "cursor", 512)
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            self._ensure_open()
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                self._db.execute(
+                    "INSERT INTO soc_source_checkpoints(principal_id,source_id,cursor,updated_at) "
+                    "VALUES(?,?,?,?) "
+                    "ON CONFLICT(principal_id,source_id) DO UPDATE SET "
+                    "cursor=excluded.cursor,updated_at=excluded.updated_at",
+                    (principal_id, source_id, cursor, now),
+                )
+                self._db.execute("COMMIT")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+
         task_id = _required(task_id, "task_id", 256)
         principal_id = _required(principal_id, "principal_id", 256)
         fingerprint = _required(fingerprint, "fingerprint", 64)

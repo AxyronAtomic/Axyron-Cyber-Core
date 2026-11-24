@@ -45,3 +45,22 @@ This is an authenticated ingestion boundary, not a complete SIEM pipeline.
 It does not independently prove finding truth, execute response actions or
 close incidents. The database transaction cannot roll back external side
 effects that an agent performed before ingestion.
+
+
+## Source monitoring boundary
+
+`SOCSourceMonitor` is the durable polling boundary for future telemetry
+connectors. A connector implements `SOCAlertSource` and returns a bounded
+`SOCSourceBatch` containing stable source/event IDs, an opaque cursor and
+validated finding payloads.
+
+The monitor reads the principal-scoped cursor before polling and persists the
+next cursor only after `SOCTriageEngine.ingest()` succeeds. If the process
+crashes between those operations, the source batch is replayed. Persistent SOC
+fingerprint deduplication suppresses the replay without depending on process
+memory.
+
+The monitor does not perform network access, authentication to a vendor, or
+automatic response. Those responsibilities remain in separately reviewed
+connectors. Empty batches, source-identity mismatches, oversized batches and
+invalid source results fail closed.
