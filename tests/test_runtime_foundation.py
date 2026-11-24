@@ -105,6 +105,39 @@ class RuntimeFoundationTests(unittest.TestCase):
             self.assertIn("checkpoint",result.error.lower())
         asyncio.run(run())
 
+
+    def test_retry_is_disabled_by_default_for_non_idempotent_agents(self):
+        async def run():
+            calls=0
+            class FlakyAgent(_Agent):
+                async def execute(self, task):
+                    nonlocal calls
+                    calls += 1
+                    raise RuntimeError("side effect outcome unknown")
+            engine=Orchestrator(authorizer=_Allow(),state=InMemoryStateStore(),events=EventBus(),max_attempts=3)
+            engine.register(FlakyAgent())
+            result=await engine.submit(TaskRequest("inventory","localhost","test"))
+            self.assertEqual(result.status,TaskStatus.FAILED)
+            self.assertEqual(calls,1)
+        asyncio.run(run())
+
+    def test_retry_requires_explicit_agent_manifest_opt_in(self):
+        async def run():
+            calls=0
+            class RetrySafeAgent(_Agent):
+                manifest=AgentManifest("retry-safe","Retry safe",frozenset({"inventory"}),retry_safe=True)
+                async def execute(self, task):
+                    nonlocal calls
+                    calls+=1
+                    if calls==1: raise RuntimeError("transient")
+                    return {"ok":True}
+            engine=Orchestrator(authorizer=_Allow(),state=InMemoryStateStore(),events=EventBus(),max_attempts=2)
+            engine.register(RetrySafeAgent())
+            result=await engine.submit(TaskRequest("inventory","localhost","test"))
+            self.assertEqual(result.status,TaskStatus.SUCCEEDED)
+            self.assertEqual(calls,2)
+        asyncio.run(run())
+
     def test_concurrent_duplicate_submissions_only_execute_once(self):
         async def run():
             store=InMemoryStateStore(); calls=0
