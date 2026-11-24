@@ -47,16 +47,16 @@ class SQLiteApprovalStore(ApprovalStore):
             self._db.commit()
     def put_decision(self, decision):
         with self._lock:
-            self._db.execute("""UPDATE approvals SET decided_at=?,decided_by=?,approved=?,reason=?
+            cur=self._db.execute("""UPDATE approvals SET decided_at=?,decided_by=?,approved=?,reason=?
                 WHERE approval_id=? AND decided_at IS NULL""",
                 (decision.decided_at.isoformat(),decision.decided_by,int(decision.approved),
                  decision.reason,decision.approval_id))
+            if cur.rowcount != 1: raise ValueError("approval is not pending")
             self._db.commit()
-    def _row(self, row):
-        if not row: return None
-        if row[8] is None: return None
-        return ApprovalDecision(row[0],row[1],row[2],row[3],row[4],datetime.fromisoformat(row[7]),
-                                bool(row[8]),datetime.fromisoformat(row[9]),row[10],row[11])
+    def _decision_from_row(self, r):
+        if not r or r[8] is None: return None
+        return ApprovalDecision(r[0],r[1],r[2],r[3],r[4],datetime.fromisoformat(r[7]),
+                                bool(r[10]),datetime.fromisoformat(r[8]),r[9],r[11])
     def get_request(self, approval_id):
         with self._lock:
             r=self._db.execute("SELECT approval_id,task_id,principal_id,action,resource,risk_level,requested_at,expires_at,decided_at,decided_by,approved,reason FROM approvals WHERE approval_id=?",(approval_id,)).fetchone()
@@ -65,12 +65,13 @@ class SQLiteApprovalStore(ApprovalStore):
     def get_decision(self, approval_id):
         with self._lock:
             r=self._db.execute("SELECT approval_id,task_id,principal_id,action,resource,risk_level,requested_at,expires_at,decided_at,decided_by,approved,reason FROM approvals WHERE approval_id=?",(approval_id,)).fetchone()
-            return self._row(r)
+            return self._decision_from_row(r)
     def consume(self, approval_id):
         with self._lock:
             r=self._db.execute("SELECT approval_id,task_id,principal_id,action,resource,risk_level,requested_at,expires_at,decided_at,decided_by,approved,reason FROM approvals WHERE approval_id=? AND decided_at IS NOT NULL AND approved=1",(approval_id,)).fetchone()
-            decision=self._row(r)
+            decision=self._decision_from_row(r)
             if decision is None: return None
-            self._db.execute("DELETE FROM approvals WHERE approval_id=? AND decided_at IS NOT NULL AND approved=1",(approval_id,))
+            cur=self._db.execute("DELETE FROM approvals WHERE approval_id=? AND decided_at IS NOT NULL AND approved=1",(approval_id,))
+            if cur.rowcount != 1: return None
             self._db.commit()
             return decision
