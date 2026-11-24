@@ -35,6 +35,8 @@ class AuthorizedToolExecutor:
             tool_id=invocation.tool_id,
             action=invocation.action,
             resource=invocation.resource,
+            tool_version=registered.manifest.version,
+            tool_digest=registered.manifest.handler_digest,
         )
 
     def execute(self, invocation: ToolInvocation, *args: Any, **kwargs: Any) -> Any:
