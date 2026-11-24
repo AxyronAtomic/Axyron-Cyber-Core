@@ -2,6 +2,7 @@
 import socket
 import unittest
 
+from core.permissions.tool_registry import handler_digest
 from security.network_exposure.tcp_inspector import TCPConnectInspector
 
 
@@ -55,6 +56,24 @@ class TCPConnectInspectorTests(unittest.TestCase):
             resolver=lambda host, port: (),
         )
         self.assertEqual(failed("example.test", 443)["status"], "resolution_failed")
+
+
+    def test_handler_digest_binds_allowlist_and_timeout_configuration(self):
+        resolver = lambda host, port: ("192.0.2.10",)
+        first = TCPConnectInspector(
+            allowed_addresses={"example.test": frozenset({"192.0.2.10"})},
+            timeout_seconds=1.0, resolver=resolver,
+        )
+        changed_scope = TCPConnectInspector(
+            allowed_addresses={"example.test": frozenset({"192.0.2.11"})},
+            timeout_seconds=1.0, resolver=resolver,
+        )
+        changed_timeout = TCPConnectInspector(
+            allowed_addresses={"example.test": frozenset({"192.0.2.10"})},
+            timeout_seconds=2.0, resolver=resolver,
+        )
+        self.assertNotEqual(handler_digest(first), handler_digest(changed_scope))
+        self.assertNotEqual(handler_digest(first), handler_digest(changed_timeout))
 
     def test_rejects_invalid_timeout_and_address_policy(self):
         with self.assertRaises(ValueError):

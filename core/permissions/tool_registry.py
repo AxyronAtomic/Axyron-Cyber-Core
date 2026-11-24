@@ -30,6 +30,13 @@ def handler_digest(handler: Callable[..., Any]) -> str:
     kwdefaults = repr(getattr(handler, "__kwdefaults__", None))
     payload = {"module": module, "qualname": qualname, "code_hash": code_hash,
                "defaults": defaults, "kwdefaults": kwdefaults}
+    identity_material = getattr(handler, "__axyron_identity_material__", None)
+    if callable(identity_material):
+        identity_material = identity_material()
+    if identity_material is not None:
+        if not isinstance(identity_material, str):
+            raise TypeError("__axyron_identity_material__ must be a string")
+        payload["identity_material"] = identity_material
     return sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 @dataclass(frozen=True, slots=True)

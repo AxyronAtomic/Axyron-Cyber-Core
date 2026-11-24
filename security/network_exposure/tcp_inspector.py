@@ -7,11 +7,14 @@ to its handler digest. DNS answers are checked against an explicit per-host allo
 from __future__ import annotations
 
 import ipaddress
+import json
+from types import MappingProxyType
 import socket
 from time import monotonic
 from typing import Callable, Iterable
 
 from .agent import NetworkExposureAgent
+from core.permissions.tool_registry import handler_digest
 
 
 Resolver = Callable[[str, int], Iterable[str]]
@@ -30,6 +33,8 @@ def _system_resolver(host: str, port: int) -> tuple[str, ...]:
 
 class TCPConnectInspector:
     """Perform bounded TCP handshakes only to pre-authorized, pinned IPs."""
+
+    __slots__ = ("_allowed", "_timeout", "_max_addresses", "_resolver")
 
     def __init__(
         self,
@@ -59,10 +64,23 @@ class TCPConnectInspector:
                 raise ValueError("each unique host requires a non-empty frozenset of IP addresses")
             parsed = frozenset(str(ipaddress.ip_address(item)) for item in raw_addresses)
             normalized[host] = parsed
-        self._allowed = normalized
+        self._allowed = MappingProxyType(normalized)
         self._timeout = float(timeout_seconds)
         self._max_addresses = max_addresses_per_host
         self._resolver = resolver
+
+    @property
+    def __axyron_identity_material__(self) -> str:
+        """Bind the tool digest to its immutable scope and resolver implementation."""
+        material = {
+            "allowed_addresses": {
+                host: sorted(addresses) for host, addresses in sorted(self._allowed.items())
+            },
+            "timeout_seconds": self._timeout,
+            "max_addresses_per_host": self._max_addresses,
+            "resolver_digest": handler_digest(self._resolver),
+        }
+        return json.dumps(material, sort_keys=True, separators=(",", ":"))
 
     def __call__(self, target: str, port: int) -> dict[str, object]:
         host = NetworkExposureAgent._normalize_target(target)
