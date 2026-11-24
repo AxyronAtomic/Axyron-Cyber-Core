@@ -16,8 +16,13 @@ class SOCIncidentReport:
     case_id: str
     principal_id: str
     generated_at: str
-    payload: dict
+    payload_json: str
     digest: str
+
+    @property
+    def payload(self) -> dict:
+        # Return a fresh decoded view so callers cannot mutate the stored snapshot.
+        return json.loads(self.payload_json)
 
     def to_json(self) -> str:
         return json.dumps({
@@ -135,4 +140,4 @@ def build_incident_report(*, store: SQLiteSOCCaseStore, case_id: str,
         "case_id": case_id, "principal_id": principal_id,
         "generated_at": generated_at, "payload": payload,
     }).encode("utf-8")).hexdigest()
-    return SOCIncidentReport(case_id, principal_id, generated_at, payload, digest)
+    return SOCIncidentReport(case_id, principal_id, generated_at, _canonical(payload), digest)

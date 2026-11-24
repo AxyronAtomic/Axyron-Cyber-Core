@@ -41,6 +41,8 @@ class SOCIncidentReportTests(unittest.TestCase):
             ["case.created", "finding.added", "case.status_changed"],
         )
         self.assertIn(report.digest, report.to_markdown())
+        report.payload["case"]["title"] = "tampered in caller memory"
+        self.assertEqual(report.payload["case"]["title"], "Suspicious service")
         encoded = report.to_json()
         self.assertIn('"schema_version":1', encoded)
         self.assertEqual(report.digest, __import__("json").loads(encoded)["sha256"])
