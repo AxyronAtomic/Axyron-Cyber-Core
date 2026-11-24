@@ -38,13 +38,42 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
 
     def test_stdin_budget_rejects_oversized_input_before_child_launch(self):
         async def run():
-            command = (sys.executable, "-c", "raise SystemExit(99)")
+            with tempfile.TemporaryDirectory() as directory:
+                marker = Path(directory) / "must-not-exist"
+                command = (
+                    sys.executable, "-c",
+                    f"open({str(marker)!r}, 'w').write('started')",
+                )
+                runner = RestrictedProcessRunner(
+                    allowed_commands=frozenset({command}),
+                    limits=ProcessLimits(max_input_bytes=4),
+                )
+                with self.assertRaisesRegex(ValueError, "input budget"):
+                    await runner.run(command, input_data=b"12345")
+                self.assertFalse(marker.exists())
+        asyncio.run(run())
+
+    def test_stdin_is_closed_when_child_exits_without_reading(self):
+        async def run():
+            command = (sys.executable, "-c", "print('exited')")
             runner = RestrictedProcessRunner(
                 allowed_commands=frozenset({command}),
-                limits=ProcessLimits(max_input_bytes=4),
+                limits=ProcessLimits(wall_time_seconds=2),
             )
-            with self.assertRaisesRegex(ValueError, "input budget"):
-                await runner.run(command, input_data=b"12345")
+            result = await runner.run(command, input_data=b"x" * 4096)
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(result.stdout.strip(), b"exited")
+        asyncio.run(run())
+
+    def test_timeout_cleans_up_when_child_does_not_consume_stdin(self):
+        async def run():
+            command = (sys.executable, "-c", "import time; time.sleep(10)")
+            runner = RestrictedProcessRunner(
+                allowed_commands=frozenset({command}),
+                limits=ProcessLimits(max_input_bytes=65536, wall_time_seconds=0.1),
+            )
+            with self.assertRaises(TimeoutError):
+                await runner.run(command, input_data=b"x" * 65536)
         asyncio.run(run())
 
     def test_input_budget_must_be_positive(self):
