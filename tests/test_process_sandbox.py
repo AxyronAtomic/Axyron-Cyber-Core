@@ -5,7 +5,7 @@ import sys
 import unittest
 
 from core.agent_runtime.process_sandbox import (
-    ProcessLimitExceeded, ProcessLimits, ProcessSandbox,
+    ProcessLimitExceeded, ProcessLimits, RestrictedProcessRunner,
 )
 
 
@@ -70,6 +70,10 @@ class ProcessSandboxTests(unittest.TestCase):
             ProcessLimits(memory_bytes=0)
         with self.assertRaises(ValueError):
             ProcessLimits(wall_time_seconds=0)
+        with self.assertRaises(ValueError):
+            ProcessLimits(wall_time_seconds=float("nan"))
+        with self.assertRaises(ValueError):
+            ProcessLimits(wall_time_seconds=float("inf"))
 
 
 if __name__ == "__main__":

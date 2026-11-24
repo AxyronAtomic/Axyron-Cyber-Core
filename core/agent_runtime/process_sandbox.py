@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import math
 import signal
 import sys
 import tempfile
@@ -33,6 +34,7 @@ class ProcessLimits:
                 raise ValueError(f"{name} must be a positive integer")
         if (isinstance(self.wall_time_seconds, bool)
                 or not isinstance(self.wall_time_seconds, (int, float))
+                or not math.isfinite(self.wall_time_seconds)
                 or self.wall_time_seconds <= 0):
             raise ValueError("wall_time_seconds must be positive")
 
@@ -49,7 +51,7 @@ class ProcessLimitExceeded(RuntimeError):
     """The child exceeded its combined stdout/stderr output budget."""
 
 
-class ProcessSandbox:
+class RestrictedProcessRunner:
     """Run one exact allowlisted command in a private working directory on Linux.
 
     The child receives CPU, address-space, file-size, file-descriptor and core
