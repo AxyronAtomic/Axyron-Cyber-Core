@@ -61,6 +61,7 @@ class Orchestrator:
                 manifest.agent_id,
                 auth_context=auth_context,
                 approval_id=approval_id,
+                agent_manifest=manifest,
             )
         except Exception:
             return await self._finish(TaskResult(
@@ -76,7 +77,7 @@ class Orchestrator:
             retry_is_trusted=manifest.retry_safe and manifest.agent_id in self._trusted_retry_agent_ids; attempt_limit=self._max_attempts if retry_is_trusted else 1
             for attempt in range(1,attempt_limit+1):
                 try:
-                    dispatch_check=await self._authorizer.revalidate(task,manifest.agent_id)
+                    dispatch_check=await self._authorizer.revalidate(task,manifest.agent_id, agent_manifest=manifest)
                 except Exception:
                     return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="Dispatch authorization could not be verified; task denied.",started_at=started))
                 if not dispatch_check.allowed:

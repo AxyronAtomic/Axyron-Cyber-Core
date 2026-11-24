@@ -1,7 +1,9 @@
 """Security Kernel authorization: identity -> capability -> risk -> approval -> audit."""
 from __future__ import annotations
 fro
-        if not self._trusted_agent(agent_id): return self._deny(task,action,resource,"unknown-or-revoked-agent")m datetime import datetime
+        if not self._trusted_agent(agent_id): return self._deny(task,action,resource,"unknown-or-revoked-agent")
+        if agent_manifest is not None and not self._agent_manifest_trusted(agent_id, agent_manifest):
+            return self._deny(task,action,resource,"agent-manifest-integrity-failed")m datetime import datetime
 from core.audit.trail import AuditEvent, AuditTrail
 from core.contracts import TaskRequest
 from core.identity.models import AuthContext
@@ -24,15 +26,23 @@ class SecurityKernelAuthorizer:
 
     def register_agent(self, manifest: AgentManifest, *, provenance: str = "runtime:registration") -> None:
         self._agent_trust.register(AgentTrustRecord(manifest.agent_id,manifest_digest(manifest),provenance))
+        self._audit.append(AuditEvent("", "agent.lifecycle", None, "agent.register", f"agent:{manifest.agent_id}", True, f"agent-registered:{provenance}"))
     def revoke_agent(self, agent_id: str) -> None:
         self._agent_trust.revoke(agent_id)
+        self._audit.append(AuditEvent("", "agent.lifecycle", None, "agent.revoke", f"agent:{agent_id}", True, "agent-revoked"))
     def _trusted_agent(self, agent_id: str) -> bool:
         record=self._agent_trust.get(agent_id)
         return bool(record and record.enabled)
 
+    def _agent_manifest_trusted(self, agent_id: str, manifest: AgentManifest) -> bool:
+        if manifest.agent_id != agent_id:
+            return False
+        return self._agent_trust.verify(agent_id, manifest_digest(manifest))
+
     async def authorize(self, task: TaskRequest, agent_id: str, *,
                         auth_context: AuthContext | None = None,
-                        approval_id: str | None = None) -> PolicyDecision:
+                        approval_id: str | None = None,
+                        agent_manifest: AgentManifest | None = None) -> PolicyDecision:
         action,resource="task.execute",f"task:{task.task_type}:{task.target}"
         principal=self._identities.get(task.requested_by)
         if principal is None: return self._deny(task,action,resource,"unknown-or-disabled-principal")
@@ -92,7 +102,7 @@ class SecurityKernelAuthorizer:
             return self._deny(task,action,resource,str(exc))
         return self._record(task,action,resource,True,"authorized-after-human-approval")
 
-    async def revalidate(self, task: TaskRequest, agent_id: str) -> PolicyDecision:
+    async def revalidate(self, task: TaskRequest, agent_id: str, *, agent_manifest: AgentManifest | None = None) -> PolicyDecision:
         """Re-check the execution capability immediately before agent dispatch.
 
         This is intentionally not an approval consume operation. Human approval
@@ -105,6 +115,10 @@ class SecurityKernelAuthorizer:
             return self._deny(task,action,resource,"unknown-or-disabled-principal")
         if not isinstance(agent_id,str) or not agent_id.strip():
             return self._deny(task,action,resource,"missing-agent-identity")
+        if not self._trusted_agent(agent_id):
+            return self._deny(task,action,resource,"agent-revoked-or-untrusted-before-dispatch")
+        if agent_manifest is not None and not self._agent_manifest_trusted(agent_id, agent_manifest):
+            return self._deny(task,action,resource,"agent-manifest-integrity-failed-before-dispatch")
         if not self._capabilities.allows(principal.principal_id,action,resource):
             return self._deny(task,action,resource,"capability-revoked-or-expired-before-dispatch")
         return self._record(task,action,resource,True,"dispatch-revalidated")
