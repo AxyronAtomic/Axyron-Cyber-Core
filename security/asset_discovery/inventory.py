@@ -11,6 +11,35 @@ from uuid import uuid4
 
 _MAX_RESULT_BYTES = 65536
 
+
+@dataclass(frozen=True, slots=True)
+class AssetChange:
+    target: str
+    status: str
+    baseline_observation_id: str | None
+    added_fields: tuple[str, ...]
+    changed_fields: tuple[str, ...]
+
+def _field_changes(previous: object, current: object, prefix: str = "") -> tuple[list[str], list[str]]:
+    """Compare JSON-compatible values without inferring removals from partial snapshots."""
+    added: list[str] = []
+    changed: list[str] = []
+    if isinstance(previous, dict) and isinstance(current, dict):
+        for key in sorted(current):
+            path = f"{prefix}.{key}" if prefix else str(key)
+            if key not in previous:
+                added.append(path)
+            elif previous[key] != current[key]:
+                if isinstance(previous[key], dict) and isinstance(current[key], dict):
+                    nested_added, nested_changed = _field_changes(previous[key], current[key], path)
+                    added.extend(nested_added)
+                    changed.extend(nested_changed)
+                else:
+                    changed.append(path)
+    elif previous != current:
+        changed.append(prefix or "$")
+    return added, changed
+
 @dataclass(frozen=True, slots=True)
 class AssetObservation:
     observation_id: str
@@ -111,6 +140,22 @@ class SQLiteAssetInventoryStore:
                 raise
         return AssetObservation(observation_id, task_id, principal_id, target,
                                 json.loads(encoded), observed_at, previous_digest, digest)
+
+
+    def compare_latest(self, target: str, current: dict[str, object]) -> AssetChange:
+        """Compare with latest observation. Missing fields are not treated as removals."""
+        encoded = self._canonical(current)
+        with self._lock:
+            self._ensure_open()
+            row = self._db.execute("""SELECT observation_id,result_json
+                FROM asset_observations WHERE target=? ORDER BY sequence DESC LIMIT 1""",
+                (target,)).fetchone()
+        if row is None:
+            return AssetChange(target, "new", None, tuple(sorted(current)), ())
+        previous = json.loads(row[1])
+        added, changed = _field_changes(previous, json.loads(encoded))
+        status = "changed" if added or changed else "unchanged"
+        return AssetChange(target, status, row[0], tuple(added), tuple(changed))
 
     def list_for_target(self, target: str) -> tuple[AssetObservation, ...]:
         with self._lock:

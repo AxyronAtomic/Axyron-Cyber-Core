@@ -35,6 +35,28 @@ class AssetInventoryStoreTests(unittest.TestCase):
                              result={"not_finite": float("nan")})
             store.close()
 
+
+    def test_change_detection_is_conservative_for_partial_snapshots(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteAssetInventoryStore(Path(directory) / "inventory.sqlite3")
+            first = store.append(task_id="t1", principal_id="p", target="host",
+                                 result={"ports": [80], "service": {"name": "http", "banner": "v1"}})
+            new_asset = store.compare_latest("new-host", {"ports": [22]})
+            self.assertEqual(new_asset.status, "new")
+            changed = store.compare_latest("host", {"ports": [80, 443],
+                                                     "service": {"name": "http", "banner": "v2"}})
+            self.assertEqual(changed.status, "changed")
+            self.assertIn("ports", changed.changed_fields)
+            self.assertIn("service.banner", changed.changed_fields)
+            self.assertEqual(changed.baseline_observation_id, first.observation_id)
+            # Omitted keys in a partial result are not reported as removals.
+            partial = store.compare_latest("host", {"service": {"name": "http"}})
+            self.assertEqual(partial.added_fields, ())
+            self.assertEqual(partial.changed_fields, ())
+            same = store.compare_latest("host", {"ports": [80], "service": {"name": "http", "banner": "v1"}})
+            self.assertEqual(same.status, "unchanged")
+            store.close()
+
     def test_closed_store_fails_closed(self):
         with tempfile.TemporaryDirectory() as directory:
             store = SQLiteAssetInventoryStore(Path(directory) / "inventory.sqlite3")

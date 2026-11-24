@@ -99,6 +99,7 @@ class AssetDiscoveryAgent:
             if not isinstance(result, dict):
                 raise TypeError("asset inspection tool must return a dictionary")
             if self._inventory_store is not None:
+                change = await asyncio.to_thread(self._inventory_store.compare_latest, target, result)
                 observation = await asyncio.to_thread(
                     self._inventory_store.append,
                     task_id=task.task_id,
@@ -107,6 +108,10 @@ class AssetDiscoveryAgent:
                     result=result,
                 )
                 findings.append({"target": target, "result": result,
+                                 "change_status": change.status,
+                                 "baseline_observation_id": change.baseline_observation_id,
+                                 "added_fields": list(change.added_fields),
+                                 "changed_fields": list(change.changed_fields),
                                  "observation_id": observation.observation_id,
                                  "observation_digest": observation.digest})
             else:

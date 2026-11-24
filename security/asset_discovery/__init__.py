@@ -1,5 +1,5 @@
 """Authorized asset discovery capabilities."""
 from .agent import AssetDiscoveryAgent
-from .inventory import AssetObservation, SQLiteAssetInventoryStore
+from .inventory import AssetChange, AssetObservation, SQLiteAssetInventoryStore
 
-__all__ = ["AssetDiscoveryAgent", "AssetObservation", "SQLiteAssetInventoryStore"]
+__all__ = ["AssetDiscoveryAgent", "AssetChange", "AssetObservation", "SQLiteAssetInventoryStore"]
