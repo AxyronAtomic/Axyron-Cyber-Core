@@ -132,7 +132,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Complete sandboxed local execution and least-privilege credentials (Linux runner MVP documented separately; not production isolation)
 - [x] Initial orchestrator-integrated fixed-command Linux process agent; command and arguments come only from trusted local configuration
 - [x] Process-wide bounded concurrency with cancellation-safe queued launches (per runner instance)
-- [ ] Command/network/resource limits and execution timeouts
+- [x] Initial delegated cgroup v2 lease API for cpu.max, memory.max and pids.max (not yet wired into launcher; integration tests pending)\n- [ ] Command/network/resource limits and execution timeouts
 - [ ] Tool provenance, execution logs and evidence capture
 - [ ] Prompt/tool injection defenses and malicious-output handling
 - [ ] Safe cancellation, cleanup and rollback where possible

@@ -105,3 +105,10 @@ This is an enforcement self-test for filter installation and one deny action, no
 The disposable PID-namespace init constructs a fixed empty directory skeleton (`/dev`, `/proc`, `/etc`, `/usr`, `/bin`, `/lib`, `/tmp`, `/work`, `/run`) after the empty-root pivot. It mounts independent size-bounded tmpfs filesystems at `/tmp` (4 MiB), `/work` (8 MiB) and `/run` (2 MiB), each with `nosuid,nodev,noexec`. It then remounts the root filesystem read-only, verifies the read-only flag, requires a write attempt under `/etc` to fail with `EROFS`, and verifies create/delete operations on each designated writable mount.
 
 This remains a disposable primitive test, not a production root filesystem. It imports no runtime binaries or libraries, does not mount a controlled `/dev` or fresh `/proc`, and does not execute a workload. The fixed directory skeleton is not yet populated with a curated trusted runtime. Failure at any stage rejects the self-test.
+
+
+## Delegated cgroup v2 lease manager
+
+`core.agent_runtime.cgroup_v2` provides an initial fail-closed API for an administrator-delegated cgroup v2 subtree. It opens every path component without following symlinks, requires cpu/memory/pids controllers to be available and already enabled for child cgroups, creates a workload-named child, applies `cpu.max`, `memory.max` and `pids.max`, and reads each value back before returning a lease. It only accepts attachment of a trusted pre-exec child process and verifies membership. Cleanup refuses to remove a non-empty cgroup.
+
+The module does not enable host controllers, create delegation, launch/supervise tasks, or provide a race-free spawn handshake. It is not yet integrated with the native helper or process runner. Regular-file unit fixtures are not substitutes for cgroupfs integration tests; isolated workload execution remains disabled.
