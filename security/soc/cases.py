@@ -167,6 +167,16 @@ class SQLiteSOCCaseStore:
                     updated_at TEXT NOT NULL,
                     PRIMARY KEY(principal_id, source_id)
                 );
+                CREATE TABLE IF NOT EXISTS soc_source_runtime (
+                    principal_id TEXT NOT NULL,
+                    source_id TEXT NOT NULL,
+                    consecutive_failures INTEGER NOT NULL CHECK(consecutive_failures >= 0),
+                    next_poll_at TEXT NOT NULL,
+                    last_success_at TEXT,
+                    last_error TEXT,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY(principal_id, source_id)
+                );
                 CREATE TRIGGER IF NOT EXISTS soc_findings_no_update
                     BEFORE UPDATE ON soc_findings BEGIN
                     SELECT RAISE(ABORT, 'SOC findings are append-only');
@@ -216,6 +226,72 @@ class SQLiteSOCCaseStore:
     def claim_fingerprint(self, *, task_id: str, principal_id: str,
                           fingerprint: str) -> bool:
         """Atomically claim a scoped deduplication key inside a write transaction."""
+    def get_source_runtime(self, *, principal_id: str, source_id: str) -> dict[str, Any] | None:
+        principal_id = _required(principal_id, "principal_id", 256)
+        source_id = _required(source_id, "source_id", 128)
+        with self._lock:
+            self._ensure_open()
+            row = self._db.execute(
+                "SELECT consecutive_failures,next_poll_at,last_success_at,last_error "
+                "FROM soc_source_runtime WHERE principal_id=? AND source_id=?",
+                (principal_id, source_id),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "consecutive_failures": int(row[0]),
+            "next_poll_at": datetime.fromisoformat(row[1]),
+            "last_success_at": None if row[2] is None else datetime.fromisoformat(row[2]),
+            "last_error": row[3],
+        }
+
+    def save_source_runtime(
+        self, *, principal_id: str, source_id: str,
+        consecutive_failures: int, next_poll_at: datetime,
+        last_success_at: datetime | None, last_error: str | None,
+    ) -> None:
+        principal_id = _required(principal_id, "principal_id", 256)
+        source_id = _required(source_id, "source_id", 128)
+        if (
+            isinstance(consecutive_failures, bool)
+            or not isinstance(consecutive_failures, int)
+            or consecutive_failures < 0
+        ):
+            raise ValueError("consecutive_failures must be a non-negative integer")
+        if next_poll_at.tzinfo is None:
+            raise ValueError("next_poll_at must be timezone-aware")
+        if last_success_at is not None and last_success_at.tzinfo is None:
+            raise ValueError("last_success_at must be timezone-aware")
+        if last_error is not None:
+            last_error = _required(last_error, "last_error", 2000)
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            self._ensure_open()
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                self._db.execute(
+                    "INSERT INTO soc_source_runtime("
+                    "principal_id,source_id,consecutive_failures,next_poll_at,"
+                    "last_success_at,last_error,updated_at) VALUES(?,?,?,?,?,?,?) "
+                    "ON CONFLICT(principal_id,source_id) DO UPDATE SET "
+                    "consecutive_failures=excluded.consecutive_failures,"
+                    "next_poll_at=excluded.next_poll_at,"
+                    "last_success_at=excluded.last_success_at,"
+                    "last_error=excluded.last_error,"
+                    "updated_at=excluded.updated_at",
+                    (
+                        principal_id, source_id, consecutive_failures,
+                        next_poll_at.isoformat(),
+                        None if last_success_at is None else last_success_at.isoformat(),
+                        last_error, now,
+                    ),
+                )
+                self._db.execute("COMMIT")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+
     def get_source_cursor(self, *, principal_id: str, source_id: str | None) -> str | None:
         principal_id = _required(principal_id, "principal_id", 256)
         if source_id is None:
