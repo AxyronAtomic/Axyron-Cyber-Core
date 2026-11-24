@@ -52,7 +52,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Initial async task orchestrator with concurrency and timeout bounds
 - [ ] Full agent lifecycle, isolation and resource accounting
 - [ ] Durable scheduler, complete job model and automatic recovery orchestration
-- [ ] Agent registry, discovery and capability declarations
+- [x] Initial agent registry and trust registry with frozen manifests, capability declarations and explicit trust/revocation (dynamic discovery pending)
 - [ ] Task planning, delegation and controlled hand-offs
 - [x] Initial SQLite local task-state adapter with atomic task-ID reservation and guarded lifecycle transitions
 - [x] SQLite I/O dispatched to worker threads so synchronous database operations do not block the asyncio event loop (regression test added; execution pending)
@@ -74,14 +74,14 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Per-agent resource budgets and isolation, production cgroup integration, complete seccomp policy, filesystem/network policy validation and Windows/macOS enforcement
 
 ## Phase 2 — Security Kernel and trust controls
-- [ ] Identity and authentication
-- [ ] RBAC/ABAC authorization
-- [ ] Deny-by-default policy engine
-- [ ] Capability-based permissions and scoped targets
+- [x] Initial principal identity and authentication context validation, including enabled-principal and credential-context checks
+- [x] Initial role/capability-based authorization with principal, action, resource and optional agent binding
+- [x] Deny-by-default Security Kernel authorization path for task and tool execution
+- [x] Capability permissions with exact principal/action/resource scopes and optional agent binding
 - [ ] Secrets management and redaction using OS-protected storage
-- [ ] Append-only audit trail
-- [ ] Local evidence storage, hashes and integrity verification
-- [ ] Risk classification and human-approval workflow
+- [x] Append-only SHA-256 chained audit trail with verification
+- [x] Initial local evidence store with content hashes, task/principal scoping and integrity verification
+- [x] Risk classification and durable, expiring, single-use human approvals for high/critical actions
 - [ ] Isolation boundaries and safe execution defaults
 
 ## Phase 3 — Axyron Platform model API
@@ -107,7 +107,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Multi-agent collaboration with explicit roles and bounded delegation
 - [ ] Findings confidence, evidence links and uncertainty reporting
 - [ ] Defenses against prompt injection in documents, alerts, repositories and tool output
-- [ ] Human review gates for high-impact decisions
+- [x] Initial human approval gate for high/critical tool actions enforced by the Security Kernel (broader plan/review workflow pending)
 
 ## Phase 5 — Cybersecurity data curation and model-improvement pipeline
 - [ ] Define a versioned data-submission API and dataset schema with Axyron Platform
@@ -127,22 +127,22 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Keep retrieval/RAG knowledge updates distinct from model fine-tuning or retraining
 
 ## Phase 6 — Tool, MCP and local execution gateway
-- [ ] Tool registry and typed tool contracts
+- [x] Initial typed tool registry with handler identity digests, enable/revoke controls and manifest verification
 - [ ] MCP registry and server identity/trust validation
-- [ ] Per-agent tool allowlists and target scopes
+- [x] Per-agent tool permissions with exact action/resource scopes and optional version/digest binding
 - [ ] Input/output schema validation and output sanitization
-- [ ] Policy check before every tool invocation
+- [x] Security Kernel authorization immediately before guarded tool dispatch
 - [ ] Complete sandboxed local execution and least-privilege credentials (Linux runner now has an optional delegated-cgroup pre-exec gate; filesystem/network isolation and production containment remain incomplete)
 - [x] Initial orchestrator-integrated fixed-command Linux process agent; command and arguments come only from trusted local configuration
 - [x] Process-wide bounded concurrency with cancellation-safe queued launches (per runner instance)
 - [x] Delegated cgroup v2 leases verify the cgroup2 filesystem/mountpoint, require pre-enabled cpu/memory/pids controllers and recursive cgroup.kill, apply/read back limits, attach a blocked pre-exec child, kill descendants and wait for populated=0 before cleanup (tests authored; local execution pending)
 - [ ] Command/network/resource limits and execution timeouts
-- [ ] Tool provenance, execution logs and evidence capture
+- [x] Initial durable execution receipts bind task/principal, agent manifest, tool identity, action/resource and output digest (origin verification remains explicitly false)
 - [ ] Prompt/tool injection defenses and malicious-output handling
 - [ ] Safe cancellation, cleanup and rollback where possible
 
 ## Phase 7 — Specialist cybersecurity agents
-- [ ] SOC monitoring and alert-triage agent
+- [x] Initial SOC alert-ingestion, triage, durable case/finding workflow, prioritization, reporting and cross-task correlation (continuous monitoring and telemetry connectors pending)
 - [ ] Threat-hunting agent
 - [ ] Vulnerability assessment agent
 - [ ] Incident-response agent
