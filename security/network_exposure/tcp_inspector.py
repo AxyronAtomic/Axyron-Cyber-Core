@@ -34,7 +34,7 @@ def _system_resolver(host: str, port: int) -> tuple[str, ...]:
 class TCPConnectInspector:
     """Perform bounded TCP handshakes only to pre-authorized, pinned IPs."""
 
-    __slots__ = ("_allowed", "_timeout", "_max_addresses", "_resolver")
+    __slots__ = ("_allowed", "_timeout", "_max_addresses", "_total_timeout", "_resolver")
 
     def __init__(
         self,
@@ -104,7 +104,7 @@ class TCPConnectInspector:
                 resolved = tuple(dict.fromkeys(
                     str(ipaddress.ip_address(item)) for item in self._resolver(host, port)
                 ))
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError):
             return {"status": "resolution_failed", "address_count": 0}
 
         if monotonic() >= deadline:

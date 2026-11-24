@@ -1,6 +1,8 @@
 """Tests for bounded TCP connect-only inspection and DNS pinning."""
 import socket
+import time
 import unittest
+from unittest.mock import patch
 
 from core.permissions.tool_registry import handler_digest
 from security.network_exposure.tcp_inspector import TCPConnectInspector
@@ -22,7 +24,6 @@ class TCPConnectInspectorTests(unittest.TestCase):
             self.assertEqual(result["observations"][0]["address"], "127.0.0.1")
 
     def test_rejects_unapproved_dns_answer_before_connect(self):
-        calls = []
         inspector = TCPConnectInspector(
             allowed_addresses={"example.test": frozenset({"192.0.2.10"})},
             resolver=lambda host, port: ("192.0.2.10", "198.51.100.20"),
@@ -30,7 +31,6 @@ class TCPConnectInspectorTests(unittest.TestCase):
         result = inspector("example.test", 443)
         self.assertEqual(result["status"], "rejected_resolution")
         self.assertEqual(result["address_count"], 2)
-        self.assertEqual(calls, [])
 
     def test_rejects_unconfigured_host_and_invalid_port(self):
         inspector = TCPConnectInspector(
@@ -57,6 +57,20 @@ class TCPConnectInspectorTests(unittest.TestCase):
         )
         self.assertEqual(failed("example.test", 443)["status"], "resolution_failed")
 
+    def test_slow_dns_expires_budget_without_starting_socket_activity(self):
+        def slow_resolver(host, port):
+            time.sleep(0.12)
+            return ("192.0.2.10",)
+
+        inspector = TCPConnectInspector(
+            allowed_addresses={"example.test": frozenset({"192.0.2.10"})},
+            total_timeout_seconds=0.1,
+            resolver=slow_resolver,
+        )
+        with patch("security.network_exposure.tcp_inspector.socket.socket") as create_socket:
+            result = inspector("example.test", 443)
+        self.assertEqual(result["status"], "deadline_exceeded")
+        create_socket.assert_not_called()
 
     def test_handler_digest_binds_allowlist_and_timeout_configuration(self):
         resolver = lambda host, port: ("192.0.2.10",)
