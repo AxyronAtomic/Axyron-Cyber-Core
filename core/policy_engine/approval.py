@@ -30,6 +30,7 @@ class ApprovalGate:
             raise ValueError("default_ttl_seconds must be positive")
         self._ttl = float(default_ttl_seconds)
         self._pending: dict[str, ApprovalRequest] = {}
+        self._history: dict[str, ApprovalRequest] = {}
         self._decisions: dict[str, ApprovalDecision] = {}
         self._lock = RLock()
 
@@ -40,7 +41,9 @@ class ApprovalGate:
         now = datetime.now(timezone.utc)
         item = ApprovalRequest(str(uuid4()), task_id, principal_id, action, resource,
                                risk_level, now, now + timedelta(seconds=ttl))
-        with self._lock: self._pending[item.approval_id] = item
+        with self._lock:
+            self._pending[item.approval_id] = item
+            self._history[item.approval_id] = item
         return item
 
     def decide(self, approval_id: str, decided_by: str, approved: bool, reason: str) -> ApprovalDecision:
@@ -62,13 +65,15 @@ class ApprovalGate:
         with self._lock:
             now = datetime.now(timezone.utc)
             for approval_id, decision in self._decisions.items():
-                request = getattr(self, "_request_history", {}).get(approval_id)
-                if request is None:
+                request = self._history.get(approval_id)
+                if request is None or not decision.approved:
                     continue
-                if (decision.approved and decision.decided_by != approver_id
-                    and request.task_id == task_id and request.principal_id == principal_id
-                    and request.action == action and request.resource == resource
-                    and now < request.expires_at):
+                if decision.decided_by == approver_id:
+                    continue
+                if now >= request.expires_at:
+                    continue
+                if (request.task_id == task_id and request.principal_id == principal_id
+                    and request.action == action and request.resource == resource):
                     return approval_id
             return None
 
