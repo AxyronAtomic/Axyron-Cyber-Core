@@ -34,3 +34,8 @@ If memory retrieval fails, the orchestrator denies the task rather than silently
 ## Data-only agent projection
 
 MemoryContext.to_untrusted_payload() returns a versioned structured data object. Source labels are explicitly marked unverified, content is explicitly marked untrusted, and each record has authority set to none. Caller-supplied metadata is omitted from this projection. This is a safer data contract, not a complete prompt-injection defense: downstream model adapters must preserve a separate data channel and must never interpret record text as system/developer instructions or authorization. Source verification, redaction and tokenizer-aware budgets remain pending.
+
+
+## Snapshot provenance (v2)
+
+The v2 agent projection adds a SHA-256 digest of each projected content value, a capture timestamp, the principal scope used for retrieval, and the original source label explicitly marked as unverified. The digest is a retrieval-time snapshot check: it can detect a changed content value when compared with the same snapshot, but it does not prove who created the record, which scanner/tool produced it, or whether the source claim is true. The existing append-time global hash chain remains a separate local integrity mechanism and must be verified independently. No source label or digest grants trust, permissions, or authority. Authentic source attestations, signed collector identities, durable external provenance references, and chain-head anchoring remain future work.

@@ -98,10 +98,10 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Test authentication, malformed responses, outages and rate limits
 
 ## Phase 4 — Cybersecurity intelligence, operational memory and agent workflows
-- [ ] Security knowledge and retrieval layer with source/provenance tracking
+- [ ] Security knowledge and retrieval layer with source/provenance tracking (operational-memory projection now includes non-authoritative snapshot provenance; authentic source verification remains pending)
 - [x] Initial local append-only SQLite operational memory with bounded records and hash-chain verification
 - [x] Principal-scoped case/task retrieval, bounded substring search and deterministic lexical relevance ranking with principal/case/task filters and pre-window current-task exclusion (authenticated caller identity must be supplied; semantic/vector retrieval, sanitization, retention and external tamper anchoring remain pending)
-- [x] Initial bounded, principal-scoped operational-memory context builder exposed to context-aware agents through the orchestrator (deterministic lexical ranking with current-task exclusion before candidate limiting; semantic/vector retrieval and tokenizer-aware budgeting pending)
+- [x] Initial bounded, principal-scoped operational-memory context builder exposed to context-aware agents through the orchestrator (deterministic lexical ranking with current-task exclusion before candidate limiting; strips metadata; v2 projection includes a retrieval-snapshot SHA-256 digest and explicitly unverified source claim with no authority; authentic source attestation, chain-head anchoring, semantic/vector retrieval and tokenizer-aware budgeting pending)
 - [ ] Context assembly and relevance filtering for model requests
 - [ ] Plan → validate → execute → observe → revise workflow
 - [ ] Multi-agent collaboration with explicit roles and bounded delegation

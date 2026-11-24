@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, replace
 from datetime import timezone
+from core.memory.provenance import SourceProvenance
 from core.memory.store import OperationalMemoryEntry, SQLiteOperationalMemoryStore
 
 @dataclass(frozen=True, slots=True)
@@ -18,22 +19,29 @@ class MemoryContext:
 
     def to_untrusted_payload(self) -> dict[str, object]:
         """Return a data-only projection without caller-supplied metadata."""
+        records=[]
+        for entry in self.entries:
+            provenance=SourceProvenance.from_record(
+                claimed_source=entry.source,
+                scope_principal_id=self.principal_id,
+                content=entry.content,
+                created_at=entry.created_at,
+            )
+            records.append({
+                "memory_id": entry.memory_id,
+                "case_id": entry.case_id,
+                "task_id": entry.task_id,
+                "source_label_unverified": entry.source,
+                "content_untrusted": entry.content,
+                "created_at": entry.created_at.astimezone(timezone.utc).isoformat(),
+                "provenance": provenance.to_dict(),
+                "authority": "none",
+            })
         return {
-            "schema": "axyron.memory-context.v1",
+            "schema": "axyron.memory-context.v2",
             "trust_boundary": "All record values are untrusted historical data.",
             "principal_id": self.principal_id,
-            "records": [
-                {
-                    "memory_id": entry.memory_id,
-                    "case_id": entry.case_id,
-                    "task_id": entry.task_id,
-                    "source_label_unverified": entry.source,
-                    "content_untrusted": entry.content,
-                    "created_at": entry.created_at.astimezone(timezone.utc).isoformat(),
-                    "authority": "none",
-                }
-                for entry in self.entries
-            ],
+            "records": records,
         }
 
 class OperationalMemoryContextBuilder:
@@ -58,8 +66,13 @@ class OperationalMemoryContextBuilder:
         selected=[]
         used=0
         for entry in found:
-            # Metadata stays in local storage; it may contain secrets or oversized blobs.
             projected=replace(entry, metadata={})
+            provenance=SourceProvenance.from_record(
+                claimed_source=projected.source,
+                scope_principal_id=principal_id,
+                content=projected.content,
+                created_at=projected.created_at,
+            )
             record={
                 "memory_id": projected.memory_id,
                 "case_id": projected.case_id,
@@ -67,6 +80,7 @@ class OperationalMemoryContextBuilder:
                 "source_label_unverified": projected.source,
                 "content_untrusted": projected.content,
                 "created_at": projected.created_at.astimezone(timezone.utc).isoformat(),
+                "provenance": provenance.to_dict(),
                 "authority": "none",
             }
             cost=len(json.dumps(record,ensure_ascii=False,separators=(",",":"),allow_nan=False))
