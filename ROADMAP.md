@@ -5,6 +5,9 @@
 - [x] Canonical directory structure defined
 - [x] Architecture documented
 - [x] Security boundaries documented
+- [x] Python 3.12 selected as primary implementation language
+- [x] Independent cybersecurity mission defined
+- [x] Axyron Platform API integration selected as the platform connection model
 - [x] Example deny-by-default policy added
 - [x] Bootstrap script and Makefile added
 - [ ] Threat model review
@@ -28,7 +31,12 @@
 - [ ] Evidence store and integrity verification
 - [ ] Risk scoring and approval workflow
 
-## Phase 3 — Tool/MCP Security
+## Phase 3 — Platform API and Tool/MCP Security
+- [ ] Define versioned Axyron Platform API contract
+- [ ] Authenticate platform callers and enforce scoped authorization
+- [ ] Validate schemas, payload sizes, rate limits and idempotency
+- [ ] Correlation IDs, audit events and safe error responses
+- [ ] Ensure API requests cannot bypass policy or permission checks
 - [ ] Tool and MCP registries
 - [ ] Explicit allow/deny policies and target scopes
 - [ ] Input/output validation
@@ -56,11 +64,13 @@
 - [ ] Unit and integration tests
 - [ ] Security regression suite
 - [ ] Permission and MCP tests
+- [ ] API authentication and authorization tests
 - [ ] Resilience and checkpoint recovery tests
 - [ ] Agent isolation tests
 - [ ] End-to-end validation
 
 ## Phase 7 — Production
+- [ ] Select deployment target and operational topology
 - [ ] Observability and runbooks
 - [ ] Backup/recovery and key rotation
 - [ ] Signed releases and SBOM
