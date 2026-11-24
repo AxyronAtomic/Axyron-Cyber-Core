@@ -10,8 +10,9 @@ from threading import RLock
 from uuid import uuid4
 from core.contracts import CheckpointRecord, TaskResult, TaskStatus
 from core.state.store import CancellationPendingError, _validate_transition
+from core.policy_engine.approval import ApprovalDecision, ApprovalRequest
 
-_SCHEMA_VERSION = 3
+_SCHEMA_VERSION = 4
 _MAX_CHECKPOINT_BYTES = 1_048_576
 
 class SQLiteStateStore:
@@ -53,7 +54,7 @@ class SQLiteStateStore:
                 "SELECT value FROM metadata WHERE key='schema_version'"
             ).fetchone()
             version = int(row[0]) if row else 0
-            if version not in (0, 1, 2, _SCHEMA_VERSION):
+            if version not in (0, 1, 2, 3, _SCHEMA_VERSION):
                 raise RuntimeError("unsupported SQLite state schema version")
             self._connection.execute("""CREATE TABLE IF NOT EXISTS tasks (
                 task_id TEXT PRIMARY KEY,
@@ -78,6 +79,24 @@ class SQLiteStateStore:
                 task_id TEXT PRIMARY KEY REFERENCES tasks(task_id) ON DELETE RESTRICT,
                 requested_at TEXT NOT NULL
             )""")
+            self._connection.execute("""CREATE TABLE IF NOT EXISTS approvals (
+                approval_id TEXT PRIMARY KEY,
+                task_id TEXT NOT NULL,
+                principal_id TEXT NOT NULL,
+                action TEXT NOT NULL,
+                resource TEXT NOT NULL,
+                risk_level TEXT NOT NULL,
+                requested_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                decided_at TEXT,
+                decided_by TEXT,
+                approved INTEGER,
+                reason TEXT
+            )""")
+            self._connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_approvals_scope "
+                "ON approvals(task_id,principal_id,action,resource)"
+            )
             self._connection.execute(
                 "INSERT INTO metadata(key,value) VALUES('schema_version',?) "
                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -346,6 +365,10 @@ class SQLiteStateStore:
             ).fetchone()
             return row is not None
 
+    def approval_store(self):
+        """Return an approval store bound to this state store's SQLite connection."""
+        return SQLiteStateApprovalStore(self)
+
     # Async public API: every SQLite operation runs off the event-loop thread.
     async def create_if_absent(self, result: TaskResult) -> bool:
         return await asyncio.to_thread(self._create_if_absent_sync, result)
@@ -385,3 +408,114 @@ class SQLiteStateStore:
             if not self._closed:
                 self._connection.close()
                 self._closed = True
+
+
+class SQLiteStateApprovalStore:
+    """Approval persistence sharing the SQLiteStateStore connection and lock."""
+
+    def __init__(self, state_store: SQLiteStateStore) -> None:
+        self._state = state_store
+
+    def _db(self):
+        self._state._ensure_open()
+        return self._state._connection
+
+    def put_request(self, request, audit_event=None) -> None:
+        with self._state._lock:
+            db = self._db()
+            try:
+                db.execute(
+                    """INSERT INTO approvals
+                    (approval_id,task_id,principal_id,action,resource,risk_level,
+                     requested_at,expires_at,decided_at,decided_by,approved,reason)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    (request.approval_id,request.task_id,request.principal_id,
+                     request.action,request.resource,request.risk_level,
+                     request.requested_at.isoformat(),request.expires_at.isoformat(),
+                     None,None,None,None))
+                db.commit()
+            except sqlite3.IntegrityError as exc:
+                raise ValueError("approval already exists") from exc
+
+    def put_decision(self, decision, audit_event=None) -> None:
+        with self._state._lock:
+            db=self._db()
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                cur=db.execute(
+                    """UPDATE approvals SET decided_at=?,decided_by=?,approved=?,reason=?
+                       WHERE approval_id=? AND decided_at IS NULL""",
+                    (decision.decided_at.isoformat(),decision.decided_by,int(decision.approved),
+                     decision.reason,decision.approval_id))
+                if cur.rowcount != 1:
+                    raise ValueError("approval request missing or already decided")
+                db.execute("COMMIT")
+            except Exception:
+                db.execute("ROLLBACK")
+                raise
+
+    def get_request(self, approval_id):
+        with self._state._lock:
+            row=self._db().execute("SELECT * FROM approvals WHERE approval_id=?",(approval_id,)).fetchone()
+        return None if row is None else ApprovalRequest(
+            row[0],row[1],row[2],row[3],row[4],row[5],
+            datetime.fromisoformat(row[6]),datetime.fromisoformat(row[7]))
+
+    def get_decision(self, approval_id):
+        with self._state._lock:
+            row=self._db().execute("SELECT * FROM approvals WHERE approval_id=?",(approval_id,)).fetchone()
+        if row is None or row[8] is None:
+            return None
+        return ApprovalDecision(
+            row[0],row[1],row[2],row[3],row[4],datetime.fromisoformat(row[7]),
+            bool(row[10]),datetime.fromisoformat(row[8]),row[9],row[11])
+
+    def approval_ids(self, **scope):
+        allowed={"task_id","principal_id","action","resource"}
+        if any(k not in allowed for k in scope):
+            raise ValueError("unsupported approval scope")
+        keys=list(scope)
+        query="SELECT approval_id FROM approvals"
+        if keys:
+            query += " WHERE " + " AND ".join(f"{k}=?" for k in keys)
+        with self._state._lock:
+            return tuple(r[0] for r in self._db().execute(query,tuple(scope[k] for k in keys)).fetchall())
+
+    def consume(self, approval_id, **scope):
+        with self._state._lock:
+            db=self._db()
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                row=db.execute("SELECT * FROM approvals WHERE approval_id=?",(approval_id,)).fetchone()
+                if row is None:
+                    db.execute("ROLLBACK"); return None
+                d=self.get_decision(approval_id)
+                approver_id=scope.get("approver_id")
+                if (d is None or not d.approved or not isinstance(approver_id,str)
+                    or d.decided_by==approver_id
+                    or any(getattr(d,k)!=v for k,v in scope.items() if k!="approver_id")
+                    or datetime.now(timezone.utc) >= d.expires_at.astimezone(timezone.utc)):
+                    db.execute("ROLLBACK"); return None
+                cur=db.execute(
+                    "DELETE FROM approvals WHERE approval_id=? AND decided_at IS NOT NULL AND approved=1",
+                    (approval_id,))
+                if cur.rowcount != 1:
+                    db.execute("ROLLBACK"); return None
+                db.execute("COMMIT")
+                return d
+            except Exception:
+                db.execute("ROLLBACK")
+                raise
+
+    def recover(self):
+        with self._state._lock:
+            rows=self._db().execute(
+                "SELECT * FROM approvals WHERE decided_at IS NULL AND expires_at>? ORDER BY requested_at,approval_id",
+                (datetime.now(timezone.utc).isoformat(),)).fetchall()
+        return tuple(ApprovalRequest(
+            r[0],r[1],r[2],r[3],r[4],r[5],datetime.fromisoformat(r[6]),datetime.fromisoformat(r[7]))
+            for r in rows)
+    def approval_store(self):
+        """Return an approval store bound to this state store's SQLite connection."""
+        return SQLiteStateApprovalStore(self)
+
