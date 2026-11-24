@@ -3,7 +3,7 @@
 The native Linux layer contains two deliberately separate components:
 
 - `axyron_isolation_helper.c`: disposable namespace/filesystem/seccomp self-tests. It never launches a workload.
-- `axyron_namespace_launcher.c`: workload launcher primitive. It creates user, mount, network and PID namespaces, pivots into a caller-supplied private rootfs, detaches the host root, mounts controlled `/proc`, `/dev`, `/tmp`, `/run`, and `/work`, sets `no_new_privs`, and then executes the already-selected command.
+- `axyron_namespace_launcher.c`: workload launcher primitive. It creates user, mount, network, PID and cgroup namespaces, pivots into a caller-supplied private rootfs, detaches the host root, mounts controlled `/proc`, `/dev`, `/tmp`, `/run`, and `/work`, sets `no_new_privs`, and then executes the already-selected command.
 
 ## Security boundary
 
@@ -17,4 +17,4 @@ The launcher is **not setuid/setgid** and must not be installed with elevated fi
 
 The launcher itself does not accept arbitrary host paths as workload mounts and does not expose a host filesystem bind mount after `pivot_root`.
 
-The current launcher uses a read-only bind of the trusted rootfs plus private tmpfs mounts. It is a primitive for the Axyron runner, not a complete production sandbox. Seccomp now adds a default-allow BPF deny-list for namespace changes, mount APIs, kernel module loading, kernel instrumentation, keyring APIs, and other host-impacting syscalls. It is an additional reduction layer, not a complete syscall allowlist. Landlock now adds a filesystem object policy: the trusted root is read/execute-only and only `/tmp`, `/run`, and `/work` are writable. Device policy, rootfs population/provenance, adversarial integration testing, and network policy remain separate controls.
+The current launcher uses a read-only bind of the trusted rootfs plus private tmpfs mounts. It is a primitive for the Axyron runner, not a complete production sandbox. Seccomp now adds a default-allow BPF deny-list for namespace changes, mount APIs, kernel module loading, kernel instrumentation, keyring APIs, and other host-impacting syscalls. It is an additional reduction layer, not a complete syscall allowlist. Landlock now adds a filesystem object policy: the trusted root is read/execute-only and only `/tmp`, `/run`, and `/work` are writable. Device policy, rootfs population/provenance, adversarial integration testing, and network policy remain separate controls. The cgroup namespace prevents the workload from inheriting the supervisor's cgroup hierarchy view, and the launcher closes inherited file descriptors above standard I/O before the final exec.

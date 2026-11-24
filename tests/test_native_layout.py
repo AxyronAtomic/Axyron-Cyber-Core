@@ -5,7 +5,7 @@ class NativeIsolationLayoutTests(unittest.TestCase):
     def test_linux_launcher_source_has_required_isolation_primitives(self):
         source = Path("native/linux/axyron_namespace_launcher.c").read_text(encoding="utf-8")
         for token in (
-            "CLONE_NEWUSER", "CLONE_NEWNS", "CLONE_NEWNET", "CLONE_NEWPID",
+            "CLONE_NEWUSER", "CLONE_NEWNS", "CLONE_NEWNET", "CLONE_NEWPID", "CLONE_NEWCGROUP",
             "SYS_pivot_root", "MS_REC | MS_PRIVATE", "MS_RDONLY",
             'mount("proc"', 'mount("tmpfs", "/dev"',
             'mount("tmpfs", "/tmp"', 'mount("tmpfs", "/run"',

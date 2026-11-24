@@ -4,7 +4,7 @@
  *
  * This binary is a trusted local supervisor primitive, not a setuid helper.
  * The caller must already have selected an allowlisted command and a dedicated
- * non-root workload UID/GID. It creates user/mount/network/PID namespaces,
+ * non-root workload UID/GID. It creates user/mount/network/PID/cgroup namespaces,
  * pivots into a caller-supplied trusted rootfs, mounts only controlled API and
  * writable filesystems, then execs the already-approved command.
  */
@@ -75,6 +75,21 @@ static int fail(const char *what) {
 static int mkdir_existing_ok(const char *path, mode_t mode) {
     if (mkdir(path, mode) == 0) return 1;
     return errno == EEXIST;
+}
+
+static int close_inherited_fds(void) {
+#ifdef SYS_close_range
+    if (syscall(SYS_close_range, 3u, ~0u, 0u) == 0)
+        return 1;
+    if (errno != ENOSYS)
+        return fail("close inherited file descriptors");
+#endif
+    long max_fd = sysconf(_SC_OPEN_MAX);
+    if (max_fd < 0 || max_fd > 1048576L)
+        max_fd = 1048576L;
+    for (int fd = 3; fd < max_fd; ++fd)
+        (void)close(fd);
+    return 1;
 }
 
 static int install_workload_seccomp(void) {
@@ -381,7 +396,7 @@ static int setup_rootfs(const char *rootfs) {
 }
 
 static int run_namespaced(const char *rootfs, char *const command[]) {
-    if (unshare(CLONE_NEWNS | CLONE_NEWNET | CLONE_NEWPID) != 0)
+    if (unshare(CLONE_NEWNS | CLONE_NEWNET | CLONE_NEWPID | CLONE_NEWCGROUP) != 0)
         return fail("create mount/network/PID namespaces");
     if (mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL) != 0)
         return fail("make mount propagation private");
@@ -392,6 +407,7 @@ static int run_namespaced(const char *rootfs, char *const command[]) {
         if (getpid() != 1) _exit(70);
         if (!setup_rootfs(rootfs)) _exit(70);
         if (!install_workload_seccomp()) _exit(70);
+        if (!close_inherited_fds()) _exit(70);
         if (command[0][0] != '/' || strchr(command[0], '\0') == NULL)
             return fail("workload executable must be an absolute path");
         execv(command[0], command);
