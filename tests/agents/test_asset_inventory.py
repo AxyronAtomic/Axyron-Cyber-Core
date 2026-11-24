@@ -57,6 +57,22 @@ class AssetInventoryStoreTests(unittest.TestCase):
             self.assertEqual(same.status, "unchanged")
             store.close()
 
+
+    def test_latest_inventory_and_target_queries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteAssetInventoryStore(Path(directory) / "inventory.sqlite3")
+            store.append(task_id="t1", principal_id="p", target="a.example", result={"v": 1})
+            latest = store.append(task_id="t2", principal_id="p", target="a.example", result={"v": 2})
+            store.append(task_id="t3", principal_id="p", target="b.example", result={"v": 1})
+            self.assertEqual(store.list_targets(), ("a.example", "b.example"))
+            current = store.latest_for_target("a.example")
+            self.assertEqual(current.observation_id, latest.observation_id)
+            inventory = store.latest_inventory()
+            self.assertEqual([item.target for item in inventory], ["a.example", "b.example"])
+            self.assertEqual(inventory[0].result, {"v": 2})
+            self.assertIsNone(store.latest_for_target("missing.example"))
+            store.close()
+
     def test_closed_store_fails_closed(self):
         with tempfile.TemporaryDirectory() as directory:
             store = SQLiteAssetInventoryStore(Path(directory) / "inventory.sqlite3")

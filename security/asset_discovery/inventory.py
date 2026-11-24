@@ -175,6 +175,42 @@ class SQLiteAssetInventoryStore:
         return tuple(AssetObservation(r[0],r[1],r[2],r[3],json.loads(r[4]),
                                       datetime.fromisoformat(r[5]),r[6],r[7]) for r in rows)
 
+
+    def latest_for_target(self, target: str) -> AssetObservation | None:
+        """Return the most recent observation for one exact target."""
+        with self._lock:
+            self._ensure_open()
+            row = self._db.execute("""SELECT observation_id,task_id,principal_id,target,
+                result_json,observed_at,previous_digest,digest FROM asset_observations
+                WHERE target=? ORDER BY sequence DESC LIMIT 1""", (target,)).fetchone()
+        if row is None:
+            return None
+        return AssetObservation(row[0], row[1], row[2], row[3], json.loads(row[4]),
+                                datetime.fromisoformat(row[5]), row[6], row[7])
+
+    def list_targets(self) -> tuple[str, ...]:
+        """List targets with at least one recorded observation."""
+        with self._lock:
+            self._ensure_open()
+            rows = self._db.execute(
+                "SELECT DISTINCT target FROM asset_observations ORDER BY target"
+            ).fetchall()
+        return tuple(row[0] for row in rows)
+
+    def latest_inventory(self) -> tuple[AssetObservation, ...]:
+        """Return one latest observation per target, ordered by target."""
+        with self._lock:
+            self._ensure_open()
+            rows = self._db.execute("""SELECT o.observation_id,o.task_id,o.principal_id,
+                o.target,o.result_json,o.observed_at,o.previous_digest,o.digest
+                FROM asset_observations o
+                JOIN (SELECT target,MAX(sequence) AS max_sequence
+                      FROM asset_observations GROUP BY target) latest
+                ON o.target=latest.target AND o.sequence=latest.max_sequence
+                ORDER BY o.target""").fetchall()
+        return tuple(AssetObservation(r[0],r[1],r[2],r[3],json.loads(r[4]),
+                                      datetime.fromisoformat(r[5]),r[6],r[7]) for r in rows)
+
     def verify(self) -> bool:
         with self._lock:
             self._ensure_open()
