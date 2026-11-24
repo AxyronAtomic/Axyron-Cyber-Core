@@ -212,13 +212,15 @@ class SQLiteSOCCaseStore:
         task_id = _required(task_id, "task_id", 256)
         principal_id = _required(principal_id, "principal_id", 256)
         fingerprint = _required(fingerprint, "fingerprint", 64)
-        if not self._db.in_transaction:
-            raise RuntimeError("fingerprint claims require an active SOC transaction")
-        cursor = self._db.execute(
-            "INSERT OR IGNORE INTO soc_finding_fingerprints(principal_id,task_id,fingerprint) "
-            "VALUES(?,?,?)", (principal_id, task_id, fingerprint),
-        )
-        return cursor.rowcount == 1
+        with self._lock:
+            self._ensure_open()
+            if not self._db.in_transaction:
+                raise RuntimeError("fingerprint claims require an active SOC transaction")
+            cursor = self._db.execute(
+                "INSERT OR IGNORE INTO soc_finding_fingerprints(principal_id,task_id,fingerprint) "
+                "VALUES(?,?,?)", (principal_id, task_id, fingerprint),
+            )
+            return cursor.rowcount == 1
 
     @staticmethod
     def _case_payload(case: SOCCase) -> dict[str, Any]:
