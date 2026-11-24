@@ -150,5 +150,31 @@ class CrossLoopSemaphoreTests(unittest.TestCase):
         asyncio.run(run())
 
 
+    def test_capacity_must_be_a_positive_non_boolean_integer(self):
+        for invalid in (0, -1, True, 1.5, "2"):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ValueError):
+                    _CrossLoopSemaphore(invalid)
+
+    def test_release_without_acquisition_is_rejected(self):
+        semaphore = _CrossLoopSemaphore(1)
+        with self.assertRaisesRegex(ValueError, "released too many times"):
+            semaphore.release()
+
+    def test_releasing_exact_capacity_restores_all_slots(self):
+        semaphore = _CrossLoopSemaphore(2)
+        semaphore.acquire_sync_for_test = None
+        async def run():
+            await semaphore.acquire()
+            await semaphore.acquire()
+            semaphore.release()
+            semaphore.release()
+            await asyncio.wait_for(semaphore.acquire(), timeout=0.2)
+            await asyncio.wait_for(semaphore.acquire(), timeout=0.2)
+            semaphore.release()
+            semaphore.release()
+        asyncio.run(run())
+
+
 if __name__ == "__main__":
     unittest.main()
