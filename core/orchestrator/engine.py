@@ -106,7 +106,7 @@ class Orchestrator:
                 if self._memory_builder is not None and auth_context is not None:
                     try:
                         memory_context=await self._memory_builder.build(
-                            query=task.target[:512],
+                            query=f"{task.task_type} {task.target}"[:512],
                             principal_id=auth_context.principal.principal_id,
                             exclude_task_id=task.task_id,
                         )
