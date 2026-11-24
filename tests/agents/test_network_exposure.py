@@ -1,0 +1,92 @@
+"""Network exposure agent scope and Security Kernel regression tests."""
+import unittest
+
+from core.audit import InMemoryAuditTrail
+from core.contracts import AgentManifest, TaskRequest
+from core.identity import InMemoryIdentityStore
+from core.permissions import CapabilitySet
+from core.permissions.tool import ToolPermission, ToolPermissionSet
+from core.permissions.tool_executor import AuthorizedToolExecutor
+from core.permissions.tool_registry import ToolManifest, handler_digest
+from core.policy_engine.kernel import SecurityKernelAuthorizer
+from security.network_exposure import NetworkExposureAgent
+
+
+class NetworkExposureTests(unittest.IsolatedAsyncioTestCase):
+    def make_agent(self):
+        calls = []
+        handler = lambda target, port: calls.append((target, port)) or {"state": "observed"}
+        digest = handler_digest(handler)
+        permissions = ToolPermissionSet()
+        permissions.grant(ToolPermission(
+            "network-exposure-permission", "network-exposure",
+            "network.exposure.inspect", "inspect", "*", True, "1.0.0", digest,
+        ))
+        kernel = SecurityKernelAuthorizer(
+            identities=InMemoryIdentityStore(), capabilities=CapabilitySet(),
+            audit=InMemoryAuditTrail(), tool_permissions=permissions,
+        )
+        manifest = AgentManifest("network-exposure", "Network Exposure",
+                                 frozenset({"network.exposure"}))
+        kernel.register_agent(manifest)
+        executor = AuthorizedToolExecutor(authorizer=kernel)
+        executor.register(ToolManifest("network.exposure.inspect", "Endpoint inspection",
+                                       "1.0.0", "test-fixture", digest), handler)
+        agent = NetworkExposureAgent(
+            executor=executor, manifest=manifest,
+            authorized_targets=frozenset({"example.com", "192.0.2.10"}),
+            authorized_ports=frozenset({22, 443}),
+        )
+        return agent, calls
+
+    async def test_assesses_only_authorized_exact_endpoints(self):
+        agent, calls = self.make_agent()
+        result = await agent.execute(TaskRequest(
+            "network.exposure", "assessment", "operator",
+            {"targets": ["EXAMPLE.com", "192.0.2.10"], "ports": [443, 22]},
+        ))
+        self.assertEqual(calls, [
+            ("example.com", 443), ("example.com", 22),
+            ("192.0.2.10", 443), ("192.0.2.10", 22),
+        ])
+        self.assertEqual(result["endpoints_assessed"], 4)
+
+    async def test_rejects_out_of_scope_target_or_port_before_execution(self):
+        agent, calls = self.make_agent()
+        for parameters in (
+            {"targets": ["example.net"], "ports": [443]},
+            {"targets": ["example.com"], "ports": [8080]},
+        ):
+            with self.assertRaises(PermissionError):
+                await agent.execute(TaskRequest("network.exposure", "x", "operator", parameters))
+        self.assertEqual(calls, [])
+
+    async def test_rejects_ranges_urls_duplicates_and_invalid_ports(self):
+        agent, calls = self.make_agent()
+        invalid = (
+            {"targets": ["192.0.2.0/24"], "ports": [443]},
+            {"targets": ["https://example.com"], "ports": [443]},
+            {"targets": ["example.com", "example.com"], "ports": [443]},
+            {"targets": ["example.com"], "ports": [443, 443]},
+            {"targets": ["example.com"], "ports": [0]},
+            {"targets": ["example.com"], "ports": [True]},
+        )
+        for parameters in invalid:
+            with self.assertRaises((ValueError, PermissionError)):
+                await agent.execute(TaskRequest("network.exposure", "x", "operator", parameters))
+        self.assertEqual(calls, [])
+
+    async def test_rejects_wrong_task_and_resource_overflow(self):
+        agent, calls = self.make_agent()
+        with self.assertRaises(ValueError):
+            await agent.execute(TaskRequest("asset.discovery", "x", "operator",
+                                             {"targets": ["example.com"], "ports": [443]}))
+        limited = NetworkExposureAgent(
+            executor=agent._executor, manifest=agent.manifest,
+            authorized_targets=frozenset({"example.com"}),
+            authorized_ports=frozenset({22, 443}), max_ports=1,
+        )
+        with self.assertRaises(ValueError):
+            await limited.execute(TaskRequest("network.exposure", "x", "operator",
+                                               {"targets": ["example.com"], "ports": [22, 443]}))
+        self.assertEqual(calls, [])

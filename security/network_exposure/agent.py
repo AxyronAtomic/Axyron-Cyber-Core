@@ -1,0 +1,130 @@
+"""Strictly scoped network exposure assessment agent.
+
+The agent performs no socket operations itself. It delegates one exact
+(target, port) inspection at a time to a registered tool behind the Security Kernel.
+"""
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+from typing import Any
+
+from core.contracts import AgentManifest, TaskRequest
+from core.permissions.tool_executor import AuthorizedToolExecutor, ToolInvocation
+
+
+class NetworkExposureAgent:
+    """Assess explicitly authorized TCP service endpoints through a trusted tool."""
+
+    TOOL_ID = "network.exposure.inspect"
+    TASK_TYPE = "network.exposure"
+
+    def __init__(
+        self,
+        *,
+        executor: AuthorizedToolExecutor,
+        manifest: AgentManifest,
+        authorized_targets: frozenset[str],
+        authorized_ports: frozenset[int],
+        max_targets: int = 10,
+        max_ports: int = 32,
+    ) -> None:
+        if not isinstance(manifest, AgentManifest):
+            raise TypeError("manifest must be an AgentManifest")
+        if self.TASK_TYPE not in manifest.supported_task_types:
+            raise ValueError("agent manifest must support network.exposure")
+        if not authorized_targets:
+            raise ValueError("at least one explicitly authorized target is required")
+        if not authorized_ports:
+            raise ValueError("at least one explicitly authorized port is required")
+        if not isinstance(max_targets, int) or isinstance(max_targets, bool) or not 1 <= max_targets <= 25:
+            raise ValueError("max_targets must be an integer from 1 to 25")
+        if not isinstance(max_ports, int) or isinstance(max_ports, bool) or not 1 <= max_ports <= 64:
+            raise ValueError("max_ports must be an integer from 1 to 64")
+        self._targets = frozenset(self._normalize_target(x) for x in authorized_targets)
+        self._ports = frozenset(self._validate_port(x) for x in authorized_ports)
+        self._executor = executor
+        self._manifest = manifest
+        self._max_targets = max_targets
+        self._max_ports = max_ports
+
+    @staticmethod
+    def _normalize_target(value: str) -> str:
+        if not isinstance(value, str) or not value or value != value.strip():
+            raise ValueError("target must be a non-empty exact hostname or IP")
+        if any(ch in value for ch in ("/", "@", "?", "#", "\\", " ")):
+            raise ValueError("target must not be a URL, range, or path")
+        try:
+            return str(ipaddress.ip_address(value))
+        except ValueError:
+            host = value.rstrip(".").lower()
+            if len(host) > 253 or not host:
+                raise ValueError("invalid hostname")
+            labels = host.split(".")
+            if any(not label or len(label) > 63 or label[0] == "-" or label[-1] == "-"
+                   or not all(ch.isalnum() or ch == "-" for ch in label) for label in labels):
+                raise ValueError("invalid hostname")
+            return host
+
+    @staticmethod
+    def _validate_port(value: int) -> int:
+        if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 65535:
+            raise ValueError("ports must be integers from 1 to 65535")
+        return value
+
+    @property
+    def manifest(self) -> AgentManifest:
+        return self._manifest
+
+    async def execute(self, task: TaskRequest) -> dict[str, object]:
+        if task.task_type != self.TASK_TYPE:
+            raise ValueError("unsupported task type")
+        raw_targets = task.parameters.get("targets")
+        raw_ports = task.parameters.get("ports")
+        if not isinstance(raw_targets, (list, tuple)) or not raw_targets:
+            raise ValueError("task must provide a non-empty targets list")
+        if not isinstance(raw_ports, (list, tuple)) or not raw_ports:
+            raise ValueError("task must provide a non-empty ports list")
+        if len(raw_targets) > self._max_targets:
+            raise ValueError("target count exceeds configured limit")
+        if len(raw_ports) > self._max_ports:
+            raise ValueError("port count exceeds configured limit")
+
+        targets = [self._normalize_target(item) for item in raw_targets]
+        ports = [self._validate_port(item) for item in raw_ports]
+        if len(set(targets)) != len(targets):
+            raise ValueError("duplicate targets are not allowed")
+        if len(set(ports)) != len(ports):
+            raise ValueError("duplicate ports are not allowed")
+        if set(targets) - self._targets:
+            raise PermissionError("task contains targets outside the configured authorization scope")
+        if set(ports) - self._ports:
+            raise PermissionError("task contains ports outside the configured authorization scope")
+
+        findings: list[dict[str, Any]] = []
+        for target in targets:
+            for port in ports:
+                resource = f"{target}:{port}"
+                result = await asyncio.to_thread(
+                    self._executor.execute,
+                    ToolInvocation(
+                        agent_id=self._manifest.agent_id,
+                        agent_manifest=self._manifest,
+                        tool_id=self.TOOL_ID,
+                        action="inspect",
+                        resource=resource,
+                    ),
+                    target,
+                    port,
+                )
+                if not isinstance(result, dict):
+                    raise TypeError("network exposure tool must return a dictionary")
+                findings.append({"target": target, "port": port, "result": result})
+
+        return {
+            "agent_id": self._manifest.agent_id,
+            "targets_assessed": len(targets),
+            "ports_assessed_per_target": len(ports),
+            "endpoints_assessed": len(findings),
+            "findings": findings,
+        }
