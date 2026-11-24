@@ -1,0 +1,37 @@
+# Restricted process execution (Linux MVP)
+
+Axyron-Core has an explicit, opt-in subprocess runner for allowlisted executable
+files. It never invokes a shell. The executable path is resolved and compared with
+a local allowlist before launch. The child receives a minimal environment, a private
+temporary working directory, a new process session, and OS resource ceilings for
+CPU time, address space, file size, open file descriptors and core dumps. Wall-clock
+timeouts, caller cancellation and combined stdout/stderr overflow terminate the
+child process group.
+
+## Security boundary and limitations
+
+This is a **restricted process runner, not a complete sandbox**. It does not yet
+provide filesystem namespace isolation, network namespace isolation, seccomp,
+cgroups, Windows Job Objects, macOS sandbox profiles, or protection against a
+privileged host user. A child running under the user's identity may still access
+files and network resources permitted to that identity. The private working
+directory is not a filesystem jail.
+
+Do not use this MVP for malware detonation, untrusted binaries, privileged actions,
+or workloads requiring network/filesystem containment. Keep it disabled unless an
+operator has explicitly allowlisted the exact executable. Unsupported operating
+systems fail closed rather than silently running without resource limits.
+
+## Resource controls
+
+ProcessLimits provides positive values for CPU seconds, address-space bytes,
+maximum file size, open file descriptors, combined captured output bytes, and
+wall-clock seconds. The runner applies kernel resource limits inside a short-lived
+isolated Python launcher before replacing it with the target executable. The parent
+does not use preexec_fn, avoiding unsafe post-fork Python work in the multithreaded
+service process.
+
+The runner is not yet wired into the orchestrator's agent registry. In-process
+agents remain in-process and do not receive these protections. Production adoption
+requires an explicit process-agent contract, OS-specific enforcement, adversarial
+tests and a reviewed policy for executable/argument/environment allowlists.

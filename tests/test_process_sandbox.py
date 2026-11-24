@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+import asyncio
+import sys
+import unittest
+
+from core.agent_runtime.process_sandbox import (
+    ProcessLimitExceeded, ProcessLimits, ProcessSandbox,
+)
+
+
+@unittest.skipUnless(sys.platform == "linux", "Linux resource limits are required")
+class ProcessSandboxTests(unittest.TestCase):
+    def test_allowlisted_process_runs_without_shell(self):
+        async def run():
+            sandbox = ProcessSandbox(
+                allowed_executables=frozenset({sys.executable}),
+                limits=ProcessLimits(wall_time_seconds=5),
+            )
+            result = await sandbox.run([sys.executable, "-c", "print('safe')"])
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(result.stdout.strip(), b"safe")
+        asyncio.run(run())
+
+    def test_unlisted_executable_is_rejected(self):
+        async def run():
+            sandbox = ProcessSandbox(allowed_executables=frozenset({sys.executable}))
+            with self.assertRaises(PermissionError):
+                await sandbox.run(["/bin/echo", "no"])
+        asyncio.run(run())
+
+    def test_output_budget_terminates_child(self):
+        async def run():
+            sandbox = ProcessSandbox(
+                allowed_executables=frozenset({sys.executable}),
+                limits=ProcessLimits(max_output_bytes=128, wall_time_seconds=5),
+            )
+            with self.assertRaises(ProcessLimitExceeded):
+                await sandbox.run([sys.executable, "-c", "while True: print('x'*1000)"])
+        asyncio.run(run())
+
+    def test_wall_clock_budget_terminates_child(self):
+        async def run():
+            sandbox = ProcessSandbox(
+                allowed_executables=frozenset({sys.executable}),
+                limits=ProcessLimits(wall_time_seconds=0.1),
+            )
+            with self.assertRaises(TimeoutError):
+                await sandbox.run([sys.executable, "-c", "import time; time.sleep(10)"])
+        asyncio.run(run())
+
+    def test_environment_is_restricted(self):
+        async def run():
+            sandbox = ProcessSandbox(allowed_executables=frozenset({sys.executable}))
+            with self.assertRaises(ValueError):
+                await sandbox.run([sys.executable, "-c", "pass"], env={"LD_PRELOAD": "/tmp/x"})
+        asyncio.run(run())
+
+    def test_resource_limits_reject_invalid_values(self):
+        with self.assertRaises(ValueError):
+            ProcessLimits(memory_bytes=0)
+        with self.assertRaises(ValueError):
+            ProcessLimits(wall_time_seconds=0)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,178 @@
+"""Restricted Linux subprocess runner with explicit resource ceilings.
+
+This is not a complete OS sandbox: it does not isolate network or filesystem
+namespaces. Use only for explicitly allowlisted executables and low-risk jobs.
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+import signal
+import sys
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Mapping, Sequence
+
+
+@dataclass(frozen=True, slots=True)
+class ProcessLimits:
+    cpu_seconds: int = 30
+    memory_bytes: int = 512 * 1024 * 1024
+    file_size_bytes: int = 16 * 1024 * 1024
+    open_files: int = 64
+    max_output_bytes: int = 1024 * 1024
+    wall_time_seconds: float = 60.0
+
+    def __post_init__(self) -> None:
+        for name in ("cpu_seconds", "memory_bytes", "file_size_bytes",
+                     "open_files", "max_output_bytes"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        if (isinstance(self.wall_time_seconds, bool)
+                or not isinstance(self.wall_time_seconds, (int, float))
+                or self.wall_time_seconds <= 0):
+            raise ValueError("wall_time_seconds must be positive")
+
+
+@dataclass(frozen=True, slots=True)
+class ProcessResult:
+    returncode: int
+    stdout: bytes
+    stderr: bytes
+    duration_seconds: float
+
+
+class ProcessLimitExceeded(RuntimeError):
+    """The child exceeded its combined stdout/stderr output budget."""
+
+
+class ProcessSandbox:
+    """Run one allowlisted executable in a private working directory on Linux.
+
+    The child receives CPU, address-space, file-size, file-descriptor and core
+    dump limits. The process group is terminated on timeout, output overflow,
+    or caller cancellation. No shell is used.
+    """
+
+    _ENV_KEYS = frozenset({"LANG", "LC_ALL", "TZ"})
+
+    def __init__(self, *, allowed_executables: frozenset[str],
+                 limits: ProcessLimits = ProcessLimits(),
+                 work_root: str | Path | None = None) -> None:
+        if sys.platform != "linux":
+            raise NotImplementedError(
+                "resource-limited process execution is currently supported only on Linux"
+            )
+        if not allowed_executables:
+            raise ValueError("at least one executable must be explicitly allowlisted")
+        resolved: set[str] = set()
+        for item in allowed_executables:
+            path = Path(item).expanduser().resolve(strict=True)
+            if not path.is_file() or not os.access(path, os.X_OK):
+                raise ValueError("allowlisted executable must be an executable file")
+            resolved.add(str(path))
+        self._allowed = frozenset(resolved)
+        self._limits = limits
+        self._work_root = Path(work_root).expanduser() if work_root else None
+        if self._work_root:
+            self._work_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+
+    @staticmethod
+    def _wrapper(limits: ProcessLimits) -> str:
+        # Apply limits in a fresh interpreter, avoiding preexec_fn in the
+        # multithreaded parent process; then replace it with the target program.
+        return (
+            "import os, resource, sys\n"
+            "target = sys.argv[2:]\n"
+            "if not target: raise SystemExit(126)\n"
+            f"resource.setrlimit(resource.RLIMIT_CPU, ({limits.cpu_seconds}, {limits.cpu_seconds}))\n"
+            f"resource.setrlimit(resource.RLIMIT_AS, ({limits.memory_bytes}, {limits.memory_bytes}))\n"
+            f"resource.setrlimit(resource.RLIMIT_FSIZE, ({limits.file_size_bytes}, {limits.file_size_bytes}))\n"
+            f"resource.setrlimit(resource.RLIMIT_NOFILE, ({limits.open_files}, {limits.open_files}))\n"
+            "resource.setrlimit(resource.RLIMIT_CORE, (0, 0))\n"
+            "os.umask(0o077)\n"
+            "os.execv(target[0], target)\n"
+        )
+
+    async def run(self, argv: Sequence[str], *,
+                  env: Mapping[str, str] | None = None) -> ProcessResult:
+        if not argv or any(not isinstance(arg, str) or "\x00" in arg for arg in argv):
+            raise ValueError("argv must contain non-empty, NUL-free strings")
+        executable = str(Path(argv[0]).expanduser().resolve(strict=True))
+        if executable not in self._allowed:
+            raise PermissionError("executable is not in the local allowlist")
+        if env is not None:
+            if any(key not in self._ENV_KEYS or not isinstance(value, str)
+                   or "\x00" in value for key, value in env.items()):
+                raise ValueError("environment contains a forbidden key or invalid value")
+        child_env = {key: os.environ[key] for key in self._ENV_KEYS if key in os.environ}
+        child_env.update(env or {})
+        limits = self._limits
+        started = time.monotonic()
+        stdout_data = bytearray()
+        stderr_data = bytearray()
+        output_total = 0
+        overflow = asyncio.Event()
+        process: asyncio.subprocess.Process | None = None
+
+        def terminate_group() -> None:
+            if process is None or process.returncode is not None:
+                return
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+        async def drain(stream: asyncio.StreamReader, destination: bytearray) -> None:
+            nonlocal output_total
+            while True:
+                chunk = await stream.read(65536)
+                if not chunk:
+                    return
+                remaining = max(0, limits.max_output_bytes - output_total)
+                if remaining:
+                    destination.extend(chunk[:remaining])
+                output_total += len(chunk)
+                if output_total > limits.max_output_bytes:
+                    overflow.set()
+                    terminate_group()
+
+        with tempfile.TemporaryDirectory(prefix="axyron-agent-", dir=self._work_root) as workdir:
+            os.chmod(workdir, 0o700)
+            process = await asyncio.create_subprocess_exec(
+                sys.executable, "-I", "-c", self._wrapper(limits), "--",
+                executable, *argv[1:],
+                cwd=workdir, env=child_env,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                start_new_session=True,
+            )
+            assert process.stdout is not None and process.stderr is not None
+            readers = [
+                asyncio.create_task(drain(process.stdout, stdout_data)),
+                asyncio.create_task(drain(process.stderr, stderr_data)),
+            ]
+            try:
+                await asyncio.wait_for(process.wait(), timeout=limits.wall_time_seconds)
+                await asyncio.gather(*readers)
+            except asyncio.TimeoutError:
+                terminate_group()
+                await process.wait()
+                await asyncio.gather(*readers, return_exceptions=True)
+                raise TimeoutError("allowlisted process exceeded its wall-clock limit")
+            except asyncio.CancelledError:
+                terminate_group()
+                await process.wait()
+                await asyncio.gather(*readers, return_exceptions=True)
+                raise
+            if overflow.is_set():
+                raise ProcessLimitExceeded("process exceeded combined output limit")
+            return ProcessResult(
+                returncode=int(process.returncode),
+                stdout=bytes(stdout_data),
+                stderr=bytes(stderr_data),
+                duration_seconds=time.monotonic() - started,
+            )

@@ -68,7 +68,8 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Automatic retries disabled by default; retry requires both an agent idempotency declaration and an exact agent-ID allowlist in trusted orchestrator configuration
 - [x] Durable cooperative cancellation requests and agent acknowledgement checkpoints (external process termination remains out of scope)
 - [ ] Retry backoff, forced process cancellation, and complete failure recovery
-- [ ] Per-agent resource budgets and isolation
+- [x] Linux restricted subprocess runner MVP: executable allowlist, CPU/address-space/file-size/file-descriptor/output/wall-clock limits (not a complete sandbox)
+- [ ] Per-agent resource budgets and isolation, filesystem/network namespaces, seccomp/cgroups, and Windows/macOS enforcement
 
 ## Phase 2 — Security Kernel and trust controls
 - [ ] Identity and authentication
@@ -126,7 +127,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Per-agent tool allowlists and target scopes
 - [ ] Input/output schema validation and output sanitization
 - [ ] Policy check before every tool invocation
-- [ ] Sandboxed local execution and least-privilege credentials
+- [ ] Complete sandboxed local execution and least-privilege credentials (Linux runner MVP documented separately; not production isolation)
 - [ ] Command/network/resource limits and execution timeouts
 - [ ] Tool provenance, execution logs and evidence capture
 - [ ] Prompt/tool injection defenses and malicious-output handling

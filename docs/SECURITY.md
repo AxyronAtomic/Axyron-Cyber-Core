@@ -31,3 +31,6 @@ Red-team and scanning modules may only target systems for which the operator has
 
 
 21. Cancellation is cooperative and durably recorded. A task is marked cancelled only after the agent acknowledges the request; a cancellation request must never be represented as proof that an external process or side effect has stopped.
+
+
+22. The Linux subprocess runner is a restricted execution primitive, not a complete sandbox. It must not be used for malware detonation or untrusted binaries until filesystem/network isolation and adversarial validation exist. Unsupported platforms must fail closed.
