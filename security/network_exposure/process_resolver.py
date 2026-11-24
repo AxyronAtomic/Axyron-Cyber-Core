@@ -44,7 +44,14 @@ if (not host or len(host) > 253 or not host.isascii()
     raise SystemExit(23)
 try:
     records = socket.getaddrinfo(host, request['port'], type=socket.SOCK_STREAM)
-except OSError:
+except socket.gaierror as exc:
+    # Only authoritative negative-name results are represented as an empty
+    # answer. Temporary failures and EAI_SYSTEM remain worker failures.
+    negative_codes = {socket.EAI_NONAME}
+    if hasattr(socket, 'EAI_NODATA'):
+        negative_codes.add(socket.EAI_NODATA)
+    if exc.errno not in negative_codes:
+        raise
     print(json.dumps({'status': 'resolution_failed', 'addresses': []},
                      separators=(',', ':')))
     raise SystemExit(0)

@@ -9,6 +9,7 @@ from core.agent_runtime.process_sandbox import ProcessLimits, ProcessResult, Res
 from security.network_exposure.process_resolver import (
     ProcessIsolatedResolver,
     ResolverExecutionError,
+    _DNS_WORKER_SOURCE,
 )
 
 
@@ -25,6 +26,25 @@ class ProcessIsolatedResolverTests(unittest.TestCase):
             0, b'{"status":"ok","addresses":["192.0.2.10"]}', b"", 0.01
         ))
         return runner
+
+    def test_worker_only_converts_permanent_negative_dns_codes_to_empty_answers(self):
+        import ast
+        tree = ast.parse(_DNS_WORKER_SOURCE)
+        handlers = [
+            handler
+            for node in ast.walk(tree) if isinstance(node, ast.Try)
+            for handler in node.handlers
+            if isinstance(handler.type, ast.Attribute)
+            and isinstance(handler.type.value, ast.Name)
+            and handler.type.value.id == "socket"
+            and handler.type.attr == "gaierror"
+        ]
+        self.assertEqual(len(handlers), 1)
+        source = ast.get_source_segment(_DNS_WORKER_SOURCE, handlers[0])
+        self.assertIn("EAI_NONAME", source)
+        self.assertIn("EAI_NODATA", source)
+        self.assertIn("if exc.errno not in negative_codes", source)
+        self.assertNotIn("except OSError", _DNS_WORKER_SOURCE)
 
     def test_uses_fixed_command_and_bounded_json_stdin(self):
         runner = self.make_runner()
