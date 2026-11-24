@@ -1,13 +1,10 @@
 """Security Kernel authorization: identity -> capability -> risk -> approval -> audit."""
 from __future__ import annotations
-fro
-        if not self._trusted_agent(agent_id): return self._deny(task,action,resource,"unknown-or-revoked-agent")m datetime import datetime
+from datetime import datetime
 from core.audit.trail import AuditEvent, AuditTrail
 from core.contracts import TaskRequest
 from core.identity.models import AuthContext
 from core.identity.store import IdentityStore
-from core.agent_runtime.trust import AgentTrustRegistry, AgentTrustRecord, InMemoryAgentTrustRegistry, manifest_digest
-from core.contracts import AgentManifest
 from core.permissions.capability import CapabilitySet
 from .approval import ApprovalGate
 from .decision import PolicyDecision
@@ -16,19 +13,9 @@ from .risk import RiskClassifier
 
 class SecurityKernelAuthorizer:
     def __init__(self, *, identities: IdentityStore, capabilities: CapabilitySet, audit: AuditTrail,
-                 risk: RiskClassifier | None = None, approvals: ApprovalGate | None = None,
-                 agent_trust: AgentTrustRegistry | None = None) -> None:
+                 risk: RiskClassifier | None = None, approvals: ApprovalGate | None = None) -> None:
         self._identities,self._capabilities,self._audit=identities,capabilities,audit
         self._risk,self._approvals=risk or RiskClassifier(),approvals
-        self._agent_trust=agent_trust or InMemoryAgentTrustRegistry()
-
-    def register_agent(self, manifest: AgentManifest, *, provenance: str = "runtime:registration") -> None:
-        self._agent_trust.register(AgentTrustRecord(manifest.agent_id,manifest_digest(manifest),provenance))
-    def revoke_agent(self, agent_id: str) -> None:
-        self._agent_trust.revoke(agent_id)
-    def _trusted_agent(self, agent_id: str) -> bool:
-        record=self._agent_trust.get(agent_id)
-        return bool(record and record.enabled)
 
     async def authorize(self, task: TaskRequest, agent_id: str, *,
                         auth_context: AuthContext | None = None,
@@ -37,7 +24,6 @@ class SecurityKernelAuthorizer:
         principal=self._identities.get(task.requested_by)
         if principal is None: return self._deny(task,action,resource,"unknown-or-disabled-principal")
         if not isinstance(agent_id,str) or not agent_id.strip(): return self._deny(task,action,resource,"missing-agent-identity")
-        if not self._trusted_agent(agent_id): return self._deny(task,action,resource,"unknown-or-revoked-agent")
         if not self._capabilities.allows(principal.principal_id,action,resource):
             return self._deny(task,action,resource,"missing-or-invalid-capability")
         risk=self._risk.classify(action,resource)
