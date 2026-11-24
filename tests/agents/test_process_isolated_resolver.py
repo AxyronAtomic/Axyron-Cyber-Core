@@ -1,0 +1,97 @@
+"""Protocol and failure tests for the isolated DNS resolver adapter."""
+import asyncio
+import json
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from core.agent_runtime.process_sandbox import ProcessLimits, ProcessResult, RestrictedProcessRunner
+from security.network_exposure.process_resolver import (
+    ProcessIsolatedResolver,
+    ResolverExecutionError,
+)
+
+
+class ProcessIsolatedResolverTests(unittest.TestCase):
+    def make_runner(self, result=None):
+        runner = object.__new__(RestrictedProcessRunner)
+        runner._limits = ProcessLimits(
+            max_input_bytes=2048,
+            max_output_bytes=16384,
+            wall_time_seconds=2.0,
+        )
+        runner._allowed = frozenset({ProcessIsolatedResolver.allowed_command()})
+        runner.run = AsyncMock(return_value=result or ProcessResult(
+            0, b'{"status":"ok","addresses":["192.0.2.10"]}', b"", 0.01
+        ))
+        return runner
+
+    def test_uses_fixed_command_and_bounded_json_stdin(self):
+        runner = self.make_runner()
+        resolver = ProcessIsolatedResolver(runner=runner)
+        result = resolver("example.test", 443)
+        self.assertEqual(result, ("192.0.2.10",))
+        args = runner.run.await_args
+        self.assertEqual(args.args[0], ProcessIsolatedResolver.allowed_command())
+        self.assertEqual(json.loads(args.kwargs["input_data"]), {
+            "host": "example.test", "port": 443
+        })
+        self.assertNotIn("example.test", args.args[0])
+
+    def test_returns_empty_tuple_for_dns_resolution_failure(self):
+        runner = self.make_runner(ProcessResult(
+            0, b'{"status":"resolution_failed","addresses":[]}', b"", 0.01
+        ))
+        self.assertEqual(ProcessIsolatedResolver(runner=runner)("example.test", 443), ())
+
+    def test_rejects_nonzero_worker_exit(self):
+        runner = self.make_runner(ProcessResult(23, b"", b"", 0.01))
+        with self.assertRaises(ResolverExecutionError):
+            ProcessIsolatedResolver(runner=runner)("example.test", 443)
+
+    def test_rejects_malformed_json_and_unexpected_stderr(self):
+        for result in (
+            ProcessResult(0, b"not-json", b"", 0.01),
+            ProcessResult(0, b'{"status":"ok","addresses":["192.0.2.10"]}', b"warning", 0.01),
+        ):
+            with self.subTest(result=result):
+                runner = self.make_runner(result)
+                with self.assertRaises(ResolverExecutionError):
+                    ProcessIsolatedResolver(runner=runner)("example.test", 443)
+
+    def test_rejects_scoped_and_noncanonical_ip_answers(self):
+        for address in ("fe80::1%eth0", "192.000.2.10", "not-an-ip"):
+            payload = json.dumps({"status": "ok", "addresses": [address]}).encode()
+            runner = self.make_runner(ProcessResult(0, payload, b"", 0.01))
+            with self.subTest(address=address):
+                with self.assertRaises(ResolverExecutionError):
+                    ProcessIsolatedResolver(runner=runner)("example.test", 443)
+
+    def test_rejects_unapproved_worker_command_and_weak_limits(self):
+        runner = self.make_runner()
+        runner._allowed = frozenset()
+        with self.assertRaises(PermissionError):
+            ProcessIsolatedResolver(runner=runner)
+        runner = self.make_runner()
+        runner._limits = ProcessLimits(max_input_bytes=100, max_output_bytes=16384)
+        with self.assertRaises(ValueError):
+            ProcessIsolatedResolver(runner=runner)
+
+    def test_rejects_execution_from_active_event_loop(self):
+        runner = self.make_runner()
+        resolver = ProcessIsolatedResolver(runner=runner)
+
+        async def invoke():
+            with self.assertRaisesRegex(RuntimeError, "active event loop"):
+                resolver("example.test", 443)
+
+        asyncio.run(invoke())
+
+    def test_binds_worker_and_limits_into_identity_material(self):
+        resolver = ProcessIsolatedResolver(runner=self.make_runner())
+        self.assertIn("worker_source_sha256", resolver.__axyron_identity_material__)
+        self.assertIn('"wall_time_seconds":2.0', resolver.__axyron_identity_material__)
+
+
+if __name__ == "__main__":
+    unittest.main()

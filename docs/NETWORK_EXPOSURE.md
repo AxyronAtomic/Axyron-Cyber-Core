@@ -91,3 +91,28 @@ replace the current resolver:
 Until those conditions are implemented and exercised in a real Linux test
 environment, `TCPConnectInspector` remains a bounded connect-only adapter with
 a best-effort DNS elapsed-time check, not a hard-cancellable scanner.
+
+## Isolated DNS resolver adapter
+
+`ProcessIsolatedResolver` is now implemented as an optional synchronous resolver
+for Linux deployments. It invokes a fixed Python standard-library worker through
+`RestrictedProcessRunner`, passes only bounded JSON on stdin, and accepts only
+a strict JSON response containing canonical numeric IP addresses. The worker
+performs DNS lookup only; the parent inspector still enforces the configured
+hostname-to-IP allowlist and performs TCP connects itself.
+
+Configure the runner with
+`ProcessIsolatedResolver.allowed_command()` in its exact command allowlist and
+`ProcessLimits.wall_time_seconds` at no more than 10 seconds. The adapter refuses
+to initialize unless the exact command is allowlisted and input/output limits
+are sufficiently large. It does not fall back to a thread-based resolver. Worker
+timeouts, malformed output, non-zero exit, stderr output, and protocol violations
+propagate as inspection failures. The adapter must be called outside an active
+asyncio event loop; the existing network-exposure tool dispatch runs synchronous
+handlers in a worker thread.
+
+This adapter has not yet been exercised against a real Linux resolver process.
+The runner's process-group and resource controls are not equivalent to a network
+namespace or DNS egress policy. Do not enable it in production until process
+timeout, descendant cleanup, cancellation, and DNS behavior have been verified
+on the target Linux distributions.
