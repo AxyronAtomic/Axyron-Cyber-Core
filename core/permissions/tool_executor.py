@@ -1,10 +1,11 @@
-"""Tool execution boundary: authorization is mandatory before invocation."""
+"""Tool execution boundary: registry + Security Kernel authorization are mandatory."""
 from __future__ import annotations
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 from core.contracts import AgentManifest
 from core.policy_engine.decision import PolicyDecision
+from core.permissions.tool_registry import ToolRegistry
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,22 +18,17 @@ class ToolInvocation:
 
 
 class AuthorizedToolExecutor:
-    """Execute registered tools only after Security Kernel authorization."""
-
-    def __init__(self, *, authorizer: Any) -> None:
+    def __init__(self, *, authorizer: Any, registry: ToolRegistry | None = None) -> None:
         self._authorizer = authorizer
-        self._tools: dict[str, Callable[..., Any]] = {}
+        self._registry = registry or ToolRegistry()
 
-    def register(self, tool_id: str, handler: Callable[..., Any]) -> None:
-        if not isinstance(tool_id, str) or not tool_id.strip():
-            raise ValueError("tool_id must be a non-empty string")
-        if not callable(handler):
-            raise TypeError("tool handler must be callable")
-        if tool_id in self._tools:
-            raise ValueError(f"duplicate tool id: {tool_id}")
-        self._tools[tool_id] = handler
+    def register(self, manifest: Any, handler: Any) -> None:
+        self._registry.register(manifest, handler)
 
     def authorize(self, invocation: ToolInvocation) -> PolicyDecision:
+        registered = self._registry.get(invocation.tool_id)
+        if registered is None or not self._registry.verify(invocation.tool_id):
+            return PolicyDecision(False, "tool-missing-revoked-or-integrity-failed")
         return self._authorizer.authorize_tool(
             agent_id=invocation.agent_id,
             agent_manifest=invocation.agent_manifest,
@@ -45,7 +41,10 @@ class AuthorizedToolExecutor:
         decision = self.authorize(invocation)
         if not decision.allowed:
             raise PermissionError(f"Tool invocation denied: {decision.reason}")
-        handler = self._tools.get(invocation.tool_id)
-        if handler is None:
+        registered = self._registry.get(invocation.tool_id)
+        if registered is None:
             raise LookupError(f"Unknown tool: {invocation.tool_id}")
-        return handler(*args, **kwargs)
+        return registered.handler(*args, **kwargs)
+
+    def revoke(self, tool_id: str) -> None:
+        self._registry.revoke(tool_id)
