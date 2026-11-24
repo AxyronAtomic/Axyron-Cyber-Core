@@ -503,12 +503,14 @@ class RestrictedProcessRunner:
 
             async def shielded_cleanup() -> None:
                 cleanup_task = asyncio.create_task(cleanup_process_group())
-                try:
-                    await asyncio.shield(cleanup_task)
-                except asyncio.CancelledError:
-                    # A second cancellation must not abandon process reaping.
-                    await cleanup_task
-                    raise
+                # Repeated cancellation of the caller must not propagate into
+                # the cleanup task while it is reaping the process group.
+                while not cleanup_task.done():
+                    try:
+                        await asyncio.shield(cleanup_task)
+                    except asyncio.CancelledError:
+                        continue
+                await cleanup_task
 
             try:
                 await asyncio.wait_for(

@@ -518,5 +518,39 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
         asyncio.run(run())
 
 
+    def test_repeated_cancellation_does_not_cancel_process_cleanup(self):
+        async def run():
+            cleanup_started = asyncio.Event()
+            allow_cleanup = asyncio.Event()
+            cleanup_finished = asyncio.Event()
+
+            async def cleanup():
+                cleanup_started.set()
+                await allow_cleanup.wait()
+                cleanup_finished.set()
+
+            async def caller():
+                task = asyncio.create_task(cleanup())
+                while not task.done():
+                    try:
+                        await asyncio.shield(task)
+                    except asyncio.CancelledError:
+                        continue
+                await task
+
+            task = asyncio.create_task(caller())
+            await cleanup_started.wait()
+            task.cancel()
+            await asyncio.sleep(0)
+            task.cancel()
+            await asyncio.sleep(0)
+            self.assertFalse(cleanup_finished.is_set())
+            allow_cleanup.set()
+            await asyncio.wait_for(task, timeout=0.5)
+            self.assertTrue(cleanup_finished.is_set())
+
+        asyncio.run(run())
+
+
 if __name__ == "__main__":
     unittest.main()
