@@ -131,13 +131,32 @@ class RuntimeFoundationTests(unittest.TestCase):
                     calls+=1
                     if calls==1: raise RuntimeError("transient")
                     return {"ok":True}
-            engine=Orchestrator(authorizer=_Allow(),state=InMemoryStateStore(),events=EventBus(),max_attempts=2)
+            engine=Orchestrator(authorizer=_Allow(),state=InMemoryStateStore(),events=EventBus(),
+                                max_attempts=2, trusted_retry_agent_ids=frozenset({"retry-safe"}))
             engine.register(RetrySafeAgent())
             result=await engine.submit(TaskRequest("inventory","localhost","test"))
             self.assertEqual(result.status,TaskStatus.SUCCEEDED)
             self.assertEqual(calls,2)
         asyncio.run(run())
 
+
+
+    def test_manifest_cannot_grant_itself_retry_authority(self):
+        async def run():
+            calls=0
+            class SelfDeclaredRetryAgent(_Agent):
+                manifest=AgentManifest("untrusted-retry","Untrusted retry",frozenset({"inventory"}),retry_safe=True)
+                async def execute(self, task):
+                    nonlocal calls
+                    calls += 1
+                    raise RuntimeError("unknown side-effect outcome")
+            engine=Orchestrator(authorizer=_Allow(),state=InMemoryStateStore(),
+                                events=EventBus(),max_attempts=3)
+            engine.register(SelfDeclaredRetryAgent())
+            result=await engine.submit(TaskRequest("inventory","localhost","test"))
+            self.assertEqual(result.status,TaskStatus.FAILED)
+            self.assertEqual(calls,1)
+        asyncio.run(run())
 
     def test_checkpoint_capability_from_failed_attempt_stays_revoked(self):
         async def run(path):
@@ -154,7 +173,8 @@ class RuntimeFoundationTests(unittest.TestCase):
                     second_attempt.set()
                     await release.wait()
                     return {"ok":True}
-            engine=Orchestrator(authorizer=_Allow(),state=store,events=EventBus(),max_attempts=2)
+            engine=Orchestrator(authorizer=_Allow(),state=store,events=EventBus(),
+                                max_attempts=2, trusted_retry_agent_ids=frozenset({"retry-context"}))
             engine.register(RetryAgent())
             task=asyncio.create_task(engine.submit(TaskRequest("inventory","localhost","test")))
             await second_attempt.wait()

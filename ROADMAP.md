@@ -64,7 +64,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Initial persisted running-state transition and duplicate task-ID rejection
 - [x] Initial concurrency limit
 - [x] Initial interrupted-task recovery that fails closed and requires human review (no automatic replay)
-- [x] Automatic retries disabled by default; retry requires an explicit trusted-agent idempotency declaration
+- [x] Automatic retries disabled by default; retry requires both an agent idempotency declaration and an exact agent-ID allowlist in trusted orchestrator configuration
 - [ ] Retry backoff, durable cancellation and complete failure recovery
 - [ ] Per-agent resource budgets and isolation
 

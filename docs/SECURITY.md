@@ -26,3 +26,5 @@ Do not publish exploit details or secrets in public issues. Report suspected vul
 
 ## Authorized testing
 Red-team and scanning modules may only target systems for which the operator has explicit authorization and a defined scope.
+
+20. An agent cannot grant itself retry authority. Automatic retries require both an idempotency declaration in its manifest and an explicit local orchestrator allowlist entry for that exact agent ID; retries remain disabled by default.

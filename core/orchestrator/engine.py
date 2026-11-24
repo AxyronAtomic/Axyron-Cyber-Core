@@ -11,12 +11,19 @@ from core.state.store import StateStore
 class Orchestrator:
     def __init__(self, *, authorizer: Authorizer, state: StateStore, events: EventBus,
                  max_concurrency: int = 4, timeout_seconds: float = 60.0,
-                 max_attempts: int = 1) -> None:
+                 max_attempts: int = 1,
+                 trusted_retry_agent_ids: frozenset[str] = frozenset()) -> None:
         if max_concurrency < 1 or timeout_seconds <= 0 or max_attempts < 1:
             raise ValueError("concurrency, timeout and attempts must be positive")
+        if any(not isinstance(agent_id, str) or not agent_id.strip()
+               for agent_id in trusted_retry_agent_ids):
+            raise ValueError("trusted retry agent IDs must be non-empty strings")
         self._authorizer, self._state, self._events = authorizer, state, events
         self._semaphore = asyncio.Semaphore(max_concurrency)
         self._timeout, self._max_attempts = timeout_seconds, max_attempts
+        # Retry authority belongs to local orchestrator configuration, never to
+        # an agent's self-declared manifest alone.
+        self._trusted_retry_agent_ids = frozenset(trusted_retry_agent_ids)
         self._agents: dict[str, Agent] = {}
 
     def register(self, agent: Agent) -> None:
@@ -48,7 +55,11 @@ class Orchestrator:
             self._events.publish(Event("task.started", task.task_id, {"task_type": task.task_type}))
             # Retrying is opt-in per trusted agent manifest; cybersecurity actions
             # are assumed non-idempotent unless the agent explicitly declares otherwise.
-            attempt_limit = self._max_attempts if agent.manifest.retry_safe else 1
+            retry_is_trusted = (
+                agent.manifest.retry_safe
+                and agent.manifest.agent_id in self._trusted_retry_agent_ids
+            )
+            attempt_limit = self._max_attempts if retry_is_trusted else 1
             for attempt in range(1, attempt_limit + 1):
                 def make_checkpoint_capability():
                     active = True

@@ -53,4 +53,4 @@ The runtime foundation includes typed task contracts, an event bus, agent interf
 
 ## Agent retry safety
 
-Automatic retries are disabled by default. An agent must explicitly set `AgentManifest.retry_safe=True` to opt into the orchestrator's configured retry limit. This declaration is for trusted, reviewed agent implementations only: it asserts that repeating the agent operation is safe and idempotent. Unknown outcomes and side-effecting cybersecurity actions must not be retried automatically.
+Automatic retries are disabled by default. Retry requires **two independent conditions**: the agent manifest declares `retry_safe=True`, and the agent ID is explicitly included in the orchestrator's locally configured `trusted_retry_agent_ids` allowlist. The manifest is only an idempotency claim; it cannot grant retry authority to itself. The allowlist must be maintained by the trusted application/operator configuration after code review and verification. Unknown outcomes and side-effecting cybersecurity actions must not be retried automatically.
