@@ -172,3 +172,17 @@ comprehensive seccomp policy, descendant containment against deliberate
 cgroup migration, and native workload launch integration remain outstanding.
 Tests for ordering and fail-closed attachment are authored; they have not yet
 been executed in a local Linux environment.
+
+
+### Cancellation-safe cgroup lease creation
+
+Lease creation is performed in a worker thread because cgroup filesystem
+operations are blocking. The await is shielded so cancellation of the calling
+coroutine cannot silently abandon a still-running thread. If cancellation
+arrives during creation, the runner waits for the worker result, closes any
+lease it successfully created, and then propagates cancellation. Lease
+creation now occurs only after the private work directory has been prepared;
+pipe-creation and process-spawn failures close the lease before returning.
+This protects the cgroup lifecycle from common cancellation and startup
+failure paths, but does not replace kernel-level cgroup delegation and
+containment validation.

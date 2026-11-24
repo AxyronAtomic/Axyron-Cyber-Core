@@ -132,7 +132,8 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Complete sandboxed local execution and least-privilege credentials (Linux runner now has an optional delegated-cgroup pre-exec gate; filesystem/network isolation and production containment remain incomplete)
 - [x] Initial orchestrator-integrated fixed-command Linux process agent; command and arguments come only from trusted local configuration
 - [x] Process-wide bounded concurrency with cancellation-safe queued launches (per runner instance)
-- [x] Delegated cgroup v2 leases verify the cgroup2 filesystem/mountpoint, require pre-enabled cpu/memory/pids controllers, apply/read back resource limits and support retryable cleanup; RestrictedProcessRunner can attach its blocked pre-exec child before releasing it (integration tests authored; local execution pending)\n- [ ] Command/network/resource limits and execution timeouts
+- [x] Delegated cgroup v2 leases verify the cgroup2 filesystem/mountpoint, require pre-enabled cpu/memory/pids controllers, apply/read back resource limits and support retryable cleanup; RestrictedProcessRunner can attach its blocked pre-exec child before releasing it (integration tests authored; local execution pending)
+- [ ] Command/network/resource limits and execution timeouts
 - [ ] Tool provenance, execution logs and evidence capture
 - [ ] Prompt/tool injection defenses and malicious-output handling
 - [ ] Safe cancellation, cleanup and rollback where possible
