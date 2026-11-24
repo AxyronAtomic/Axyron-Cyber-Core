@@ -85,6 +85,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Isolation boundaries and safe execution defaults
 
 ## Phase 3 — Axyron Platform model API
+- [x] Implement provider-neutral authenticated HTTPS transport with bounded JSON, timeouts, redirect refusal and no implicit retries (approved Platform routes/contracts still pending)
 - [ ] Define and version the Axyron Platform inference API contract
 - [ ] Implement authenticated Python API client and connection lifecycle
 - [ ] Define request/response schemas, timeouts, retries and error handling

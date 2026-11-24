@@ -1,0 +1,79 @@
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import unittest
+from email.message import Message
+from unittest.mock import patch
+
+from core.platform.client import PlatformAPIClient, PlatformAPIError
+
+
+class _Response:
+    def __init__(self, body: bytes, *, status: int = 200, content_type: str = "application/json"):
+        self.status = status
+        self.headers = Message()
+        self.headers["Content-Type"] = content_type
+        self._stream = io.BytesIO(body)
+    def read(self, size: int = -1) -> bytes:
+        return self._stream.read(size)
+    def __enter__(self):
+        return self
+    def __exit__(self, *args):
+        self._stream.close()
+
+
+class PlatformAPIClientTests(unittest.TestCase):
+    def test_https_post_sends_bearer_and_returns_json_object(self):
+        response = _Response(b'{"request_id":"r1","output":{"text":"hello"}}')
+        client = PlatformAPIClient("https://platform.example/api", timeout_seconds=3)
+        with patch.object(client._opener, "open", return_value=response) as opened:
+            result = asyncio.run(client.post_json("v1/inference", {"input": "hello"}, bearer_token="secret-token"))
+        self.assertEqual(result["request_id"], "r1")
+        request = opened.call_args.args[0]
+        self.assertEqual(request.full_url, "https://platform.example/api/v1/inference")
+        self.assertEqual(request.get_header("Authorization"), "Bearer secret-token")
+        self.assertEqual(json.loads(request.data), {"input": "hello"})
+        self.assertEqual(opened.call_args.kwargs["timeout"], 3.0)
+
+    def test_rejects_non_https_base_and_unsafe_endpoint(self):
+        with self.assertRaises(ValueError):
+            PlatformAPIClient("http://platform.example")
+        client = PlatformAPIClient("https://platform.example")
+        for endpoint in ("/v1/inference", "../admin", "%2e%2e/admin", "https://evil.example/x", "v1/x?token=y"):
+            with self.subTest(endpoint=endpoint), self.assertRaises(ValueError):
+                asyncio.run(client.post_json(endpoint, {}, bearer_token="token"))
+
+    def test_rejects_oversized_request_before_network_access(self):
+        client = PlatformAPIClient("https://platform.example", max_request_bytes=4)
+        with patch.object(client._opener, "open") as opened:
+            with self.assertRaisesRegex(ValueError, "size limit"):
+                asyncio.run(client.post_json("v1/inference", {"a": "long"}, bearer_token="token"))
+        opened.assert_not_called()
+
+    def test_rejects_oversized_non_json_and_non_object_responses(self):
+        cases = [
+            (_Response(b"12345"), 4, "size limit"),
+            (_Response(b"plain", content_type="text/plain"), 100, "not JSON"),
+            (_Response(b"[]"), 100, "JSON object"),
+        ]
+        for response, limit, message in cases:
+            client = PlatformAPIClient("https://platform.example", max_response_bytes=limit)
+            with self.subTest(message=message), patch.object(client._opener, "open", return_value=response):
+                with self.assertRaisesRegex(PlatformAPIError, message):
+                    asyncio.run(client.post_json("v1/inference", {}, bearer_token="token"))
+
+    def test_http_error_does_not_leak_response_body_or_credentials(self):
+        import urllib.error
+        client = PlatformAPIClient("https://platform.example")
+        error = urllib.error.HTTPError("https://platform.example", 401, "unauthorized", {}, io.BytesIO(b"secret-token"))
+        with patch.object(client._opener, "open", side_effect=error):
+            with self.assertRaises(PlatformAPIError) as caught:
+                asyncio.run(client.post_json("v1/inference", {}, bearer_token="secret-token"))
+        self.assertEqual(caught.exception.status_code, 401)
+        self.assertNotIn("secret-token", str(caught.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()
