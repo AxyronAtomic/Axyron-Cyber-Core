@@ -54,16 +54,19 @@ class ProcessIsolatedResolverTests(unittest.TestCase):
         with unittest.mock.patch.dict(sys.modules, {"socket": fake_socket}), \
              unittest.mock.patch("sys.stdin", stdin), \
              contextlib.redirect_stdout(stdout):
-            exec(compile(_DNS_WORKER_SOURCE, "<dns-worker-test>", "exec"), namespace)
-        return stdout.getvalue()
+            try:
+                exec(compile(_DNS_WORKER_SOURCE, "<dns-worker-test>", "exec"), namespace)
+            except SystemExit as exc:
+                return exc.code, stdout.getvalue()
+        self.fail("DNS worker did not exit after the mocked lookup failure")
 
     def test_worker_converts_permanent_negative_name_result_to_empty_answer(self):
-        with self.assertRaises(SystemExit) as caught:
-            self._run_worker_with_dns_error(-2)
-        self.assertEqual(caught.exception.code, 0)
-        # The worker emits the structured negative result before exiting.
-        # Capture it separately because SystemExit is intentionally raised.
-        
+        exit_code, output = self._run_worker_with_dns_error(-2)
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(json.loads(output), {
+            "status": "resolution_failed", "addresses": []
+        })
+
     def test_worker_does_not_convert_temporary_dns_failure_to_empty_answer(self):
         with self.assertRaises(Exception) as caught:
             self._run_worker_with_dns_error(-3)
