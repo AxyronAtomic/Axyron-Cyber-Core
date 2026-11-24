@@ -16,6 +16,10 @@
 13. Reject or quarantine attacker-controlled, poisoned, unverified or improperly licensed examples.
 14. Keep dataset lineage, hashes, approvals, retention and deletion/correction records auditable.
 15. Dataset submission and model training are separate operations; model promotion requires evaluation and approval.
+16. Local installation must use OS-appropriate filesystem permissions and protected credential storage.
+17. The application must not expose a public inbound listener by default; platform communication is outbound over authenticated TLS.
+18. Installation, updates and uninstall must verify package integrity and preserve or erase user data only according to an explicit user choice.
+19. Local security controls and safe shutdown must continue to work if Axyron Platform is unreachable.
 
 ## Vulnerability reporting
 Do not publish exploit details or secrets in public issues. Report suspected vulnerabilities privately to the repository maintainers with reproduction steps and impact.
