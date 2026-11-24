@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import tempfile
+from pathlib import Path
 import unittest
 
 from core.agent_runtime.process_sandbox import (
@@ -98,6 +100,41 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ProcessLimits(wall_time_seconds=float("inf"))
 
+
+    def test_work_root_must_not_be_group_or_other_accessible(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "work"
+            root.mkdir()
+            root.chmod(0o755)
+            with self.assertRaises(PermissionError):
+                RestrictedProcessRunner(
+                    allowed_commands=frozenset({(sys.executable, "-c", "pass")}),
+                    work_root=root,
+                )
+
+    def test_work_root_rejects_symbolic_links(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "target"
+            target.mkdir(mode=0o700)
+            link = Path(directory) / "link"
+            link.symlink_to(target, target_is_directory=True)
+            with self.assertRaises(ValueError):
+                RestrictedProcessRunner(
+                    allowed_commands=frozenset({(sys.executable, "-c", "pass")}),
+                    work_root=link,
+                )
+
+    def test_private_work_root_is_used_for_child_execution(self):
+        async def run():
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory) / "private-work"
+                root.mkdir(mode=0o700)
+                command = (sys.executable, "-c", "import os; print(oct(os.stat('.').st_mode & 0o777))")
+                sandbox = RestrictedProcessRunner(allowed_commands=frozenset({command}), work_root=root)
+                result = await sandbox.run(list(command))
+                self.assertEqual(result.returncode, 0)
+                self.assertEqual(result.stdout.strip(), b"0o700")
+        asyncio.run(run())
 
 if __name__ == "__main__":
     unittest.main()

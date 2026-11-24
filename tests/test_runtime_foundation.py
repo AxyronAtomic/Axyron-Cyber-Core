@@ -223,7 +223,6 @@ class RuntimeFoundationTests(unittest.TestCase):
             self.assertEqual(calls,1); self.assertEqual(sum(isinstance(x,ValueError) for x in results),1)
         asyncio.run(run())
 
-if __name__ == "__main__": unittest.main()
 
 
     def test_ignored_cancellation_cannot_commit_success_in_memory(self):
@@ -263,3 +262,46 @@ if __name__ == "__main__": unittest.main()
             store.close()
         with tempfile.TemporaryDirectory() as directory:
             asyncio.run(run(Path(directory) / "state.db"))
+
+    def test_sqlite_full_orchestration_rejects_success_after_ignored_cancellation(self):
+        async def run(path):
+            store = SQLiteStateStore(path)
+            entered, release = asyncio.Event(), asyncio.Event()
+            class IgnoringAgent(_Agent):
+                async def execute(self, task):
+                    entered.set()
+                    await release.wait()
+                    return {"unsafe_success": True}
+            engine = Orchestrator(authorizer=_Allow(), state=store, events=EventBus())
+            engine.register(IgnoringAgent())
+            task = TaskRequest("inventory", "localhost", "test")
+            pending = asyncio.create_task(engine.submit(task))
+            await entered.wait()
+            self.assertTrue(await engine.cancel_task(task.task_id))
+            release.set()
+            result = await pending
+            self.assertEqual(result.status, TaskStatus.FAILED)
+            self.assertIn("did not acknowledge", result.error)
+            persisted = await store.get(task.task_id)
+            self.assertEqual(persisted.status, TaskStatus.FAILED)
+            store.close()
+        with tempfile.TemporaryDirectory() as directory:
+            asyncio.run(run(Path(directory) / "state.db"))
+
+    def test_sqlite_cancellation_request_is_durable_across_reopen(self):
+        async def run(path):
+            store = SQLiteStateStore(path)
+            task = TaskRequest("inventory", "localhost", "test")
+            from core.contracts import TaskResult
+            await store.create_if_absent(TaskResult(task.task_id, TaskStatus.PENDING))
+            await store.save(TaskResult(task.task_id, TaskStatus.RUNNING))
+            self.assertTrue(await store.request_cancel(task.task_id))
+            store.close()
+            reopened = SQLiteStateStore(path)
+            self.assertTrue(await reopened.is_cancel_requested(task.task_id))
+            reopened.close()
+        with tempfile.TemporaryDirectory() as directory:
+            asyncio.run(run(Path(directory) / "state.db"))
+
+if __name__ == "__main__":
+    unittest.main()

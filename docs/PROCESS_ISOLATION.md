@@ -35,3 +35,12 @@ The runner is not yet wired into the orchestrator's agent registry. In-process
 agents remain in-process and do not receive these protections. Production adoption
 requires an explicit process-agent contract, OS-specific enforcement, adversarial
 tests and a reviewed policy for exact command and environment allowlists.
+
+## Working-directory protection
+
+When a caller supplies `work_root`, the runner rejects a symbolic-link root,
+requires the resolved path to be a directory owned by the current user, and
+requires group and other permission bits to be clear. It does not silently
+weaken an existing directory's permissions. Each per-run temporary directory is
+created beneath that private root and explicitly set to mode `0700`. The root's
+parent path and host filesystem remain outside the runner's isolation boundary.

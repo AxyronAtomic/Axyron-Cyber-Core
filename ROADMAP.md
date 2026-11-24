@@ -156,6 +156,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Integration credentials, scopes and health checks
 
 ## Phase 9 — Verification, resilience and security validation
+- [x] Initial regression coverage for subprocess limits, private work directories, durable cancellation and cancellation/success races (tests authored; local execution pending)
 - [ ] Unit tests for runtime, policy, identity and API clients
 - [ ] Integration tests with mocked Axyron Platform APIs
 - [ ] Contract tests against real platform APIs when available
@@ -199,6 +200,20 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Production acceptance and operational readiness review
 
 ---
+
+## Progress snapshot (implementation estimates)
+
+Percentages represent implemented and documented deliverables, not elapsed effort. They are not test-pass claims.
+
+| Phase | Progress |
+|---|---:|
+| Phase 0 — Product foundation | 77% |
+| Phase 1 — Core runtime | 85% |
+| Phases 2–8 | 0% |
+| Phase 9 — Verification and resilience | 10% |
+| Phase 10 — Installation and production readiness | 0% |
+
+Phase 9 has only its initial regression-coverage tranche in place. Tests have not yet been executed locally; no pass rate or validation completion is claimed.
 
 ## Definition of done
 

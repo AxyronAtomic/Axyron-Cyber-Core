@@ -9,6 +9,7 @@ import asyncio
 import os
 import math
 import signal
+import stat
 import sys
 import tempfile
 import time
@@ -82,9 +83,24 @@ class RestrictedProcessRunner:
             resolved.add((str(path), *command[1:]))
         self._allowed = frozenset(resolved)
         self._limits = limits
-        self._work_root = Path(work_root).expanduser() if work_root else None
-        if self._work_root:
-            self._work_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self._work_root = self._prepare_work_root(work_root) if work_root else None
+
+    @staticmethod
+    def _prepare_work_root(work_root: str | Path) -> Path:
+        """Create or validate a private, user-owned directory for child workspaces."""
+        requested = Path(work_root).expanduser()
+        if requested.is_symlink():
+            raise ValueError("work_root must not be a symbolic link")
+        requested.mkdir(parents=True, exist_ok=True, mode=0o700)
+        resolved = requested.resolve(strict=True)
+        metadata = resolved.stat(follow_symlinks=False)
+        if not stat.S_ISDIR(metadata.st_mode):
+            raise ValueError("work_root must be a directory")
+        if hasattr(os, "getuid") and metadata.st_uid != os.getuid():
+            raise PermissionError("work_root must be owned by the current user")
+        if metadata.st_mode & 0o077:
+            raise PermissionError("work_root must not grant group or other permissions")
+        return resolved
 
     @staticmethod
     def _wrapper(limits: ProcessLimits) -> str:
@@ -106,8 +122,9 @@ class RestrictedProcessRunner:
     async def run(self, argv: Sequence[str], *,
                   env: Mapping[str, str] | None = None,
                   cancellation_check: Callable[[], Awaitable[bool]] | None = None) -> ProcessResult:
-        if not argv or any(not isinstance(arg, str) or "\x00" in arg for arg in argv):
-            raise ValueError("argv must contain non-empty, NUL-free strings")
+        if (not argv or not isinstance(argv[0], str) or not argv[0]
+                or any(not isinstance(arg, str) or "\x00" in arg for arg in argv)):
+            raise ValueError("argv must contain a non-empty executable and NUL-free strings")
         executable = str(Path(argv[0]).expanduser().resolve(strict=True))
         approved_command = (executable, *argv[1:])
         if approved_command not in self._allowed:
