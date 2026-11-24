@@ -41,9 +41,6 @@ class Orchestrator:
                 approval_id=approval_id,
             )
         except Exception:
-            # Authorization failures are security failures. Never retry with a
-            # weaker/older authorization signature because that can turn an
-            # implementation error into an authorization bypass.
             return await self._finish(TaskResult(
                 task.task_id,
                 TaskStatus.FAILED,
@@ -54,6 +51,12 @@ class Orchestrator:
         async with self._semaphore:
             await self._state.save(TaskResult(task.task_id,TaskStatus.RUNNING,started_at=started)); self._events.publish(Event("task.started",task.task_id,{"task_type":task.task_type}))
             if await self._state.is_cancel_requested(task.task_id): return await self._finish(TaskResult(task.task_id,TaskStatus.CANCELLED,error="Task cancelled before agent execution.",started_at=started))
+            try:
+                dispatch_check=await self._authorizer.revalidate(task,agent.manifest.agent_id)
+            except Exception:
+                return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="Dispatch authorization could not be verified; task denied.",started_at=started))
+            if not dispatch_check.allowed:
+                return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error=dispatch_check.reason,started_at=started))
             retry_is_trusted=agent.manifest.retry_safe and agent.manifest.agent_id in self._trusted_retry_agent_ids; attempt_limit=self._max_attempts if retry_is_trusted else 1
             for attempt in range(1,attempt_limit+1):
                 def make_checkpoint_capability():
