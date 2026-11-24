@@ -1,6 +1,6 @@
 PYTHON ?= python3
 
-.PHONY: help test lint check native-linux
+.PHONY: help test lint check native-linux native-linux-test
 help:
 	@printf "Targets: test lint check native-linux native-linux-test\n"
 
