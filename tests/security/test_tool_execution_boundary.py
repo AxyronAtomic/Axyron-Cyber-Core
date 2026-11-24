@@ -8,6 +8,7 @@ from core.permissions import CapabilitySet
 from core.permissions.tool import ToolPermission, ToolPermissionSet
 from core.policy_engine.kernel import SecurityKernelAuthorizer
 from core.permissions.tool_executor import AuthorizedToolExecutor, ToolInvocation
+from core.permissions.tool_registry import ToolManifest, handler_digest
 
 
 class AuthorizedToolExecutorTests(unittest.TestCase):
@@ -27,7 +28,8 @@ class AuthorizedToolExecutorTests(unittest.TestCase):
         kernel.register_agent(manifest)
         calls = []
         executor = AuthorizedToolExecutor(authorizer=kernel)
-        executor.register("portscan", lambda target: calls.append(target) or "ok")
+        handler = lambda target: calls.append(target) or "ok"
+        executor.register(ToolManifest("portscan", "portscan", "1.0.0", "test", handler_digest(handler)), handler)
 
         with self.assertRaises(PermissionError):
             executor.execute(
@@ -53,7 +55,8 @@ class AuthorizedToolExecutorTests(unittest.TestCase):
         kernel.register_agent(manifest)
         calls = []
         executor = AuthorizedToolExecutor(authorizer=kernel)
-        executor.register("portscan", lambda: calls.append("called"))
+        handler = lambda: calls.append("called")
+        executor.register(ToolManifest("portscan", "portscan", "1.0.0", "test", handler_digest(handler)), handler)
 
         kernel.revoke_agent("scanner")
         with self.assertRaises(PermissionError):
