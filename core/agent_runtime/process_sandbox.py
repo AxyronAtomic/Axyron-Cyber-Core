@@ -21,6 +21,7 @@ import tempfile
 import time
 import threading
 import uuid
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Awaitable, Callable, Mapping, Sequence
@@ -29,24 +30,37 @@ from core.agent_runtime.base import TaskCancellationRequested
 
 
 class _CrossLoopSemaphore:
-    """Cancellation-safe concurrency gate usable from multiple asyncio loops."""
+    """FIFO concurrency gate shared safely by independent asyncio event loops."""
 
     def __init__(self, value: int) -> None:
-        if value < 1:
-            raise ValueError("semaphore value must be positive")
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError("semaphore value must be a positive integer")
         self._capacity = value
         self._available = value
         self._lock = threading.Lock()
+        self._waiters = deque()
 
     async def acquire(self) -> None:
-        while True:
+        ticket = object()
+        with self._lock:
+            self._waiters.append(ticket)
+        try:
+            while True:
+                with self._lock:
+                    if self._waiters[0] is ticket and self._available:
+                        self._waiters.popleft()
+                        self._available -= 1
+                        return
+                # Polling avoids binding futures or conditions to one event loop.
+                await asyncio.sleep(0.005)
+        except BaseException:
+            # Remove cancelled waiters so they cannot block the FIFO queue.
             with self._lock:
-                if self._available:
-                    self._available -= 1
-                    return
-            # Do not bind the runner to the first event loop that uses it.
-            # Cancellation while queued consumes no slot.
-            await asyncio.sleep(0.005)
+                try:
+                    self._waiters.remove(ticket)
+                except ValueError:
+                    pass
+            raise
 
     def release(self) -> None:
         with self._lock:
@@ -60,7 +74,6 @@ class _CrossLoopSemaphore:
 
     async def __aexit__(self, exc_type, exc, tb):
         self.release()
-
 
 @dataclass(frozen=True, slots=True)
 class ProcessLimits:
