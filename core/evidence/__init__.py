@@ -1,9 +1,11 @@
 """Integrity-bound evidence records, execution receipts and trust classifications."""
 from .store import MAX_EVIDENCE_BYTES, EvidenceClassification, EvidenceRecord, EvidenceStore, InMemoryEvidenceStore
 from .execution import MAX_RECEIPT_OUTPUT_BYTES, ExecutionReceiptStore, InMemoryExecutionReceiptStore, ToolExecutionReceipt
+from .sqlite_execution import SQLiteExecutionReceiptStore
 
 __all__ = [
     "MAX_EVIDENCE_BYTES", "EvidenceClassification", "EvidenceRecord",
     "EvidenceStore", "InMemoryEvidenceStore", "MAX_RECEIPT_OUTPUT_BYTES",
-    "ExecutionReceiptStore", "InMemoryExecutionReceiptStore", "ToolExecutionReceipt",
+    "ExecutionReceiptStore", "InMemoryExecutionReceiptStore",
+    "SQLiteExecutionReceiptStore", "ToolExecutionReceipt",
 ]

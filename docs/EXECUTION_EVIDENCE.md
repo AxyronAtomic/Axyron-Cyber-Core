@@ -1,20 +1,39 @@
-# Authorized tool execution evidence
+# Execution evidence receipts
 
-## What is recorded
+A successful authorized tool dispatch can produce a `ToolExecutionReceipt`.
+The receipt binds the task and principal scope, agent manifest digest, registered
+tool version and handler digest, action/resource, execution timestamps, and a
+SHA-256 digest and byte count of the returned output.
 
-When an AuthorizedToolExecutor is configured with an ExecutionReceiptStore, each successful handler dispatch produces a receipt containing the task and principal supplied by the trusted local caller; agent ID and canonical manifest digest; registered tool ID, version and handler digest; authorized action and exact resource; start/completion timestamps; and SHA-256 plus byte length of the bounded result representation.
+## Storage
 
-The receipt is created inside the registry's guarded dispatch operation, after the Security Kernel allows the invocation and after the handler returns successfully. A denied invocation never produces a success receipt. Reads require both task ID and principal ID.
+- `InMemoryExecutionReceiptStore` is process-local and is intended for tests or
+  short-lived workflows.
+- `SQLiteExecutionReceiptStore` stores receipts durably in a local SQLite
+  database, uses WAL and FULL synchronous mode, rejects duplicate receipt IDs,
+  indexes task/principal scope, and verifies both SQLite integrity and each
+  canonical receipt digest. The database file is restricted to mode 0600 where
+  the operating system permits it.
+- Both stores expose principal-scoped `list_for_task` and `verify` methods.
+  The SQLite store is synchronous; callers on an asyncio event loop should
+  dispatch its operations through a worker thread.
 
-Outputs are represented only by a digest and byte length. Bytes and UTF-8 strings are hashed directly; other outputs must be finite JSON-serializable values. The representation is capped at 1 MiB.
+## Trust boundary and operational cautions
 
-## Trust limits
+A receipt proves only what this process recorded. It is not a signed attestation,
+does not independently authenticate the supplied task/principal identity, and
+does not prove the tool's source or the truth of its output. `origin_verified`
+therefore remains false. A local actor able to rewrite the database and recompute
+hashes can forge the journal; production tamper evidence needs an independently
+protected signing key, external append-only anchoring, and authenticated
+invocation context.
 
-- Task ID and principal ID are supplied by the local caller; this does not independently authenticate them.
-- The receipt is a local process record, not a signed attestation. origin_verified is always false.
-- A digest detects changes only while a trusted copy of the expected digest is retained; an attacker able to rewrite both receipt and digest can recompute it.
-- The initial store is in-memory and non-durable.
-- A handler may have side effects before receipt serialization/storage fails. Treat post-dispatch receipt failure as an indeterminate evidence outcome; do not blindly retry the tool.
-- This does not replace the Security Kernel audit trail or prove that an external system performed the reported action.
+Receipt persistence occurs after the handler returns. If the handler performed
+a side effect and receipt serialization or database persistence then fails, the
+caller can receive an error even though the action happened. Do not blindly retry
+such an operation. A production executor needs durable intent records, idempotency
+keys, and explicit indeterminate-outcome recovery before automatic retry.
 
-Production work still required: authenticated invocation context, durable encrypted journal, signed build/collector provenance, audit-event correlation IDs, recovery semantics for post-dispatch failures, and independent tamper anchoring.
+Tool output is bounded to 1 MiB before receipt construction. This limit is a
+digest-capture bound, not a complete output-sanitization or secret-redaction
+pipeline. Treat tool output as untrusted and potentially sensitive.
