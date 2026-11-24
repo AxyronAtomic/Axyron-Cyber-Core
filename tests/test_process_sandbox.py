@@ -345,7 +345,7 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
                             raise AssertionError("lease closed before descendants were terminated")
                         self.closed = True
                 lease = FakeLease()
-                with patch("core.agent_runtime.cgroup_v2.CgroupV2Lease.create", return_value=lease):
+                with patch("core.agent_runtime.cgroup_v2.CgroupV2Lease.create", return_value=lease) as create:
                     runner = RestrictedProcessRunner(
                         allowed_commands=frozenset({command}),
                         limits=ProcessLimits(wall_time_seconds=5),
@@ -355,6 +355,9 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
                     result = await runner.run(command)
                 self.assertEqual(result.returncode, 0)
                 self.assertTrue(marker.exists())
+                _, kwargs = create.call_args
+                self.assertEqual(kwargs["workload_uid"], 65534)
+                self.assertEqual(kwargs["workload_gid"], 65534)
                 self.assertTrue(lease.attached)
                 self.assertTrue(lease.terminated)
                 self.assertTrue(lease.closed)

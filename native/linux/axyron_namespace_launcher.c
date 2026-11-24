@@ -133,7 +133,9 @@ static int run_namespaced(const char *rootfs, char *const command[]) {
     if (init == 0) {
         if (getpid() != 1) _exit(70);
         if (!setup_rootfs(rootfs)) _exit(70);
-        execvp(command[0], command);
+        if (command[0][0] != '/' || strchr(command[0], '\0') == NULL)
+            return fail("workload executable must be an absolute path");
+        execv(command[0], command);
         return fail("exec allowlisted workload");
     }
 
@@ -160,13 +162,20 @@ int main(int argc, char **argv) {
     }
 
     const char *rootfs = argv[2];
-    unsigned long uid = strtoul(argv[4], NULL, 10);
-    unsigned long gid = strtoul(argv[6], NULL, 10);
-    if (uid == 0 || gid == 0) return 64;
+    char *uid_end = NULL;
+    char *gid_end = NULL;
+    errno = 0;
+    unsigned long uid = strtoul(argv[4], &uid_end, 10);
+    unsigned long gid = strtoul(argv[6], &gid_end, 10);
+    if (errno != 0 || uid == 0 || gid == 0 ||
+        uid_end == argv[4] || *uid_end != '\0' ||
+        gid_end == argv[6] || *gid_end != '\0')
+        return 64;
 
     struct stat root_meta;
     if (lstat(rootfs, &root_meta) != 0 ||
         !S_ISDIR(root_meta.st_mode) ||
+        root_meta.st_uid != 0 ||
         (root_meta.st_mode & 0022) != 0) {
         fprintf(stderr, "axyron-ns: rootfs must be an existing private directory\n");
         return 64;

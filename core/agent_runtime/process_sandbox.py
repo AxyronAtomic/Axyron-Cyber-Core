@@ -97,7 +97,11 @@ async def _create_cgroup_lease_safely(root: Path, identity: ProcessIdentity):
     from core.agent_runtime.cgroup_v2 import CgroupV2Lease
 
     creation = asyncio.create_task(asyncio.to_thread(
-        CgroupV2Lease.create, str(root), uuid.uuid4().hex
+        CgroupV2Lease.create,
+        str(root),
+        uuid.uuid4().hex,
+        workload_uid=identity.uid,
+        workload_gid=identity.gid,
     ))
     try:
         return await asyncio.shield(creation)
@@ -140,10 +144,10 @@ class RestrictedProcessRunner:
             str(Path(namespace_helper).expanduser().resolve(strict=True))
             if namespace_helper is not None else None
         )
-        self._trusted_rootfs = (
-            str(Path(trusted_rootfs).expanduser().resolve(strict=True))
-            if trusted_rootfs is not None else None
-        )
+        self._trusted_rootfs = None
+        if trusted_rootfs is not None:
+            from core.agent_runtime.trusted_rootfs import validate_trusted_rootfs
+            self._trusted_rootfs = str(validate_trusted_rootfs(trusted_rootfs))
         if self._namespace_helper is not None:
             if cgroup_root is None or workload_identity is None:
                 raise ValueError(
