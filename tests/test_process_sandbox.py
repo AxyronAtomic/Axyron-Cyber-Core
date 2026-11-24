@@ -10,7 +10,8 @@ from unittest.mock import patch
 
 from core.agent_runtime.process_sandbox import (
     ProcessIdentity, ProcessLimitExceeded, ProcessLimits, RestrictedProcessRunner,
-    _create_cgroup_lease_safely, _terminate_and_close_cgroup_safely,
+    _await_task_shielded, _create_cgroup_lease_safely,
+    _terminate_and_close_cgroup_safely,
 )
 
 
@@ -531,12 +532,7 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
 
             async def caller():
                 task = asyncio.create_task(cleanup())
-                while not task.done():
-                    try:
-                        await asyncio.shield(task)
-                    except asyncio.CancelledError:
-                        continue
-                await task
+                await _await_task_shielded(task)
 
             task = asyncio.create_task(caller())
             await cleanup_started.wait()

@@ -29,6 +29,16 @@ from typing import Awaitable, Callable, Mapping, Sequence
 from core.agent_runtime.base import TaskCancellationRequested
 
 
+async def _await_task_shielded(task: asyncio.Task[None]) -> None:
+    """Wait for cleanup completion without forwarding caller cancellation."""
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            continue
+    await task
+
+
 class _CrossLoopSemaphore:
     """FIFO concurrency gate shared safely by independent asyncio event loops."""
 
@@ -503,14 +513,7 @@ class RestrictedProcessRunner:
 
             async def shielded_cleanup() -> None:
                 cleanup_task = asyncio.create_task(cleanup_process_group())
-                # Repeated cancellation of the caller must not propagate into
-                # the cleanup task while it is reaping the process group.
-                while not cleanup_task.done():
-                    try:
-                        await asyncio.shield(cleanup_task)
-                    except asyncio.CancelledError:
-                        continue
-                await cleanup_task
+                await _await_task_shielded(cleanup_task)
 
             try:
                 await asyncio.wait_for(
