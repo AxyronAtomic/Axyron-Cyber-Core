@@ -34,11 +34,12 @@ class ProcessLimits:
     file_size_bytes: int = 16 * 1024 * 1024
     open_files: int = 64
     max_output_bytes: int = 1024 * 1024
+    max_input_bytes: int = 64 * 1024
     wall_time_seconds: float = 60.0
 
     def __post_init__(self) -> None:
         for name in ("cpu_seconds", "memory_bytes", "file_size_bytes",
-                     "open_files", "max_output_bytes"):
+                     "open_files", "max_output_bytes", "max_input_bytes"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:
                 raise ValueError(f"{name} must be a positive integer")
@@ -246,15 +247,18 @@ class RestrictedProcessRunner:
 
     async def run(self, argv: Sequence[str], *,
                   env: Mapping[str, str] | None = None,
+                  input_data: bytes = b"",
                   cancellation_check: Callable[[], Awaitable[bool]] | None = None) -> ProcessResult:
         """Run under a process-wide concurrency budget; queued cancellation starts no child."""
         async with self._process_slots:
             return await self._run_once(
-                argv, env=env, cancellation_check=cancellation_check
+                argv, env=env, input_data=input_data,
+                cancellation_check=cancellation_check
             )
 
     async def _run_once(self, argv: Sequence[str], *,
                         env: Mapping[str, str] | None = None,
+                        input_data: bytes = b"",
                         cancellation_check: Callable[[], Awaitable[bool]] | None = None) -> ProcessResult:
         if (not argv or not isinstance(argv[0], str) or not argv[0]
                 or any(not isinstance(arg, str) or "\x00" in arg for arg in argv)):
@@ -263,6 +267,10 @@ class RestrictedProcessRunner:
         approved_command = (executable, *argv[1:])
         if approved_command not in self._allowed:
             raise PermissionError("exact command and arguments are not in the local allowlist")
+        if not isinstance(input_data, bytes):
+            raise TypeError("input_data must be bytes")
+        if len(input_data) > self._limits.max_input_bytes:
+            raise ValueError("input_data exceeds configured input budget")
         if env is not None:
             if any(key not in self._ENV_KEYS or not isinstance(value, str)
                    or "\x00" in value for key, value in env.items()):
@@ -345,7 +353,7 @@ class RestrictedProcessRunner:
                         else [executable, *argv[1:]]
                     ),
                     cwd=workdir, env=child_env,
-                    stdin=asyncio.subprocess.DEVNULL,
+                    stdin=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                     start_new_session=True, pass_fds=(gate_read,),
                 )
@@ -391,6 +399,23 @@ class RestrictedProcessRunner:
                 asyncio.create_task(drain(process.stdout, stdout_data)),
                 asyncio.create_task(drain(process.stderr, stderr_data)),
             ]
+
+            async def send_input() -> None:
+                assert process is not None and process.stdin is not None
+                try:
+                    if input_data:
+                        process.stdin.write(input_data)
+                        await process.stdin.drain()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                finally:
+                    process.stdin.close()
+                    try:
+                        await process.stdin.wait_closed()
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
+
+            input_writer = asyncio.create_task(send_input())
             cancellation_monitor = asyncio.create_task(monitor_cancellation())
             async def cleanup_process_group() -> None:
                 # Kill the whole session even when its leader has already exited:
@@ -399,6 +424,8 @@ class RestrictedProcessRunner:
                 await process.wait()
                 cancellation_monitor.cancel()
                 await asyncio.gather(cancellation_monitor, return_exceptions=True)
+                input_writer.cancel()
+                await asyncio.gather(input_writer, return_exceptions=True)
                 await asyncio.gather(*readers, return_exceptions=True)
                 if lease is not None:
                     await _terminate_and_close_cgroup_safely(lease)
@@ -414,7 +441,7 @@ class RestrictedProcessRunner:
 
             try:
                 await asyncio.wait_for(
-                    asyncio.gather(process.wait(), *readers, cancellation_monitor),
+                    asyncio.gather(process.wait(), *readers, input_writer, cancellation_monitor),
                     timeout=limits.wall_time_seconds,
                 )
             except asyncio.TimeoutError:

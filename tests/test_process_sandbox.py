@@ -27,6 +27,30 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
             self.assertEqual(result.stdout.strip(), b"safe")
         asyncio.run(run())
 
+    def test_bounded_stdin_is_delivered_to_allowlisted_process(self):
+        async def run():
+            command = (sys.executable, "-c", "import sys; data=sys.stdin.buffer.read(); sys.stdout.buffer.write(data)")
+            runner = RestrictedProcessRunner(allowed_commands=frozenset({command}))
+            result = await runner.run(command, input_data=b"approved-input")
+            self.assertEqual(result.stdout, b"approved-input")
+            self.assertEqual(result.returncode, 0)
+        asyncio.run(run())
+
+    def test_stdin_budget_rejects_oversized_input_before_child_launch(self):
+        async def run():
+            command = (sys.executable, "-c", "raise SystemExit(99)")
+            runner = RestrictedProcessRunner(
+                allowed_commands=frozenset({command}),
+                limits=ProcessLimits(max_input_bytes=4),
+            )
+            with self.assertRaisesRegex(ValueError, "input budget"):
+                await runner.run(command, input_data=b"12345")
+        asyncio.run(run())
+
+    def test_input_budget_must_be_positive(self):
+        with self.assertRaises(ValueError):
+            ProcessLimits(max_input_bytes=0)
+
     def test_unlisted_executable_is_rejected(self):
         async def run():
             sandbox = RestrictedProcessRunner(allowed_commands=frozenset({(sys.executable, "-c", "pass")}))
