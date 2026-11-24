@@ -44,6 +44,7 @@ through the Security Kernel. The tool handler digest identifies code, not its
 runtime allowlist configuration; protect and review that configuration as a
 separate deployment policy.
 
-The adapter does not provide a global task deadline. Keep the agent's endpoint
+The adapter does not provide a global task deadline or parallel execution.
+The agent currently invokes endpoints sequentially. Keep the agent's endpoint
 cap and the adapter's per-host address cap small. Full test execution and
 platform-specific socket behavior still require a real Python test environment.
