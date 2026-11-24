@@ -47,15 +47,19 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Supported operating systems, versions, architectures and minimum hardware defined
 
 ## Phase 1 — Core Runtime and agent operating system
-- [ ] Agent contracts, lifecycle and isolated runtime
-- [ ] Typed internal event bus
-- [ ] Task/job model, scheduler and orchestrator
+- [x] Initial typed task and agent contracts
+- [x] Initial in-process typed event bus
+- [x] Initial async task orchestrator with concurrency and timeout bounds
+- [ ] Full agent lifecycle, isolation and resource accounting
+- [ ] Durable task/job model, scheduler and recovery
 - [ ] Agent registry, discovery and capability declarations
 - [ ] Task planning, delegation and controlled hand-offs
 - [ ] Durable local state and task history
 - [ ] Integrity-checked checkpoints and resume
-- [ ] Bounded retries, timeouts, cancellation and failure handling
-- [ ] Concurrency limits and resource budgets
+- [x] Initial timeout, cancellation and bounded-attempt controls
+- [x] Initial concurrency limit
+- [ ] Retry backoff, durable cancellation and failure recovery
+- [ ] Per-agent resource budgets and isolation
 
 ## Phase 2 — Security Kernel and trust controls
 - [ ] Identity and authentication
@@ -157,6 +161,18 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] End-to-end cybersecurity workflow tests
 - [ ] CI quality and security gates
 
+## Local user experience — service, GUI and CLI
+
+- [x] Product decision: local background service plus graphical control application
+- [x] Product decision: CLI available alongside the GUI
+- [x] Initial loopback-only, read-only health service
+- [x] Initial CLI service start and health-status commands
+- [ ] Authenticate and authorize local GUI/CLI clients before control operations
+- [ ] Define GUI framework and accessible interaction patterns
+- [ ] Build GUI for status, tasks, approvals, evidence and settings
+- [ ] Expand versioned local API only behind security-kernel authorization
+- [ ] Add OS-native service lifecycle and startup management
+
 ## Phase 10 — Local installation and production readiness
 - [ ] Define supported operating systems and minimum hardware
 - [ ] Choose installer and packaging strategy for supported systems
@@ -177,4 +193,4 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Definition of done
 
-A feature is complete only when implementation, tests, security controls, auditability, documentation and recovery behavior are validated. A directory or placeholder does not count as implementation. No model response may authorize or execute a tool action. No operational data may be sent for training without classification, sanitization, provenance, authorization and approval. Axyron-Core must install and run on the user's computer with secure local storage and outbound-only platform connectivity by default. Dataset submission is not the same as model training; training and model promotion remain controlled by Axyron Platform.
+A feature is complete only when implementation, tests, security controls, auditability, documentation and recovery behavior are validated. A directory or placeholder does not count as implementation. No model response may authorize or execute a tool action. No operational data may be sent for training without classification, sanitization, provenance, authorization and approval. Axyron-Core must install and run on the user's computer with secure local storage and outbound-only platform connectivity by default. The installed product provides a GUI and CLI over a local background service; local control endpoints must remain loopback-only and authenticated for privileged operations. Dataset submission is not the same as model training; training and model promotion remain controlled by Axyron Platform.
