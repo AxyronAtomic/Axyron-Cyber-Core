@@ -91,12 +91,31 @@ class SOCPollController:
             raise TypeError("monitor must be a SOCSourceMonitor")
         self._monitor = monitor
         self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._store = monitor._store
         self._state: dict[tuple[str, str], SOCSourceRuntimeState] = {}
 
     def state(
         self, *, principal_id: str, source_id: str
     ) -> SOCSourceRuntimeState | None:
-        return self._state.get((principal_id, source_id))
+        key = (principal_id, source_id)
+        cached = self._state.get(key)
+        if cached is not None:
+            return cached
+        durable = self._store.get_source_runtime(
+            principal_id=principal_id, source_id=source_id
+        )
+        if durable is None:
+            return None
+        state = SOCSourceRuntimeState(
+            principal_id=principal_id,
+            source_id=source_id,
+            consecutive_failures=durable["consecutive_failures"],
+            next_poll_at=durable["next_poll_at"],
+            last_success_at=durable["last_success_at"],
+            last_error=durable["last_error"],
+        )
+        self._state[key] = state
+        return state
 
     def run_once(
         self,
@@ -118,7 +137,7 @@ class SOCPollController:
             raise ValueError("clock must return a timezone-aware datetime")
 
         key = (principal_id, source_id)
-        previous = self._state.get(key)
+        previous = self.state(principal_id=principal_id, source_id=source_id)
         if previous is not None and now < previous.next_poll_at:
             return SOCPollOutcome(
                 source_id=source_id,
@@ -159,6 +178,14 @@ class SOCPollController:
                 last_error=type(exc).__name__ + ": " + str(exc),
             )
             self._state[key] = state
+            self._store.save_source_runtime(
+                principal_id=principal_id,
+                source_id=source_id,
+                consecutive_failures=failures,
+                next_poll_at=next_poll_at,
+                last_success_at=state.last_success_at,
+                last_error=state.last_error,
+            )
             return SOCPollOutcome(
                 source_id=source_id,
                 principal_id=principal_id,
@@ -179,6 +206,14 @@ class SOCPollController:
             last_error=None,
         )
         self._state[key] = state
+        self._store.save_source_runtime(
+            principal_id=principal_id,
+            source_id=source_id,
+            consecutive_failures=0,
+            next_poll_at=next_poll_at,
+            last_success_at=now,
+            last_error=None,
+        )
         return SOCPollOutcome(
             source_id=source_id,
             principal_id=principal_id,
