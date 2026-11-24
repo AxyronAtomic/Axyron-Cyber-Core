@@ -15,6 +15,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mount.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/prctl.h>
 #include <sys/types.h>
 #include <sys/vfs.h>
@@ -141,6 +143,36 @@ cleanup:
     return ok;
 }
 
+
+static int pivoted_tmpfs_root_self_test(void) {
+    char template[] = "/tmp/axyron-root.XXXXXX";
+    char *new_root = mkdtemp(template);
+    if (new_root == NULL) return 0;
+    int mounted = 0;
+    if (mount("tmpfs", new_root, "tmpfs", MS_NOSUID | MS_NODEV,
+              "size=16m,mode=0700") != 0) goto cleanup;
+    mounted = 1;
+    char old_root[sizeof(template) + 16];
+    int length = snprintf(old_root, sizeof(old_root), "%s/.oldroot", new_root);
+    if (length <= 0 || (size_t)length >= sizeof(old_root)) goto cleanup;
+    if (mkdir(old_root, 0700) != 0 || chdir(new_root) != 0) goto cleanup;
+    if (syscall(SYS_pivot_root, ".", ".oldroot") != 0) goto cleanup;
+    if (chdir("/") != 0) return 0;
+    if (umount2("/.oldroot", MNT_DETACH) != 0) return 0;
+    if (rmdir("/.oldroot") != 0) return 0;
+    struct statfs fs_info;
+    if (statfs("/", &fs_info) != 0 || fs_info.f_type != TMPFS_MAGIC) return 0;
+    errno = 0;
+    if (access("/etc/passwd", F_OK) == 0 || errno != ENOENT) return 0;
+    errno = 0;
+    if (access("/proc/1/root", F_OK) == 0 || errno != ENOENT) return 0;
+    return 1;
+cleanup:
+    if (mounted) (void)umount2(new_root, MNT_DETACH);
+    (void)rmdir(new_root);
+    return 0;
+}
+
 static int namespace_child(int ready_fd, int release_fd,
                            uid_t host_uid, gid_t host_gid) {
     char ready = 'R';
@@ -165,6 +197,7 @@ static int namespace_child(int ready_fd, int release_fd,
     if (init_pid < 0) return 1;
     if (init_pid == 0) {
         if (getpid() != 1) _exit(1);
+        if (!pivoted_tmpfs_root_self_test()) _exit(1);
         _exit(0);
     }
     int status = 0;
@@ -272,9 +305,9 @@ int main(void) {
 
     /*
      * Namespace/filesystem primitive self-test only. It creates user, mount,
-     * network and PID namespaces, makes mount propagation private, and mounts
-     * a bounded tmpfs scratch area inside that private mount namespace. It
-     * exits without launching any workload or hiding the host filesystem.
+     * network and PID namespaces, makes mount propagation private, mounts a
+     * bounded tmpfs scratch area, then tests pivot_root into an empty tmpfs
+     * root inside the disposable PID-namespace init. No workload starts.
      */
     return namespace_self_test();
 }

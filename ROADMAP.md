@@ -70,7 +70,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Linux restricted subprocess runner MVP: executable allowlist, CPU/address-space/file-size/file-descriptor/output/wall-clock limits (not a complete sandbox)
 - [x] Initial fixed-command process-agent adapter registered through the orchestrator, with deny-by-default authorization and cooperative cancellation
 - [x] Read-only Linux namespace/cgroup-v2/seccomp capability preflight, including required controllers, seccomp actions, mountinfo verification, traversal/symlink rejection and read-only filesystem checks (does not claim enforcement)
-- [x] Native helper unprivileged user/mount/network/PID namespace self-test with UID/GID mapping, private mount propagation and bounded tmpfs scratch-mount probe (self-test only; no workload sandbox)
+- [x] Native helper unprivileged user/mount/network/PID namespace self-test with UID/GID mapping, private mount propagation, bounded tmpfs scratch-mount probe and disposable pivot_root into an empty tmpfs root (self-test only; no workload sandbox)
 - [ ] Per-agent resource budgets and isolation, filesystem/network namespaces, seccomp/cgroups enforcement, and Windows/macOS enforcement
 
 ## Phase 2 — Security Kernel and trust controls
