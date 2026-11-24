@@ -4,7 +4,7 @@ import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from core.agent_runtime.base import Agent, AgentExecutionContext, TaskCancellationRequested
-from core.contracts import TaskRequest, TaskResult, TaskStatus
+from core.contracts import AgentManifest, TaskRequest, TaskResult, TaskStatus
 from core.event_bus.bus import Event, EventBus
 from core.identity.models import AuthContext
 from core.policy_engine.decision import Authorizer
@@ -13,7 +13,7 @@ from core.state.store import CancellationPendingError, StateStore
 @dataclass(frozen=True, slots=True)
 class _AgentRegistration:
     agent: Agent
-    manifest: object
+    manifest: AgentManifest
 
 class Orchestrator:
     def __init__(self, *, authorizer: Authorizer, state: StateStore, events: EventBus, max_concurrency: int = 4, timeout_seconds: float = 60.0, max_attempts: int = 1, trusted_retry_agent_ids: frozenset[str] = frozenset()) -> None:
