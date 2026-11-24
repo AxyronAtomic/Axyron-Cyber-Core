@@ -1,12 +1,25 @@
-"""Append-only evidence with task/principal binding and content digests."""
+"""Task-bound, principal-scoped evidence records with explicit trust labels."""
 from __future__ import annotations
+
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from enum import StrEnum
 from hashlib import sha256
 import json
 from threading import RLock
 from typing import Protocol
 from uuid import uuid4
+
+MAX_EVIDENCE_BYTES = 1024 * 1024
+
+
+class EvidenceClassification(StrEnum):
+    UNCLASSIFIED = "unclassified"
+    PUBLIC = "public"
+    INTERNAL = "internal"
+    CONFIDENTIAL = "confidential"
+    RESTRICTED = "restricted"
+
 
 @dataclass(frozen=True, slots=True)
 class EvidenceRecord:
@@ -17,25 +30,93 @@ class EvidenceRecord:
     content: bytes
     digest: str
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    source_label_unverified: str = "unspecified"
+    classification: EvidenceClassification = EvidenceClassification.UNCLASSIFIED
+    media_type: str = "application/octet-stream"
+    origin_verified: bool = False
+
     def canonical_digest(self) -> str:
-        return sha256(self.content).hexdigest()
+        """Bind bytes and provenance claims to the task/principal envelope.
+
+        The source label is deliberately a claim, not an authenticated identity.
+        """
+        envelope = {
+            "schema": "axyron.evidence.v1",
+            "evidence_id": self.evidence_id,
+            "task_id": self.task_id,
+            "principal_id": self.principal_id,
+            "kind": self.kind,
+            "content_sha256": sha256(self.content).hexdigest(),
+            "content_bytes": len(self.content),
+            "created_at": self.created_at.astimezone(timezone.utc).isoformat(),
+            "source_label_unverified": self.source_label_unverified,
+            "classification": self.classification.value,
+            "media_type": self.media_type,
+            "origin_verified": False,
+        }
+        encoded = json.dumps(envelope, sort_keys=True, separators=(",", ":"),
+                             ensure_ascii=False, allow_nan=False).encode("utf-8")
+        return sha256(b"axyron-evidence-envelope-v1\\0" + encoded).hexdigest()
+
 
 class EvidenceStore(Protocol):
-    def append(self, task_id: str, principal_id: str, kind: str, content: bytes) -> EvidenceRecord: ...
-    def list_for_task(self, task_id: str) -> tuple[EvidenceRecord, ...]: ...
+    def append(self, task_id: str, principal_id: str, kind: str, content: bytes,
+               *, source_label: str = "unspecified",
+               classification: EvidenceClassification = EvidenceClassification.UNCLASSIFIED,
+               media_type: str = "application/octet-stream") -> EvidenceRecord: ...
+    def list_for_task(self, task_id: str, *, principal_id: str) -> tuple[EvidenceRecord, ...]: ...
+
 
 class InMemoryEvidenceStore:
+    """Process-local evidence staging; not durable storage or source authentication."""
     def __init__(self) -> None:
         self._records: list[EvidenceRecord] = []
         self._lock = RLock()
-    def append(self, task_id: str, principal_id: str, kind: str, content: bytes) -> EvidenceRecord:
-        if not task_id.strip() or not principal_id.strip() or not kind.strip(): raise ValueError("task, principal and kind are required")
-        if not isinstance(content, bytes): raise TypeError("evidence content must be bytes")
-        digest=sha256(content).hexdigest()
-        record=EvidenceRecord(str(uuid4()),task_id,principal_id,kind,content,digest)
-        with self._lock: self._records.append(record)
-        return record
-    def list_for_task(self, task_id: str) -> tuple[EvidenceRecord, ...]:
-        with self._lock: return tuple(x for x in self._records if x.task_id == task_id)
+
+    def append(self, task_id: str, principal_id: str, kind: str, content: bytes,
+               *, source_label: str = "unspecified",
+               classification: EvidenceClassification = EvidenceClassification.UNCLASSIFIED,
+               media_type: str = "application/octet-stream") -> EvidenceRecord:
+        for name, value in (("task_id", task_id), ("principal_id", principal_id),
+                            ("kind", kind), ("source_label", source_label),
+                            ("media_type", media_type)):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a non-empty string")
+        if not isinstance(content, bytes):
+            raise TypeError("evidence content must be bytes")
+        if len(content) > MAX_EVIDENCE_BYTES:
+            raise ValueError("evidence content exceeds 1 MiB")
+        if not isinstance(classification, EvidenceClassification):
+            raise TypeError("classification must be an EvidenceClassification")
+        record = EvidenceRecord(
+            evidence_id=str(uuid4()), task_id=task_id, principal_id=principal_id,
+            kind=kind, content=content, digest="", created_at=datetime.now(timezone.utc),
+            source_label_unverified=source_label, classification=classification,
+            media_type=media_type, origin_verified=False,
+        )
+        stored = EvidenceRecord(
+            evidence_id=record.evidence_id, task_id=record.task_id,
+            principal_id=record.principal_id, kind=record.kind,
+            content=record.content, digest=record.canonical_digest(),
+            created_at=record.created_at,
+            source_label_unverified=record.source_label_unverified,
+            classification=record.classification, media_type=record.media_type,
+            origin_verified=False,
+        )
+        with self._lock:
+            self._records.append(stored)
+        return stored
+
+    def list_for_task(self, task_id: str, *, principal_id: str) -> tuple[EvidenceRecord, ...]:
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("task_id must be a non-empty string")
+        if not isinstance(principal_id, str) or not principal_id.strip():
+            raise ValueError("principal_id must be a non-empty string")
+        with self._lock:
+            return tuple(x for x in self._records
+                         if x.task_id == task_id and x.principal_id == principal_id)
+
     def verify(self) -> bool:
-        with self._lock: return all(x.digest == x.canonical_digest() for x in self._records)
+        with self._lock:
+            return all(x.origin_verified is False and
+                       x.digest == x.canonical_digest() for x in self._records)
