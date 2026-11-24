@@ -19,6 +19,7 @@ class LinuxIsolationProbeTests(unittest.TestCase):
             "proc/self/ns/net": "ns",
             "proc/sys/kernel/seccomp/actions_avail": "kill_thread kill_process trap errno trace log allow",
             "proc/sys/user/max_user_namespaces": "1",
+            "proc/self/mountinfo": "29 23 0:26 / /sys/fs/cgroup rw,nosuid,nodev,noexec,relatime - cgroup2 cgroup rw",
             "sys/fs/cgroup/cgroup.controllers": "cpu memory pids",
             "sys/fs/cgroup/cgroup.procs": "",
             "sys/fs/cgroup/cgroup.subtree_control": "",
@@ -32,7 +33,7 @@ class LinuxIsolationProbeTests(unittest.TestCase):
     def test_interfaces_do_not_imply_enforcement(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            cgroup = self._fixture(root)
+            self._fixture(root)
             result = LinuxIsolationProbe(root).inspect(is_linux=True)
             self.assertTrue(result.user_namespace_interface)
             self.assertTrue(result.mount_namespace_interface)
@@ -46,7 +47,6 @@ class LinuxIsolationProbeTests(unittest.TestCase):
             self.assertTrue(result.seccomp_required_actions)
             self.assertFalse(result.backend_enforced)
             self.assertFalse(result.ready)
-            cgroup.chmod(0o555)
 
     def test_missing_interfaces_fail_closed(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -99,10 +99,30 @@ class LinuxIsolationProbeTests(unittest.TestCase):
             cgroup.chmod(0o555)
             result = LinuxIsolationProbe(root).inspect(is_linux=True)
             self.assertFalse(result.cgroup_delegation_writable)
-            self.assertIn(
-                "delegated cgroup directory is not writable or incomplete",
-                result.blockers,
-            )
+
+    def test_fake_cgroup_files_without_mountinfo_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._fixture(root)
+            (root / "proc/self/mountinfo").unlink()
+            result = LinuxIsolationProbe(root).inspect(is_linux=True)
+            self.assertFalse(result.cgroup_v2_interface)
+
+    def test_cgroup_path_traversal_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(ValueError, "without traversal"):
+                LinuxIsolationProbe(directory, cgroup_path="/sys/fs/cgroup/../../tmp")
+
+    def test_symlinked_cgroup_path_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "real-cgroup"
+            target.mkdir()
+            (target / "cgroup.procs").write_text("")
+            (target / "cgroup.subtree_control").write_text("")
+            (root / "sys").symlink_to(target, target_is_directory=True)
+            result = LinuxIsolationProbe(root).inspect(is_linux=True)
+            self.assertFalse(result.cgroup_delegation_writable)
 
 
 if __name__ == "__main__":

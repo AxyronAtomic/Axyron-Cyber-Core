@@ -14,7 +14,7 @@ its path through `cgroup_path`. The probe verifies that the directory is
 writable and exposes `cgroup.procs` and `cgroup.subtree_control`, without
 writing to it. An injectable filesystem root supports deterministic unit tests.
 
-These checks are only a static preflight. Directory mode/access checks do not
+Mountinfo and filesystem checks reduce false positives from fabricated cgroup files, path traversal and symlink redirection. They still cannot establish effective write permissions or prove kernel enforcement. These checks are only a static preflight. Directory mode/access checks do not
 prove that cgroup controller activation or child creation will succeed under
 the service's actual credentials, and the probe does not attempt namespace
 creation, mount operations, cgroup writes or seccomp installation. A positive

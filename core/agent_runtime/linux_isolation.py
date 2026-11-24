@@ -5,7 +5,7 @@ import os
 import stat
 import sys
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 REQUIRED_CGROUP_CONTROLLERS = frozenset({"cpu", "memory", "pids"})
 REQUIRED_SECCOMP_ACTIONS = frozenset({"kill_process", "errno"})
@@ -36,7 +36,7 @@ class LinuxIsolationReadiness:
             ("mount_namespace_interface", "mount namespace interface unavailable"),
             ("pid_namespace_interface", "PID namespace interface unavailable"),
             ("network_namespace_interface", "network namespace interface unavailable"),
-            ("cgroup_v2_interface", "cgroup v2 is not mounted or exposed"),
+            ("cgroup_v2_interface", "cgroup v2 mount not verified"),
             ("cgroup_required_controllers", "required cgroup v2 controllers (cpu, memory, pids) unavailable"),
             ("cgroup_delegation_writable", "delegated cgroup directory is not writable or incomplete"),
             ("seccomp_interface", "seccomp interface unavailable"),
@@ -56,8 +56,9 @@ class LinuxIsolationReadiness:
 class LinuxIsolationProbe:
     """Inspect procfs/sysfs and a pre-provisioned cgroup directory without mutation.
 
-    A positive result is necessary but insufficient: it does not prove namespace
-    creation, mount operations, cgroup writes or seccomp installation will work.
+    A positive result is necessary but insufficient: it does not prove that
+    namespace creation, mount operations, cgroup writes or seccomp installation
+    will work under the service's actual credentials.
     """
     def __init__(
         self,
@@ -65,8 +66,13 @@ class LinuxIsolationProbe:
         *,
         cgroup_path: str = "/sys/fs/cgroup",
     ) -> None:
-        self._root = Path(root)
-        self._cgroup_path = cgroup_path
+        requested = PurePosixPath(cgroup_path)
+        if not requested.is_absolute() or ".." in requested.parts:
+            raise ValueError("cgroup_path must be an absolute path without traversal")
+        self._root = Path(root).resolve(strict=True)
+        if not self._root.is_dir():
+            raise ValueError("probe root must be a directory")
+        self._cgroup_path = str(requested)
 
     def _path(self, path: str) -> Path:
         return self._root / path.lstrip("/")
@@ -80,18 +86,45 @@ class LinuxIsolationProbe:
         except (OSError, UnicodeError):
             return ""
 
+    @staticmethod
+    def _unescape_mount_field(value: str) -> str:
+        return (value.replace("\\040", " ").replace("\\011", "\t")
+                .replace("\\012", "\n").replace("\\134", "\\"))
+
+    def _is_cgroup2_mount(self) -> bool:
+        requested = PurePosixPath(self._cgroup_path)
+        for line in self._read("/proc/self/mountinfo").splitlines():
+            fields = line.split()
+            try:
+                separator = fields.index("-")
+                mountpoint = PurePosixPath(self._unescape_mount_field(fields[4]))
+                filesystem = fields[separator + 1]
+            except (ValueError, IndexError):
+                continue
+            if filesystem == "cgroup2" and requested.is_relative_to(mountpoint):
+                return True
+        return False
+
     def _cgroup_directory_writable(self) -> bool:
-        directory = self._path(self._cgroup_path)
+        relative = PurePosixPath(self._cgroup_path).relative_to("/")
+        current = self._root
         try:
-            mode = directory.stat().st_mode
+            for part in relative.parts:
+                current = current / part
+                if current.is_symlink():
+                    return False
+            directory = self._path(self._cgroup_path)
+            metadata = directory.stat(follow_symlinks=False)
+            filesystem = os.statvfs(directory)
             return (
-                stat.S_ISDIR(mode)
-                and bool(mode & 0o222)
+                stat.S_ISDIR(metadata.st_mode)
+                and not (filesystem.f_flag & getattr(os, "ST_RDONLY", 1))
+                and bool(metadata.st_mode & 0o222)
                 and os.access(directory, os.W_OK)
                 and (directory / "cgroup.procs").is_file()
                 and (directory / "cgroup.subtree_control").is_file()
             )
-        except OSError:
+        except (OSError, ValueError):
             return False
 
     def inspect(self, *, is_linux: bool | None = None) -> LinuxIsolationReadiness:
@@ -116,16 +149,13 @@ class LinuxIsolationProbe:
         if self._read("/proc/sys/kernel/unprivileged_userns_clone") == "0":
             userns = False
 
-        cgroup_mounted = self._exists(
-            f"{self._cgroup_path}/cgroup.controllers"
-        )
         return LinuxIsolationReadiness(
             is_linux=True,
             user_namespace_interface=userns and self._exists(f"{ns}/user"),
             mount_namespace_interface=self._exists(f"{ns}/mnt"),
             pid_namespace_interface=self._exists(f"{ns}/pid"),
             network_namespace_interface=self._exists(f"{ns}/net"),
-            cgroup_v2_interface=cgroup_mounted,
+            cgroup_v2_interface=self._is_cgroup2_mount(),
             cgroup_controllers=controllers,
             cgroup_required_controllers=REQUIRED_CGROUP_CONTROLLERS.issubset(controllers),
             cgroup_delegation_writable=self._cgroup_directory_writable(),
