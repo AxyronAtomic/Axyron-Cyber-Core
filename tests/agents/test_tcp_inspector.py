@@ -23,6 +23,30 @@ class TCPConnectInspectorTests(unittest.TestCase):
             self.assertEqual(result["observations"][0]["status"], "open")
             self.assertEqual(result["observations"][0]["address"], "127.0.0.1")
 
+    def test_ip_literal_skips_dns_resolver_entirely(self):
+        def forbidden_resolver(host, port):
+            raise AssertionError("IP literals must not trigger DNS")
+
+        inspector = TCPConnectInspector(
+            allowed_addresses={"127.0.0.1": frozenset({"127.0.0.1"})},
+            resolver=forbidden_resolver,
+        )
+        with patch("security.network_exposure.tcp_inspector.socket.socket") as create_socket:
+            create_socket.side_effect = OSError("connection intentionally unavailable")
+            result = inspector("127.0.0.1", 443)
+        self.assertEqual(result["status"], "observed")
+        self.assertEqual(result["observations"][0]["address"], "127.0.0.1")
+        create_socket.assert_called_once()
+
+    def test_scoped_ipv6_resolver_answer_is_rejected(self):
+        inspector = TCPConnectInspector(
+            allowed_addresses={"example.test": frozenset({"2001:db8::1"})},
+            resolver=lambda host, port: ("fe80::1%eth0",),
+        )
+        result = inspector("example.test", 443)
+        self.assertEqual(result["status"], "resolution_failed")
+        self.assertEqual(result["address_count"], 0)
+
     def test_rejects_unapproved_dns_answer_before_connect(self):
         inspector = TCPConnectInspector(
             allowed_addresses={"example.test": frozenset({"192.0.2.10"})},
