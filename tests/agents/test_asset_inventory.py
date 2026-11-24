@@ -1,0 +1,43 @@
+"""Durable asset inventory integrity and lifecycle tests."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from security.asset_discovery.inventory import SQLiteAssetInventoryStore
+
+class AssetInventoryStoreTests(unittest.TestCase):
+    def test_append_readback_reopen_and_hash_chain(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "inventory.sqlite3"
+            store = SQLiteAssetInventoryStore(path)
+            first = store.append(task_id="task-1", principal_id="operator",
+                                 target="example.com", result={"ports": [80]})
+            second = store.append(task_id="task-2", principal_id="operator",
+                                  target="example.com", result={"ports": [443]})
+            self.assertEqual(len(store.list_for_target("example.com")), 2)
+            self.assertEqual(len(store.list_for_task("task-1")), 1)
+            self.assertEqual(second.previous_digest, first.digest)
+            self.assertTrue(store.verify())
+            store.close()
+            reopened = SQLiteAssetInventoryStore(path)
+            self.assertEqual(len(reopened.list_for_target("example.com")), 2)
+            self.assertTrue(reopened.verify())
+            reopened.close()
+
+    def test_rejects_oversized_or_non_json_results(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteAssetInventoryStore(Path(directory) / "inventory.sqlite3")
+            with self.assertRaises(ValueError):
+                store.append(task_id="t", principal_id="p", target="host",
+                             result={"large": "x" * 70000})
+            with self.assertRaises(ValueError):
+                store.append(task_id="t", principal_id="p", target="host",
+                             result={"not_finite": float("nan")})
+            store.close()
+
+    def test_closed_store_fails_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteAssetInventoryStore(Path(directory) / "inventory.sqlite3")
+            store.close()
+            with self.assertRaises(RuntimeError):
+                store.verify()

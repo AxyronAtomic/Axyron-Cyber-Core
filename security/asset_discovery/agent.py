@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from core.contracts import AgentManifest, TaskRequest
 from core.permissions.tool_executor import AuthorizedToolExecutor, ToolInvocation
+from security.asset_discovery.inventory import SQLiteAssetInventoryStore
 
 
 class AssetDiscoveryAgent:
@@ -27,6 +28,7 @@ class AssetDiscoveryAgent:
         manifest: AgentManifest,
         authorized_targets: frozenset[str],
         max_targets: int = 25,
+        inventory_store: SQLiteAssetInventoryStore | None = None,
     ) -> None:
         if manifest.agent_id.strip() == "":
             raise ValueError("agent identity is required")
@@ -41,6 +43,7 @@ class AssetDiscoveryAgent:
         self._manifest = manifest
         self._authorized_targets = normalized
         self._max_targets = max_targets
+        self._inventory_store = inventory_store
 
     @property
     def manifest(self) -> AgentManifest:
@@ -95,7 +98,19 @@ class AssetDiscoveryAgent:
             )
             if not isinstance(result, dict):
                 raise TypeError("asset inspection tool must return a dictionary")
-            findings.append({"target": target, "result": result})
+            if self._inventory_store is not None:
+                observation = await asyncio.to_thread(
+                    self._inventory_store.append,
+                    task_id=task.task_id,
+                    principal_id=task.requested_by,
+                    target=target,
+                    result=result,
+                )
+                findings.append({"target": target, "result": result,
+                                 "observation_id": observation.observation_id,
+                                 "observation_digest": observation.digest})
+            else:
+                findings.append({"target": target, "result": result})
         return {
             "agent_id": self._manifest.agent_id,
             "targets_requested": len(targets),
