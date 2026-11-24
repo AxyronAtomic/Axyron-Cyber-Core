@@ -20,6 +20,15 @@ class SecurityKernelTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await self.authz.authorize(TaskRequest("scan","host-1","ghost"),"scanner")).allowed)
     async def test_revoked_capability_denied(self):
         self.caps.grant(Capability("cap-1","alice","task.execute","task:scan:host-1")); self.caps.revoke("cap-1"); self.assertFalse((await self.authz.authorize(self.task,"scanner")).allowed)
+
+    async def test_dispatch_revalidation_denies_revoked_capability(self):
+        self.caps.grant(Capability("cap-1","alice","task.execute","task:scan:host-1"))
+        first=await self.authz.authorize(self.task,"scanner")
+        self.assertTrue(first.allowed)
+        self.caps.revoke("cap-1")
+        second=await self.authz.revalidate(self.task,"scanner")
+        self.assertFalse(second.allowed)
+        self.assertEqual(second.reason,"capability-revoked-or-expired-before-dispatch")
 if __name__=="__main__": unittest.main()
 
 
