@@ -33,7 +33,13 @@ enabled: deployment must register the handler and grant its exact tool permissio
 through the Security Kernel. Its identity material binds the configured address
 allowlist, both timeout limits, address cap, and resolver fingerprint to the
 registered tool identity. Synchronous DNS resolution cannot be forcibly
-interrupted and may exceed the elapsed inspection budget.
+interrupted and may exceed the elapsed inspection budget. A resolver implementation
+failure outside the expected OS/address-validation exceptions propagates as an
+operation failure rather than being converted into a network observation. Likewise,
+a socket-close failure propagates instead of being reported as an ordinary
+unreachable endpoint; callers must treat it as an inspection failure and investigate
+resource cleanup. The current adapter therefore has an elapsed socket-work budget,
+not a hard end-to-end deadline or a guarantee of forced DNS cancellation.
 
 ## Persistent endpoint inventory
 

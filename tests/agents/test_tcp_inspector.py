@@ -87,6 +87,28 @@ class TCPConnectInspectorTests(unittest.TestCase):
             result = inspector("127.0.0.1", 443)
         self.assertEqual(result["observations"][0]["status"], "unreachable")
         fake_socket.close.assert_called_once()
+    def test_socket_close_failure_fails_closed(self):
+        inspector = TCPConnectInspector(
+            allowed_addresses={"127.0.0.1": frozenset({"127.0.0.1"})}
+        )
+        fake_socket = unittest.mock.Mock()
+        fake_socket.close.side_effect = OSError("close failed")
+        with patch("security.network_exposure.tcp_inspector.socket.socket", return_value=fake_socket):
+            with self.assertRaisesRegex(OSError, "close failed"):
+                inspector("127.0.0.1", 443)
+        fake_socket.close.assert_called_once()
+
+    def test_unexpected_resolver_failure_does_not_become_a_false_observation(self):
+        def broken_resolver(host, port):
+            raise RuntimeError("resolver implementation failure")
+
+        inspector = TCPConnectInspector(
+            allowed_addresses={"example.test": frozenset({"192.0.2.10"})},
+            resolver=broken_resolver,
+        )
+        with self.assertRaisesRegex(RuntimeError, "resolver implementation failure"):
+            inspector("example.test", 443)
+
     def test_handler_digest_binds_allowlist_and_timeout_configuration(self):
         resolver = lambda host, port: ("192.0.2.10",)
         first = TCPConnectInspector(
