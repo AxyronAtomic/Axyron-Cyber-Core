@@ -70,3 +70,35 @@ class AgentIdentityBoundaryTests(unittest.IsolatedAsyncioTestCase):
         result=await orch.submit(TaskRequest("scan","host-1","alice"))
         self.assertEqual(result.status.value,"failed")
         self.assertIn("manifest changed",result.error)
+
+
+class AgentRevocationBoundaryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_unregistered_agent_is_denied_before_dispatch(self):
+        ids=InMemoryIdentityStore()
+        ids.register(SecurityPrincipal("alice",PrincipalType.LOCAL_USER))
+        caps=CapabilitySet()
+        caps.grant(Capability("cap-1","alice","task.execute","task:scan:host-1"))
+        audit=InMemoryAuditTrail()
+        authz=SecurityKernelAuthorizer(identities=ids,capabilities=caps,audit=audit)
+        agent=StubAgent()
+        orch=Orchestrator(authorizer=authz,state=InMemoryStateStore(),events=EventBus())
+        orch.register(agent)
+        self.assertTrue(orch.unregister("scanner"))
+        result=await orch.submit(TaskRequest("scan","host-1","alice"))
+        self.assertEqual(result.status.value,"failed")
+        self.assertIn("No registered agent",result.error)
+
+    async def test_replacing_agent_identity_after_registration_is_denied(self):
+        ids=InMemoryIdentityStore()
+        ids.register(SecurityPrincipal("alice",PrincipalType.LOCAL_USER))
+        caps=CapabilitySet()
+        caps.grant(Capability("cap-1","alice","task.execute","task:scan:host-1"))
+        authz=SecurityKernelAuthorizer(identities=ids,capabilities=caps,audit=InMemoryAuditTrail())
+        agent=StubAgent()
+        orch=Orchestrator(authorizer=authz,state=InMemoryStateStore(),events=EventBus())
+        orch.register(agent)
+        self.assertTrue(orch.unregister("scanner"))
+        replacement=StubAgent()
+        orch.register(replacement)
+        result=await orch.submit(TaskRequest("scan","host-1","alice"))
+        self.assertEqual(result.status.value,"succeeded")
