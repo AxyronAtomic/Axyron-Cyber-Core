@@ -95,7 +95,7 @@ class NetworkExposureTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_rejects_scoped_ipv6_and_non_ascii_hostnames(self):
         agent, calls = self.make_agent()
-        for target in ("fe80::1%eth0", "exämple.com"):
+        for target in ("fe80::1%eth0", "exämple.com", "example.com.."):
             with self.assertRaises(ValueError):
                 await agent.execute(TaskRequest("network.exposure", "x", "operator",
                                                   {"targets": [target], "ports": [443]}))

@@ -36,7 +36,7 @@ if (not isinstance(request, dict) or set(request) != {'host', 'port'}
         or not 1 <= request['port'] <= 65535):
     raise SystemExit(22)
 host = request['host']
-if (not host or len(host) > 253 or not host.isascii()
+if (not host or len(host) > 253 or not host.isascii() or host.endswith('..')
         or any(not label or len(label) > 63 or label[0] == '-'
                or label[-1] == '-'
                or any(not (c.isalnum() or c == '-') for c in label)

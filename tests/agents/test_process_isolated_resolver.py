@@ -16,6 +16,11 @@ from security.network_exposure.process_resolver import (
 )
 
 
+class FakeGaiError(Exception):
+    def __init__(self, errno):
+        self.errno = errno
+
+
 class ProcessIsolatedResolverTests(unittest.TestCase):
     def make_runner(self, result=None):
         runner = object.__new__(RestrictedProcessRunner)
@@ -31,10 +36,6 @@ class ProcessIsolatedResolverTests(unittest.TestCase):
         return runner
 
     def _run_worker_with_dns_error(self, error_code):
-        class FakeGaiError(Exception):
-            def __init__(self, errno):
-                self.errno = errno
-
         def fail_lookup(*args, **kwargs):
             raise FakeGaiError(error_code)
 

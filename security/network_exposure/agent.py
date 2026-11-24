@@ -62,6 +62,8 @@ class NetworkExposureAgent:
             raise ValueError("target must be a non-empty exact hostname or IP")
         if "%" in value or any(ch in value for ch in ("/", "@", "?", "#", "\\\\", " ")):
             raise ValueError("target must not be a URL, range, path, or scoped address")
+        if value.endswith(".."):
+            raise ValueError("hostname must not contain multiple trailing dots")
         try:
             return str(ipaddress.ip_address(value))
         except ValueError:
