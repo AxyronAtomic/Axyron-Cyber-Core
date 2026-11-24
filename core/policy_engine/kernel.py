@@ -10,6 +10,7 @@ from .approval import ApprovalGate
 from .decision import PolicyDecision
 from .risk import RiskClassifier
 
+
 class SecurityKernelAuthorizer:
     def __init__(self, *, identities: IdentityStore, capabilities: CapabilitySet, audit: AuditTrail,
                  risk: RiskClassifier | None = None, approvals: ApprovalGate | None = None) -> None:
@@ -51,7 +52,6 @@ class SecurityKernelAuthorizer:
         approver_id=auth_context.principal.principal_id
         approval_resource=f"approval:{approval_id}"
         if not self._capabilities.allows(approver_id,"task.approve",approval_resource):
-            # Fallback to immutable task scope for pre-provisioned approval authority.
             if not self._capabilities.allows(approver_id,"task.approve",resource):
                 return self._deny(task,action,resource,"approver-lacks-approval-capability")
         try:
@@ -77,6 +77,23 @@ class SecurityKernelAuthorizer:
         except ValueError as exc:
             return self._deny(task,action,resource,str(exc))
         return self._record(task,action,resource,True,"authorized-after-human-approval")
+
+    async def revalidate(self, task: TaskRequest, agent_id: str) -> PolicyDecision:
+        """Re-check the execution capability immediately before agent dispatch.
+
+        This is intentionally not an approval consume operation. Human approval
+        is single-use and is consumed by authorize(); revalidation only closes
+        the revocation/expiry window between authorization and execution.
+        """
+        action,resource="task.execute",f"task:{task.task_type}:{task.target}"
+        principal=self._identities.get(task.requested_by)
+        if principal is None:
+            return self._deny(task,action,resource,"unknown-or-disabled-principal")
+        if not isinstance(agent_id,str) or not agent_id.strip():
+            return self._deny(task,action,resource,"missing-agent-identity")
+        if not self._capabilities.allows(principal.principal_id,action,resource):
+            return self._deny(task,action,resource,"capability-revoked-or-expired-before-dispatch")
+        return self._record(task,action,resource,True,"dispatch-revalidated")
 
     def _deny(self,task,action,resource,reason): return self._record(task,action,resource,False,reason)
 
