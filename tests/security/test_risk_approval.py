@@ -7,23 +7,25 @@ from core.policy_engine.approval import ApprovalGate
 from core.policy_engine.approval_store_impl import InMemoryApprovalStore
 from core.policy_engine.kernel import SecurityKernelAuthorizer
 from core.policy_engine.risk import RiskClassifier, RiskLevel
+from core.agent_runtime.trust import AgentTrustRecord, InMemoryAgentTrustRegistry, manifest_digest
+from core.contracts import AgentManifest
 
 class RiskApprovalTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.ids=InMemoryIdentityStore()
         self.ids.register(SecurityPrincipal("alice",PrincipalType.LOCAL_USER))
         self.ids.register(SecurityPrincipal("admin",PrincipalType.LOCAL_USER))
-        self.caps=CapabilitySet(); self.audit=InMemoryAuditTrail(); self.approvals=ApprovalGate(InMemoryApprovalStore())
+        self.caps=CapabilitySet(); self.audit=InMemoryAuditTrail(); self.approvals=ApprovalGate(InMemoryApprovalStore()); self.trust=InMemoryAgentTrustRegistry(); manifest=AgentManifest("scanner","scanner",frozenset({"scan","delete"})); self.trust.register(AgentTrustRecord("scanner",manifest_digest(manifest),"test"))
 
     async def test_high_risk_requires_approval(self):
         self.caps.grant(Capability("c1","alice","task.execute","task:scan:production"))
-        auth=SecurityKernelAuthorizer(identities=self.ids,capabilities=self.caps,audit=self.audit,approvals=self.approvals)
+        auth=SecurityKernelAuthorizer(identities=self.ids,capabilities=self.caps,audit=self.audit,approvals=self.approvals,agent_trust=self.trust)
         result=await auth.authorize(TaskRequest("scan","production","alice"),"scanner")
         self.assertFalse(result.allowed); self.assertIn("Human approval required",result.reason)
 
     async def test_missing_approval_gate_fails_closed(self):
         self.caps.grant(Capability("c1","alice","task.execute","task:delete:production"))
-        auth=SecurityKernelAuthorizer(identities=self.ids,capabilities=self.caps,audit=self.audit)
+        auth=SecurityKernelAuthorizer(identities=self.ids,capabilities=self.caps,audit=self.audit,agent_trust=self.trust)
         result=await auth.authorize(TaskRequest("delete","production","alice"),"scanner")
         self.assertFalse(result.allowed); self.assertEqual(result.reason,"human-approval-required")
 
