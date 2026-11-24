@@ -13,7 +13,9 @@ Axyron-Core is an independent autonomous engine dedicated exclusively to cyberse
 - **Installation target: the user's own computer.** Axyron-Core runs locally on the user's machine, not hosted inside Axyron Platform.
 - Axyron-Core connects outbound to Axyron Platform over secured APIs for model inference and separately approved dataset submission.
 - The local installation must not require publicly exposing an inbound service port by default.
-- The supported operating systems, installer format and minimum hardware requirements will be specified during deployment engineering.
+- User experience: graphical control application + CLI, both controlling a local background service.
+- The local control service binds to loopback only by default; its initial health endpoint is read-only.
+- The supported operating systems, GUI framework, installer format and minimum hardware requirements will be specified during deployment engineering.
 - Model inference and approved dataset exchange use separate, versioned Axyron Platform API contracts.
 
 ## Data lifecycle
@@ -36,7 +38,7 @@ Deny by default, least privilege, scoped capabilities, and human approval for hi
 ## Getting started
 Run `bash bootstrap_repo.sh` and then `make check) using Python 3.12. This is the developer bootstrap, not yet a finished end-user installer.
 
-The repository currently establishes the initial scaffold. The implementation sequence and completion criteria are tracked in [ROADMAP.md](ROADMAP.md).
+The runtime foundation now includes typed task contracts, an event bus, agent interface, bounded orchestrator, fail-closed authorization contract, in-memory state adapter, and a loopback-only read-only health service. Durable persistence, production policy integration, GUI, packaging and full installer are still pending. The implementation sequence and completion criteria are tracked in [ROADMAP.md](ROADMAP.md).
 
 ## Documentation
 - [Architecture](docs/ARCHITECTURE.md)
