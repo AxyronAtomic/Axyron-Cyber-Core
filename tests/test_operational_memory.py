@@ -170,4 +170,26 @@ class OperationalMemoryTests(unittest.TestCase):
             await reopened.close()
         asyncio.run(run())
 
+    def test_ranked_search_fails_closed_when_hash_chain_is_tampered(self):
+        async def run():
+            await self.store.append(case_id="c",task_id="t",principal_id="alice",source="finding",content="api.example.test")
+            with sqlite3.connect(self.path) as db:
+                db.execute("UPDATE operational_memory SET content='tampered'")
+            from core.memory import MemoryIntegrityError
+            with self.assertRaises(MemoryIntegrityError):
+                await self.store.search_ranked("api.example.test",principal_id="alice")
+            with self.assertRaises(MemoryIntegrityError):
+                await OperationalMemoryContextBuilder(self.store).build(query="api.example.test",principal_id="alice")
+        asyncio.run(run())
+
+    def test_ranked_search_checks_integrity_even_when_no_terms_match(self):
+        async def run():
+            await self.store.append(case_id="c",task_id="t",principal_id="alice",source="finding",content="ordinary evidence")
+            with sqlite3.connect(self.path) as db:
+                db.execute("UPDATE operational_memory SET content='tampered'")
+            from core.memory import MemoryIntegrityError
+            with self.assertRaises(MemoryIntegrityError):
+                await self.store.search_ranked("xy",principal_id="alice")
+        asyncio.run(run())
+
 if __name__=="__main__": unittest.main()
