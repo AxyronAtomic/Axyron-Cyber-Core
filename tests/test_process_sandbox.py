@@ -323,5 +323,30 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
         asyncio.run(run())
 
 
+    def test_cgroup_lease_creation_is_cleaned_up_when_caller_is_cancelled(self):
+        async def run():
+            import time
+            from core.agent_runtime.process_sandbox import _create_cgroup_lease_safely
+            class FakeLease:
+                closed = False
+                def close(self):
+                    self.closed = True
+            lease = FakeLease()
+            def slow_create(*args):
+                time.sleep(0.08)
+                return lease
+            with patch("core.agent_runtime.cgroup_v2.CgroupV2Lease.create",
+                       side_effect=slow_create):
+                task = asyncio.create_task(
+                    _create_cgroup_lease_safely(Path("/delegated/cgroup"))
+                )
+                await asyncio.sleep(0.01)
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+            self.assertTrue(lease.closed)
+        asyncio.run(run())
+
+
 if __name__ == "__main__":
     unittest.main()
