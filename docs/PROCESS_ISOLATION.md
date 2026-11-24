@@ -31,10 +31,15 @@ isolated Python launcher before replacing it with the target executable. The par
 does not use preexec_fn, avoiding unsafe post-fork Python work in the multithreaded
 service process.
 
-The runner is not yet wired into the orchestrator's agent registry. In-process
-agents remain in-process and do not receive these protections. Production adoption
-requires an explicit process-agent contract, OS-specific enforcement, adversarial
-tests and a reviewed policy for exact command and environment allowlists.
+The initial `RestrictedProcessAgent` adapter now exposes fixed, locally configured
+commands through the orchestrator. It requires the orchestrator's authorization
+and passes the execution context's durable cancellation checker to the runner.
+Task targets and task parameters are never translated into executable paths or
+arguments. Each command must still match the runner's exact allowlist. The adapter
+is Linux-only through the runner and is not a complete sandbox. In-process agents
+remain in-process and do not receive these protections. Production adoption
+requires OS-specific enforcement, adversarial tests and a reviewed policy for
+exact command and environment allowlists.
 
 ## Working-directory protection
 

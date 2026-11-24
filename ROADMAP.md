@@ -68,6 +68,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Automatic retries disabled by default; retry requires both an agent idempotency declaration and an exact agent-ID allowlist in trusted orchestrator configuration
 - [ ] Retry backoff, forced process cancellation, and complete failure recovery
 - [x] Linux restricted subprocess runner MVP: executable allowlist, CPU/address-space/file-size/file-descriptor/output/wall-clock limits (not a complete sandbox)
+- [x] Initial fixed-command process-agent adapter registered through the orchestrator, with deny-by-default authorization and cooperative cancellation
 - [ ] Per-agent resource budgets and isolation, filesystem/network namespaces, seccomp/cgroups, and Windows/macOS enforcement
 
 ## Phase 2 — Security Kernel and trust controls
@@ -127,6 +128,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Input/output schema validation and output sanitization
 - [ ] Policy check before every tool invocation
 - [ ] Complete sandboxed local execution and least-privilege credentials (Linux runner MVP documented separately; not production isolation)
+- [x] Initial orchestrator-integrated fixed-command Linux process agent; command and arguments come only from trusted local configuration
 - [ ] Command/network/resource limits and execution timeouts
 - [ ] Tool provenance, execution logs and evidence capture
 - [ ] Prompt/tool injection defenses and malicious-output handling
@@ -208,8 +210,9 @@ Percentages represent implemented and documented deliverables, not elapsed effor
 | Phase | Progress |
 |---|---:|
 | Phase 0 — Product foundation | 77% |
-| Phase 1 — Core runtime | 85% |
-| Phases 2–8 | 0% |
+| Phase 1 — Core runtime | 95% |
+| Phases 2–5, 7–8 | 0% |
+| Phase 6 — Tool and local execution gateway | 10% |
 | Phase 9 — Verification and resilience | 10% |
 | Phase 10 — Installation and production readiness | 0% |
 
