@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from core.agent_runtime.base import Agent, AgentExecutionContext, TaskCancellationRequested
 from core.contracts import TaskRequest, TaskResult, TaskStatus
 from core.event_bus.bus import Event, EventBus
+from core.identity.models import AuthContext
 from core.policy_engine.decision import Authorizer
 from core.state.store import CancellationPendingError, StateStore
 
@@ -26,14 +27,20 @@ class Orchestrator:
         if manifest.agent_id in self._agents: raise ValueError(f"duplicate agent id: {manifest.agent_id}")
         self._agents[manifest.agent_id]=agent
 
-    async def submit(self, task: TaskRequest) -> TaskResult:
+    async def submit(self, task: TaskRequest, *, auth_context: AuthContext | None = None,
+                     approval_id: str | None = None) -> TaskResult:
         started=datetime.now(timezone.utc)
         if not await self._state.create_if_absent(TaskResult(task.task_id,TaskStatus.PENDING,started_at=started)): raise ValueError("task_id already exists")
         agent=next((item for item in self._agents.values() if task.task_type in item.manifest.supported_task_types),None)
         if agent is None: return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="No registered agent supports this task type.",started_at=started))
-        try: decision=await self._authorizer.authorize(task,agent.manifest.agent_id)
-        except Exception: return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="Authorization could not be verified; task denied.",started_at=started))
-        if not decision.allowed: return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="Policy denied task.",started_at=started))
+        try:
+            decision=await self._authorizer.authorize(task,agent.manifest.agent_id,auth_context=auth_context,approval_id=approval_id)
+        except TypeError:
+            # Backward-compatible adapters that implement the original two-argument Authorizer contract.
+            decision=await self._authorizer.authorize(task,agent.manifest.agent_id)
+        except Exception:
+            return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="Authorization could not be verified; task denied.",started_at=started))
+        if not decision.allowed: return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error=decision.reason,started_at=started))
         async with self._semaphore:
             await self._state.save(TaskResult(task.task_id,TaskStatus.RUNNING,started_at=started)); self._events.publish(Event("task.started",task.task_id,{"task_type":task.task_type}))
             if await self._state.is_cancel_requested(task.task_id): return await self._finish(TaskResult(task.task_id,TaskStatus.CANCELLED,error="Task cancelled before agent execution.",started_at=started))
@@ -71,6 +78,3 @@ class Orchestrator:
                         error="Agent execution timed out." if isinstance(exc,asyncio.TimeoutError) else f"{type(exc).__name__}: agent execution failed"
                         return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error=error,started_at=started))
         raise RuntimeError("unreachable orchestration state")
-
-    async def _finish(self,result:TaskResult)->TaskResult:
-        await self._state.save(result); self._events.publish(Event(f"task.{result.status.value}",result.task_id,{"task_id":result.task_id,"status":result.status.value})); return result
