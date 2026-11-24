@@ -1,0 +1,144 @@
+"""Append-only, hash-chained local operational memory."""
+from __future__ import annotations
+import asyncio, hashlib, json, sqlite3
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from threading import RLock
+from uuid import uuid4
+
+MAX_BYTES = 65536
+ZERO = "0" * 64
+
+@dataclass(frozen=True, slots=True)
+class OperationalMemoryEntry:
+    memory_id: str
+    case_id: str
+    task_id: str
+    principal_id: str
+    source: str
+    content: str
+    metadata: dict[str, object]
+    created_at: datetime
+    previous_digest: str
+    digest: str
+
+class SQLiteOperationalMemoryStore:
+    """Local case history; not a training dataset or authorization boundary."""
+    def __init__(self, path: str | Path, *, timeout_seconds: float = 5.0):
+        if not isinstance(timeout_seconds, (int,float)) or isinstance(timeout_seconds,bool) or timeout_seconds <= 0:
+            raise ValueError("timeout_seconds must be positive")
+        self.path=Path(path).expanduser()
+        self.path.parent.mkdir(parents=True,exist_ok=True)
+        self._lock=RLock()
+        self._closed=False
+        self._db=sqlite3.connect(self.path,timeout=float(timeout_seconds),isolation_level=None,check_same_thread=False)
+        try:
+            self._db.execute("PRAGMA journal_mode=WAL")
+            self._db.execute("PRAGMA synchronous=FULL")
+            self._db.execute("PRAGMA foreign_keys=ON")
+            self._db.execute("PRAGMA busy_timeout=5000")
+            self._db.execute("""CREATE TABLE IF NOT EXISTS operational_memory (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                memory_id TEXT NOT NULL UNIQUE, case_id TEXT NOT NULL, task_id TEXT NOT NULL,
+                principal_id TEXT NOT NULL, source TEXT NOT NULL, content TEXT NOT NULL,
+                metadata TEXT NOT NULL, created_at TEXT NOT NULL,
+                previous_digest TEXT NOT NULL, digest TEXT NOT NULL UNIQUE)""")
+            self._db.execute("CREATE INDEX IF NOT EXISTS idx_memory_case ON operational_memory(case_id,sequence)")
+            self._db.execute("CREATE INDEX IF NOT EXISTS idx_memory_task ON operational_memory(task_id,sequence)")
+            if self.path.exists() and self.path.stat().st_mode & 0o777 != 0o600:
+                try: self.path.chmod(0o600)
+                except OSError: pass
+        except Exception:
+            self._db.close()
+            self._closed=True
+            raise
+
+    def _ensure_open(self):
+        if self._closed: raise RuntimeError("operational memory store is closed")
+
+    @staticmethod
+    def _canonical(value):
+        return json.dumps(value,ensure_ascii=False,sort_keys=True,separators=(",",":"),allow_nan=False)
+
+    @classmethod
+    def _hash(cls, record):
+        return hashlib.sha256(b"axyron-operational-memory-v1\0"+cls._canonical(record).encode("utf-8")).hexdigest()
+
+    async def append(self, *, case_id, task_id, principal_id, source, content, metadata=None):
+        for name,value in (("case_id",case_id),("task_id",task_id),("principal_id",principal_id),("source",source),("content",content)):
+            if not isinstance(value,str) or not value.strip(): raise ValueError(f"{name} must be a non-empty string")
+        if metadata is None: metadata={}
+        if not isinstance(metadata,dict): raise TypeError("metadata must be a dictionary")
+        try:
+            meta=self._canonical(metadata)
+            size=len(content.encode("utf-8"))+len(meta.encode("utf-8"))
+        except (TypeError,ValueError,UnicodeEncodeError) as exc:
+            raise ValueError("metadata must contain finite JSON-compatible values") from exc
+        if size>MAX_BYTES: raise ValueError("operational memory entry exceeds 65536 bytes")
+        return await asyncio.to_thread(self._append_sync,str(uuid4()),case_id,task_id,principal_id,source,content,meta,datetime.now(timezone.utc))
+
+    def _append_sync(self,mid,cid,tid,pid,source,content,meta,created):
+        with self._lock:
+            self._ensure_open()
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                row=self._db.execute("SELECT digest FROM operational_memory ORDER BY sequence DESC LIMIT 1").fetchone()
+                previous=row[0] if row else ZERO
+                record={"memory_id":mid,"case_id":cid,"task_id":tid,"principal_id":pid,"source":source,
+                        "content":content,"metadata":json.loads(meta),"created_at":created.isoformat(),"previous_digest":previous}
+                digest=self._hash(record)
+                self._db.execute("""INSERT INTO operational_memory
+                    (memory_id,case_id,task_id,principal_id,source,content,metadata,created_at,previous_digest,digest)
+                    VALUES(?,?,?,?,?,?,?,?,?,?)""",(mid,cid,tid,pid,source,content,meta,created.isoformat(),previous,digest))
+                self._db.execute("COMMIT")
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                raise
+        return OperationalMemoryEntry(mid,cid,tid,pid,source,content,json.loads(meta),created,previous,digest)
+
+    async def list_for_case(self,case_id,*,limit=100):
+        return await self._list("case_id",case_id,limit)
+
+    async def list_for_task(self,task_id,*,limit=100):
+        return await self._list("task_id",task_id,limit)
+
+    async def _list(self,column,value,limit):
+        if column not in ("case_id","task_id"): raise ValueError("unsupported scope")
+        if not isinstance(value,str) or not value.strip(): raise ValueError(f"{column} must be non-empty")
+        if not isinstance(limit,int) or isinstance(limit,bool) or not 1<=limit<=1000: raise ValueError("limit must be 1..1000")
+        rows=await asyncio.to_thread(self._list_sync,column,value,limit)
+        return [OperationalMemoryEntry(r[0],r[1],r[2],r[3],r[4],r[5],json.loads(r[6]),datetime.fromisoformat(r[7]),r[8],r[9]) for r in rows]
+
+    def _list_sync(self,column,value,limit):
+        with self._lock:
+            self._ensure_open()
+            return self._db.execute(f"SELECT memory_id,case_id,task_id,principal_id,source,content,metadata,created_at,previous_digest,digest FROM operational_memory WHERE {column}=? ORDER BY sequence DESC LIMIT ?",(value,limit)).fetchall()[::-1]
+
+    async def verify(self):
+        return await asyncio.to_thread(self._verify_sync)
+
+    def _verify_sync(self):
+        with self._lock:
+            self._ensure_open()
+            rows=self._db.execute("SELECT memory_id,case_id,task_id,principal_id,source,content,metadata,created_at,previous_digest,digest FROM operational_memory ORDER BY sequence").fetchall()
+        previous=ZERO
+        for r in rows:
+            if r[8]!=previous: return False
+            try:
+                record={"memory_id":r[0],"case_id":r[1],"task_id":r[2],"principal_id":r[3],"source":r[4],
+                        "content":r[5],"metadata":json.loads(r[6]),"created_at":r[7],"previous_digest":r[8]}
+                expected=self._hash(record)
+            except (TypeError,ValueError,json.JSONDecodeError): return False
+            if expected!=r[9]: return False
+            previous=r[9]
+        return True
+
+    async def close(self):
+        await asyncio.to_thread(self._close_sync)
+
+    def _close_sync(self):
+        with self._lock:
+            if not self._closed:
+                self._db.close()
+                self._closed=True

@@ -99,7 +99,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Phase 4 — Cybersecurity intelligence, operational memory and agent workflows
 - [ ] Security knowledge and retrieval layer with source/provenance tracking
-- [ ] Local working memory, task memory and durable case history
+- [x] Initial local append-only SQLite operational memory with case/task retrieval, bounded records and hash-chain verification (caller-side authorization, sanitization, retention and external tamper anchoring remain pending)
 - [ ] Context assembly and relevance filtering for model requests
 - [ ] Plan → validate → execute → observe → revise workflow
 - [ ] Multi-agent collaboration with explicit roles and bounded delegation
