@@ -1,79 +1,70 @@
-# Axyron Cyber Core — Roadmap
+# Axyron-Core Roadmap
 
 ## Phase 0 — Foundation
-- [x] Create repository
-- [ ] Establish architecture
-- [ ] Define security boundaries
-- [ ] Define coding and contribution standards
-- [ ] Define threat model
+- [x] Repository created
+- [x] Canonical directory structure defined
+- [x] Architecture documented
+- [x] Security boundaries documented
+- [x] Example deny-by-default policy added
+- [x] Bootstrap script and Makefile added
+- [ ] Threat model review
+- [ ] Contribution and coding standards
 
 ## Phase 1 — Core Runtime
-- [ ] Agent lifecycle
-- [ ] Event bus
-- [ ] Job execution
-- [ ] Checkpoint/resume
-- [ ] State management
-- [ ] Failure/retry policies
+- [ ] Agent lifecycle and runtime contracts
+- [ ] Typed event bus
+- [ ] Job execution and orchestration
+- [ ] Durable state management
+- [ ] Integrity-checked checkpoint/resume
+- [ ] Bounded retry/backoff and failure policies
 
 ## Phase 2 — Security Kernel
-- [ ] Identity
+- [ ] Identity and authentication
 - [ ] RBAC/ABAC
-- [ ] Policy engine
+- [ ] Deny-by-default policy engine
 - [ ] Capability-based permissions
 - [ ] Secrets boundary
-- [ ] Immutable audit events
-- [ ] Evidence store
-- [ ] Risk scoring
+- [ ] Append-only audit events
+- [ ] Evidence store and integrity verification
+- [ ] Risk scoring and approval workflow
 
 ## Phase 3 — Tool/MCP Security
-- [ ] Tool registry
-- [ ] MCP registry
-- [ ] Allow/deny policies
+- [ ] Tool and MCP registries
+- [ ] Explicit allow/deny policies and target scopes
 - [ ] Input/output validation
 - [ ] Prompt/tool injection defenses
 - [ ] Tool provenance
 - [ ] Sandboxed execution
 
 ## Phase 4 — Security Agents
-- [ ] SOC agent
-- [ ] Threat hunting agent
-- [ ] Incident response agent
-- [ ] Malware analysis agent
-- [ ] Red-team agent for authorized environments
+- [ ] SOC and threat-hunting agents
+- [ ] Incident-response agent
+- [ ] Malware-analysis agent
+- [ ] Authorized red-team agent
 - [ ] Blue-team agent
 - [ ] DevSecOps agent
-- [ ] Agent-security agent
+- [ ] MCP/agent-security agents
 
 ## Phase 5 — Integrations
-- [ ] GitHub
-- [ ] Linux/VPS
-- [ ] Docker
-- [ ] Kubernetes
+- [ ] GitHub and Linux/VPS
+- [ ] Docker and Kubernetes
 - [ ] Cloud
 - [ ] Security scanners
-- [ ] SIEM/SOAR
-- [ ] Threat intelligence
+- [ ] SIEM/SOAR and threat intelligence
 
 ## Phase 6 — Verification
-- [ ] Unit tests
-- [ ] Integration tests
+- [ ] Unit and integration tests
 - [ ] Security regression suite
-- [ ] Permission tests
-- [ ] MCP security tests
-- [ ] Resilience/failure tests
+- [ ] Permission and MCP tests
+- [ ] Resilience and checkpoint recovery tests
 - [ ] Agent isolation tests
 - [ ] End-to-end validation
 
 ## Phase 7 — Production
-- [ ] Secure defaults
-- [ ] Observability
-- [ ] Backup/recovery
-- [ ] Key rotation
-- [ ] Release signing
-- [ ] SBOM
-- [ ] Dependency scanning
-- [ ] Deployment hardening
-- [ ] Operational runbooks
+- [ ] Observability and runbooks
+- [ ] Backup/recovery and key rotation
+- [ ] Signed releases and SBOM
+- [ ] Dependency scanning and deployment hardening
 
 ## Definition of done
-A feature is complete only when implementation, tests, security controls, auditability, documentation and rollback/recovery behavior are validated.
+A feature is complete only when implementation, tests, security controls, auditability, documentation and rollback/recovery are validated. Scaffold presence does not count as runtime implementation.
