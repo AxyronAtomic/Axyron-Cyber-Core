@@ -55,6 +55,24 @@ class ProcessLimitExceeded(RuntimeError):
     """The child exceeded its combined stdout/stderr output budget."""
 
 
+async def _create_cgroup_lease_safely(root: Path):
+    """Do not leak a lease when the awaiting task is cancelled during thread I/O."""
+    from core.agent_runtime.cgroup_v2 import CgroupV2Lease
+
+    creation = asyncio.create_task(asyncio.to_thread(
+        CgroupV2Lease.create, str(root), uuid.uuid4().hex
+    ))
+    try:
+        return await asyncio.shield(creation)
+    except asyncio.CancelledError:
+        # to_thread cancellation does not stop the worker. Wait for its result,
+        # then remove the lease before propagating cancellation.
+        result = await asyncio.gather(creation, return_exceptions=True)
+        if result and not isinstance(result[0], BaseException):
+            await asyncio.to_thread(result[0].close)
+        raise
+
+
 class RestrictedProcessRunner:
     """Run one exact allowlisted command in a private working directory on Linux.
 
@@ -159,11 +177,6 @@ class RestrictedProcessRunner:
         child_env.update(env or {})
         limits = self._limits
         lease = None
-        if self._cgroup_root is not None:
-            from core.agent_runtime.cgroup_v2 import CgroupV2Lease
-            lease = await asyncio.to_thread(
-                CgroupV2Lease.create, str(self._cgroup_root), uuid.uuid4().hex
-            )
         started = time.monotonic()
         stdout_data = bytearray()
         stderr_data = bytearray()
@@ -207,7 +220,14 @@ class RestrictedProcessRunner:
 
         with tempfile.TemporaryDirectory(prefix="axyron-agent-", dir=self._work_root) as workdir:
             os.chmod(workdir, 0o700)
-            gate_read, gate_write = os.pipe()
+            if self._cgroup_root is not None:
+                lease = await _create_cgroup_lease_safely(self._cgroup_root)
+            try:
+                gate_read, gate_write = os.pipe()
+            except BaseException:
+                if lease is not None:
+                    await asyncio.to_thread(lease.close)
+                raise
             try:
                 process = await asyncio.create_subprocess_exec(
                     sys.executable, "-I", "-c", self._wrapper(limits), "--",
