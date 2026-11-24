@@ -69,7 +69,8 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Retry backoff, forced process cancellation, and complete failure recovery
 - [x] Linux restricted subprocess runner MVP: executable allowlist, CPU/address-space/file-size/file-descriptor/output/wall-clock limits (not a complete sandbox)
 - [x] Initial fixed-command process-agent adapter registered through the orchestrator, with deny-by-default authorization and cooperative cancellation
-- [ ] Per-agent resource budgets and isolation, filesystem/network namespaces, seccomp/cgroups, and Windows/macOS enforcement
+- [x] Read-only Linux namespace/cgroup-v2/seccomp capability preflight with explicit fail-closed readiness gate (does not claim enforcement)
+- [ ] Per-agent resource budgets and isolation, filesystem/network namespaces, seccomp/cgroups enforcement, and Windows/macOS enforcement
 
 ## Phase 2 — Security Kernel and trust controls
 - [ ] Identity and authentication
@@ -213,11 +214,11 @@ Percentages represent implemented and documented deliverables, not elapsed effor
 | Phase 0 — Product foundation | 77% |
 | Phase 1 — Core runtime | 95% |
 | Phases 2–5, 7–8 | 0% |
-| Phase 6 — Tool and local execution gateway | 20% |
+| Phase 6 — Tool and local execution gateway | 30% |
 | Phase 9 — Verification and resilience | 10% |
 | Phase 10 — Installation and production readiness | 0% |
 
-Phase 9 has only its initial regression-coverage tranche in place. Tests have not yet been executed locally; no pass rate or validation completion is claimed.
+Phase 6 now includes a read-only Linux isolation capability preflight and fail-closed readiness contract; enforcement is still absent. Phase 9 has only its initial regression-coverage tranche in place. Tests have not yet been executed locally; no pass rate or validation completion is claimed.
 
 ## Definition of done
 
