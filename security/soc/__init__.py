@@ -7,7 +7,7 @@ from .triage import IngestionSummary, NormalizedFinding, SOCTriageEngine
 from .reporting import SOCIncidentReport, build_incident_report
 from .prioritization import PrioritizedCase, build_priority_queue
 from .correlation import AlertCorrelation, correlate_alerts
-from .source import SOCAlertSource, SOCMonitorResult, SOCSourceAlert, SOCSourceBatch, SOCSourceMonitor
+from .source import SOCAlertSource, SOCMonitorResult, SOCSourceAlert, SOCSourceBatch, SOCSourceMonitor\nfrom .http_source import (\n    BearerTokenCredentials, JSONSOCAlertConnector, SOCConnectorCredentials,\n    SOCConnectorError, SOCConnectorProtocolError, SOCConnectorTransportError,\n    SOCHTTPSClient,\n)
 
 __all__ = [
     "CaseStatus", "SOCCase", "SOCCaseEvent", "SecurityFinding",
