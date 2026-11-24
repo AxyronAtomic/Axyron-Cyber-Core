@@ -77,17 +77,3 @@ Availability probes are hints only. The helper must attempt each operation and v
 
 ## Current implementation boundary
 LinuxIsolationProbe checks interfaces and cgroup/seccomp prerequisites. verify_linux_helper_artifact verifies staged file metadata and digest but does not protect parent directories or provide an execution token. RestrictedProcessRunner provides resource limits for exact allowlisted commands but does not isolate filesystem or network. These limitations remain until native launcher is implemented, reviewed and tested.
-
-
-## Implemented protocol-gate tranche (not an isolation backend)
-
-The first native C helper source is located at `native/linux/axyron_isolation_helper.c`. It accepts exactly one bounded binary frame: magic `AXIS`, protocol version 1, message type 1, a big-endian body length, a 16-byte correlation identifier, and a length-prefixed workload identifier restricted to lowercase ASCII letters, digits, dot, underscore and hyphen. The frame is capped at 66 body bytes. Truncated frames, unknown versions/types, invalid identifiers, oversized lengths and trailing bytes are rejected.
-
-A valid frame is still refused with exit status 78. This is intentional: the parser is not an authorization mechanism, does not resolve a workload to an executable, and does not establish namespaces, mounts, cgroups, seccomp or privilege dropping. The helper must never be installed setuid/setgid. The Python tests compile it with compiler hardening flags when a C compiler is available and verify malformed-frame rejection plus the mandatory no-execution behavior.
-
-
-## Implemented unprivileged namespace self-test
-
-The native helper now performs a short-lived namespace bootstrap self-test after validating its protocol frame. It forks a disposable child, creates an unprivileged user namespace, asks the parent to install a single-UID and single-GID mapping for the invoking account (with setgroups denied), then enters mount, network and PID namespaces. It marks mount propagation private, applies no_new_privs and verifies the PID-namespace child is PID 1. The disposable process exits without executing any workload.
-
-The operation returns success only if every requested namespace and mapping step succeeds; unavailable namespace support returns status 78. This is a capability self-test, not a workload sandbox: no filesystem root is constructed, no cgroup limits or seccomp filter are installed, no executable descriptor is accepted, and no task is launched. The service must not interpret this result as permission to execute arbitrary code. The helper remains non-setuid and must fail closed.
