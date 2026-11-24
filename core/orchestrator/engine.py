@@ -23,6 +23,12 @@ class Orchestrator:
         self._semaphore=asyncio.Semaphore(max_concurrency); self._timeout,self._max_attempts=timeout_seconds,max_attempts
         self._trusted_retry_agent_ids=frozenset(trusted_retry_agent_ids); self._agents:dict[str,_AgentRegistration]={}
 
+    def unregister(self, agent_id: str) -> bool:
+        """Remove an agent from the trusted registry; future dispatches fail closed."""
+        if not isinstance(agent_id, str) or not agent_id.strip():
+            raise ValueError("agent_id must be a non-empty string")
+        return self._agents.pop(agent_id, None) is not None
+
     async def cancel_task(self, task_id: str) -> bool:
         accepted=await self._state.request_cancel(task_id)
         if accepted: self._events.publish(Event("task.cancel_requested",task_id,{"task_id":task_id,"mode":"cooperative"}))
@@ -69,6 +75,11 @@ class Orchestrator:
                     return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="Dispatch authorization could not be verified; task denied.",started_at=started))
                 if not dispatch_check.allowed:
                     return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error=dispatch_check.reason,started_at=started))
+                current_registration=self._agents.get(manifest.agent_id)
+                if current_registration is not registration:
+                    return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="Agent was revoked or replaced before dispatch; task denied.",started_at=started))
+                if agent.manifest != manifest:
+                    return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="Registered agent identity/manifest changed before dispatch; task denied.",started_at=started))
                 def make_checkpoint_capability():
                     active=True
                     async def write_checkpoint(payload:dict[str,object]):
