@@ -46,22 +46,30 @@ class Orchestrator:
         async with self._semaphore:
             await self._state.save(TaskResult(task.task_id, TaskStatus.RUNNING, started_at=started))
             self._events.publish(Event("task.started", task.task_id, {"task_type": task.task_type}))
-            for attempt in range(1, self._max_attempts + 1):
-                active = True
+            # Retrying is opt-in per trusted agent manifest; cybersecurity actions
+            # are assumed non-idempotent unless the agent explicitly declares otherwise.
+            attempt_limit = self._max_attempts if agent.manifest.retry_safe else 1
+            for attempt in range(1, attempt_limit + 1):
+                def make_checkpoint_capability():
+                    active = True
+                    async def write_checkpoint(payload: dict[str, object]):
+                        if not active:
+                            raise RuntimeError("agent execution context is no longer active")
+                        writer = getattr(self._state, "save_checkpoint", None)
+                        if not callable(writer):
+                            raise RuntimeError("configured state store does not support durable checkpoints")
+                        record = await writer(task.task_id, payload)
+                        self._events.publish(Event("task.checkpointed", task.task_id, {
+                            "checkpoint_id": record.checkpoint_id,
+                            "sequence": record.sequence, "digest": record.digest,
+                        }))
+                        return record
+                    def revoke():
+                        nonlocal active
+                        active = False
+                    return write_checkpoint, revoke
 
-                async def write_checkpoint(payload: dict[str, object]):
-                    if not active:
-                        raise RuntimeError("agent execution context is no longer active")
-                    writer = getattr(self._state, "save_checkpoint", None)
-                    if not callable(writer):
-                        raise RuntimeError("configured state store does not support durable checkpoints")
-                    record = await writer(task.task_id, payload)
-                    self._events.publish(Event("task.checkpointed", task.task_id, {
-                        "checkpoint_id": record.checkpoint_id,
-                        "sequence": record.sequence, "digest": record.digest,
-                    }))
-                    return record
-
+                write_checkpoint, revoke_checkpoint = make_checkpoint_capability()
                 context = AgentExecutionContext(task.task_id, write_checkpoint)
                 try:
                     contextual = getattr(agent, "execute_with_context", None)
@@ -69,17 +77,17 @@ class Orchestrator:
                     output = await asyncio.wait_for(operation, timeout=self._timeout)
                     if not isinstance(output, dict):
                         raise TypeError("agent output must be a dictionary")
-                    active = False
+                    revoke_checkpoint()
                     return await self._finish(TaskResult(task.task_id, TaskStatus.SUCCEEDED,
                         output=output, started_at=started))
                 except asyncio.CancelledError:
-                    active = False
+                    revoke_checkpoint()
                     await self._finish(TaskResult(task.task_id, TaskStatus.CANCELLED,
                         error="Task cancelled.", started_at=started))
                     raise
                 except Exception as exc:
-                    active = False
-                    if attempt == self._max_attempts:
+                    revoke_checkpoint()
+                    if attempt == attempt_limit:
                         error = "Agent execution timed out." if isinstance(exc, asyncio.TimeoutError) else f"{type(exc).__name__}: agent execution failed"
                         return await self._finish(TaskResult(task.task_id, TaskStatus.FAILED,
                             error=error, started_at=started))
