@@ -39,6 +39,7 @@ def validate_trusted_rootfs(rootfs: str | Path, *, supervisor_uid: int | None = 
         raise PermissionError("trusted rootfs validation requires a privileged supervisor")
 
     root_meta = root.stat(follow_symlinks=False)
+    root_device = root_meta.st_dev
     if not stat.S_ISDIR(root_meta.st_mode):
         raise TrustedRootfsError("trusted rootfs must be a directory")
     _check_metadata(root, root_meta, uid)
@@ -60,10 +61,18 @@ def validate_trusted_rootfs(rootfs: str | Path, *, supervisor_uid: int | None = 
                         f"rootfs symlink escapes or cannot be resolved: {entry_path}"
                     ) from exc
                 target_meta = resolved.stat(follow_symlinks=False)
+                if target_meta.st_dev != root_device:
+                    raise TrustedRootfsError(
+                        f"rootfs symlink crosses a filesystem boundary: {entry_path}"
+                    )
                 _check_metadata(resolved, target_meta, uid)
                 continue
 
             _check_metadata(entry_path, metadata, uid)
+            if metadata.st_dev != root_device:
+                raise TrustedRootfsError(
+                    f"rootfs contains a nested mount/filesystem boundary: {entry_path}"
+                )
             if stat.S_ISDIR(mode):
                 key = (metadata.st_dev, metadata.st_ino)
                 if key in seen:
