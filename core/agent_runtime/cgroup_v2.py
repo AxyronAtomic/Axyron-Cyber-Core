@@ -1,13 +1,18 @@
 """Fail-closed cgroup v2 leases for an administrator-delegated subtree."""
 from __future__ import annotations
+
+import ctypes
 import os
 import re
 import stat
+import struct
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 _REQUIRED = frozenset({"cpu", "memory", "pids"})
 _NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+_CGROUP2_SUPER_MAGIC = 0x63677270
+
 
 @dataclass(frozen=True, slots=True)
 class CgroupV2Limits:
@@ -15,6 +20,7 @@ class CgroupV2Limits:
     cpu_period_us: int = 100_000
     memory_max_bytes: int = 512 * 1024 * 1024
     pids_max: int = 64
+
     def __post_init__(self):
         for name in ("cpu_quota_us", "cpu_period_us", "memory_max_bytes", "pids_max"):
             value = getattr(self, name)
@@ -27,6 +33,77 @@ class CgroupV2Limits:
         if self.pids_max > 4096:
             raise ValueError("pids_max exceeds safety ceiling")
 
+
+def _decode_mountinfo_field(value: str) -> str:
+    return re.sub(r"\\(040|011|012|134)", lambda m: {
+        "040": " ", "011": "\\t", "012": "\\n", "134": "\\\\"
+    }[m.group(1)], value)
+
+
+def _parse_mountinfo(text: str) -> list[tuple[str, str]]:
+    """Return (mount_root, mount_point) for cgroup2 entries only."""
+    mounts: list[tuple[str, str]] = []
+    for line in text.splitlines():
+        fields = line.split()
+        try:
+            separator = fields.index("-")
+        except ValueError:
+            continue
+        if separator < 6 or len(fields) <= separator + 1 or fields[separator + 1] != "cgroup2":
+            continue
+        root = _decode_mountinfo_field(fields[3])
+        mountpoint = _decode_mountinfo_field(fields[4])
+        if not root.startswith("/") or not mountpoint.startswith("/"):
+            continue
+        if ".." in PurePosixPath(root).parts or ".." in PurePosixPath(mountpoint).parts:
+            continue
+        mounts.append((root, mountpoint))
+    return mounts
+
+
+def _statfs_type(fd: int) -> int:
+    """Read Linux statfs.f_type for the already-open directory descriptor."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    statfs = libc.statfs
+    statfs.argtypes = (ctypes.c_char_p, ctypes.c_void_p)
+    statfs.restype = ctypes.c_int
+    buffer = ctypes.create_string_buffer(256)
+    descriptor_path = f"/proc/self/fd/{fd}".encode("ascii")
+    if statfs(descriptor_path, ctypes.byref(buffer)) != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), descriptor_path.decode("ascii"))
+    return struct.unpack_from("@l", buffer.raw, 0)[0]
+
+
+def _verify_cgroup2_mount(fd: int, delegated_path: str,
+                          mountinfo_path: str = "/proc/self/mountinfo") -> None:
+    """Require the opened directory to reside on a real cgroup2 mount."""
+    if _statfs_type(fd) != _CGROUP2_SUPER_MAGIC:
+        raise PermissionError("delegated path is not on a cgroup2 filesystem")
+    requested = PurePosixPath(os.path.normpath(delegated_path))
+    try:
+        with open(mountinfo_path, "r", encoding="utf-8") as stream:
+            mounts = _parse_mountinfo(stream.read())
+    except OSError as exc:
+        raise PermissionError("cannot verify the current cgroup mount table") from exc
+    candidates = []
+    for root, mountpoint_text in mounts:
+        mountpoint = PurePosixPath(mountpoint_text)
+        try:
+            relative = requested.relative_to(mountpoint)
+        except ValueError:
+            continue
+        candidates.append((len(mountpoint.parts), root, mountpoint, relative))
+    if not candidates:
+        raise PermissionError("delegated path is not beneath a cgroup2 mountpoint")
+    _, mount_root, _, relative = max(candidates, key=lambda item: item[0])
+    # A bind-mounted cgroup subtree is valid; the mount root plus relative
+    # path must remain a normalized absolute cgroup hierarchy path.
+    resolved_hierarchy = PurePosixPath(mount_root, *relative.parts)
+    if not resolved_hierarchy.is_absolute() or ".." in resolved_hierarchy.parts:
+        raise PermissionError("cgroup mount hierarchy could not be validated")
+
+
 def _open_dir(path: str) -> int:
     p = PurePosixPath(path)
     if not p.is_absolute() or ".." in p.parts:
@@ -35,7 +112,8 @@ def _open_dir(path: str) -> int:
     fd = os.open("/", flags)
     try:
         for part in p.parts[1:]:
-            if part in ("", "."): continue
+            if part in ("", "."):
+                continue
             nxt = os.open(part, flags | os.O_NOFOLLOW, dir_fd=fd)
             os.close(fd)
             fd = nxt
@@ -43,6 +121,7 @@ def _open_dir(path: str) -> int:
     except Exception:
         os.close(fd)
         raise
+
 
 def _read(fd: int, name: str) -> str:
     handle = os.open(name, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=fd)
@@ -52,11 +131,15 @@ def _read(fd: int, name: str) -> str:
         data = bytearray()
         while True:
             chunk = os.read(handle, 4096)
-            if not chunk: break
+            if not chunk:
+                break
             data.extend(chunk)
-            if len(data) > 65536: raise ValueError("cgroup control exceeds read limit")
+            if len(data) > 65536:
+                raise ValueError("cgroup control exceeds read limit")
         return data.decode("ascii").strip()
-    finally: os.close(handle)
+    finally:
+        os.close(handle)
+
 
 def _write(fd: int, name: str, value: str) -> None:
     handle = os.open(name, os.O_WRONLY | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=fd)
@@ -66,13 +149,17 @@ def _write(fd: int, name: str, value: str) -> None:
         payload = value.encode("ascii")
         if os.write(handle, payload) != len(payload):
             raise OSError(f"short write to {name}")
-    finally: os.close(handle)
+    finally:
+        os.close(handle)
+
 
 class CgroupV2Lease:
-    """One child cgroup. Attach only a trusted process held before exec."""
+    """One child cgroup. Caller must hold the child before exec until attach returns."""
+
     def __init__(self, parent_fd: int, child_fd: int, name: str):
         self._parent_fd, self._child_fd, self.name = parent_fd, child_fd, name
         self._closed = False
+        self._removed = False
 
     @classmethod
     def create(cls, delegated_path: str, workload_id: str,
@@ -82,6 +169,7 @@ class CgroupV2Lease:
         limits = limits or CgroupV2Limits()
         parent = _open_dir(delegated_path)
         try:
+            _verify_cgroup2_mount(parent, delegated_path)
             available = set(_read(parent, "cgroup.controllers").split())
             enabled = {v.lstrip("+") for v in _read(parent, "cgroup.subtree_control").split()}
             if not _REQUIRED.issubset(available) or not _REQUIRED.issubset(enabled):
@@ -102,16 +190,21 @@ class CgroupV2Lease:
                         raise PermissionError(f"kernel did not retain {file}")
                 return cls(parent, child, workload_id)
             except Exception:
-                if child >= 0: os.close(child)
-                try: os.rmdir(workload_id, dir_fd=parent)
-                except OSError: pass
+                if child >= 0:
+                    os.close(child)
+                try:
+                    os.rmdir(workload_id, dir_fd=parent)
+                except OSError:
+                    pass
                 raise
         except Exception:
             os.close(parent)
             raise
 
-    def attach_blocked_child(self, pid: int) -> None:
-        if self._closed: raise RuntimeError("cgroup lease is closed")
+    def attach_pre_exec_child(self, pid: int) -> None:
+        """Attach a trusted child that is already blocked from exec by its parent."""
+        if self._closed or self._child_fd < 0:
+            raise RuntimeError("cgroup lease is closed")
         if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 1:
             raise ValueError("pid must identify a non-init child process")
         _write(self._child_fd, "cgroup.procs", str(pid))
@@ -119,18 +212,27 @@ class CgroupV2Lease:
             raise PermissionError("kernel did not confirm cgroup membership")
 
     def close(self) -> None:
-        if self._closed: return
-        if _read(self._child_fd, "cgroup.procs").split():
+        if self._closed:
+            return
+        if self._child_fd >= 0 and _read(self._child_fd, "cgroup.procs").split():
             raise RuntimeError("cannot remove cgroup while processes remain attached")
-        os.close(self._child_fd)
-        self._child_fd = -1
-        os.rmdir(self.name, dir_fd=self._parent_fd)
-        os.close(self._parent_fd)
-        self._parent_fd = -1
+        # Keep descriptors until rmdir succeeds. A transient busy/error condition
+        # leaves the lease retryable rather than half-closed.
+        if not self._removed:
+            os.rmdir(self.name, dir_fd=self._parent_fd)
+            self._removed = True
+        if self._child_fd >= 0:
+            os.close(self._child_fd)
+            self._child_fd = -1
+        if self._parent_fd >= 0:
+            os.close(self._parent_fd)
+            self._parent_fd = -1
         self._closed = True
 
     def __enter__(self):
-        if self._closed: raise RuntimeError("cgroup lease is closed")
+        if self._closed:
+            raise RuntimeError("cgroup lease is closed")
         return self
+
     def __exit__(self, exc_type, exc, tb):
         self.close()
