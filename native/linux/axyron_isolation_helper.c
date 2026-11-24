@@ -25,6 +25,7 @@
 #include <sys/prctl.h>
 #include <sys/types.h>
 #include <sys/vfs.h>
+#include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -184,6 +185,61 @@ cleanup:
  * the native syscall ABI and proves that no_new_privs permits a filter to deny
  * one syscall. It must never be treated as sufficient isolation for workloads.
  */
+
+static int mount_bounded_tmpfs(const char *target, const char *size_option) {
+    return mount("tmpfs", target, "tmpfs",
+                 MS_NOSUID | MS_NODEV | MS_NOEXEC, size_option) == 0;
+}
+
+/* Disposable fixed root skeleton: immutable root, bounded writable mounts. */
+static int curated_root_layout_self_test(void) {
+    const struct { const char *path; mode_t mode; } directories[] = {
+        {"/dev", 0755}, {"/proc", 0555}, {"/etc", 0555},
+        {"/usr", 0555}, {"/bin", 0555}, {"/lib", 0555},
+        {"/tmp", 01777}, {"/work", 0700}, {"/run", 0700},
+    };
+    for (size_t i = 0; i < sizeof(directories) / sizeof(directories[0]); ++i) {
+        if (mkdir(directories[i].path, directories[i].mode) != 0) return 0;
+        struct stat info;
+        if (lstat(directories[i].path, &info) != 0 ||
+            !S_ISDIR(info.st_mode) || (info.st_mode & 07777) != directories[i].mode)
+            return 0;
+    }
+    if (!mount_bounded_tmpfs("/tmp", "size=4m,mode=1777") ||
+        !mount_bounded_tmpfs("/work", "size=8m,mode=0700") ||
+        !mount_bounded_tmpfs("/run", "size=2m,mode=0700"))
+        return 0;
+    if (mount(NULL, "/", NULL, MS_REMOUNT | MS_RDONLY | MS_NOSUID | MS_NODEV, NULL) != 0)
+        return 0;
+    struct statvfs root_info;
+    if (statvfs("/", &root_info) != 0 || (root_info.f_flag & ST_RDONLY) == 0)
+        return 0;
+    errno = 0;
+    int root_fd = open("/etc/write-probe", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (root_fd >= 0) {
+        close(root_fd);
+        unlink("/etc/write-probe");
+        return 0;
+    }
+    if (errno != EROFS) return 0;
+    const char *writable_paths[] = {"/tmp/write-probe", "/work/write-probe", "/run/write-probe"};
+    for (size_t i = 0; i < sizeof(writable_paths) / sizeof(writable_paths[0]); ++i) {
+        int fd = open(writable_paths[i], O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+        if (fd < 0) return 0;
+        const char marker[] = "isolated-write";
+        int ok = write_all(fd, marker, sizeof(marker) - 1);
+        if (close(fd) != 0) ok = 0;
+        if (!ok || unlink(writable_paths[i]) != 0) return 0;
+    }
+    struct statfs tmp_info, work_info, run_info;
+    if (statfs("/tmp", &tmp_info) != 0 || statfs("/work", &work_info) != 0 ||
+        statfs("/run", &run_info) != 0 ||
+        tmp_info.f_type != TMPFS_MAGIC || work_info.f_type != TMPFS_MAGIC ||
+        run_info.f_type != TMPFS_MAGIC)
+        return 0;
+    return 1;
+}
+
 static int seccomp_socket_deny_self_test(void) {
 #if defined(__x86_64__)
     const uint32_t expected_arch = AUDIT_ARCH_X86_64;
@@ -243,6 +299,7 @@ static int namespace_child(int ready_fd, int release_fd,
     if (init_pid == 0) {
         if (getpid() != 1) _exit(1);
         if (!pivoted_tmpfs_root_self_test()) _exit(1);
+        if (!curated_root_layout_self_test()) _exit(1);
         if (!seccomp_socket_deny_self_test()) _exit(1);
         _exit(0);
     }

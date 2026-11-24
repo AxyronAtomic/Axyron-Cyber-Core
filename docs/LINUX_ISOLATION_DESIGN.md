@@ -98,3 +98,10 @@ This demonstrates an empty-root transition in a disposable namespace. It is **no
 After the empty-root pivot test, the disposable PID-namespace init installs a tiny architecture-checked seccomp-BPF filter under `no_new_privs`. The filter kills on an unexpected syscall architecture and returns `EPERM` for the native-ABI `socket` syscall; the helper then attempts that syscall and requires the kernel to deny it.
 
 This is an enforcement self-test for filter installation and one deny action, not a production syscall policy. It does not establish a safe syscall allowlist, cover every ABI/compatibility entry point, or authorize workload execution. Unsupported build architectures fail the self-test closed. The helper still launches no workload.
+
+
+## Disposable root-layout and writable-mount proof
+
+The disposable PID-namespace init constructs a fixed empty directory skeleton (`/dev`, `/proc`, `/etc`, `/usr`, `/bin`, `/lib`, `/tmp`, `/work`, `/run`) after the empty-root pivot. It mounts independent size-bounded tmpfs filesystems at `/tmp` (4 MiB), `/work` (8 MiB) and `/run` (2 MiB), each with `nosuid,nodev,noexec`. It then remounts the root filesystem read-only, verifies the read-only flag, requires a write attempt under `/etc` to fail with `EROFS`, and verifies create/delete operations on each designated writable mount.
+
+This remains a disposable primitive test, not a production root filesystem. It imports no runtime binaries or libraries, does not mount a controlled `/dev` or fresh `/proc`, and does not execute a workload. The fixed directory skeleton is not yet populated with a curated trusted runtime. Failure at any stage rejects the self-test.
