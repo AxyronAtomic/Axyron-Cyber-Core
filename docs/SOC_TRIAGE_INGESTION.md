@@ -87,3 +87,9 @@ cursor persistence and at-least-once replay-safe ingestion.
 This is deliberately **not** a vendor integration. Vendor endpoint paths,
 authentication lifecycle, pagination semantics, rate-limit policy and response
 schemas must be implemented and reviewed in a provider-specific adapter.
+
+## Authenticated HTTPS connector boundary
+
+The provider-neutral `JSONSOCAlertConnector` now provides a concrete authenticated HTTPS transport boundary for telemetry sources. It enforces HTTPS-only endpoints, rejects embedded URL credentials and redirects, applies an explicit request timeout and bounded response size, injects an authorization value from an external credential provider, rejects non-JSON/malformed envelopes, and bounds alert counts and opaque cursors.
+
+The connector maps a stable `id`, per-alert cursor and finding object into `SOCSourceAlert` and `SOCSourceBatch`, so `SOCSourceMonitor` remains responsible for durable principal-scoped cursor advancement and replay-safe ingestion. Health checks perform a bounded authenticated request but do not advance the durable SOC cursor. No vendor-specific API, credential storage, scheduling, retry policy or automatic response action is claimed by this boundary.
