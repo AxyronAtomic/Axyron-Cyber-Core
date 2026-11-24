@@ -72,6 +72,13 @@ class ProcessIsolatedResolverTests(unittest.TestCase):
             self._run_worker_with_dns_error(-3)
         self.assertEqual(getattr(caught.exception, "errno", None), -3)
 
+    def test_worker_converts_eai_nodata_to_empty_answer(self):
+        exit_code, output = self._run_worker_with_dns_error(-5)
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(json.loads(output), {
+            "status": "resolution_failed", "addresses": []
+        })
+
     def test_worker_only_converts_permanent_negative_dns_codes_to_empty_answers(self):
         import ast
         tree = ast.parse(_DNS_WORKER_SOURCE)
