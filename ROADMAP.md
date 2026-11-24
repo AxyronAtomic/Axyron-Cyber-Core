@@ -93,7 +93,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Add internal provider protocol and Platform adapter with injected wire encoders/decoders (concrete Platform schema still pending)
 - [x] Add typed inference messages, task/correlation/request IDs and bounded character context (tokenizer-aware budgeting and durable conversation history pending)
 - [x] Enforce request/output character bounds and sanitize credential/decoder failures (tokenizer-aware truncation and production failure policy pending)
-- [ ] Validate and treat all model output as untrusted data
+- [x] Mark all generated content as untrusted in the typed inference result; model output cannot authorize execution
 - [ ] Add safe model/API observability
 - [ ] Test authentication, malformed responses, outages and rate limits
 

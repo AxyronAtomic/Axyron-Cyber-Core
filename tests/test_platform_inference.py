@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import unittest
-from unittest.mock import AsyncMock
 
 from core.platform import (
     InferenceMessage, InferenceRequest, InferenceResult, MessageRole,
@@ -74,7 +73,7 @@ class PlatformInferenceTests(unittest.TestCase):
         provider = self._provider(client, response_decoder=lambda response, request_id:
                                   InferenceResult(request_id=request_id, provider_request_id=None,
                                                   content="x", untrusted=False))
-        with self.assertRaises(ValueError):
+        with self.assertRaises(PlatformAPIError):
             asyncio.run(provider.generate(_request()))
 
     def test_token_provider_failure_is_sanitized(self):
