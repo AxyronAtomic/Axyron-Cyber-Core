@@ -7,15 +7,18 @@ or workloads requiring filesystem/network containment.
 ## Read-only host capability preflight
 
 `core.agent_runtime.linux_isolation.LinuxIsolationProbe` inspects exposed user,
-mount, PID and network namespace interfaces, cgroup v2 controller files, and the
-seccomp action interface. Missing interfaces are reported as blockers. An
-injectable filesystem root makes these checks deterministic in unit tests.
+mount, PID and network namespace interfaces; cgroup v2; the required `cpu`,
+`memory` and `pids` controllers; and seccomp's `kill_process` and `errno`
+actions. It can inspect a pre-provisioned delegated cgroup directory by passing
+its path through `cgroup_path`. The probe verifies that the directory is
+writable and exposes `cgroup.procs` and `cgroup.subtree_control`, without
+writing to it. An injectable filesystem root supports deterministic unit tests.
 
-A positive probe is **not proof that the service can create or configure these
-facilities**. It does not test namespace creation, mount permissions, cgroup
-delegation/controller writes, seccomp filter installation, privilege dropping,
-or resistance to escape. These require an enforcement helper and active
-integration/adversarial tests on each supported kernel and deployment profile.
+These checks are only a static preflight. Directory mode/access checks do not
+prove that cgroup controller activation or child creation will succeed under
+the service's actual credentials, and the probe does not attempt namespace
+creation, mount operations, cgroup writes or seccomp installation. A positive
+result is **not proof of isolation**.
 
 ## Fail-closed contract
 

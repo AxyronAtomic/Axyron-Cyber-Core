@@ -1,28 +1,38 @@
 from __future__ import annotations
+
 import tempfile
 import unittest
 from pathlib import Path
-from core.agent_runtime.linux_isolation import LinuxIsolationProbe, require_linux_isolation
+
+from core.agent_runtime.linux_isolation import (
+    LinuxIsolationProbe,
+    require_linux_isolation,
+)
 
 
 class LinuxIsolationProbeTests(unittest.TestCase):
-    def _fixture(self, root: Path) -> None:
+    def _fixture(self, root: Path) -> Path:
         files = {
-            "proc/self/ns/user": "ns", "proc/self/ns/mnt": "ns",
-            "proc/self/ns/pid": "ns", "proc/self/ns/net": "ns",
-            "proc/sys/kernel/seccomp/actions_avail": "kill_thread kill_process",
+            "proc/self/ns/user": "ns",
+            "proc/self/ns/mnt": "ns",
+            "proc/self/ns/pid": "ns",
+            "proc/self/ns/net": "ns",
+            "proc/sys/kernel/seccomp/actions_avail": "kill_thread kill_process trap errno trace log allow",
             "proc/sys/user/max_user_namespaces": "1",
             "sys/fs/cgroup/cgroup.controllers": "cpu memory pids",
+            "sys/fs/cgroup/cgroup.procs": "",
+            "sys/fs/cgroup/cgroup.subtree_control": "",
         }
         for name, value in files.items():
             path = root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(value, encoding="utf-8")
+        return root / "sys/fs/cgroup"
 
     def test_interfaces_do_not_imply_enforcement(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            self._fixture(root)
+            cgroup = self._fixture(root)
             result = LinuxIsolationProbe(root).inspect(is_linux=True)
             self.assertTrue(result.user_namespace_interface)
             self.assertTrue(result.mount_namespace_interface)
@@ -30,15 +40,19 @@ class LinuxIsolationProbeTests(unittest.TestCase):
             self.assertTrue(result.network_namespace_interface)
             self.assertTrue(result.cgroup_v2_interface)
             self.assertEqual(result.cgroup_controllers, ("cpu", "memory", "pids"))
+            self.assertTrue(result.cgroup_required_controllers)
+            self.assertTrue(result.cgroup_delegation_writable)
             self.assertTrue(result.seccomp_interface)
+            self.assertTrue(result.seccomp_required_actions)
             self.assertFalse(result.backend_enforced)
             self.assertFalse(result.ready)
+            cgroup.chmod(0o555)
 
     def test_missing_interfaces_fail_closed(self):
         with tempfile.TemporaryDirectory() as directory:
             result = LinuxIsolationProbe(directory).inspect(is_linux=True)
             self.assertFalse(result.ready)
-            self.assertGreaterEqual(len(result.blockers), 7)
+            self.assertGreaterEqual(len(result.blockers), 10)
 
     def test_non_linux_fails_closed(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -56,6 +70,38 @@ class LinuxIsolationProbeTests(unittest.TestCase):
             setting.write_text("0", encoding="utf-8")
             self.assertFalse(
                 LinuxIsolationProbe(root).inspect(is_linux=True).user_namespace_interface
+            )
+
+    def test_missing_required_cgroup_controller_is_detected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._fixture(root)
+            (root / "sys/fs/cgroup/cgroup.controllers").write_text("cpu pids")
+            result = LinuxIsolationProbe(root).inspect(is_linux=True)
+            self.assertFalse(result.cgroup_required_controllers)
+            self.assertIn(
+                "required cgroup v2 controllers (cpu, memory, pids) unavailable",
+                result.blockers,
+            )
+
+    def test_missing_seccomp_kill_action_is_detected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._fixture(root)
+            (root / "proc/sys/kernel/seccomp/actions_avail").write_text("errno trap")
+            result = LinuxIsolationProbe(root).inspect(is_linux=True)
+            self.assertFalse(result.seccomp_required_actions)
+
+    def test_read_only_delegated_cgroup_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cgroup = self._fixture(root)
+            cgroup.chmod(0o555)
+            result = LinuxIsolationProbe(root).inspect(is_linux=True)
+            self.assertFalse(result.cgroup_delegation_writable)
+            self.assertIn(
+                "delegated cgroup directory is not writable or incomplete",
+                result.blockers,
             )
 
 
