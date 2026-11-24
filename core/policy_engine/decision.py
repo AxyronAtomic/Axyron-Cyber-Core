@@ -1,0 +1,20 @@
+"""Fail-closed authorization contract for runtime actions."""
+from __future__ import annotations
+from dataclasses import dataclass
+from typing import Protocol
+from core.contracts import TaskRequest
+
+
+@dataclass(frozen=True, slots=True)
+class PolicyDecision:
+    allowed: bool
+    reason: str
+
+
+class Authorizer(Protocol):
+    async def authorize(self, task: TaskRequest, agent_id: str) -> PolicyDecision: ...
+
+
+class DenyAllAuthorizer:
+    async def authorize(self, task: TaskRequest, agent_id: str) -> PolicyDecision:
+        return PolicyDecision(False, "No active security policy adapter is configured; deny by default.")

@@ -1,0 +1,252 @@
+"""Restricted Linux subprocess runner with explicit resource ceilings.
+
+This is not a complete OS sandbox: it does not isolate network or filesystem
+namespaces. Use only for explicitly allowlisted executables and low-risk jobs.
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+import math
+import signal
+import stat
+import sys
+import tempfile
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Awaitable, Callable, Mapping, Sequence
+
+from core.agent_runtime.base import TaskCancellationRequested
+
+
+@dataclass(frozen=True, slots=True)
+class ProcessLimits:
+    cpu_seconds: int = 30
+    memory_bytes: int = 512 * 1024 * 1024
+    file_size_bytes: int = 16 * 1024 * 1024
+    open_files: int = 64
+    max_output_bytes: int = 1024 * 1024
+    wall_time_seconds: float = 60.0
+
+    def __post_init__(self) -> None:
+        for name in ("cpu_seconds", "memory_bytes", "file_size_bytes",
+                     "open_files", "max_output_bytes"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        if (isinstance(self.wall_time_seconds, bool)
+                or not isinstance(self.wall_time_seconds, (int, float))
+                or not math.isfinite(self.wall_time_seconds)
+                or self.wall_time_seconds <= 0):
+            raise ValueError("wall_time_seconds must be positive")
+
+
+@dataclass(frozen=True, slots=True)
+class ProcessResult:
+    returncode: int
+    stdout: bytes
+    stderr: bytes
+    duration_seconds: float
+
+
+class ProcessLimitExceeded(RuntimeError):
+    """The child exceeded its combined stdout/stderr output budget."""
+
+
+class RestrictedProcessRunner:
+    """Run one exact allowlisted command in a private working directory on Linux.
+
+    The child receives CPU, address-space, file-size, file-descriptor and core
+    dump limits. The process group is terminated on timeout, output overflow,
+    or caller cancellation. No shell is used.
+    """
+
+    _ENV_KEYS = frozenset({"LANG", "LC_ALL", "TZ"})
+
+    def __init__(self, *, allowed_commands: frozenset[tuple[str, ...]],
+                 limits: ProcessLimits = ProcessLimits(),
+                 work_root: str | Path | None = None,
+                 max_concurrent_processes: int = 2) -> None:
+        if sys.platform != "linux":
+            raise NotImplementedError(
+                "resource-limited process execution is currently supported only on Linux"
+            )
+        if not allowed_commands:
+            raise ValueError("at least one exact command must be explicitly allowlisted")
+        if (isinstance(max_concurrent_processes, bool)
+                or not isinstance(max_concurrent_processes, int)
+                or max_concurrent_processes < 1):
+            raise ValueError("max_concurrent_processes must be a positive integer")
+        resolved: set[tuple[str, ...]] = set()
+        for command in allowed_commands:
+            if (not command or any(not isinstance(arg, str) or "\x00" in arg for arg in command)):
+                raise ValueError("allowlisted commands must be non-empty NUL-free argument tuples")
+            path = Path(command[0]).expanduser().resolve(strict=True)
+            if not path.is_file() or not os.access(path, os.X_OK):
+                raise ValueError("allowlisted command executable must be an executable file")
+            resolved.add((str(path), *command[1:]))
+        self._allowed = frozenset(resolved)
+        self._limits = limits
+        self._process_slots = asyncio.Semaphore(max_concurrent_processes)
+        self._work_root = self._prepare_work_root(work_root) if work_root else None
+
+    @staticmethod
+    def _prepare_work_root(work_root: str | Path) -> Path:
+        """Create or validate a private, user-owned directory for child workspaces."""
+        requested = Path(work_root).expanduser()
+        if requested.is_symlink():
+            raise ValueError("work_root must not be a symbolic link")
+        requested.mkdir(parents=True, exist_ok=True, mode=0o700)
+        resolved = requested.resolve(strict=True)
+        metadata = resolved.stat(follow_symlinks=False)
+        if not stat.S_ISDIR(metadata.st_mode):
+            raise ValueError("work_root must be a directory")
+        if hasattr(os, "getuid") and metadata.st_uid != os.getuid():
+            raise PermissionError("work_root must be owned by the current user")
+        if metadata.st_mode & 0o077:
+            raise PermissionError("work_root must not grant group or other permissions")
+        return resolved
+
+    @staticmethod
+    def _wrapper(limits: ProcessLimits) -> str:
+        # Apply limits in a fresh interpreter, avoiding preexec_fn in the
+        # multithreaded parent process; then replace it with the target program.
+        return (
+            "import os, resource, sys\n"
+            "target = sys.argv[2:]\n"
+            "if not target: raise SystemExit(126)\n"
+            f"resource.setrlimit(resource.RLIMIT_CPU, ({limits.cpu_seconds}, {limits.cpu_seconds}))\n"
+            f"resource.setrlimit(resource.RLIMIT_AS, ({limits.memory_bytes}, {limits.memory_bytes}))\n"
+            f"resource.setrlimit(resource.RLIMIT_FSIZE, ({limits.file_size_bytes}, {limits.file_size_bytes}))\n"
+            f"resource.setrlimit(resource.RLIMIT_NOFILE, ({limits.open_files}, {limits.open_files}))\n"
+            "resource.setrlimit(resource.RLIMIT_CORE, (0, 0))\n"
+            "os.umask(0o077)\n"
+            "os.execv(target[0], target)\n"
+        )
+
+    async def run(self, argv: Sequence[str], *,
+                  env: Mapping[str, str] | None = None,
+                  cancellation_check: Callable[[], Awaitable[bool]] | None = None) -> ProcessResult:
+        """Run under a process-wide concurrency budget; queued cancellation starts no child."""
+        async with self._process_slots:
+            return await self._run_once(
+                argv, env=env, cancellation_check=cancellation_check
+            )
+
+    async def _run_once(self, argv: Sequence[str], *,
+                        env: Mapping[str, str] | None = None,
+                        cancellation_check: Callable[[], Awaitable[bool]] | None = None) -> ProcessResult:
+        if (not argv or not isinstance(argv[0], str) or not argv[0]
+                or any(not isinstance(arg, str) or "\x00" in arg for arg in argv)):
+            raise ValueError("argv must contain a non-empty executable and NUL-free strings")
+        executable = str(Path(argv[0]).expanduser().resolve(strict=True))
+        approved_command = (executable, *argv[1:])
+        if approved_command not in self._allowed:
+            raise PermissionError("exact command and arguments are not in the local allowlist")
+        if env is not None:
+            if any(key not in self._ENV_KEYS or not isinstance(value, str)
+                   or "\x00" in value for key, value in env.items()):
+                raise ValueError("environment contains a forbidden key or invalid value")
+        child_env = {key: os.environ[key] for key in self._ENV_KEYS if key in os.environ}
+        child_env.update(env or {})
+        limits = self._limits
+        started = time.monotonic()
+        stdout_data = bytearray()
+        stderr_data = bytearray()
+        output_total = 0
+        overflow = asyncio.Event()
+        process: asyncio.subprocess.Process | None = None
+
+        def terminate_group() -> None:
+            if process is None:
+                return
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+        cancellation_observed = asyncio.Event()
+
+        async def monitor_cancellation() -> None:
+            if cancellation_check is None:
+                return
+            while process is not None and process.returncode is None:
+                if await cancellation_check():
+                    cancellation_observed.set()
+                    terminate_group()
+                    return
+                await asyncio.sleep(0.05)
+
+        async def drain(stream: asyncio.StreamReader, destination: bytearray) -> None:
+            nonlocal output_total
+            while True:
+                chunk = await stream.read(65536)
+                if not chunk:
+                    return
+                remaining = max(0, limits.max_output_bytes - output_total)
+                if remaining:
+                    destination.extend(chunk[:remaining])
+                output_total += len(chunk)
+                if output_total > limits.max_output_bytes:
+                    overflow.set()
+                    terminate_group()
+
+        with tempfile.TemporaryDirectory(prefix="axyron-agent-", dir=self._work_root) as workdir:
+            os.chmod(workdir, 0o700)
+            process = await asyncio.create_subprocess_exec(
+                sys.executable, "-I", "-c", self._wrapper(limits), "--",
+                executable, *argv[1:],
+                cwd=workdir, env=child_env,
+                stdin=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                start_new_session=True,
+            )
+            assert process.stdout is not None and process.stderr is not None
+            readers = [
+                asyncio.create_task(drain(process.stdout, stdout_data)),
+                asyncio.create_task(drain(process.stderr, stderr_data)),
+            ]
+            cancellation_monitor = asyncio.create_task(monitor_cancellation())
+            async def cleanup_process_group() -> None:
+                # Kill the whole session even when its leader has already exited:
+                # descendants may still hold inherited stdout/stderr descriptors.
+                terminate_group()
+                await process.wait()
+                cancellation_monitor.cancel()
+                await asyncio.gather(cancellation_monitor, return_exceptions=True)
+                await asyncio.gather(*readers, return_exceptions=True)
+
+            async def shielded_cleanup() -> None:
+                cleanup_task = asyncio.create_task(cleanup_process_group())
+                try:
+                    await asyncio.shield(cleanup_task)
+                except asyncio.CancelledError:
+                    # A second cancellation must not abandon process reaping.
+                    await cleanup_task
+                    raise
+
+            try:
+                await asyncio.wait_for(
+                    asyncio.gather(process.wait(), *readers, cancellation_monitor),
+                    timeout=limits.wall_time_seconds,
+                )
+            except asyncio.TimeoutError:
+                await shielded_cleanup()
+                raise TimeoutError("allowlisted process exceeded its wall-clock limit")
+            except asyncio.CancelledError:
+                await shielded_cleanup()
+                raise
+            except BaseException:
+                await shielded_cleanup()
+                raise
+            if cancellation_observed.is_set():
+                raise TaskCancellationRequested("subprocess stopped after cooperative cancellation")
+            if overflow.is_set():
+                raise ProcessLimitExceeded("process exceeded combined output limit")
+            return ProcessResult(
+                returncode=int(process.returncode),
+                stdout=bytes(stdout_data),
+                stderr=bytes(stderr_data),
+                duration_seconds=time.monotonic() - started,
+            )
