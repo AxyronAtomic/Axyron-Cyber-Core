@@ -119,13 +119,13 @@ class SQLiteOperationalMemoryStore:
         rows=await asyncio.to_thread(self._search_sync,query,principal_id,case_id,task_id,limit)
         return [OperationalMemoryEntry(r[0],r[1],r[2],r[3],r[4],r[5],json.loads(r[6]),datetime.fromisoformat(r[7]),r[8],r[9]) for r in rows]
 
-    async def search_ranked(self, query, *, principal_id, case_id=None, task_id=None, limit=20, candidate_limit=500):
+    async def search_ranked(self, query, *, principal_id, case_id=None, task_id=None, exclude_task_id=None, limit=20, candidate_limit=500):
         """Return principal-scoped lexical matches ranked by deterministic term overlap."""
         if not isinstance(query,str) or not query.strip() or len(query)>512:
             raise ValueError("query must contain 1..512 characters")
         if not isinstance(principal_id,str) or not principal_id.strip():
             raise ValueError("principal_id must be non-empty")
-        for name,value in (("case_id",case_id),("task_id",task_id)):
+        for name,value in (("case_id",case_id),("task_id",task_id),("exclude_task_id",exclude_task_id)):
             if value is not None and (not isinstance(value,str) or not value.strip()):
                 raise ValueError(f"{name} must be non-empty when supplied")
         if not isinstance(limit,int) or isinstance(limit,bool) or not 1<=limit<=100:
@@ -135,7 +135,7 @@ class SQLiteOperationalMemoryStore:
         terms=list(dict.fromkeys(re.findall(r"[a-z0-9]{3,}",query.lower())))[:16]
         if not terms:
             return []
-        rows=await asyncio.to_thread(self._search_ranked_sync,query.lower(),terms,principal_id,case_id,task_id,candidate_limit)
+        rows=await asyncio.to_thread(self._search_ranked_sync,query.lower(),terms,principal_id,case_id,task_id,exclude_task_id,candidate_limit)
         def score(row):
             content=row[5].lower()
             matched=sum(1 for term in terms if term in content)
@@ -145,13 +145,15 @@ class SQLiteOperationalMemoryStore:
         entries=[OperationalMemoryEntry(r[0],r[1],r[2],r[3],r[4],r[5],json.loads(r[6]),datetime.fromisoformat(r[7]),r[8],r[9]) for r in ranked]
         return entries
 
-    def _search_ranked_sync(self,query,terms,principal_id,case_id,task_id,candidate_limit):
+    def _search_ranked_sync(self,query,terms,principal_id,case_id,task_id,exclude_task_id,candidate_limit):
         clauses=["principal_id=?","(instr(lower(content),lower(?))>0 OR "+" OR ".join("instr(lower(content),?)>0" for _ in terms)+")"]
         params=[principal_id,query,*terms]
         if case_id is not None:
             clauses.append("case_id=?"); params.append(case_id)
         if task_id is not None:
             clauses.append("task_id=?"); params.append(task_id)
+        if exclude_task_id is not None:
+            clauses.append("task_id<>?"); params.append(exclude_task_id)
         params.append(candidate_limit)
         sql=("SELECT memory_id,case_id,task_id,principal_id,source,content,metadata,created_at,previous_digest,digest,sequence "
              "FROM operational_memory WHERE "+" AND ".join(clauses)+" ORDER BY sequence DESC LIMIT ?")

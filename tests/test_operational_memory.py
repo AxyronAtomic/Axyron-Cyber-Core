@@ -70,6 +70,27 @@ class OperationalMemoryTests(unittest.TestCase):
             self.assertTrue(all(entry.principal_id=="alice" for entry in context.entries))
         asyncio.run(run())
 
+    def test_excluded_current_task_does_not_consume_candidate_window(self):
+        async def run():
+            await self.store.append(case_id="c",task_id="current",principal_id="alice",source="finding",
+                                    content="api.example.test current task")
+            await self.store.append(case_id="c",task_id="prior",principal_id="alice",source="finding",
+                                    content="api.example.test prior incident")
+            found=await self.store.search_ranked("api.example.test",principal_id="alice",
+                                                 exclude_task_id="current",limit=1,candidate_limit=1)
+            self.assertEqual([entry.task_id for entry in found],["prior"])
+            builder=OperationalMemoryContextBuilder(self.store,max_entries=1,max_chars=512)
+            context=await builder.build(query="api.example.test",principal_id="alice",
+                                         exclude_task_id="current")
+            self.assertEqual([entry.task_id for entry in context.entries],["prior"])
+        asyncio.run(run())
+
+    def test_ranked_search_validates_excluded_task_id(self):
+        async def run():
+            with self.assertRaises(ValueError):
+                await self.store.search_ranked("target",principal_id="alice",exclude_task_id=" ")
+        asyncio.run(run())
+
     def test_ranked_search_rejects_invalid_bounds(self):
         async def run():
             with self.assertRaises(ValueError):

@@ -32,12 +32,10 @@ class OperationalMemoryContextBuilder:
             raise ValueError("query must contain 1..512 characters")
         if not isinstance(principal_id,str) or not principal_id.strip():
             raise ValueError("principal_id must be non-empty")
-        found=await self._store.search_ranked(query,principal_id=principal_id,case_id=case_id,limit=min(100,self._max_entries*4))
+        found=await self._store.search_ranked(query,principal_id=principal_id,case_id=case_id,exclude_task_id=exclude_task_id,limit=min(100,self._max_entries*4))
         selected=[]
         used=0
         for entry in found:
-            if exclude_task_id is not None and entry.task_id==exclude_task_id:
-                continue
             cost=len(entry.content)+len(entry.source)+len(entry.case_id)+len(entry.task_id)+128
             if used+cost>self._max_chars:
                 continue
