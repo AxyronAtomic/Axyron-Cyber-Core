@@ -70,7 +70,7 @@ class ProcessSandbox:
             raise ValueError("at least one exact command must be explicitly allowlisted")
         resolved: set[tuple[str, ...]] = set()
         for command in allowed_commands:
-            if (not command or any(not isinstance(arg, str) or "\\x00" in arg for arg in command)):
+            if (not command or any(not isinstance(arg, str) or "\x00" in arg for arg in command)):
                 raise ValueError("allowlisted commands must be non-empty NUL-free argument tuples")
             path = Path(command[0]).expanduser().resolve(strict=True)
             if not path.is_file() or not os.access(path, os.X_OK):
@@ -122,7 +122,7 @@ class ProcessSandbox:
         process: asyncio.subprocess.Process | None = None
 
         def terminate_group() -> None:
-            if process is None or process.returncode is not None:
+            if process is None:
                 return
             try:
                 os.killpg(process.pid, signal.SIGKILL)
@@ -159,14 +159,21 @@ class ProcessSandbox:
                 asyncio.create_task(drain(process.stderr, stderr_data)),
             ]
             try:
-                await asyncio.wait_for(process.wait(), timeout=limits.wall_time_seconds)
-                await asyncio.gather(*readers)
+                await asyncio.wait_for(
+                    asyncio.gather(process.wait(), *readers),
+                    timeout=limits.wall_time_seconds,
+                )
             except asyncio.TimeoutError:
                 terminate_group()
                 await process.wait()
                 await asyncio.gather(*readers, return_exceptions=True)
                 raise TimeoutError("allowlisted process exceeded its wall-clock limit")
             except asyncio.CancelledError:
+                terminate_group()
+                await process.wait()
+                await asyncio.gather(*readers, return_exceptions=True)
+                raise
+            except BaseException:
                 terminate_group()
                 await process.wait()
                 await asyncio.gather(*readers, return_exceptions=True)

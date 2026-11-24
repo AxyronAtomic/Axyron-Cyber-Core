@@ -43,7 +43,9 @@ Deny by default, least privilege, scoped capabilities, and human approval for hi
 ## Getting started
 Run `bash bootstrap_repo.sh` and then `make check` using Python 3.12. This is the developer bootstrap, not yet a finished end-user installer.
 
-The opt-in Linux restricted process runner applies OS resource ceilings to explicitly allowlisted executables; it is not a complete filesystem/network sandbox and is not yet integrated with agent execution. See docs/PROCESS_ISOLATION.md.\n\nThe runtime foundation includes typed task contracts, an event bus, agent interface, bounded orchestrator, fail-closed authorization contract, atomic task admission, SQLite task-state persistence and a loopback-only health service. Durable scheduling, full checkpoint/resume, production policy integration, GUI, packaging and full installer remain pending. The implementation sequence and completion criteria are tracked in [ROADMAP.md](ROADMAP.md).
+The opt-in Linux restricted process runner applies OS resource ceilings to explicitly allowlisted executables; it is not a complete filesystem/network sandbox and is not yet integrated with agent execution. See docs/PROCESS_ISOLATION.md.
+
+The runtime foundation includes typed task contracts, an event bus, agent interface, bounded orchestrator, fail-closed authorization contract, atomic task admission, SQLite task-state persistence and a loopback-only health service. Durable scheduling, full checkpoint/resume, production policy integration, GUI, packaging and full installer remain pending. The implementation sequence and completion criteria are tracked in [ROADMAP.md](ROADMAP.md).
 
 ## Documentation
 - [Architecture](docs/ARCHITECTURE.md)
