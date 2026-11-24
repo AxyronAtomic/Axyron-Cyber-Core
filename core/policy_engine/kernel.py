@@ -30,14 +30,23 @@ class SecurityKernelAuthorizer:
         if self._approvals is None: return self._deny(task,action,resource,"human-approval-required")
 
         if approval_id is None:
-            req=self._find_pending(task.task_id,principal.principal_id,action,resource)
+            req=self._approvals.find_pending(
+                task_id=task.task_id,
+                principal_id=principal.principal_id,
+                action=action,
+                resource=resource,
+            )
             if req is None:
                 req=self._approvals.request(task.task_id,principal.principal_id,action,resource,risk.level.value)
                 self._record(task,action,resource,False,f"human-approval-requested:{req.approval_id}")
                 return PolicyDecision(False,f"Human approval required: {req.approval_id}")
             return self._deny(task,action,resource,f"human-approval-pending:{req.approval_id}")
 
-        if auth_context is None or not auth_context.principal.enabled:
+        if (
+            auth_context is None
+            or not auth_context.principal.enabled
+            or not self._identities.validate_context(auth_context)
+        ):
             return self._deny(task,action,resource,"authenticated-approver-required")
         approver_id=auth_context.principal.principal_id
         approval_resource=f"approval:{approval_id}"
@@ -51,21 +60,6 @@ class SecurityKernelAuthorizer:
         except ValueError as exc:
             return self._deny(task,action,resource,str(exc))
         return self._record(task,action,resource,True,"authorized-after-human-approval")
-
-    def _find_pending(self,task_id,principal_id,action,resource):
-        store=getattr(self._approvals,"_store",None)
-        if store is None: return None
-        request=getattr(store,"get_request",None)
-        if request is None: return None
-        for approval_id in self._approval_ids_for_scope(task_id,principal_id,action,resource,store):
-            candidate=request(approval_id)
-            if candidate and datetime.now(candidate.expires_at.tzinfo) < candidate.expires_at:
-                return candidate
-        return None
-
-    def _approval_ids_for_scope(self,task_id,principal_id,action,resource,store):
-        ids=getattr(store,"approval_ids",None)
-        return ids(task_id=task_id,principal_id=principal_id,action=action,resource=resource) if ids else ()
 
     def _deny(self,task,action,resource,reason): return self._record(task,action,resource,False,reason)
 

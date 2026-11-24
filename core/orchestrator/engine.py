@@ -34,12 +34,22 @@ class Orchestrator:
         agent=next((item for item in self._agents.values() if task.task_type in item.manifest.supported_task_types),None)
         if agent is None: return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="No registered agent supports this task type.",started_at=started))
         try:
-            decision=await self._authorizer.authorize(task,agent.manifest.agent_id,auth_context=auth_context,approval_id=approval_id)
-        except TypeError:
-            # Backward-compatible adapters that implement the original two-argument Authorizer contract.
-            decision=await self._authorizer.authorize(task,agent.manifest.agent_id)
+            decision=await self._authorizer.authorize(
+                task,
+                agent.manifest.agent_id,
+                auth_context=auth_context,
+                approval_id=approval_id,
+            )
         except Exception:
-            return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="Authorization could not be verified; task denied.",started_at=started))
+            # Authorization failures are security failures. Never retry with a
+            # weaker/older authorization signature because that can turn an
+            # implementation error into an authorization bypass.
+            return await self._finish(TaskResult(
+                task.task_id,
+                TaskStatus.FAILED,
+                error="Authorization could not be verified; task denied.",
+                started_at=started,
+            ))
         if not decision.allowed: return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error=decision.reason,started_at=started))
         async with self._semaphore:
             await self._state.save(TaskResult(task.task_id,TaskStatus.RUNNING,started_at=started)); self._events.publish(Event("task.started",task.task_id,{"task_type":task.task_type}))

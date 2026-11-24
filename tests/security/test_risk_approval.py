@@ -4,6 +4,7 @@ from core.contracts import TaskRequest
 from core.identity import InMemoryIdentityStore, PrincipalType, SecurityPrincipal
 from core.permissions import Capability, CapabilitySet
 from core.policy_engine.approval import ApprovalGate
+from core.policy_engine.approval_store_impl import InMemoryApprovalStore
 from core.policy_engine.kernel import SecurityKernelAuthorizer
 from core.policy_engine.risk import RiskClassifier, RiskLevel
 
@@ -12,7 +13,7 @@ class RiskApprovalTests(unittest.IsolatedAsyncioTestCase):
         self.ids=InMemoryIdentityStore()
         self.ids.register(SecurityPrincipal("alice",PrincipalType.LOCAL_USER))
         self.ids.register(SecurityPrincipal("admin",PrincipalType.LOCAL_USER))
-        self.caps=CapabilitySet(); self.audit=InMemoryAuditTrail(); self.approvals=ApprovalGate()
+        self.caps=CapabilitySet(); self.audit=InMemoryAuditTrail(); self.approvals=ApprovalGate(InMemoryApprovalStore())
 
     async def test_high_risk_requires_approval(self):
         self.caps.grant(Capability("c1","alice","task.execute","task:scan:production"))

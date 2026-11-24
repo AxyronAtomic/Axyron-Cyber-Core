@@ -54,6 +54,19 @@ class ApprovalGate:
         return d
 
     def decision(self, approval_id): return self._store.get_decision(approval_id)
+
+    def find_pending(self, *, task_id, principal_id, action, resource):
+        for approval_id in self._store.approval_ids(
+            task_id=task_id,
+            principal_id=principal_id,
+            action=action,
+            resource=resource,
+        ):
+            request = self._store.get_request(approval_id)
+            if request is not None and datetime.now(timezone.utc) < request.expires_at.astimezone(timezone.utc):
+                return request
+        return None
+
     def recover(self): return self._store.recover()
 
     def _emit(self,approval_id,task_id,principal_id,action,resource,event,actor,reason):

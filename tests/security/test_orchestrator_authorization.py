@@ -34,3 +34,16 @@ class OrchestratorSecurityTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(audit.events()[0].allowed)
 
 if __name__=="__main__": unittest.main()
+
+
+class ExplodingAuthorizer:
+    async def authorize(self, task, agent_id, *, auth_context=None, approval_id=None):
+        raise TypeError("internal authorization failure")
+
+
+class OrchestratorAuthorizationRegressionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_internal_type_error_is_not_retried_without_security_context(self):
+        orch=Orchestrator(authorizer=ExplodingAuthorizer(),state=InMemoryStateStore(),events=EventBus())
+        orch.register(StubAgent())
+        result=await orch.submit(TaskRequest("scan","host-1","alice"))
+        self.assertEqual(result.status.value,"failed")

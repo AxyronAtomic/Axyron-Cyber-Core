@@ -21,3 +21,25 @@ class SecurityKernelTests(unittest.IsolatedAsyncioTestCase):
     async def test_revoked_capability_denied(self):
         self.caps.grant(Capability("cap-1","alice","task.execute","task:scan:host-1")); self.caps.revoke("cap-1"); self.assertFalse((await self.authz.authorize(self.task,"scanner")).allowed)
 if __name__=="__main__": unittest.main()
+
+
+class AuthContextBoundaryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_forged_approver_context_is_denied(self):
+        ids=InMemoryIdentityStore()
+        ids.register(SecurityPrincipal("alice",PrincipalType.LOCAL_USER))
+        ids.register(SecurityPrincipal("admin",PrincipalType.LOCAL_USER))
+        caps=CapabilitySet()
+        caps.grant(Capability("exec","alice","task.execute","task:delete:production"))
+        caps.grant(Capability("approve","admin","task.approve","approval:approval-1"))
+        audit=InMemoryAuditTrail()
+        from core.policy_engine.approval import ApprovalGate
+        from core.policy_engine.approval_store_impl import InMemoryApprovalStore
+        gate=ApprovalGate(InMemoryApprovalStore())
+        authz=SecurityKernelAuthorizer(identities=ids,capabilities=caps,audit=audit,approvals=gate)
+        task=TaskRequest("delete","production","alice",task_id="task-1")
+        req=gate.request("task-1","alice","task.execute","task:delete:production","critical")
+        gate.decide(req.approval_id,"admin",True,"reviewed")
+        forged=AuthContext.now(ids.get("admin"),"forged-credential-id")
+        result=await authz.authorize(task,"scanner",auth_context=forged,approval_id=req.approval_id)
+        self.assertFalse(result.allowed)
+        self.assertEqual(result.reason,"authenticated-approver-required")

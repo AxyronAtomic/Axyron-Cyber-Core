@@ -6,6 +6,7 @@ from typing import Protocol
 from .models import AuthContext, SecurityPrincipal
 class IdentityStore(Protocol):
     def authenticate(self, credential: str) -> AuthContext | None: ...
+    def validate_context(self, context: AuthContext) -> bool: ...
     def get(self, principal_id: str) -> SecurityPrincipal | None: ...
 class InMemoryIdentityStore:
     def __init__(self) -> None:
@@ -27,6 +28,15 @@ class InMemoryIdentityStore:
         principal_id = self._credentials.get(sha256(credential.encode()).hexdigest())
         principal = self._principals.get(principal_id) if principal_id else None
         return AuthContext.now(principal, sha256(credential.encode()).hexdigest()) if principal and principal.enabled else None
+    def validate_context(self, context: AuthContext) -> bool:
+        if not isinstance(context, AuthContext) or not context.principal.enabled:
+            return False
+        principal_id = self._credentials.get(context.credential_id)
+        if principal_id != context.principal.principal_id:
+            return False
+        current = self._principals.get(principal_id)
+        return current is not None and current.enabled and current == context.principal
+
     def get(self, principal_id: str) -> SecurityPrincipal | None:
         principal = self._principals.get(principal_id)
         return principal if principal and principal.enabled else None
