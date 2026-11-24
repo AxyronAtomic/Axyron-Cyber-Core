@@ -4,7 +4,6 @@ import unittest
 
 from security.soc.http_source import SOCConnectorTransportError
 from security.soc.scheduler import SOCSourceSchedule, SOCPollController
-from security.soc.source import SOCMonitorResult
 
 
 class _Source:
@@ -22,10 +21,6 @@ class _Clock:
         self.now += timedelta(seconds=seconds)
 
 
-class _FakeMonitor:
-    pass
-
-
 class _TestMonitorMixin:
     calls = 0
     failures = []
@@ -40,10 +35,27 @@ class _TestMonitorMixin:
 from security.soc.source import SOCSourceMonitor
 
 
+class _StateStore:
+    def __init__(self):
+        self.rows = {}
+
+    def get_source_runtime(self, *, principal_id, source_id):
+        return self.rows.get((principal_id, source_id))
+
+    def save_source_runtime(self, **kwargs):
+        self.rows[(kwargs["principal_id"], kwargs["source_id"])] = {
+            "consecutive_failures": kwargs["consecutive_failures"],
+            "next_poll_at": kwargs["next_poll_at"],
+            "last_success_at": kwargs["last_success_at"],
+            "last_error": kwargs["last_error"],
+        }
+
+
 class _Monitor(_TestMonitorMixin, SOCSourceMonitor):
     def __init__(self):
         self.calls = 0
         self.failures = []
+        self._store = _StateStore()
 
 
 class SOCPollControllerTests(unittest.TestCase):
@@ -135,6 +147,31 @@ class SOCPollControllerTests(unittest.TestCase):
         self.assertTrue(success.success)
         self.assertEqual(success.consecutive_failures, 0)
         self.assertEqual((success.next_poll_at - clock.now).total_seconds(), 15)
+
+    def test_runtime_state_survives_controller_recreation(self):
+        clock = _Clock()
+        monitor = _Monitor()
+        monitor.failures = [RuntimeError("temporary")]
+        schedule = SOCSourceSchedule(interval_seconds=30)
+
+        first = SOCPollController(monitor=monitor, clock=clock)
+        failed = first.run_once(
+            source=_Source(), task_id="t1", principal_id="p1",
+            agent_id="a1", schedule=schedule,
+        )
+
+        second = SOCPollController(monitor=monitor, clock=clock)
+        restored = second.state(principal_id="p1", source_id="siem")
+
+        self.assertEqual(failed.consecutive_failures, 1)
+        self.assertIsNotNone(restored)
+        self.assertEqual(restored.consecutive_failures, 1)
+        self.assertEqual(restored.next_poll_at, failed.next_poll_at)
+        self.assertFalse(second.run_once(
+            source=_Source(), task_id="t1", principal_id="p1",
+            agent_id="a1", schedule=schedule,
+        ).polled)
+        self.assertEqual(monitor.calls, 1)
 
     def test_principal_state_is_isolated(self):
         clock = _Clock()
