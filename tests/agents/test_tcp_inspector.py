@@ -72,6 +72,21 @@ class TCPConnectInspectorTests(unittest.TestCase):
         self.assertEqual(result["status"], "deadline_exceeded")
         create_socket.assert_not_called()
 
+    def test_socket_creation_failure_is_reported_as_unreachable(self):
+        inspector = TCPConnectInspector(allowed_addresses={"127.0.0.1": frozenset({"127.0.0.1"})})
+        with patch("security.network_exposure.tcp_inspector.socket.socket", side_effect=OSError("unavailable")):
+            result = inspector("127.0.0.1", 443)
+        self.assertEqual(result["status"], "observed")
+        self.assertEqual(result["observations"][0]["status"], "unreachable")
+
+    def test_socket_is_closed_when_timeout_configuration_fails(self):
+        inspector = TCPConnectInspector(allowed_addresses={"127.0.0.1": frozenset({"127.0.0.1"})})
+        fake_socket = unittest.mock.Mock()
+        fake_socket.settimeout.side_effect = OSError("timeout setup failed")
+        with patch("security.network_exposure.tcp_inspector.socket.socket", return_value=fake_socket):
+            result = inspector("127.0.0.1", 443)
+        self.assertEqual(result["observations"][0]["status"], "unreachable")
+        fake_socket.close.assert_called_once()
     def test_handler_digest_binds_allowlist_and_timeout_configuration(self):
         resolver = lambda host, port: ("192.0.2.10",)
         first = TCPConnectInspector(

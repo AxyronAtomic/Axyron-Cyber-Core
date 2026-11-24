@@ -128,15 +128,17 @@ class TCPConnectInspector:
             family = socket.AF_INET6 if ip.version == 6 else socket.AF_INET
             destination = (address, port, 0, 0) if ip.version == 6 else (address, port)
             started = monotonic()
-            sock = socket.socket(family, socket.SOCK_STREAM)
-            sock.settimeout(min(self._timeout, remaining))
+            sock = None
             try:
+                sock = socket.socket(family, socket.SOCK_STREAM)
+                sock.settimeout(min(self._timeout, remaining))
                 sock.connect(destination)
                 status = "open"
             except (TimeoutError, OSError):
                 status = "unreachable"
             finally:
-                sock.close()
+                if sock is not None:
+                    sock.close()
             elapsed_ms = round((monotonic() - started) * 1000, 2)
             observations.append({
                 "address": address,
