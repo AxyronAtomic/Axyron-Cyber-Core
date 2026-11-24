@@ -163,7 +163,6 @@ class CrossLoopSemaphoreTests(unittest.TestCase):
 
     def test_releasing_exact_capacity_restores_all_slots(self):
         semaphore = _CrossLoopSemaphore(2)
-        semaphore.acquire_sync_for_test = None
         async def run():
             await semaphore.acquire()
             await semaphore.acquire()
