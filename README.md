@@ -3,20 +3,24 @@
 Axyron-Core is an independent autonomous engine dedicated exclusively to cybersecurity. It is not the general-purpose core for other AXYRON ATOMIC projects.
 
 ## Responsibility split
-- **Axyron Platform** connects to and manages the AI model, then exposes model inference through a secured API.
-- **Axyron-Core** owns cybersecurity orchestration, specialist agents, memory and task state, security tools, policies, controlled execution, evidence and audit.
+- **Axyron Platform** connects to and manages the AI model, exposes model inference through a secured API, and owns dataset storage and model training/fine-tuning operations.
+- **Axyron-Core** owns cybersecurity orchestration, specialist agents, operational memory, security tools, policies, controlled execution, evidence, audit and preparation of approved cybersecurity training datasets.
 - **The model does not authorize actions.** Axyron-Core validates model output and independently checks policy and permissions before every tool action.
+- **Training data is not uploaded automatically.** Core classifies, sanitizes, checks provenance and usage rights, labels and obtains approval before submitting curated datasets to Axyron Platform.
 
 ## Runtime and deployment
 - Primary implementation language: Python 3.12.
 - Axyron-Core is deployed independently from Axyron Platform.
 - The hosting target has not yet been selected.
-- Model access is through the versioned Axyron Platform API. An internal provider interface will isolate the rest of the core from platform-specific API details.
+- Model inference and approved dataset exchange use separate, versioned Axyron Platform API contracts.
+
+## Data lifecycle
+Operational logs, incidents and evidence remain operational data by default. Approved retrieval knowledge can be used as context without changing model weights. Only curated, sanitized and authorized examples can enter a training dataset. Axyron Platform manages dataset storage, training jobs, model evaluation and model promotion.
 
 ## Canonical layout
 - `core/`: orchestrator, agent runtime, policy, identity, permissions, secrets, audit, evidence and event bus.
 - `security/`: SOC, threat hunting, incident response, malware, red/blue team, DevSecOps, MCP and agent security.
-- `integrations/`: Axyron Platform API, GitHub, Docker, Kubernetes, Linux, cloud and security tools.
+- `integrations/`: Axyron Platform APIs, GitHub, Docker, Kubernetes, Linux, cloud and security tools.
 - `tests/`: security, agents, permissions, MCP and resilience.
 - `docs/`: architecture and security policy.
 - `config/`: example deny-by-default policy.
@@ -25,7 +29,7 @@ Axyron-Core is an independent autonomous engine dedicated exclusively to cyberse
 ## Controlled execution path
 `Authorized Request → Identity → Policy → Context → Axyron Platform Model API → Validated Plan → Permission Check → Tool Gateway → Execution → Evidence → Audit`
 
-Deny by default, least privilege, scoped capabilities, and human approval for high-impact operations. Secrets must never be exposed in prompts or logs.
+Deny by default, least privilege, scoped capabilities, and human approval for high-impact operations. Secrets must never be exposed in prompts, logs or training datasets.
 
 ## Getting started
 Run `bash bootstrap_repo.sh` and then `make check` using Python 3.12.
