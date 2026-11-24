@@ -142,7 +142,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Safe cancellation, cleanup and rollback where possible
 
 ## Phase 7 — Specialist cybersecurity agents
-- [x] Initial SOC alert-ingestion, triage, durable case/finding workflow, prioritization, reporting and cross-task correlation (continuous monitoring and telemetry connectors pending)
+- [x] Initial SOC alert-ingestion, triage, durable case/finding workflow, prioritization, reporting and cross-task correlation (multi-group SQLite ingestion is atomic with principal/task-scoped persistent deduplication; continuous monitoring and telemetry connectors pending; regression tests authored, local execution pending)
 - [ ] Threat-hunting agent
 - [ ] Vulnerability assessment agent
 - [ ] Incident-response agent
@@ -210,20 +210,26 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ---
 
-## Progress snapshot (implementation estimates)
+## Progress snapshot (checklist count)
 
-Percentages represent implemented and documented deliverables, not elapsed effort. They are not test-pass claims.
+**Overall: 59 / 152 deliverables complete = 38.82%.** Each checklist item has equal weight. This is implementation/documentation accounting, not a quality score, test pass rate, or production-readiness claim.
 
-| Phase | Progress |
-|---|---:|
-| Phase 0 — Product foundation | 87% |
-| Phase 1 — Core runtime | 95% |
-| Phases 2–5, 7–8 | 0% |
-| Phase 6 — Tool and local execution gateway | 97% |
-| Phase 9 — Verification and resilience | 10% |
-| Phase 10 — Installation and production readiness | 0% |
+| Phase / workstream | Complete | Total | Progress |
+|---|---:|---:|---:|
+| Phase 0 — Product foundation | 11 | 13 | 84.6% |
+| Phase 1 — Core runtime | 19 | 25 | 76.0% |
+| Phase 2 — Security Kernel | 7 | 9 | 77.8% |
+| Phase 3 — Platform model API | 5 | 11 | 45.5% |
+| Phase 4 — Intelligence and memory | 4 | 10 | 40.0% |
+| Phase 5 — Data curation / model improvement | 0 | 15 | 0.0% |
+| Phase 6 — Tool and execution gateway | 7 | 13 | 53.8% |
+| Phase 7 — Specialist agents | 1 | 10 | 10.0% |
+| Phase 8 — External integrations | 0 | 9 | 0.0% |
+| Phase 9 — Verification and resilience | 1 | 14 | 7.1% |
+| Local UX — service, GUI and CLI | 4 | 9 | 44.4% |
+| Phase 10 — Installation and production readiness | 0 | 14 | 0.0% |
 
-Phase 0 now has an initial product threat model and a Linux native-isolation decision contract; independent review remains pending. Phase 6 now includes a native Linux workload-launcher primitive is on the cgroup2 filesystem using statfs and a matching procfs mountinfo entry, rejects cgroup path traversal and symlink redirection, requires pre-enabled delegated controllers, checks read-only filesystem state, and validates staged helper artifact ownership, mode, link count, stability and pinned SHA-256. The native helper validates a bounded protocol and performs a disposable unprivileged user/mount/network/PID namespace self-test, including an empty-root pivot, a fixed root-directory skeleton, separate bounded writable tmpfs mounts, a read-only root check and a one-syscall seccomp denial proof. These are preflight, self-test and artifact-integrity controls only: the helper can mount and verify a bounded tmpfs scratch area, pivot into an empty tmpfs root, and prove one architecture-checked seccomp denial inside its disposable namespace. It does not populate a trusted runtime root, provide controlled device/proc mounts, enforce cgroups, install a complete workload syscall policy or execute workloads. The launcher is implemented as a containment primitive; production acceptance still requires runtime adversarial testing, cgroup integration validation and a documented OS/kernel compatibility matrix. Phase 9 has initial regression-coverage and native-isolation structural tests in place; runtime execution and adversarial validation remain pending. Tests have not yet been executed locally; no pass rate or validation completion is claimed.
+The SOC triage writer now wraps case creation, finding inserts, append-only event-chain writes and principal/task-scoped deduplication claims in one SQLite transaction. A database uniqueness constraint plus BEGIN IMMEDIATE protects deduplication across concurrent store instances and process restarts. Rollback, reopen and concurrent-writer regression tests are authored; local execution is still pending. The existing SOC checklist item remains complete for the implemented initial workflow, while continuous monitoring and telemetry connectors remain open. No tests are claimed as passing until they are executed.
 
 ## Definition of done
 

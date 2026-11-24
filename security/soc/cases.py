@@ -5,6 +5,7 @@ true, authenticate caller identity, or make a security authorization decision.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import StrEnum
@@ -153,6 +154,12 @@ class SQLiteSOCCaseStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_soc_events_case
                     ON soc_case_events(case_id, sequence);
+                CREATE TABLE IF NOT EXISTS soc_finding_fingerprints (
+                    principal_id TEXT NOT NULL,
+                    task_id TEXT NOT NULL,
+                    fingerprint TEXT NOT NULL,
+                    PRIMARY KEY(principal_id, task_id, fingerprint)
+                );
                 CREATE TRIGGER IF NOT EXISTS soc_findings_no_update
                     BEFORE UPDATE ON soc_findings BEGIN
                     SELECT RAISE(ABORT, 'SOC findings are append-only');
@@ -182,6 +189,36 @@ class SQLiteSOCCaseStore:
     def _ensure_open(self) -> None:
         if self._closed:
             raise RuntimeError("SOC case store is closed")
+
+    @contextmanager
+    def transaction(self):
+        """Serialize a complete SOC write batch across threads and processes."""
+        with self._lock:
+            self._ensure_open()
+            if self._db.in_transaction:
+                raise RuntimeError("cannot start a top-level SOC transaction inside another transaction")
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                yield self
+                self._db.execute("COMMIT")
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+
+    def claim_fingerprint(self, *, task_id: str, principal_id: str,
+                          fingerprint: str) -> bool:
+        """Atomically claim a scoped deduplication key inside a write transaction."""
+        task_id = _required(task_id, "task_id", 256)
+        principal_id = _required(principal_id, "principal_id", 256)
+        fingerprint = _required(fingerprint, "fingerprint", 64)
+        if not self._db.in_transaction:
+            raise RuntimeError("fingerprint claims require an active SOC transaction")
+        cursor = self._db.execute(
+            "INSERT OR IGNORE INTO soc_finding_fingerprints(principal_id,task_id,fingerprint) "
+            "VALUES(?,?,?)", (principal_id, task_id, fingerprint),
+        )
+        return cursor.rowcount == 1
 
     @staticmethod
     def _case_payload(case: SOCCase) -> dict[str, Any]:
@@ -285,7 +322,9 @@ class SQLiteSOCCaseStore:
                        severity, CaseStatus.OPEN, now, now, digest)
         with self._lock:
             self._ensure_open()
-            self._db.execute("BEGIN IMMEDIATE")
+            owns_transaction = not self._db.in_transaction
+            if owns_transaction:
+                self._db.execute("BEGIN IMMEDIATE")
             try:
                 self._db.execute(
                     "INSERT INTO soc_cases VALUES(?,?,?,?,?,?,?,?)",
@@ -294,9 +333,11 @@ class SQLiteSOCCaseStore:
                 )
                 self._append_event_sync(case_id, task_id, principal_id, "case.created",
                                         {"severity": severity.value, "title": title}, now)
-                self._db.execute("COMMIT")
+                if owns_transaction:
+                    self._db.execute("COMMIT")
             except Exception:
-                self._db.execute("ROLLBACK")
+                if owns_transaction and self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
                 raise
         return case
 
@@ -356,7 +397,9 @@ class SQLiteSOCCaseStore:
                                   evidence_ids, receipt_ids, now, digest)
         with self._lock:
             self._ensure_open()
-            self._db.execute("BEGIN IMMEDIATE")
+            owns_transaction = not self._db.in_transaction
+            if owns_transaction:
+                self._db.execute("BEGIN IMMEDIATE")
             try:
                 row = self._db.execute(
                     "SELECT task_id,principal_id,status FROM soc_cases WHERE case_id=?",
@@ -378,9 +421,11 @@ class SQLiteSOCCaseStore:
                                          "confidence": float(confidence),
                                          "evidence_ids": list(evidence_ids),
                                          "receipt_ids": list(receipt_ids)}, now)
-                self._db.execute("COMMIT")
+                if owns_transaction:
+                    self._db.execute("COMMIT")
             except Exception:
-                self._db.execute("ROLLBACK")
+                if owns_transaction and self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
                 raise
         return finding
 
@@ -395,7 +440,9 @@ class SQLiteSOCCaseStore:
         now = datetime.now(timezone.utc)
         with self._lock:
             self._ensure_open()
-            self._db.execute("BEGIN IMMEDIATE")
+            owns_transaction = not self._db.in_transaction
+            if owns_transaction:
+                self._db.execute("BEGIN IMMEDIATE")
             try:
                 row = self._db.execute(
                     "SELECT payload,digest,task_id,principal_id FROM soc_cases WHERE case_id=?",
@@ -421,9 +468,11 @@ class SQLiteSOCCaseStore:
                 self._append_event_sync(case_id, task_id, principal_id, "case.status_changed",
                                         {"from": current.status.value, "to": new_status.value,
                                          "reason": reason}, now)
-                self._db.execute("COMMIT")
+                if owns_transaction:
+                    self._db.execute("COMMIT")
             except Exception:
-                self._db.execute("ROLLBACK")
+                if owns_transaction and self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
                 raise
         return self.get_case(case_id=case_id, principal_id=principal_id)
 

@@ -22,6 +22,14 @@ The integration has a strict identity gate:
 6. An event records the aggregate ingestion counts. Finding content is not
    copied into the event payload.
 
+The complete findings batch is validated before a single SQLite write
+transaction begins. Case creation, finding inserts, append-only event-chain
+appends and deduplication claims commit together; any write failure rolls all
+of them back. A unique principal/task/fingerprint constraint and BEGIN IMMEDIATE
+serialize competing store instances/processes. The persistent deduplication
+index survives store reopen, and bounded legacy scans fail closed instead of
+silently accepting incomplete deduplication.
+
 If the identity context is absent, invalid, or belongs to another principal,
 the task is not marked successful and no SOC ingestion occurs. If ingestion
 raises an error after an agent has executed, the task is marked failed; this
@@ -34,6 +42,6 @@ integration is synchronous and runs on the orchestrator event loop; use a
 bounded worker adapter before connecting a high-volume or blocking SOC store.
 
 This is an authenticated ingestion boundary, not a complete SIEM pipeline.
-It does not independently prove finding truth, execute response actions,
-close incidents, or provide atomic transactions across the agent and SOC
-database.
+It does not independently prove finding truth, execute response actions or
+close incidents. The database transaction cannot roll back external side
+effects that an agent performed before ingestion.

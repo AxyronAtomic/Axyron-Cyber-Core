@@ -30,8 +30,9 @@ design before raising these safety caps. The result is derived from the
 existing SQLite store, so it survives process restarts without maintaining a
 second, potentially divergent index.
 
-This module does not yet make a multi-group ingestion batch atomic. Individual
-case/finding/event writes retain their existing transactions; an interruption
-between groups can leave a partially ingested batch. A later ingestion
-transaction must preserve the append-only event chain and cross-process
-deduplication guarantees before claiming batch atomicity.
+The SOC triage writer now persists each complete agent-output batch in one
+SQLite write transaction. Its principal/task-scoped fingerprint table uses a
+unique constraint and BEGIN IMMEDIATE to serialize concurrent store
+instances; a failed write rolls back cases, findings, event-chain appends and
+deduplication claims together. This guarantee applies to the SOC database only,
+not to external side effects that occurred during agent execution.

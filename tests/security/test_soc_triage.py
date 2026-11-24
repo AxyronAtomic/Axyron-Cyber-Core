@@ -82,6 +82,99 @@ class SOCTriageEngineTests(unittest.TestCase):
             )
         self.assertEqual(self.store.list_cases(principal_id="principal-1"), ())
 
+    def test_concurrent_store_instances_suppress_the_same_finding(self):
+        import threading
+
+        second_store = SQLiteSOCCaseStore(
+            Path(self.temp.name) / "soc.sqlite3",
+            evidence_store=self.evidence, receipt_store=self.receipts,
+        )
+        second_engine = SOCTriageEngine(second_store)
+        barrier = threading.Barrier(2)
+        output = {"findings": [{
+            "title": "Concurrent duplicate", "description": "same batch",
+            "severity": "high", "confidence": 0.95, "asset": "node-race",
+            "category": "network",
+        }]}
+        summaries = []
+        errors = []
+
+        def run(engine):
+            try:
+                barrier.wait(timeout=3)
+                summaries.append(engine.ingest(
+                    task_id="task-race", principal_id="principal-race",
+                    agent_id="agent", output=output,
+                ))
+            except Exception as exc:
+                errors.append(exc)
+
+        threads = [
+            threading.Thread(target=run, args=(self.engine,)),
+            threading.Thread(target=run, args=(second_engine,)),
+        ]
+        try:
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=10)
+            self.assertFalse(any(thread.is_alive() for thread in threads))
+            self.assertEqual(errors, [])
+            self.assertEqual(sum(item.findings_created for item in summaries), 1)
+            self.assertEqual(sum(item.duplicates_suppressed for item in summaries), 1)
+            self.assertTrue(self.store.verify())
+        finally:
+            second_store.close()
+
+    def test_batch_rolls_back_case_and_findings_on_storage_failure(self):
+        original = self.store.add_finding
+
+        def fail_write(**kwargs):
+            raise RuntimeError("simulated storage failure")
+
+        self.store.add_finding = fail_write
+        try:
+            output = {"findings": [{
+                "title": "Atomicity check", "description": "must roll back",
+                "severity": "high", "confidence": 0.9, "asset": "node-atomic",
+                "category": "integrity",
+            }]}
+            with self.assertRaisesRegex(RuntimeError, "simulated storage failure"):
+                self.engine.ingest(
+                    task_id="task-atomic", principal_id="principal-1",
+                    agent_id="agent", output=output,
+                )
+        finally:
+            self.store.add_finding = original
+
+        self.assertEqual(self.store.list_cases(principal_id="principal-1"), ())
+        self.assertTrue(self.store.verify())
+
+    def test_deduplication_survives_store_reopen(self):
+        output = {"findings": [{
+            "title": "Persistent duplicate", "description": "same observation",
+            "severity": "medium", "confidence": 0.8, "asset": "node-persist",
+            "category": "host",
+        }]}
+        first = self.engine.ingest(
+            task_id="task-persist", principal_id="principal-1",
+            agent_id="agent", output=output,
+        )
+        self.store.close()
+        self.store = SQLiteSOCCaseStore(
+            Path(self.temp.name) / "soc.sqlite3",
+            evidence_store=self.evidence, receipt_store=self.receipts,
+        )
+        self.engine = SOCTriageEngine(self.store)
+        replay = self.engine.ingest(
+            task_id="task-persist", principal_id="principal-1",
+            agent_id="agent", output=output,
+        )
+        self.assertEqual(first.findings_created, 1)
+        self.assertEqual(replay.findings_created, 0)
+        self.assertEqual(replay.duplicates_suppressed, 1)
+        self.assertTrue(self.store.verify())
+
     def test_scope_prevents_cross_task_and_cross_principal_correlation(self):
         output = {"findings": [{"title": "Same alert", "description": "Same",
             "severity": "medium", "confidence": 0.7, "asset": "node-1",

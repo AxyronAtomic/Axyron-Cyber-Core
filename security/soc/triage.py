@@ -188,58 +188,70 @@ class SOCTriageEngine:
         for item in normalized:
             groups.setdefault((item.category, item.asset), []).append(item)
 
-        existing_cases = self._store.list_cases(
-            principal_id=principal_id, statuses=_ACTIVE_STATUSES, limit=500
-        )
-        created_cases = 0
-        created_findings = 0
-        duplicates = 0
-        case_ids: list[str] = []
-        finding_ids: list[str] = []
-
-        for (category, asset), group in groups.items():
-            case_title = self._case_title(category, asset)
-            case = next((candidate for candidate in existing_cases
-                         if candidate.task_id == task_id and candidate.title == case_title), None)
-            if case is None:
-                highest = max(group, key=lambda x: _SEVERITY_RANK[x.severity])
-                case = self._store.create_case(
-                    task_id=task_id, principal_id=principal_id,
-                    title=case_title,
-                    description=f"Agent triage group from {agent_id}; asset and category are untrusted observations.",
-                    severity=highest.severity,
-                )
-                existing_cases = (case,) + existing_cases
-                created_cases += 1
-            case_ids.append(case.case_id)
-
-            prior = self._store.list_findings(case_id=case.case_id, principal_id=principal_id, limit=1000)
-            known = set()
-            for finding in prior:
-                normalized_prior = NormalizedFinding(
-                    title=finding.title, description=finding.description,
-                    severity=finding.severity, confidence=finding.confidence,
-                    asset=asset, category=category,
-                    evidence_ids=finding.evidence_ids, receipt_ids=finding.receipt_ids,
-                )
-                known.add(_fingerprint(normalized_prior))
-
-            for item in group:
-                fingerprint = _fingerprint(item)
-                if fingerprint in known:
-                    duplicates += 1
-                    continue
-                finding = self._store.add_finding(
-                    case_id=case.case_id, task_id=task_id, principal_id=principal_id,
-                    title=item.title, description=item.description,
-                    severity=item.severity, confidence=item.confidence,
-                    evidence_ids=item.evidence_ids, receipt_ids=item.receipt_ids,
-                )
-                known.add(fingerprint)
-                finding_ids.append(finding.finding_id)
-                created_findings += 1
-
-        return IngestionSummary(
+        with self._store.transaction():
+            existing_cases = self._store.list_cases(
+                principal_id=principal_id, statuses=_ACTIVE_STATUSES, limit=500
+            )
+            if len(existing_cases) == 500:
+                raise RuntimeError("active case scan reached its safety limit; refusing partial deduplication")
+            created_cases = 0
+            created_findings = 0
+            duplicates = 0
+            case_ids: list[str] = []
+            finding_ids: list[str] = []
+    
+            for (category, asset), group in groups.items():
+                case_title = self._case_title(category, asset)
+                case = next((candidate for candidate in existing_cases
+                             if candidate.task_id == task_id and candidate.title == case_title), None)
+                if case is None:
+                    highest = max(group, key=lambda x: _SEVERITY_RANK[x.severity])
+                    case = self._store.create_case(
+                        task_id=task_id, principal_id=principal_id,
+                        title=case_title,
+                        description=f"Agent triage group from {agent_id}; asset and category are untrusted observations.",
+                        severity=highest.severity,
+                    )
+                    existing_cases = (case,) + existing_cases
+                    created_cases += 1
+                case_ids.append(case.case_id)
+    
+                prior = self._store.list_findings(case_id=case.case_id, principal_id=principal_id, limit=1000)
+                prior_fingerprints = {
+                    _fingerprint(NormalizedFinding(
+                        title=finding.title, description=finding.description,
+                        severity=finding.severity, confidence=finding.confidence,
+                        asset=asset, category=category,
+                        evidence_ids=finding.evidence_ids, receipt_ids=finding.receipt_ids,
+                    ))
+                    for finding in prior
+                }
+                if len(prior) == 1000:
+                    raise RuntimeError("finding scan reached its safety limit; refusing partial deduplication")
+                for prior_fingerprint in prior_fingerprints:
+                    self._store.claim_fingerprint(
+                        task_id=task_id, principal_id=principal_id,
+                        fingerprint=prior_fingerprint,
+                    )
+    
+                for item in group:
+                    fingerprint = _fingerprint(item)
+                    if not self._store.claim_fingerprint(
+                        task_id=task_id, principal_id=principal_id,
+                        fingerprint=fingerprint,
+                    ):
+                        duplicates += 1
+                        continue
+                    finding = self._store.add_finding(
+                        case_id=case.case_id, task_id=task_id, principal_id=principal_id,
+                        title=item.title, description=item.description,
+                        severity=item.severity, confidence=item.confidence,
+                        evidence_ids=item.evidence_ids, receipt_ids=item.receipt_ids,
+                    )
+                    finding_ids.append(finding.finding_id)
+                    created_findings += 1
+    
+            return IngestionSummary(
             task_id, principal_id, agent_id, created_cases, created_findings,
             duplicates, tuple(dict.fromkeys(case_ids)), tuple(finding_ids),
         )
