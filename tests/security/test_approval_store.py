@@ -1,6 +1,6 @@
-import sqlite3, unittest, time
+import sqlite3, unittest
 from core.policy_engine.approval import ApprovalGate
-from core.policy_engine.approval_store import InMemoryApprovalStore, SQLiteApprovalStore
+from core.policy_engine.approval_store_impl import InMemoryApprovalStore, SQLiteApprovalStore
 
 class ApprovalStoreTests(unittest.TestCase):
     def test_memory_single_use_and_scope(self):
