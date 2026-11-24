@@ -2,7 +2,7 @@ PYTHON ?= python3
 
 .PHONY: help test lint check native-linux
 help:
-	@printf "Targets: test lint check\n"
+	@printf "Targets: test lint check native-linux native-linux-test\n"
 
 test:
 	$(PYTHON) -m unittest discover -s tests -p "test_*.py" -v
@@ -13,4 +13,7 @@ lint:
 check: lint test
 
 native-linux:
-	$(CC) -Wall -Wextra -Werror -O2 -D_GNU_SOURCE native/linux/axyron_ns_launcher.c -o native/linux/axyron-ns-launcher
+	$(CC) -Wall -Wextra -Werror -O2 -D_GNU_SOURCE native/linux/axyron_namespace_launcher.c -o native/linux/axyron-ns-launcher
+
+native-linux-test: native-linux
+	python3 -m unittest tests.test_native_layout -v
