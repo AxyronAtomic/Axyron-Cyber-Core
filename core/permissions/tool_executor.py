@@ -40,13 +40,21 @@ class AuthorizedToolExecutor:
         )
 
     def execute(self, invocation: ToolInvocation, *args: Any, **kwargs: Any) -> Any:
-        decision = self.authorize(invocation)
-        if not decision.allowed:
-            raise PermissionError(f"Tool invocation denied: {decision.reason}")
-        registered = self._registry.get(invocation.tool_id)
-        if registered is None:
-            raise LookupError(f"Unknown tool: {invocation.tool_id}")
-        return registered.handler(*args, **kwargs)
+        def authorize_and_dispatch(registered) -> Any:
+            decision = self._authorizer.authorize_tool(
+                agent_id=invocation.agent_id,
+                agent_manifest=invocation.agent_manifest,
+                tool_id=invocation.tool_id,
+                action=invocation.action,
+                resource=invocation.resource,
+                tool_version=registered.manifest.version,
+                tool_digest=registered.manifest.handler_digest,
+            )
+            if not decision.allowed:
+                raise PermissionError(f"Tool invocation denied: {decision.reason}")
+            return registered.handler(*args, **kwargs)
+
+        return self._registry.execute_guarded(invocation.tool_id, authorize_and_dispatch)
 
     def revoke(self, tool_id: str) -> None:
         self._registry.revoke(tool_id)

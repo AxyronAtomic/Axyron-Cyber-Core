@@ -48,6 +48,53 @@ class AuthorizedToolExecutorTests(unittest.TestCase):
         )
         self.assertEqual(calls, ["host-1"])
 
+
+    def test_revoke_cannot_race_between_authorization_and_handler_dispatch(self):
+        import threading
+        from core.policy_engine.decision import PolicyDecision
+
+        entered = threading.Event()
+        release = threading.Event()
+        calls = []
+
+        class BlockingAuthorizer:
+            def authorize_tool(self, **kwargs):
+                entered.set()
+                if not release.wait(timeout=2):
+                    raise TimeoutError("test authorization gate timed out")
+                return PolicyDecision(True, "allowed")
+
+        handler = lambda: calls.append("ran") or "ok"
+        executor = AuthorizedToolExecutor(authorizer=BlockingAuthorizer())
+        manifest = AgentManifest("scanner", "scanner", frozenset({"scan"}))
+        executor.register(
+            ToolManifest("race-tool", "race-tool", "1.0.0", "test", handler_digest(handler)),
+            handler,
+        )
+        invocation = ToolInvocation("scanner", manifest, "race-tool", "execute")
+        outcome = []
+
+        invocation_thread = threading.Thread(
+            target=lambda: outcome.append(executor.execute(invocation))
+        )
+        invocation_thread.start()
+        self.assertTrue(entered.wait(timeout=2), "authorization did not start")
+
+        revoke_thread = threading.Thread(target=lambda: executor.revoke("race-tool"))
+        revoke_thread.start()
+        revoke_thread.join(timeout=0.05)
+        self.assertTrue(revoke_thread.is_alive(), "revoke should wait for guarded dispatch")
+
+        release.set()
+        invocation_thread.join(timeout=2)
+        revoke_thread.join(timeout=2)
+        self.assertFalse(invocation_thread.is_alive())
+        self.assertFalse(revoke_thread.is_alive())
+        self.assertEqual(outcome, ["ok"])
+        self.assertEqual(calls, ["ran"])
+        with self.assertRaises(PermissionError):
+            executor.execute(invocation)
+
     def test_revoked_agent_cannot_reach_handler(self):
         kernel, permissions = self.make()
         permissions.grant(ToolPermission("p1", "scanner", "portscan", "execute"))

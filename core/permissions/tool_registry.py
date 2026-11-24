@@ -4,7 +4,11 @@ from dataclasses import dataclass
 from hashlib import sha256
 import json
 import marshal
-from typing import Any, Callable
+from threading import RLock
+from typing import Any, Callable, TypeVar
+
+T = TypeVar("T")
+
 
 @dataclass(frozen=True, slots=True)
 class ToolManifest:
@@ -47,28 +51,43 @@ class RegisteredTool:
 class ToolRegistry:
     def __init__(self) -> None:
         self._items: dict[str, RegisteredTool] = {}
+        self._lock = RLock()
 
     def register(self, manifest: ToolManifest, handler: Callable[..., Any]) -> None:
         if not callable(handler):
             raise TypeError("tool handler must be callable")
-        if manifest.tool_id in self._items:
-            raise ValueError(f"duplicate tool id: {manifest.tool_id}")
-        if manifest.handler_digest != handler_digest(handler):
-            raise ValueError("tool handler integrity mismatch")
-        self._items[manifest.tool_id] = RegisteredTool(manifest, handler)
+        with self._lock:
+            if manifest.tool_id in self._items:
+                raise ValueError(f"duplicate tool id: {manifest.tool_id}")
+            if manifest.handler_digest != handler_digest(handler):
+                raise ValueError("tool handler integrity mismatch")
+            self._items[manifest.tool_id] = RegisteredTool(manifest, handler)
 
     def get(self, tool_id: str) -> RegisteredTool | None:
-        return self._items.get(tool_id)
+        with self._lock:
+            return self._items.get(tool_id)
 
     def revoke(self, tool_id: str) -> None:
-        item = self._items.get(tool_id)
-        if item is not None:
-            old = item.manifest
-            self._items[tool_id] = RegisteredTool(
-                ToolManifest(old.tool_id, old.name, old.version, old.provenance, old.handler_digest, False),
-                item.handler,
-            )
+        with self._lock:
+            item = self._items.get(tool_id)
+            if item is not None:
+                old = item.manifest
+                self._items[tool_id] = RegisteredTool(
+                    ToolManifest(old.tool_id, old.name, old.version, old.provenance, old.handler_digest, False),
+                    item.handler,
+                )
 
     def verify(self, tool_id: str) -> bool:
-        item = self._items.get(tool_id)
-        return bool(item and item.manifest.enabled and item.manifest.handler_digest == handler_digest(item.handler))
+        with self._lock:
+            item = self._items.get(tool_id)
+            return bool(item and item.manifest.enabled
+                        and item.manifest.handler_digest == handler_digest(item.handler))
+
+    def execute_guarded(self, tool_id: str, operation: Callable[[RegisteredTool], T]) -> T:
+        """Verify and dispatch atomically against concurrent revocation."""
+        with self._lock:
+            item = self._items.get(tool_id)
+            if (item is None or not item.manifest.enabled
+                    or item.manifest.handler_digest != handler_digest(item.handler)):
+                raise PermissionError("tool missing, revoked, or integrity check failed")
+            return operation(item)
