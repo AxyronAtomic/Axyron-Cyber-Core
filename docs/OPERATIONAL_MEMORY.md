@@ -22,3 +22,10 @@ Append records with explicit case_id, task_id, principal_id, source and content.
 Case and task history reads require an explicit principal ID and filter on that principal in the SQL query. The deterministic substring search also requires a principal and can be narrowed to a case or task. A caller must supply the principal identity obtained from the authenticated Security Kernel context; never trust a principal ID supplied by an agent or model. Results are historical, untrusted evidence: retrieval does not grant tool permissions, validate claims, or authorize actions. Search is bounded to 512 query characters and 100 results. SQLite's built-in lower() is used for case-insensitive matching; this is deterministic but not full Unicode case folding or semantic/vector search.
 
 Existing records are not migrated or rewritten. If multiple principals previously wrote to one case ID, each principal can now read only its own records through these APIs.
+
+
+## Agent context assembly
+
+When configured on the orchestrator, `OperationalMemoryContextBuilder` retrieves a bounded set of substring matches using the authenticated `AuthContext.principal.principal_id`. The current task is excluded. The resulting immutable `MemoryContext` is exposed to context-aware agents as `AgentExecutionContext.memory`; legacy agents are unaffected. The window is capped by entry count and estimated characters.
+
+If memory retrieval fails, the orchestrator denies the task rather than silently executing without the configured context. If no authenticated context is supplied, no memory is retrieved. Retrieved entries remain untrusted historical evidence. The builder does not convert records into instructions, policy, permissions, or verified facts. Semantic ranking, tokenizer-aware budgeting, case authorization, and source-specific trust scoring remain future work.

@@ -101,6 +101,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Security knowledge and retrieval layer with source/provenance tracking
 - [x] Initial local append-only SQLite operational memory with bounded records and hash-chain verification
 - [x] Principal-scoped case/task retrieval and bounded deterministic substring search (authenticated caller identity must be supplied; semantic retrieval, sanitization, retention and external tamper anchoring remain pending)
+- [x] Initial bounded, principal-scoped operational-memory context builder exposed to context-aware agents through the orchestrator (deterministic substring retrieval; semantic ranking and tokenizer-aware budgeting pending)
 - [ ] Context assembly and relevance filtering for model requests
 - [ ] Plan → validate → execute → observe → revise workflow
 - [ ] Multi-agent collaboration with explicit roles and bounded delegation

@@ -9,6 +9,8 @@ from core.event_bus.bus import Event, EventBus
 from core.identity.models import AuthContext
 from core.policy_engine.decision import Authorizer
 from core.state.store import CancellationPendingError, StateStore
+from core.memory.context import OperationalMemoryContextBuilder
+from core.memory.store import SQLiteOperationalMemoryStore
 
 @dataclass(frozen=True, slots=True)
 class _AgentRegistration:
@@ -16,12 +18,13 @@ class _AgentRegistration:
     manifest: AgentManifest
 
 class Orchestrator:
-    def __init__(self, *, authorizer: Authorizer, state: StateStore, events: EventBus, max_concurrency: int = 4, timeout_seconds: float = 60.0, max_attempts: int = 1, trusted_retry_agent_ids: frozenset[str] = frozenset()) -> None:
+    def __init__(self, *, authorizer: Authorizer, state: StateStore, events: EventBus, max_concurrency: int = 4, timeout_seconds: float = 60.0, max_attempts: int = 1, trusted_retry_agent_ids: frozenset[str] = frozenset(), memory_store: SQLiteOperationalMemoryStore | None = None) -> None:
         if max_concurrency < 1 or timeout_seconds <= 0 or max_attempts < 1: raise ValueError("concurrency, timeout and attempts must be positive")
         if any(not isinstance(agent_id, str) or not agent_id.strip() for agent_id in trusted_retry_agent_ids): raise ValueError("trusted retry agent IDs must be non-empty strings")
         self._authorizer,self._state,self._events=authorizer,state,events
         self._semaphore=asyncio.Semaphore(max_concurrency); self._timeout,self._max_attempts=timeout_seconds,max_attempts
         self._trusted_retry_agent_ids=frozenset(trusted_retry_agent_ids); self._agents:dict[str,_AgentRegistration]={}
+        self._memory_builder=OperationalMemoryContextBuilder(memory_store) if memory_store is not None else None
 
     def unregister(self, agent_id: str) -> bool:
         """Remove an agent from the trusted registry; future dispatches fail closed."""
@@ -99,7 +102,22 @@ class Orchestrator:
                     return write_checkpoint,revoke
                 write_checkpoint,revoke_checkpoint=make_checkpoint_capability()
                 async def check_cancellation()->bool: return await self._state.is_cancel_requested(task.task_id)
-                context=AgentExecutionContext(task.task_id,write_checkpoint,check_cancellation)
+                memory_context=None
+                if self._memory_builder is not None and auth_context is not None:
+                    try:
+                        memory_context=await self._memory_builder.build(
+                            query=task.target[:512],
+                            principal_id=auth_context.principal.principal_id,
+                            exclude_task_id=task.task_id,
+                        )
+                    except Exception:
+                        revoke_checkpoint()
+                        return await self._finish(TaskResult(
+                            task.task_id,TaskStatus.FAILED,
+                            error="Operational memory retrieval could not be verified; task denied.",
+                            started_at=started,
+                        ))
+                context=AgentExecutionContext(task.task_id,write_checkpoint,check_cancellation,memory_context)
                 try:
                     contextual=getattr(agent,"execute_with_context",None); operation=contextual(task,context) if callable(contextual) else agent.execute(task)
                     output=await asyncio.wait_for(operation,timeout=self._timeout)

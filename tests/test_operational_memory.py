@@ -1,7 +1,7 @@
 from __future__ import annotations
 import asyncio, sqlite3, tempfile, unittest
 from pathlib import Path
-from core.memory import SQLiteOperationalMemoryStore
+from core.memory import OperationalMemoryContextBuilder, SQLiteOperationalMemoryStore
 
 class OperationalMemoryTests(unittest.TestCase):
     def setUp(self):
@@ -37,6 +37,19 @@ class OperationalMemoryTests(unittest.TestCase):
             self.assertEqual(await self.store.search("exposed",principal_id="mallory"),[])
             with self.assertRaises(ValueError):
                 await self.store.search("exposed",principal_id="")
+        asyncio.run(run())
+
+    def test_context_builder_is_principal_scoped_bounded_and_untrusted(self):
+        async def run():
+            await self.store.append(case_id="c",task_id="old",principal_id="alice",source="finding",content="api.example.test exposed")
+            await self.store.append(case_id="c",task_id="other",principal_id="bob",source="finding",content="api.example.test exposed")
+            builder=OperationalMemoryContextBuilder(self.store,max_entries=2,max_chars=512)
+            context=await builder.build(query="api.example.test",principal_id="alice",exclude_task_id="current")
+            self.assertTrue(context.untrusted)
+            self.assertEqual(context.principal_id,"alice")
+            self.assertEqual(len(context.entries),1)
+            self.assertEqual(context.entries[0].principal_id,"alice")
+            self.assertTrue((await builder.build(query="api.example.test",principal_id="alice",exclude_task_id="old")).is_empty)
         asyncio.run(run())
 
     def test_detects_database_tampering(self):
