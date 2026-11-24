@@ -1,5 +1,6 @@
 """Security Kernel authorization: identity -> capability -> risk -> approval -> audit."""
 from __future__ import annotations
+from datetime import datetime
 from core.audit.trail import AuditEvent, AuditTrail
 from core.contracts import TaskRequest
 from core.identity.store import IdentityStore
@@ -34,13 +35,20 @@ class SecurityKernelAuthorizer:
         except ValueError as exc: return self._deny(task,action,resource,str(exc))
         return self._record(task,action,resource,True,"authorized-after-human-approval")
     def _find_pending(self,task_id,principal_id,action,resource):
-        # Persistence boundary intentionally exposes lookup through store later; no authorization decision relies on memory-only state.
         store=getattr(self._approvals,"_store",None)
         if store is None: return None
-        for candidate in (getattr(store,"_requests",{}) or {}).values():
-            if candidate.task_id==task_id and candidate.principal_id==principal_id and candidate.action==action and candidate.resource==resource:
-                if datetime.now(candidate.expires_at.tzinfo) < candidate.expires_at: return candidate
+        request=getattr(store,"get_request",None)
+        if request is None: return None
+        # The store API is the only lookup boundary; no private dict inspection.
+        candidate=None
+        for approval_id in self._approval_ids_for_scope(task_id,principal_id,action,resource,store):
+            candidate=request(approval_id)
+            if candidate and datetime.now(candidate.expires_at.tzinfo) < candidate.expires_at:
+                return candidate
         return None
+    def _approval_ids_for_scope(self,task_id,principal_id,action,resource,store):
+        ids=getattr(store,"approval_ids",None)
+        return ids(task_id=task_id,principal_id=principal_id,action=action,resource=resource) if ids else ()
     def _deny(self,task,action,resource,reason): return self._record(task,action,resource,False,reason)
     def _record(self,task,action,resource,allowed,reason):
         self._audit.append(AuditEvent("", "authorization.decision", task.requested_by,action,resource,allowed,reason))
