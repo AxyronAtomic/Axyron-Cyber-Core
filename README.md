@@ -8,10 +8,12 @@ Axyron-Core is an independent autonomous engine dedicated exclusively to cyberse
 - **The model does not authorize actions.** Axyron-Core validates model output and independently checks policy and permissions before every tool action.
 - **Training data is not uploaded automatically.** Core classifies, sanitizes, checks provenance and usage rights, labels and obtains approval before submitting curated datasets to Axyron Platform.
 
-## Runtime and deployment
+## Runtime and installation
 - Primary implementation language: Python 3.12.
-- Axyron-Core is deployed independently from Axyron Platform.
-- The hosting target has not yet been selected.
+- **Installation target: the user's own computer.** Axyron-Core runs locally on the user's machine, not hosted inside Axyron Platform.
+- Axyron-Core connects outbound to Axyron Platform over secured APIs for model inference and separately approved dataset submission.
+- The local installation must not require publicly exposing an inbound service port by default.
+- The supported operating systems, installer format and minimum hardware requirements will be specified during deployment engineering.
 - Model inference and approved dataset exchange use separate, versioned Axyron Platform API contracts.
 
 ## Data lifecycle
@@ -27,12 +29,12 @@ Operational logs, incidents and evidence remain operational data by default. App
 - `Makefile`, `bootstrap_repo.sh`, `.github/workflows/ci.yml`: local checks, bootstrap and CI.
 
 ## Controlled execution path
-`Authorized Request → Identity → Policy → Context → Axyron Platform Model API → Validated Plan → Permission Check → Tool Gateway → Execution → Evidence → Audit`
+`Authorized Local Request → Identity → Policy → Context → Axyron Platform Model API → Validated Plan → Permission Check → Local Tool Gateway → Execution → Evidence → Audit`
 
 Deny by default, least privilege, scoped capabilities, and human approval for high-impact operations. Secrets must never be exposed in prompts, logs or training datasets.
 
 ## Getting started
-Run `bash bootstrap_repo.sh` and then `make check` using Python 3.12.
+Run `bash bootstrap_repo.sh` and then `make check) using Python 3.12. This is the developer bootstrap, not yet a finished end-user installer.
 
 The repository currently establishes the initial scaffold. The implementation sequence and completion criteria are tracked in [ROADMAP.md](ROADMAP.md).
 
