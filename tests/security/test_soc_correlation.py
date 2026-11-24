@@ -19,11 +19,11 @@ class SOCCorrelationTests(unittest.TestCase):
         self.temp.cleanup()
 
     @staticmethod
-    def output(confidence=0.7):
+    def output(confidence=0.7, severity="high"):
         return {"findings": [{
             "title": "Unexpected SSH exposure",
             "description": "TCP service reachable outside the approved baseline",
-            "severity": "high",
+            "severity": severity,
             "confidence": confidence,
             "asset": "edge-01",
             "category": "network",
@@ -32,18 +32,18 @@ class SOCCorrelationTests(unittest.TestCase):
     def test_correlates_across_tasks_without_merging_cases(self):
         first = self.engine.ingest(
             task_id="scan-1", principal_id="tenant-a",
-            agent_id="exposure-agent", output=self.output(0.7),
+            agent_id="exposure-agent", output=self.output(0.7, "medium"),
         )
         second = self.engine.ingest(
             task_id="scan-2", principal_id="tenant-a",
-            agent_id="exposure-agent", output=self.output(0.93),
+            agent_id="exposure-agent", output=self.output(0.93, "critical"),
         )
         clusters = correlate_alerts(self.store, principal_id="tenant-a")
         self.assertEqual(len(clusters), 1)
         cluster = clusters[0]
         self.assertEqual(cluster.occurrence_count, 2)
         self.assertEqual(cluster.task_ids, ("scan-1", "scan-2"))
-        self.assertEqual(cluster.severity.value, "high")
+        self.assertEqual(cluster.severity.value, "critical")
         self.assertEqual(len(cluster.case_ids), 2)
         self.assertNotEqual(first.case_ids[0], second.case_ids[0])
         self.assertEqual(len(cluster.finding_ids), 2)
@@ -57,13 +57,14 @@ class SOCCorrelationTests(unittest.TestCase):
         self.assertEqual(len(clusters), 1)
         self.assertEqual(clusters[0].task_ids, ("scan-1",))
 
-    def test_identity_ignores_confidence_but_preserves_severity(self):
+    def test_identity_ignores_confidence_and_severity(self):
         self.engine.ingest(task_id="scan-1", principal_id="tenant-a",
-                           agent_id="agent", output=self.output(0.5))
+                           agent_id="agent", output=self.output(0.5, "low"))
         self.engine.ingest(task_id="scan-2", principal_id="tenant-a",
-                           agent_id="agent", output=self.output(1.0))
+                           agent_id="agent", output=self.output(1.0, "high"))
         cluster = correlate_alerts(self.store, principal_id="tenant-a")[0]
         self.assertEqual(cluster.occurrence_count, 2)
+        self.assertEqual(cluster.severity.value, "high")
 
     def test_rejects_invalid_scope_and_limit(self):
         with self.assertRaises(ValueError):

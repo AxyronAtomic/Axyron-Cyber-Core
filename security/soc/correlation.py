@@ -7,6 +7,7 @@ response actions.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from hashlib import sha256
 import json
 import re
@@ -35,8 +36,8 @@ class AlertCorrelation:
     task_ids: tuple[str, ...]
     case_ids: tuple[str, ...]
     finding_ids: tuple[str, ...]
-    first_seen: object
-    last_seen: object
+    first_seen: datetime
+    last_seen: datetime
 
 
 def _identity(finding: SecurityFinding, case_title: str) -> tuple[str, str, str]:
@@ -48,7 +49,6 @@ def _identity(finding: SecurityFinding, case_title: str) -> tuple[str, str, str]
         "asset": re.sub(r"\s+", " ", asset).strip().casefold(),
         "title": re.sub(r"\s+", " ", finding.title).strip().casefold(),
         "description": re.sub(r"\s+", " ", finding.description).strip().casefold(),
-        "severity": finding.severity.value,
     }
     encoded = json.dumps(normalized, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     fingerprint = sha256(b"axyron-soc-cross-task-correlation-v1\0" + encoded.encode("utf-8")).hexdigest()
@@ -63,9 +63,9 @@ def correlate_alerts(
 ) -> tuple[AlertCorrelation, ...]:
     """Group matching findings for one principal across independent tasks.
 
-    Confidence and evidence/receipt IDs are deliberately excluded from identity:
-    they can vary between observations. Every observation remains separately
-    addressable, and records from other principals are never queried.
+    Confidence, severity and evidence/receipt IDs are excluded from identity:
+    those attributes can legitimately change between observations. The cluster
+    reports the highest observed severity while retaining every original finding.
     """
     if not isinstance(store, SQLiteSOCCaseStore):
         raise TypeError("store must be a SQLiteSOCCaseStore")

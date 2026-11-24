@@ -8,9 +8,10 @@ records. The first implementation is deliberately read-only.
 - Scans only cases belonging to the requested principal.
 - Correlates matching observations across distinct task IDs without merging
   their cases or changing their lifecycle.
-- Uses normalized category, asset, title, description and severity as the
-  identity key. Confidence and evidence/receipt IDs are excluded because they
-  can legitimately vary between observations.
+- Uses normalized category, asset, title and description as the identity key.
+  Severity, confidence and evidence/receipt IDs are excluded because they can
+  legitimately vary between observations; the cluster reports the highest
+  observed severity.
 - Returns occurrence count, distinct task/case IDs, finding IDs, time range,
   and the highest observed severity.
 - Produces a deterministic ordering: severity, occurrence count, fingerprint.
