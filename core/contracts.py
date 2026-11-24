@@ -43,11 +43,14 @@ class AgentManifest:
     name: str
     supported_task_types: frozenset[str]
     version: str = "0.1.0"
+    retry_safe: bool = False
     def __post_init__(self) -> None:
         if not self.agent_id.strip() or not self.name.strip():
             raise ValueError("agent_id and name are required")
         if not self.supported_task_types:
             raise ValueError("an agent must declare at least one task type")
+        if not isinstance(self.retry_safe, bool):
+            raise TypeError("retry_safe must be a boolean")
 
 
 @dataclass(frozen=True, slots=True)
