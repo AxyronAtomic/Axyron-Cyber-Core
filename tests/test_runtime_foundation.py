@@ -138,6 +138,34 @@ class RuntimeFoundationTests(unittest.TestCase):
             self.assertEqual(calls,2)
         asyncio.run(run())
 
+
+    def test_checkpoint_capability_from_failed_attempt_stays_revoked(self):
+        async def run(path):
+            store=SQLiteStateStore(path)
+            captured=[]
+            second_attempt=asyncio.Event()
+            release=asyncio.Event()
+            class RetryAgent(_Agent):
+                manifest=AgentManifest("retry-context","Retry context",frozenset({"inventory"}),retry_safe=True)
+                async def execute_with_context(self, task, context):
+                    captured.append(context)
+                    if len(captured)==1:
+                        raise RuntimeError("retry")
+                    second_attempt.set()
+                    await release.wait()
+                    return {"ok":True}
+            engine=Orchestrator(authorizer=_Allow(),state=store,events=EventBus(),max_attempts=2)
+            engine.register(RetryAgent())
+            task=asyncio.create_task(engine.submit(TaskRequest("inventory","localhost","test")))
+            await second_attempt.wait()
+            with self.assertRaises(RuntimeError):
+                await captured[0].checkpoint({"stale":True})
+            release.set()
+            self.assertEqual((await task).status,TaskStatus.SUCCEEDED)
+            store.close()
+        with tempfile.TemporaryDirectory() as directory:
+            asyncio.run(run(Path(directory)/"state.db"))
+
     def test_concurrent_duplicate_submissions_only_execute_once(self):
         async def run():
             store=InMemoryStateStore(); calls=0
