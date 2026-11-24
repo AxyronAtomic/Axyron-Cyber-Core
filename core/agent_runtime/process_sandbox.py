@@ -44,7 +44,7 @@ class _CrossLoopSemaphore:
                 if self._available:
                     self._available -= 1
                     return
-            # Polling avoids binding an asyncio primitive to the first event loop.
+            # Do not bind the runner to the first event loop that uses it.
             # Cancellation while queued consumes no slot.
             await asyncio.sleep(0.005)
 
@@ -246,3 +246,280 @@ class RestrictedProcessRunner:
         self._process_slots = _CrossLoopSemaphore(max_concurrent_processes)
         self._work_root = self._prepare_work_root(work_root) if work_root else None
 
+    @property
+    def limits(self) -> ProcessLimits:
+        """Expose immutable execution limits so adapters can verify their budget."""
+        return self._limits
+
+    @property
+    def allowed_commands(self) -> frozenset[tuple[str, ...]]:
+        """Return the exact immutable command allowlist for deployment checks."""
+        return self._allowed
+
+    @staticmethod
+    def _prepare_work_root(work_root: str | Path) -> Path:
+        """Create or validate a private, user-owned directory for child workspaces."""
+        requested = Path(work_root).expanduser()
+        if requested.is_symlink():
+            raise ValueError("work_root must not be a symbolic link")
+        requested.mkdir(parents=True, exist_ok=True, mode=0o700)
+        resolved = requested.resolve(strict=True)
+        metadata = resolved.stat(follow_symlinks=False)
+        if not stat.S_ISDIR(metadata.st_mode):
+            raise ValueError("work_root must be a directory")
+        if hasattr(os, "getuid") and metadata.st_uid != os.getuid():
+            raise PermissionError("work_root must be owned by the current user")
+        if metadata.st_mode & 0o077:
+            raise PermissionError("work_root must not grant group or other permissions")
+        return resolved
+
+    @staticmethod
+    def _wrapper(limits: ProcessLimits, identity: ProcessIdentity | None) -> str:
+        # Apply limits and permanently drop to the dedicated workload identity
+        # before exec. The parent keeps cgroup management authority.
+        identity_code = ""
+        if identity is not None:
+            identity_code = (
+                f"os.setgroups([])\n"
+                f"os.setresgid({identity.gid}, {identity.gid}, {identity.gid})\n"
+                f"os.setresuid({identity.uid}, {identity.uid}, {identity.uid})\n"
+                f"if os.geteuid() != {identity.uid} or os.getegid() != {identity.gid}: raise SystemExit(124)\n"
+            )
+        return (
+            "import os, resource, sys\n"
+            "gate_fd = int(sys.argv[2])\n"
+            "target = sys.argv[3:]\n"
+            "if not target: raise SystemExit(126)\n"
+            f"resource.setrlimit(resource.RLIMIT_CPU, ({limits.cpu_seconds}, {limits.cpu_seconds}))\n"
+            f"resource.setrlimit(resource.RLIMIT_AS, ({limits.memory_bytes}, {limits.memory_bytes}))\n"
+            f"resource.setrlimit(resource.RLIMIT_FSIZE, ({limits.file_size_bytes}, {limits.file_size_bytes}))\n"
+            f"resource.setrlimit(resource.RLIMIT_NOFILE, ({limits.open_files}, {limits.open_files}))\n"
+            "resource.setrlimit(resource.RLIMIT_CORE, (0, 0))\n"
+            "os.umask(0o077)\n"
+            + identity_code +
+            "gate = os.read(gate_fd, 1)\n"
+            "os.close(gate_fd)\n"
+            "if gate != b'G': raise SystemExit(125)\n"
+            "os.execv(target[0], target)\n"
+        )
+
+    async def run(self, argv: Sequence[str], *,
+                  env: Mapping[str, str] | None = None,
+                  input_data: bytes = b"",
+                  cancellation_check: Callable[[], Awaitable[bool]] | None = None) -> ProcessResult:
+        """Run under a process-wide concurrency budget; queued cancellation starts no child."""
+        async with self._process_slots:
+            return await self._run_once(
+                argv, env=env, input_data=input_data,
+                cancellation_check=cancellation_check
+            )
+
+    async def _run_once(self, argv: Sequence[str], *,
+                        env: Mapping[str, str] | None = None,
+                        input_data: bytes = b"",
+                        cancellation_check: Callable[[], Awaitable[bool]] | None = None) -> ProcessResult:
+        if (not argv or not isinstance(argv[0], str) or not argv[0]
+                or any(not isinstance(arg, str) or "\x00" in arg for arg in argv)):
+            raise ValueError("argv must contain a non-empty executable and NUL-free strings")
+        executable = str(Path(argv[0]).expanduser().resolve(strict=True))
+        approved_command = (executable, *argv[1:])
+        if approved_command not in self._allowed:
+            raise PermissionError("exact command and arguments are not in the local allowlist")
+        if not isinstance(input_data, bytes):
+            raise TypeError("input_data must be bytes")
+        if len(input_data) > self._limits.max_input_bytes:
+            raise ValueError("input_data exceeds configured input budget")
+        if env is not None:
+            if any(key not in self._ENV_KEYS or not isinstance(value, str)
+                   or "\x00" in value for key, value in env.items()):
+                raise ValueError("environment contains a forbidden key or invalid value")
+        child_env = {key: os.environ[key] for key in self._ENV_KEYS if key in os.environ}
+        child_env.update(env or {})
+        limits = self._limits
+        lease = None
+        started = time.monotonic()
+        stdout_data = bytearray()
+        stderr_data = bytearray()
+        output_total = 0
+        overflow = asyncio.Event()
+        process: asyncio.subprocess.Process | None = None
+
+        def terminate_group() -> None:
+            if process is None:
+                return
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+        cancellation_observed = asyncio.Event()
+
+        async def monitor_cancellation() -> None:
+            if cancellation_check is None:
+                return
+            while process is not None and process.returncode is None:
+                if await cancellation_check():
+                    cancellation_observed.set()
+                    terminate_group()
+                    return
+                await asyncio.sleep(0.05)
+
+        async def drain(stream: asyncio.StreamReader, destination: bytearray) -> None:
+            nonlocal output_total
+            while True:
+                chunk = await stream.read(65536)
+                if not chunk:
+                    return
+                remaining = max(0, limits.max_output_bytes - output_total)
+                if remaining:
+                    destination.extend(chunk[:remaining])
+                output_total += len(chunk)
+                if output_total > limits.max_output_bytes:
+                    overflow.set()
+                    terminate_group()
+
+        with tempfile.TemporaryDirectory(prefix="axyron-agent-", dir=self._work_root) as workdir:
+            os.chmod(workdir, 0o700)
+            if self._workload_identity is not None:
+                os.chown(workdir, self._workload_identity.uid, self._workload_identity.gid)
+                os.chmod(workdir, 0o700)
+            if self._cgroup_root is not None:
+                lease = await _create_cgroup_lease_safely(self._cgroup_root, self._workload_identity)
+            try:
+                gate_read, gate_write = os.pipe()
+            except BaseException:
+                if lease is not None:
+                    await asyncio.to_thread(lease.close)
+                raise
+            try:
+                process = await asyncio.create_subprocess_exec(
+                    sys.executable, "-I", "-c",
+                    self._wrapper(
+                        limits,
+                        None if self._namespace_helper is not None else self._workload_identity,
+                    ),
+                    "--",
+                    str(gate_read),
+                    *(
+                        [
+                            self._namespace_helper, "--rootfs", self._trusted_rootfs,
+                            "--uid", str(self._workload_identity.uid),
+                            "--gid", str(self._workload_identity.gid), "--",
+                            executable, *argv[1:],
+                        ]
+                        if self._namespace_helper is not None
+                        else [executable, *argv[1:]]
+                    ),
+                    cwd=workdir, env=child_env,
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                    start_new_session=True, pass_fds=(gate_read,),
+                )
+            except BaseException:
+                os.close(gate_read)
+                os.close(gate_write)
+                if lease is not None:
+                    await asyncio.to_thread(lease.close)
+                raise
+            os.close(gate_read)
+            attach_task = None
+            try:
+                # The wrapper applies rlimits, then blocks on the inherited pipe.
+                # Attach while it is still unable to exec the allowlisted target.
+                if lease is not None:
+                    attach_task = asyncio.create_task(
+                        asyncio.to_thread(lease.attach_pre_exec_child, process.pid)
+                    )
+                    await asyncio.shield(attach_task)
+                if os.write(gate_write, b"G") != 1:
+                    raise OSError("failed to release the pre-exec child gate")
+            except BaseException:
+                # Cancelling an asyncio.to_thread await does not stop its worker
+                # thread. Join attachment before tearing down its cgroup lease.
+                if attach_task is not None:
+                    await asyncio.gather(attach_task, return_exceptions=True)
+                os.close(gate_write)
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                await process.wait()
+                if lease is not None:
+                    await asyncio.to_thread(lease.close)
+                raise
+            finally:
+                try:
+                    os.close(gate_write)
+                except OSError:
+                    pass
+            assert process.stdout is not None and process.stderr is not None
+            readers = [
+                asyncio.create_task(drain(process.stdout, stdout_data)),
+                asyncio.create_task(drain(process.stderr, stderr_data)),
+            ]
+
+            async def send_input() -> None:
+                assert process is not None and process.stdin is not None
+                try:
+                    if input_data:
+                        process.stdin.write(input_data)
+                        await process.stdin.drain()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                finally:
+                    process.stdin.close()
+                    try:
+                        await process.stdin.wait_closed()
+                    except (BrokenPipeError, ConnectionResetError):
+                        pass
+
+            input_writer = asyncio.create_task(send_input())
+            cancellation_monitor = asyncio.create_task(monitor_cancellation())
+            async def cleanup_process_group() -> None:
+                # Kill the whole session even when its leader has already exited:
+                # descendants may still hold inherited stdout/stderr descriptors.
+                terminate_group()
+                await process.wait()
+                cancellation_monitor.cancel()
+                await asyncio.gather(cancellation_monitor, return_exceptions=True)
+                input_writer.cancel()
+                await asyncio.gather(input_writer, return_exceptions=True)
+                await asyncio.gather(*readers, return_exceptions=True)
+                if lease is not None:
+                    await _terminate_and_close_cgroup_safely(lease)
+
+            async def shielded_cleanup() -> None:
+                cleanup_task = asyncio.create_task(cleanup_process_group())
+                try:
+                    await asyncio.shield(cleanup_task)
+                except asyncio.CancelledError:
+                    # A second cancellation must not abandon process reaping.
+                    await cleanup_task
+                    raise
+
+            try:
+                await asyncio.wait_for(
+                    asyncio.gather(process.wait(), *readers, input_writer, cancellation_monitor),
+                    timeout=limits.wall_time_seconds,
+                )
+            except asyncio.TimeoutError:
+                await shielded_cleanup()
+                raise TimeoutError("allowlisted process exceeded its wall-clock limit")
+            except asyncio.CancelledError:
+                await shielded_cleanup()
+                raise
+            except BaseException:
+                await shielded_cleanup()
+                raise
+            if lease is not None:
+                await _terminate_and_close_cgroup_safely(lease)
+            if cancellation_observed.is_set():
+                raise TaskCancellationRequested("subprocess stopped after cooperative cancellation")
+            if overflow.is_set():
+                raise ProcessLimitExceeded("process exceeded combined output limit")
+            return ProcessResult(
+                returncode=int(process.returncode),
+                stdout=bytes(stdout_data),
+                stderr=bytes(stderr_data),
+                duration_seconds=time.monotonic() - started,
+            )
