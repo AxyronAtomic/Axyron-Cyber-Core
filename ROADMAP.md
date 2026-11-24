@@ -17,6 +17,20 @@ The model proposes and reasons; **Axyron-Core remains the authority that validat
 
 ---
 
+
+
+## Progressive operating-system compatibility strategy
+
+Compatibility will be delivered in verified release waves rather than claiming simultaneous support for every operating system. Each target is supported only after its installer, clean install/upgrade/uninstall paths, local permissions, secret storage, networking defaults and security test suite pass on that target.
+
+1. **Wave 1 — Windows 11 and Ubuntu LTS:** establish the first end-user installation experience and validate the two primary desktop environments.
+2. **Wave 2 — Debian and macOS:** port packaging, OS-specific storage/permissions and lifecycle management; validate on supported releases and hardware architectures.
+3. **Wave 3 — Fedora and Kali Linux:** validate distribution-specific dependencies and security-tool integration without weakening isolation or least privilege.
+4. **Wave 4 — Arch Linux:** support through a separately maintained packaging path and explicit compatibility tests.
+5. **Additional platforms:** evaluate Windows 10 only where its security-support lifecycle and dependencies permit; assess FreeBSD, OpenBSD, Android and ChromeOS separately. They are not committed targets until feasibility and security validation are complete.
+
+A platform must not be marked supported based solely on Python code running. Publish a tested OS/version and architecture matrix for every release. Unsupported systems must fail clearly rather than attempting a potentially unsafe partial installation.
+
 ## Phase 0 — Product foundation and architecture
 - [x] Repository created
 - [x] Canonical directory structure defined
@@ -29,7 +43,8 @@ The model proposes and reasons; **Axyron-Core remains the authority that validat
 - [x] Bootstrap script and Makefile added
 - [ ] Threat model review
 - [ ] Coding standards and contribution rules
-- [ ] Supported operating systems and minimum hardware defined
+- [x] Progressive operating-system compatibility strategy defined
+- [ ] Supported operating systems, versions, architectures and minimum hardware defined
 
 ## Phase 1 — Core Runtime and agent operating system
 - [ ] Agent contracts, lifecycle and isolated runtime
