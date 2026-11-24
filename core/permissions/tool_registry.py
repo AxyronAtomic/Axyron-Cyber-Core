@@ -3,8 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from hashlib import sha256
 import json
+import marshal
 from typing import Any, Callable
-
 
 @dataclass(frozen=True, slots=True)
 class ToolManifest:
@@ -20,22 +20,22 @@ class ToolManifest:
             if not isinstance(getattr(self, field), str) or not getattr(self, field).strip():
                 raise ValueError(f"{field} must be a non-empty string")
 
-
 def handler_digest(handler: Callable[..., Any]) -> str:
-    """Hash stable handler identity metadata; not a substitute for signed provenance."""
+    """Fingerprint Python code metadata; signed build provenance is still required."""
     module = getattr(handler, "__module__", "")
     qualname = getattr(handler, "__qualname__", "")
     code = getattr(handler, "__code__", None)
-    code_hash = sha256(code.co_code).hexdigest() if code is not None else ""
-    payload = {"module": module, "qualname": qualname, "code_hash": code_hash}
+    code_hash = sha256(marshal.dumps(code)).hexdigest() if code is not None else ""
+    defaults = repr(getattr(handler, "__defaults__", None))
+    kwdefaults = repr(getattr(handler, "__kwdefaults__", None))
+    payload = {"module": module, "qualname": qualname, "code_hash": code_hash,
+               "defaults": defaults, "kwdefaults": kwdefaults}
     return sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-
 
 @dataclass(frozen=True, slots=True)
 class RegisteredTool:
     manifest: ToolManifest
     handler: Callable[..., Any]
-
 
 class ToolRegistry:
     def __init__(self) -> None:
@@ -64,6 +64,4 @@ class ToolRegistry:
 
     def verify(self, tool_id: str) -> bool:
         item = self._items.get(tool_id)
-        if item is None or not item.manifest.enabled:
-            return False
-        return item.manifest.handler_digest == handler_digest(item.handler)
+        return bool(item and item.manifest.enabled and item.manifest.handler_digest == handler_digest(item.handler))

@@ -79,7 +79,7 @@ class SecurityKernelAuthorizer:
             )
         )
 
-    def authorize_tool(self, *, agent_id: str, agent_manifest: AgentManifest, tool_id: str, action: str, resource: str = "*") -> PolicyDecision:
+    def authorize_tool(self, *, agent_id: str, agent_manifest: AgentManifest, tool_id: str, action: str, resource: str = "*", tool_version: str | None = None, tool_digest: str | None = None) -> PolicyDecision:
         """Authorize a tool invocation only for the trusted agent and manifest."""
         task = TaskRequest(task_type="tool.invoke", target=resource, requested_by=agent_id)
         tool_resource = f"tool:{tool_id}:{resource}"
@@ -87,7 +87,7 @@ class SecurityKernelAuthorizer:
             return self._deny(task, "tool.invoke", tool_resource, "unknown-or-revoked-agent")
         if not self._agent_manifest_trusted(agent_id, agent_manifest):
             return self._deny(task, "tool.invoke", tool_resource, "agent-manifest-integrity-failed")
-        if not self._tool_permissions.allows(agent_id, tool_id, action, resource):
+        if not self._tool_permissions.allows(agent_id, tool_id, action, resource, tool_version, tool_digest):
             return self._deny(task, "tool.invoke", tool_resource, "tool-permission-denied")
         return self._record(task, "tool.invoke", tool_resource, True, "tool-authorized")
 
