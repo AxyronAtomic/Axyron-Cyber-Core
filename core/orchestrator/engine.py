@@ -1,8 +1,8 @@
-"""Bounded async task orchestrator with atomic task admission and fail-closed authorization."""
+"""Bounded async task orchestrator with fail-closed authorization and scoped checkpoints."""
 from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
-from core.agent_runtime.base import Agent
+from core.agent_runtime.base import Agent, AgentExecutionContext
 from core.contracts import TaskRequest, TaskResult, TaskStatus
 from core.event_bus.bus import Event, EventBus
 from core.policy_engine.decision import Authorizer
@@ -27,64 +27,66 @@ class Orchestrator:
 
     async def submit(self, task: TaskRequest) -> TaskResult:
         started = datetime.now(timezone.utc)
-        pending = TaskResult(task.task_id, TaskStatus.PENDING, started_at=started)
-        # Atomic reservation closes the check-then-insert race across concurrent submitters.
-        if not await self._state.create_if_absent(pending):
+        if not await self._state.create_if_absent(TaskResult(task.task_id, TaskStatus.PENDING, started_at=started)):
             raise ValueError("task_id already exists")
-
         agent = next((item for item in self._agents.values()
                       if task.task_type in item.manifest.supported_task_types), None)
         if agent is None:
-            return await self._finish(TaskResult(
-                task.task_id, TaskStatus.FAILED,
-                error="No registered agent supports this task type.", started_at=started,
-            ))
-
+            return await self._finish(TaskResult(task.task_id, TaskStatus.FAILED,
+                error="No registered agent supports this task type.", started_at=started))
         try:
             decision = await self._authorizer.authorize(task, agent.manifest.agent_id)
         except Exception:
-            # Authorization infrastructure errors must never become implicit approval.
-            return await self._finish(TaskResult(
-                task.task_id, TaskStatus.FAILED,
-                error="Authorization could not be verified; task denied.", started_at=started,
-            ))
+            return await self._finish(TaskResult(task.task_id, TaskStatus.FAILED,
+                error="Authorization could not be verified; task denied.", started_at=started))
         if not decision.allowed:
-            return await self._finish(TaskResult(
-                task.task_id, TaskStatus.FAILED,
-                error="Policy denied task.", started_at=started,
-            ))
+            return await self._finish(TaskResult(task.task_id, TaskStatus.FAILED,
+                error="Policy denied task.", started_at=started))
 
         async with self._semaphore:
-            await self._state.save(TaskResult(
-                task.task_id, TaskStatus.RUNNING, started_at=started,
-            ))
+            await self._state.save(TaskResult(task.task_id, TaskStatus.RUNNING, started_at=started))
             self._events.publish(Event("task.started", task.task_id, {"task_type": task.task_type}))
             for attempt in range(1, self._max_attempts + 1):
+                active = True
+
+                async def write_checkpoint(payload: dict[str, object]):
+                    if not active:
+                        raise RuntimeError("agent execution context is no longer active")
+                    writer = getattr(self._state, "save_checkpoint", None)
+                    if not callable(writer):
+                        raise RuntimeError("configured state store does not support durable checkpoints")
+                    record = await writer(task.task_id, payload)
+                    self._events.publish(Event("task.checkpointed", task.task_id, {
+                        "checkpoint_id": record.checkpoint_id,
+                        "sequence": record.sequence, "digest": record.digest,
+                    }))
+                    return record
+
+                context = AgentExecutionContext(task.task_id, write_checkpoint)
                 try:
-                    output = await asyncio.wait_for(agent.execute(task), timeout=self._timeout)
+                    contextual = getattr(agent, "execute_with_context", None)
+                    operation = contextual(task, context) if callable(contextual) else agent.execute(task)
+                    output = await asyncio.wait_for(operation, timeout=self._timeout)
                     if not isinstance(output, dict):
                         raise TypeError("agent output must be a dictionary")
-                    return await self._finish(TaskResult(
-                        task.task_id, TaskStatus.SUCCEEDED, output=output, started_at=started,
-                    ))
+                    active = False
+                    return await self._finish(TaskResult(task.task_id, TaskStatus.SUCCEEDED,
+                        output=output, started_at=started))
                 except asyncio.CancelledError:
-                    await self._finish(TaskResult(
-                        task.task_id, TaskStatus.CANCELLED,
-                        error="Task cancelled.", started_at=started,
-                    ))
+                    active = False
+                    await self._finish(TaskResult(task.task_id, TaskStatus.CANCELLED,
+                        error="Task cancelled.", started_at=started))
                     raise
                 except Exception as exc:
+                    active = False
                     if attempt == self._max_attempts:
                         error = "Agent execution timed out." if isinstance(exc, asyncio.TimeoutError) else f"{type(exc).__name__}: agent execution failed"
-                        return await self._finish(TaskResult(
-                            task.task_id, TaskStatus.FAILED, error=error, started_at=started,
-                        ))
+                        return await self._finish(TaskResult(task.task_id, TaskStatus.FAILED,
+                            error=error, started_at=started))
         raise RuntimeError("unreachable orchestration state")
 
     async def _finish(self, result: TaskResult) -> TaskResult:
         await self._state.save(result)
-        self._events.publish(Event(
-            f"task.{result.status.value}", result.task_id,
-            {"task_id": result.task_id, "status": result.status.value},
-        ))
+        self._events.publish(Event(f"task.{result.status.value}", result.task_id,
+            {"task_id": result.task_id, "status": result.status.value}))
         return result

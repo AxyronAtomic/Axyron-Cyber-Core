@@ -2,6 +2,9 @@ from __future__ import annotations
 import asyncio
 import unittest
 from core.contracts import AgentManifest, TaskRequest, TaskStatus
+from core.state.sqlite_store import SQLiteStateStore
+import tempfile
+from pathlib import Path
 from core.event_bus.bus import Event, EventBus
 from core.orchestrator.engine import Orchestrator
 from core.policy_engine.decision import DenyAllAuthorizer, PolicyDecision
@@ -51,6 +54,57 @@ class RuntimeFoundationTests(unittest.TestCase):
             task=TaskRequest("inventory","localhost","test"); result=await engine.submit(task)
             self.assertEqual(result.status,TaskStatus.SUCCEEDED); self.assertTrue((await store.get(task.task_id)).output["observed"])
         asyncio.run(run())
+
+    def test_checkpointable_agent_persists_checkpoint_during_execution(self):
+        async def run(path):
+            store=SQLiteStateStore(path)
+            class CheckpointAgent(_Agent):
+                async def execute_with_context(self, task, context):
+                    record=await context.checkpoint({"stage":"enumeration","completed":3})
+                    return {"checkpoint_sequence":record.sequence}
+            engine=Orchestrator(authorizer=_Allow(),state=store,events=EventBus())
+            engine.register(CheckpointAgent())
+            task=TaskRequest("inventory","localhost","test")
+            result=await engine.submit(task)
+            records=await store.list_checkpoints(task.task_id)
+            self.assertEqual(result.status,TaskStatus.SUCCEEDED)
+            self.assertEqual(result.output["checkpoint_sequence"],1)
+            self.assertEqual(len(records),1)
+            self.assertTrue(await store.verify_checkpoint(records[0]))
+            store.close()
+        with tempfile.TemporaryDirectory() as directory:
+            asyncio.run(run(Path(directory)/"state.db"))
+
+    def test_checkpoint_capability_expires_when_agent_returns(self):
+        async def run(path):
+            store=SQLiteStateStore(path)
+            captured=[]
+            class CaptureAgent(_Agent):
+                async def execute_with_context(self, task, context):
+                    captured.append(context)
+                    return {"done":True}
+            engine=Orchestrator(authorizer=_Allow(),state=store,events=EventBus())
+            engine.register(CaptureAgent())
+            await engine.submit(TaskRequest("inventory","localhost","test"))
+            with self.assertRaises(RuntimeError):
+                await captured[0].checkpoint({"late":True})
+            store.close()
+        with tempfile.TemporaryDirectory() as directory:
+            asyncio.run(run(Path(directory)/"state.db"))
+
+    def test_checkpointable_agent_fails_closed_without_durable_store(self):
+        async def run():
+            class CheckpointAgent(_Agent):
+                async def execute_with_context(self, task, context):
+                    await context.checkpoint({"stage":1})
+                    return {}
+            engine=Orchestrator(authorizer=_Allow(),state=InMemoryStateStore(),events=EventBus())
+            engine.register(CheckpointAgent())
+            result=await engine.submit(TaskRequest("inventory","localhost","test"))
+            self.assertEqual(result.status,TaskStatus.FAILED)
+            self.assertIn("checkpoint",result.error.lower())
+        asyncio.run(run())
+
     def test_concurrent_duplicate_submissions_only_execute_once(self):
         async def run():
             store=InMemoryStateStore(); calls=0
