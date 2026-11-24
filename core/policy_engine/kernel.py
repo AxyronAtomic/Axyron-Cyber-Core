@@ -1,14 +1,18 @@
 """Security Kernel authorization: identity -> capability -> risk -> approval -> audit."""
 from __future__ import annotations
-fro
-        if not self._trusted_agent(agent_id): return self._deny(task,action,resource,"unknown-or-revoked-agent")
-        if agent_manifest is not None and not self._agent_manifest_trusted(agent_id, agent_manifest):
-            return self._deny(task,action,resource,"agent-manifest-integrity-failed")m datetime import datetime
+
+from datetime import datetime
+
+from core.agent_runtime.trust import (
+    AgentTrustRecord,
+    AgentTrustRegistry,
+    InMemoryAgentTrustRegistry,
+    manifest_digest,
+)
 from core.audit.trail import AuditEvent, AuditTrail
-from core.contracts import TaskRequest, AgentManifest
+from core.contracts import AgentManifest, TaskRequest
 from core.identity.models import AuthContext
 from core.identity.store import IdentityStore
-from core.agent_runtime.trust import AgentTrustRegistry, AgentTrustRecord, InMemoryAgentTrustRegistry, manifest_digest
 from core.permissions.capability import CapabilitySet
 from .approval import ApprovalGate
 from .decision import PolicyDecision
@@ -16,79 +20,244 @@ from .risk import RiskClassifier
 
 
 class SecurityKernelAuthorizer:
-    def __init__(self, *, identities: IdentityStore, capabilities: CapabilitySet, audit: AuditTrail,
-                 risk: RiskClassifier | None = None, approvals: ApprovalGate | None = None,
-                 agent_trust: AgentTrustRegistry | None = None) -> None:
-        self._identities,self._capabilities,self._audit=identities,capabilities,audit
-        self._risk,self._approvals=risk or RiskClassifier(),approvals
-        self._agent_trust=agent_trust or InMemoryAgentTrustRegistry()
+    def __init__(
+        self,
+        *,
+        identities: IdentityStore,
+        capabilities: CapabilitySet,
+        audit: AuditTrail,
+        risk: RiskClassifier | None = None,
+        approvals: ApprovalGate | None = None,
+        agent_trust: AgentTrustRegistry | None = None,
+    ) -> None:
+        self._identities = identities
+        self._capabilities = capabilities
+        self._audit = audit
+        self._risk = risk or RiskClassifier()
+        self._approvals = approvals
+        self._agent_trust = agent_trust or InMemoryAgentTrustRegistry()
 
-    def register_agent(self, manifest: AgentManifest, *, provenance: str = "runtime:registration") -> None:
-        self._agent_trust.register(AgentTrustRecord(manifest.agent_id,manifest_digest(manifest),provenance))
-        self._audit.append(AuditEvent("", "agent.lifecycle", None, "agent.register", f"agent:{manifest.agent_id}", True, f"agent-registered:{provenance}"))
+    def register_agent(
+        self,
+        manifest: AgentManifest,
+        *,
+        provenance: str = "runtime:registration",
+    ) -> None:
+        self._agent_trust.register(
+            AgentTrustRecord(
+                manifest.agent_id,
+                manifest_digest(manifest),
+                provenance,
+            )
+        )
+        self._audit.append(
+            AuditEvent(
+                "",
+                "agent.lifecycle",
+                None,
+                "agent.register",
+                f"agent:{manifest.agent_id}",
+                True,
+                f"agent-registered:{provenance}",
+            )
+        )
+
     def revoke_agent(self, agent_id: str) -> None:
         self._agent_trust.revoke(agent_id)
-        self._audit.append(AuditEvent("", "agent.lifecycle", None, "agent.revoke", f"agent:{agent_id}", True, "agent-revoked"))
+        self._audit.append(
+            AuditEvent(
+                "",
+                "agent.lifecycle",
+                None,
+                "agent.revoke",
+                f"agent:{agent_id}",
+                True,
+                "agent-revoked",
+            )
+        )
+
     def _trusted_agent(self, agent_id: str) -> bool:
-        record=self._agent_trust.get(agent_id)
+        record = self._agent_trust.get(agent_id)
         return bool(record and record.enabled)
 
-    def _agent_manifest_trusted(self, agent_id: str, manifest: AgentManifest) -> bool:
+    def _agent_manifest_trusted(
+        self,
+        agent_id: str,
+        manifest: AgentManifest,
+    ) -> bool:
         if manifest.agent_id != agent_id:
             return False
-        return self._agent_trust.verify(agent_id, manifest_digest(manifest))
+        return self._agent_trust.verify(
+            agent_id,
+            manifest_digest(manifest),
+        )
 
-    async def authorize(self, task: TaskRequest, agent_id: str, *,
-                        auth_context: AuthContext | None = None,
-                        approval_id: str | None = None,
-                        agent_manifest: AgentManifest | None = None) -> PolicyDecision:
-        action,resource="task.execute",f"task:{task.task_type}:{task.target}"
-        principal=self._identities.get(task.requested_by)
-        if principal is None: return self._deny(task,action,resource,"unknown-or-disabled-principal")
-        if not isinstance(agent_id,str) or not agent_id.strip(): return self._deny(task,action,resource,"missing-agent-identity")
-        if not self._trusted_agent(agent_id): return self._deny(task,action,resource,"unknown-or-revoked-agent")
-        if not self._capabilities.allows(principal.principal_id,action,resource,agent_id=agent_id):
-            return self._deny(task,action,resource,"missing-or-invalid-capability")
-        risk=self._risk.classify(action,resource)
-        if not risk.approval_required: return self._record(task,action,resource,True,"authorized")
-        if self._approvals is None: return self._deny(task,action,resource,"human-approval-required")
+    async def authorize(
+        self,
+        task: TaskRequest,
+        agent_id: str,
+        *,
+        auth_context: AuthContext | None = None,
+        approval_id: str | None = None,
+        agent_manifest: AgentManifest | None = None,
+    ) -> PolicyDecision:
+        action = "task.execute"
+        resource = f"task:{task.task_type}:{task.target}"
+
+        principal = self._identities.get(task.requested_by)
+        if principal is None:
+            return self._deny(
+                task, action, resource, "unknown-or-disabled-principal"
+            )
+
+        if not isinstance(agent_id, str) or not agent_id.strip():
+            return self._deny(
+                task, action, resource, "missing-agent-identity"
+            )
+
+        if not self._trusted_agent(agent_id):
+            return self._deny(
+                task, action, resource, "unknown-or-revoked-agent"
+            )
+
+        if (
+            agent_manifest is not None
+            and not self._agent_manifest_trusted(agent_id, agent_manifest)
+        ):
+            return self._deny(
+                task, action, resource, "agent-manifest-integrity-failed"
+            )
+
+        if not self._capabilities.allows(
+            principal.principal_id,
+            action,
+            resource,
+            agent_id=agent_id,
+        ):
+            return self._deny(
+                task, action, resource, "missing-or-invalid-capability"
+            )
+
+        risk = self._risk.classify(action, resource)
+        if not risk.approval_required:
+            return self._record(task, action, resource, True, "authorized")
+
+        if self._approvals is None:
+            return self._deny(
+                task, action, resource, "human-approval-required"
+            )
 
         if approval_id is None:
-            req=self._approvals.find_pending(
+            req = self._approvals.find_pending(
                 task_id=task.task_id,
                 principal_id=principal.principal_id,
                 action=action,
                 resource=resource,
             )
             if req is None:
-                req=self._approvals.request(task.task_id,principal.principal_id,action,resource,risk.level.value)
-                self._record(task,action,resource,False,f"human-approval-requested:{req.approval_id}")
-                return PolicyDecision(False,f"Human approval required: {req.approval_id}")
-            return self._deny(task,action,resource,f"human-approval-pending:{req.approval_id}")
+                req = self._approvals.request(
+                    task.task_id,
+                    principal.principal_id,
+                    action,
+                    resource,
+                    risk.level.value,
+                )
+                self._record(
+                    task,
+                    action,
+                    resource,
+                    False,
+                    f"human-approval-requested:{req.approval_id}",
+                )
+                return PolicyDecision(
+                    False,
+                    f"Human approval required: {req.approval_id}",
+                )
+            return self._deny(
+                task,
+                action,
+                resource,
+                f"human-approval-pending:{req.approval_id}",
+            )
 
         if (
             auth_context is None
             or not auth_context.principal.enabled
             or not self._identities.validate_context(auth_context)
         ):
-            return self._deny(task,action,resource,"authenticated-approver-required")
-        approver_id=auth_context.principal.principal_id
-        approval_resource=f"approval:{approval_id}"
-        if not self._capabilities.allows(approver_id,"task.approve",approval_resource):
-            if not self._capabilities.allows(approver_id,"task.approve",resource):
-                return self._deny(task,action,resource,"approver-lacks-approval-capability")
+            return self._deny(
+                task,
+                action,
+                resource,
+                "authenticated-approver-required",
+            )
+
+        approver_id = auth_context.principal.principal_id
+        approval_resource = f"approval:{approval_id}"
+
+        if not self._capabilities.allows(
+            approver_id,
+            "task.approve",
+            approval_resource,
+        ):
+            if not self._capabilities.allows(
+                approver_id,
+                "task.approve",
+                resource,
+            ):
+                return self._deny(
+                    task,
+                    action,
+                    resource,
+                    "approver-lacks-approval-capability",
+                )
+
         try:
             decision = self._approvals.decision(approval_id)
             if decision is None:
-                return self._deny(task,action,resource,"approval-decision-missing")
+                return self._deny(
+                    task,
+                    action,
+                    resource,
+                    "approval-decision-missing",
+                )
+
             if decision.expires_at <= datetime.now(decision.expires_at.tzinfo):
-                return self._deny(task,action,resource,"approval-expired")
-            if decision.action != action or decision.resource != resource or decision.task_id != task.task_id:
-                return self._deny(task,action,resource,"approval-scope-mismatch")
+                return self._deny(
+                    task,
+                    action,
+                    resource,
+                    "approval-expired",
+                )
+
+            if (
+                decision.action != action
+                or decision.resource != resource
+                or decision.task_id != task.task_id
+            ):
+                return self._deny(
+                    task,
+                    action,
+                    resource,
+                    "approval-scope-mismatch",
+                )
+
             if decision.principal_id != principal.principal_id:
-                return self._deny(task,action,resource,"approval-principal-mismatch")
+                return self._deny(
+                    task,
+                    action,
+                    resource,
+                    "approval-principal-mismatch",
+                )
+
             if not decision.approved:
-                return self._deny(task,action,resource,"approval-not-approved")
+                return self._deny(
+                    task,
+                    action,
+                    resource,
+                    "approval-not-approved",
+                )
+
             self._approvals.consume(
                 approval_id,
                 task_id=task.task_id,
@@ -98,33 +267,104 @@ class SecurityKernelAuthorizer:
                 approver_id=approver_id,
             )
         except ValueError as exc:
-            return self._deny(task,action,resource,str(exc))
-        return self._record(task,action,resource,True,"authorized-after-human-approval")
+            return self._deny(task, action, resource, str(exc))
 
-    async def revalidate(self, task: TaskRequest, agent_id: str, *, agent_manifest: AgentManifest | None = None) -> PolicyDecision:
-        """Re-check the execution capability immediately before agent dispatch.
+        return self._record(
+            task,
+            action,
+            resource,
+            True,
+            "authorized-after-human-approval",
+        )
 
-        This is intentionally not an approval consume operation. Human approval
-        is single-use and is consumed by authorize(); revalidation only closes
-        the revocation/expiry window between authorization and execution.
-        """
-        action,resource="task.execute",f"task:{task.task_type}:{task.target}"
-        principal=self._identities.get(task.requested_by)
+    async def revalidate(
+        self,
+        task: TaskRequest,
+        agent_id: str,
+        *,
+        agent_manifest: AgentManifest | None = None,
+    ) -> PolicyDecision:
+        """Re-check trust and execution capability immediately before dispatch."""
+        action = "task.execute"
+        resource = f"task:{task.task_type}:{task.target}"
+
+        principal = self._identities.get(task.requested_by)
         if principal is None:
-            return self._deny(task,action,resource,"unknown-or-disabled-principal")
-        if not isinstance(agent_id,str) or not agent_id.strip():
-            return self._deny(task,action,resource,"missing-agent-identity")
+            return self._deny(
+                task, action, resource, "unknown-or-disabled-principal"
+            )
+
+        if not isinstance(agent_id, str) or not agent_id.strip():
+            return self._deny(
+                task, action, resource, "missing-agent-identity"
+            )
+
         if not self._trusted_agent(agent_id):
-            return self._deny(task,action,resource,"agent-revoked-or-untrusted-before-dispatch")
-        if agent_manifest is not None and not self._agent_manifest_trusted(agent_id, agent_manifest):
-            return self._deny(task,action,resource,"agent-manifest-integrity-failed-before-dispatch")
-        if not self._capabilities.allows(principal.principal_id,action,resource,agent_id=agent_id):
-            return self._deny(task,action,resource,"capability-revoked-or-expired-before-dispatch")
-        return self._record(task,action,resource,True,"dispatch-revalidated")
+            return self._deny(
+                task,
+                action,
+                resource,
+                "agent-revoked-or-untrusted-before-dispatch",
+            )
 
-    def _deny(self,task,action,resource,reason): return self._record(task,action,resource,False,reason)
+        if (
+            agent_manifest is not None
+            and not self._agent_manifest_trusted(agent_id, agent_manifest)
+        ):
+            return self._deny(
+                task,
+                action,
+                resource,
+                "agent-manifest-integrity-failed-before-dispatch",
+            )
 
-    def _record(self,task,action,resource,allowed,reason):
-        self._audit.append(AuditEvent("", "authorization.decision", task.requested_by,
-                                      action, resource, allowed, reason))
-        return PolicyDecision(allowed,reason)
+        if not self._capabilities.allows(
+            principal.principal_id,
+            action,
+            resource,
+            agent_id=agent_id,
+        ):
+            return self._deny(
+                task,
+                action,
+                resource,
+                "capability-revoked-or-expired-before-dispatch",
+            )
+
+        return self._record(
+            task,
+            action,
+            resource,
+            True,
+            "dispatch-revalidated",
+        )
+
+    def _deny(
+        self,
+        task: TaskRequest,
+        action: str,
+        resource: str,
+        reason: str,
+    ) -> PolicyDecision:
+        return self._record(task, action, resource, False, reason)
+
+    def _record(
+        self,
+        task: TaskRequest,
+        action: str,
+        resource: str,
+        allowed: bool,
+        reason: str,
+    ) -> PolicyDecision:
+        self._audit.append(
+            AuditEvent(
+                "",
+                "authorization.decision",
+                task.requested_by,
+                action,
+                resource,
+                allowed,
+                reason,
+            )
+        )
+        return PolicyDecision(allowed, reason)
