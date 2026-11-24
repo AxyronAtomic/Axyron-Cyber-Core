@@ -1,7 +1,8 @@
-"""Restricted Linux subprocess runner with explicit resource ceilings.
+"""Restricted Linux subprocess runner with layered resource and isolation controls.
 
-This is not a complete OS sandbox: it does not isolate network or filesystem
-namespaces. Use only for explicitly allowlisted executables and low-risk jobs.
+The default mode is rlimit/process-group enforcement only. Optional Linux
+namespace mode adds a trusted rootfs, private mount/network/PID namespaces and
+controlled writable filesystems through the native namespace launcher.
 
 When cgroup enforcement is enabled, the runner requires a dedicated non-root
 workload identity. The supervisor must remain a different identity so the
@@ -124,13 +125,43 @@ class RestrictedProcessRunner:
                  work_root: str | Path | None = None,
                  max_concurrent_processes: int = 2,
                  cgroup_root: str | Path | None = None,
-                 workload_identity: ProcessIdentity | None = None) -> None:
+                 workload_identity: ProcessIdentity | None = None,
+                 namespace_helper: str | Path | None = None,
+                 trusted_rootfs: str | Path | None = None) -> None:
         if sys.platform != "linux":
             raise NotImplementedError(
                 "resource-limited process execution is currently supported only on Linux"
             )
         if not allowed_commands:
             raise ValueError("at least one exact command must be explicitly allowlisted")
+        if (namespace_helper is None) != (trusted_rootfs is None):
+            raise ValueError("namespace_helper and trusted_rootfs must be supplied together")
+        self._namespace_helper = (
+            str(Path(namespace_helper).expanduser().resolve(strict=True))
+            if namespace_helper is not None else None
+        )
+        self._trusted_rootfs = (
+            str(Path(trusted_rootfs).expanduser().resolve(strict=True))
+            if trusted_rootfs is not None else None
+        )
+        if self._namespace_helper is not None:
+            if cgroup_root is None or workload_identity is None:
+                raise ValueError(
+                    "namespace isolation requires cgroup_root and a dedicated workload_identity"
+                )
+            if os.geteuid() != 0:
+                raise PermissionError("namespace isolation requires a root supervisor")
+            helper_meta = os.stat(self._namespace_helper)
+            rootfs_meta = os.stat(self._trusted_rootfs)
+            if (not stat.S_ISREG(helper_meta.st_mode)
+                    or helper_meta.st_uid != os.geteuid()
+                    or helper_meta.st_mode & 0o022):
+                raise PermissionError("namespace helper must be a private supervisor-owned file")
+            if (not stat.S_ISDIR(rootfs_meta.st_mode)
+                    or rootfs_meta.st_uid != os.geteuid()
+                    or rootfs_meta.st_mode & 0o022):
+                raise PermissionError("trusted rootfs must be a private supervisor-owned directory")
+
         if (isinstance(max_concurrent_processes, bool)
                 or not isinstance(max_concurrent_processes, int)
                 or max_concurrent_processes < 1):
@@ -291,8 +322,23 @@ class RestrictedProcessRunner:
                 raise
             try:
                 process = await asyncio.create_subprocess_exec(
-                    sys.executable, "-I", "-c", self._wrapper(limits, self._workload_identity), "--",
-                    str(gate_read), executable, *argv[1:],
+                    sys.executable, "-I", "-c",
+                    self._wrapper(
+                        limits,
+                        None if self._namespace_helper is not None else self._workload_identity,
+                    ),
+                    "--",
+                    str(gate_read),
+                    *(
+                        [
+                            self._namespace_helper, "--rootfs", self._trusted_rootfs,
+                            "--uid", str(self._workload_identity.uid),
+                            "--gid", str(self._workload_identity.gid), "--",
+                            executable, *argv[1:],
+                        ]
+                        if self._namespace_helper is not None
+                        else [executable, *argv[1:]]
+                    ),
                     cwd=workdir, env=child_env,
                     stdin=asyncio.subprocess.DEVNULL,
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,

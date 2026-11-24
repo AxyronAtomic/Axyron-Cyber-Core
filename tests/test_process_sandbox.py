@@ -281,6 +281,34 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 _assert_workload_cannot_write(1, "cgroup.procs", 65534, 65534)
 
+    def test_namespace_isolation_requires_cgroup_and_identity(self):
+        command = (sys.executable, "-c", "pass")
+        with self.assertRaises(ValueError):
+            RestrictedProcessRunner(
+                allowed_commands=frozenset({command}),
+                namespace_helper="/bin/true",
+                trusted_rootfs="/tmp",
+            )
+
+    def test_namespace_helper_and_rootfs_must_be_private(self):
+        command = (sys.executable, "-c", "pass")
+        with tempfile.TemporaryDirectory() as directory:
+            helper = Path(directory) / "helper"
+            rootfs = Path(directory) / "rootfs"
+            helper.write_text("helper")
+            rootfs.mkdir(mode=0o700)
+            helper.chmod(0o700)
+            with patch("core.agent_runtime.process_sandbox.os.geteuid", return_value=0):
+                runner = RestrictedProcessRunner(
+                    allowed_commands=frozenset({command}),
+                    cgroup_root="/delegated/cgroup",
+                    workload_identity=ProcessIdentity(65534, 65534),
+                    namespace_helper=helper,
+                    trusted_rootfs=rootfs,
+                )
+            self.assertEqual(runner._namespace_helper, str(helper.resolve()))
+            self.assertEqual(runner._trusted_rootfs, str(rootfs.resolve()))
+
     def test_cgroup_requires_dedicated_workload_identity(self):
         command = (sys.executable, "-c", "pass")
         with self.assertRaises(ValueError):

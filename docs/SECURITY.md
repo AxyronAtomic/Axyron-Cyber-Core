@@ -36,3 +36,10 @@ Red-team and scanning modules may only target systems for which the operator has
 22. The Linux subprocess runner is a restricted execution primitive, not a complete sandbox. It must not be used for malware detonation or untrusted binaries until filesystem/network isolation and adversarial validation exist. Unsupported platforms must fail closed.
 
 23. When cgroup v2 enforcement is enabled, workloads must execute under a dedicated non-root UID/GID distinct from the local supervisor identity. The supervisor retains cgroup-management authority; the workload must not share that identity. This is required for cgroup v2 delegation containment: a non-root writer must have permission on both the destination cgroup and the common ancestor of the source and destination before migration is accepted.
+
+
+24. Linux namespace isolation may be enabled only by a trusted local supervisor using the native namespace launcher. The launcher must run as root, map a dedicated non-root workload UID/GID into a new user namespace, create private mount/network/PID namespaces, pivot into a pre-provisioned private trusted rootfs, detach the host root, mount only controlled /proc, /dev, /tmp, /run and /work filesystems, apply no_new_privs, and exec only the command already approved by the Core allowlist. The launcher is not setuid/setgid and must fail closed if the rootfs or launcher is not private.
+
+25. A namespace-isolated workload must not receive host filesystem paths merely because they were used to resolve an allowlisted executable. The executable and its required libraries/interpreter must exist inside the trusted rootfs. Host filesystem access is not granted by bind-mounting arbitrary paths into the workload.
+
+26. The native namespace launcher is a filesystem/process isolation primitive, not the complete security boundary. cgroup v2 resource enforcement, seccomp policy, capability reduction, device policy, adversarial validation and platform-specific hardening remain mandatory layers before production malware detonation or hostile binary execution is authorized.

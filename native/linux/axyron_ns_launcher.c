@@ -1,0 +1,224 @@
+#define _GNU_SOURCE
+/*
+ * Axyron Linux namespace launcher.
+ *
+ * This binary is a trusted local supervisor primitive, not a setuid helper.
+ * The caller must already have selected an allowlisted command and a dedicated
+ * non-root workload UID/GID. It creates user/mount/network/PID namespaces,
+ * pivots into a caller-supplied trusted rootfs, mounts only controlled API and
+ * writable filesystems, then execs the already-approved command.
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <sched.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mount.h>
+#include <sys/prctl.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+static int write_all(int fd, const char *buf, size_t len) {
+    size_t off = 0;
+    while (off < len) {
+        ssize_t n = write(fd, buf + off, len - off);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return 0;
+        off += (size_t)n;
+    }
+    return 1;
+}
+
+static int map_id(pid_t pid, const char *name, unsigned long host_id) {
+    char path[128], line[64];
+    int n = snprintf(path, sizeof(path), "/proc/%ld/%s", (long)pid, name);
+    int m = snprintf(line, sizeof(line), "0 %lu 1\n", host_id);
+    if (n <= 0 || m <= 0 || (size_t)n >= sizeof(path) || (size_t)m >= sizeof(line))
+        return 0;
+    int fd = open(path, O_WRONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) return 0;
+    int ok = write_all(fd, line, (size_t)m);
+    int saved = errno;
+    close(fd);
+    errno = saved;
+    return ok;
+}
+
+static int deny_setgroups(pid_t pid) {
+    char path[128];
+    int n = snprintf(path, sizeof(path), "/proc/%ld/setgroups", (long)pid);
+    if (n <= 0 || (size_t)n >= sizeof(path)) return 0;
+    int fd = open(path, O_WRONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) return 0;
+    int ok = write_all(fd, "deny\n", 5);
+    int saved = errno;
+    close(fd);
+    errno = saved;
+    return ok;
+}
+
+static int fail(const char *what) {
+    fprintf(stderr, "axyron-ns: %s: %s\n", what, strerror(errno));
+    return 70;
+}
+
+static int mkdir_existing_ok(const char *path, mode_t mode) {
+    if (mkdir(path, mode) == 0) return 1;
+    return errno == EEXIST;
+}
+
+static int setup_rootfs(const char *rootfs) {
+    if (!mkdir_existing_ok("/tmp", 01777)) return fail("create /tmp");
+    if (!mkdir_existing_ok("/tmp/axyron-root", 0700)) return fail("create staging root");
+
+    if (mount(rootfs, "/tmp/axyron-root", NULL, MS_BIND | MS_REC, NULL) != 0)
+        return fail("bind trusted rootfs");
+    if (mount(NULL, "/tmp/axyron-root", NULL,
+              MS_BIND | MS_REMOUNT | MS_RDONLY | MS_NOSUID | MS_NODEV, NULL) != 0)
+        return fail("make trusted rootfs read-only");
+
+    if (mkdir("/tmp/axyron-root/.oldroot", 0700) != 0)
+        return fail("create old root");
+    if (chdir("/tmp/axyron-root") != 0)
+        return fail("enter trusted rootfs");
+    if (syscall(SYS_pivot_root, ".", ".oldroot") != 0)
+        return fail("pivot_root");
+    if (chdir("/") != 0) return fail("enter new root");
+    if (umount2("/.oldroot", MNT_DETACH) != 0)
+        return fail("detach host root");
+    if (rmdir("/.oldroot") != 0)
+        return fail("remove old root");
+
+    if (!mkdir_existing_ok("/proc", 0555) ||
+        !mkdir_existing_ok("/dev", 0755) ||
+        !mkdir_existing_ok("/tmp", 01777) ||
+        !mkdir_existing_ok("/run", 0700) ||
+        !mkdir_existing_ok("/work", 0700))
+        return fail("create controlled mountpoints");
+
+    if (mount("proc", "/proc", "proc",
+              MS_NOSUID | MS_NODEV | MS_NOEXEC, "hidepid=2") != 0)
+        return fail("mount private procfs");
+    if (mount("tmpfs", "/dev", "tmpfs",
+              MS_NOSUID | MS_NODEV | MS_NOEXEC, "size=8m,mode=0755") != 0)
+        return fail("mount private dev");
+    if (mount("tmpfs", "/tmp", "tmpfs",
+              MS_NOSUID | MS_NODEV | MS_NOEXEC, "size=16m,mode=1777") != 0)
+        return fail("mount private tmp");
+    if (mount("tmpfs", "/run", "tmpfs",
+              MS_NOSUID | MS_NODEV | MS_NOEXEC, "size=4m,mode=0700") != 0)
+        return fail("mount private run");
+    if (mount("tmpfs", "/work", "tmpfs",
+              MS_NOSUID | MS_NODEV | MS_NOEXEC, "size=64m,mode=0700") != 0)
+        return fail("mount private work");
+
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0)
+        return fail("set no_new_privs");
+    if (chdir("/work") != 0) return fail("enter work directory");
+    return 1;
+}
+
+static int run_namespaced(const char *rootfs, char *const command[]) {
+    if (unshare(CLONE_NEWNS | CLONE_NEWNET | CLONE_NEWPID) != 0)
+        return fail("create mount/network/PID namespaces");
+    if (mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL) != 0)
+        return fail("make mount propagation private");
+
+    pid_t init = fork();
+    if (init < 0) return fail("create PID namespace init");
+    if (init == 0) {
+        if (getpid() != 1) _exit(70);
+        if (!setup_rootfs(rootfs)) _exit(70);
+        execvp(command[0], command);
+        return fail("exec allowlisted workload");
+    }
+
+    int status = 0;
+    while (waitpid(init, &status, 0) < 0) {
+        if (errno == EINTR) continue;
+        return fail("wait for workload");
+    }
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
+    return 70;
+}
+
+int main(int argc, char **argv) {
+    if (argc < 9 ||
+        strcmp(argv[1], "--rootfs") != 0 ||
+        strcmp(argv[3], "--uid") != 0 ||
+        strcmp(argv[5], "--gid") != 0 ||
+        strcmp(argv[7], "--") != 0) {
+        fprintf(stderr,
+                "usage: %s --rootfs DIR --uid UID --gid GID -- COMMAND [ARGS...]\n",
+                argv[0]);
+        return 64;
+    }
+
+    const char *rootfs = argv[2];
+    unsigned long uid = strtoul(argv[4], NULL, 10);
+    unsigned long gid = strtoul(argv[6], NULL, 10);
+    if (uid == 0 || gid == 0) return 64;
+
+    struct stat root_meta;
+    if (lstat(rootfs, &root_meta) != 0 ||
+        !S_ISDIR(root_meta.st_mode) ||
+        (root_meta.st_mode & 0022) != 0) {
+        fprintf(stderr, "axyron-ns: rootfs must be an existing private directory\n");
+        return 64;
+    }
+
+    int ready[2], release[2];
+    if (pipe2(ready, O_CLOEXEC) != 0 || pipe2(release, O_CLOEXEC) != 0)
+        return fail("create synchronization pipes");
+
+    pid_t child = fork();
+    if (child < 0) return fail("fork namespace child");
+
+    if (child == 0) {
+        close(ready[0]);
+        close(release[1]);
+        if (unshare(CLONE_NEWUSER) != 0) _exit(78);
+        if (!write_all(ready[1], "R", 1)) _exit(70);
+        close(ready[1]);
+
+        char release_byte = 0;
+        ssize_t got;
+        do { got = read(release[0], &release_byte, 1); }
+        while (got < 0 && errno == EINTR);
+        close(release[0]);
+        if (got != 1 || release_byte != 'G') _exit(70);
+
+        if (setresgid(0, 0, 0) != 0 || setresuid(0, 0, 0) != 0)
+            _exit(70);
+        _exit(run_namespaced(rootfs, &argv[8]));
+    }
+
+    close(ready[1]);
+    close(release[0]);
+    char ready_byte = 0;
+    ssize_t got = read(ready[0], &ready_byte, 1);
+    close(ready[0]);
+
+    int mapped = got == 1 && ready_byte == 'R' &&
+                 deny_setgroups(child) &&
+                 map_id(child, "uid_map", uid) &&
+                 map_id(child, "gid_map", gid);
+    char release_byte = mapped ? 'G' : 'N';
+    (void)write_all(release[1], &release_byte, 1);
+    close(release[1]);
+
+    int status = 0;
+    while (waitpid(child, &status, 0) < 0) {
+        if (errno == EINTR) continue;
+        return fail("wait for namespace supervisor");
+    }
+    if (!mapped) return 78;
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
+    return 70;
+}
