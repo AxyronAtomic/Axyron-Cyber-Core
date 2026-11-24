@@ -142,7 +142,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Safe cancellation, cleanup and rollback where possible
 
 ## Phase 7 — Specialist cybersecurity agents
-- [x] Initial SOC alert-ingestion, triage, durable case/finding workflow, prioritization, reporting and cross-task correlation (multi-group SQLite ingestion is atomic with principal/task-scoped persistent deduplication; replay-safe source-monitoring coordinator and durable principal-scoped cursors implemented; vendor telemetry connectors, authentication and continuous scheduling remain pending; regression tests authored, local execution pending)
+- [x] Initial SOC alert-ingestion, triage, durable case/finding workflow, prioritization, reporting and cross-task correlation (multi-group SQLite ingestion is atomic with principal/task-scoped persistent deduplication; replay-safe source-monitoring coordinator and durable principal-scoped cursors implemented; provider-neutral bounded authenticated HTTPS/JSON connector boundary and health-check implemented; vendor-specific telemetry schemas, credential lifecycle/scopes, rate-limit policy and continuous scheduling remain pending; regression tests authored, local execution pending)
 - [ ] Threat-hunting agent
 - [ ] Vulnerability assessment agent
 - [ ] Incident-response agent
@@ -229,7 +229,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 | Local UX — service, GUI and CLI | 4 | 9 | 44.4% |
 | Phase 10 — Installation and production readiness | 0 | 14 | 0.0% |
 
-The SOC triage writer now wraps case creation, finding inserts, append-only event-chain writes and principal/task-scoped deduplication claims in one SQLite transaction. A database uniqueness constraint plus BEGIN IMMEDIATE protects deduplication across concurrent store instances and process restarts. Rollback, reopen and concurrent-writer regression tests are authored; local execution is still pending. The existing SOC checklist item remains complete for the implemented initial workflow, while continuous monitoring and telemetry connectors remain open. No tests are claimed as passing until they are executed.
+The SOC triage writer now wraps case creation, finding inserts, append-only event-chain writes and principal/task-scoped deduplication claims in one SQLite transaction. A database uniqueness constraint plus BEGIN IMMEDIATE protects deduplication across concurrent store instances and process restarts. The source monitor adds durable principal-scoped cursors with replay-safe at-least-once semantics. A provider-neutral HTTPS/JSON connector boundary now adds HTTPS-only transport, redirect refusal, bounded response bytes, explicit timeouts, injected bearer credentials, authenticated health checks and strict alert-envelope validation; vendor-specific integrations and scheduling remain open. Regression tests are authored; local execution is still pending. No tests are claimed as passing until they are executed.
 
 ## Definition of done
 
