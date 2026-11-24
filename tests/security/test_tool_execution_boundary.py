@@ -80,8 +80,15 @@ class AuthorizedToolExecutorTests(unittest.TestCase):
         invocation_thread.start()
         self.assertTrue(entered.wait(timeout=2), "authorization did not start")
 
-        revoke_thread = threading.Thread(target=lambda: executor.revoke("race-tool"))
+        revoke_started = threading.Event()
+
+        def revoke_tool():
+            revoke_started.set()
+            executor.revoke("race-tool")
+
+        revoke_thread = threading.Thread(target=revoke_tool)
         revoke_thread.start()
+        self.assertTrue(revoke_started.wait(timeout=2), "revocation thread did not start")
         revoke_thread.join(timeout=0.05)
         self.assertTrue(revoke_thread.is_alive(), "revoke should wait for guarded dispatch")
 
