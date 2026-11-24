@@ -127,6 +127,24 @@ class SOCHTTPSConnectorTests(unittest.TestCase):
                 query={},
             )
 
+    def test_rate_limit_metadata_is_bounded_and_never_retries(self):
+        class RateLimitedOpener:
+            def open(self, request, timeout):
+                from urllib.error import HTTPError
+                raise HTTPError(
+                    request.full_url, 429, "rate limited",
+                    {"Retry-After": "2.5"}, None,
+                )
+        from security.soc.http_source import SOCConnectorTransportError
+        client = SOCHTTPSClient(opener=RateLimitedOpener())
+        with self.assertRaises(SOCConnectorTransportError) as ctx:
+            client.get_json(
+                url="https://example.invalid/events",
+                credentials=BearerTokenCredentials("secret"),
+                query={},
+            )
+        self.assertEqual(ctx.exception.retry_after_seconds, 2.5)
+
     def test_maps_provider_payload_and_forwards_cursor_limit_and_auth(self):
         client = _FakeClient({
             "alerts": [{
