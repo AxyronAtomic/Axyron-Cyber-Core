@@ -90,9 +90,9 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Implement authenticated Python API client and connection lifecycle
 - [ ] Define request/response schemas, timeouts, retries and error handling
 - [ ] Support streaming/asynchronous responses if available
-- [ ] Normalize model responses behind an internal provider interface
-- [ ] Preserve task context, correlation IDs and bounded conversation history
-- [ ] Handle context budgets, truncation and model/API failures
+- [x] Add internal provider protocol and Platform adapter with injected wire encoders/decoders (concrete Platform schema still pending)
+- [x] Add typed inference messages, task/correlation/request IDs and bounded character context (tokenizer-aware budgeting and durable conversation history pending)
+- [x] Enforce request/output character bounds and sanitize credential/decoder failures (tokenizer-aware truncation and production failure policy pending)
 - [ ] Validate and treat all model output as untrusted data
 - [ ] Add safe model/API observability
 - [ ] Test authentication, malformed responses, outages and rate limits
