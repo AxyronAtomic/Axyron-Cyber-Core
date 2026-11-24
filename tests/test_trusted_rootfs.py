@@ -18,7 +18,7 @@ class TrustedRootfsTests(unittest.TestCase):
             tool = root / "bin" / "tool"
             tool.write_bytes(b"trusted")
             tool.chmod(0o755)
-            self.assertEqual(validate_trusted_rootfs(root), root.resolve())
+            self.assertEqual(validate_trusted_rootfs(root, supervisor_uid=os.geteuid()), root.resolve())
 
     def test_group_writable_entry_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

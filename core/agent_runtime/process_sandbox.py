@@ -144,10 +144,6 @@ class RestrictedProcessRunner:
             str(Path(namespace_helper).expanduser().resolve(strict=True))
             if namespace_helper is not None else None
         )
-        self._trusted_rootfs = None
-        if trusted_rootfs is not None:
-            from core.agent_runtime.trusted_rootfs import validate_trusted_rootfs
-            self._trusted_rootfs = str(validate_trusted_rootfs(trusted_rootfs))
         if self._namespace_helper is not None:
             if cgroup_root is None or workload_identity is None:
                 raise ValueError(
@@ -155,6 +151,11 @@ class RestrictedProcessRunner:
                 )
             if os.geteuid() != 0:
                 raise PermissionError("namespace isolation requires a root supervisor")
+        self._trusted_rootfs = None
+        if trusted_rootfs is not None:
+            from core.agent_runtime.trusted_rootfs import validate_trusted_rootfs
+            self._trusted_rootfs = str(validate_trusted_rootfs(trusted_rootfs))
+        if self._namespace_helper is not None:
             helper_meta = os.stat(self._namespace_helper)
             rootfs_meta = os.stat(self._trusted_rootfs)
             if (not stat.S_ISREG(helper_meta.st_mode)

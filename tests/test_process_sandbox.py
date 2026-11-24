@@ -298,7 +298,7 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
             helper.write_text("helper")
             rootfs.mkdir(mode=0o700)
             helper.chmod(0o700)
-            with patch("core.agent_runtime.process_sandbox.os.geteuid", return_value=0):
+            with patch("core.agent_runtime.process_sandbox.os.geteuid", return_value=0),                  patch("core.agent_runtime.trusted_rootfs.os.geteuid", return_value=0),                  patch("core.agent_runtime.trusted_rootfs.validate_trusted_rootfs", return_value=rootfs.resolve()):
                 runner = RestrictedProcessRunner(
                     allowed_commands=frozenset({command}),
                     cgroup_root="/delegated/cgroup",
