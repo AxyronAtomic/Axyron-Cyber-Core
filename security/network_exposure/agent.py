@@ -58,7 +58,7 @@ class NetworkExposureAgent:
         if not isinstance(value, str) or not value or value != value.strip():
             raise ValueError("target must be a non-empty exact hostname or IP")
         if any(ch in value for ch in ("/", "@", "?", "#", "\\", " ")):
-            raise ValueError("target must not be a URL, range, or path")
+            raise ValueError("target must not be a URL, range, path, or scoped address")
         try:
             return str(ipaddress.ip_address(value))
         except ValueError:
