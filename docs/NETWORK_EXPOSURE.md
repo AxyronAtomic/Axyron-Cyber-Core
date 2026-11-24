@@ -60,38 +60,6 @@ supervisor is still required for hard cancellation and resource reclamation.
 Full test execution and platform-specific socket behavior require a real Python
 test environment.
 
-## Hard-deadline resolver integration: not yet enabled
-
-The current synchronous resolver is not safe to treat as forcibly cancellable.
-A future hard-deadline adapter must satisfy all of the following before it can
-replace the current resolver:
-
-- Run only a fixed, reviewed resolver program through
-  `RestrictedProcessRunner`; do not use a shell or construct executable
-  arguments from task input.
-- Send only a small, schema-validated JSON request over bounded stdin
-  (hostname and numeric port); cap and validate JSON output before using it.
-- Enforce an independent wall-clock timeout, output limit, process-group cleanup,
-  and bounded process concurrency. A timed-out resolver must not leave a worker
-  or descendant behind.
-- Treat timeout, malformed output, non-zero exit, and cleanup failure as
-  inspection failures; never convert them into an ordinary closed/unreachable
-  port observation.
-- Preserve the explicit hostname-to-IP allowlist check in the parent process,
-  and connect only to validated numeric addresses. The child resolver must never
-  perform TCP inspection itself.
-- Do not silently fall back to `asyncio.to_thread(socket.getaddrinfo)` when the
-  process supervisor is unavailable. That would silently remove the hard-deadline
-  guarantee.
-- The current process supervisor is Linux-only and does not itself impose a
-  network namespace or DNS egress policy. Any deployment that needs stronger
-  network isolation must configure and verify that separately; do not describe
-  the resolver worker as a network sandbox.
-
-Until those conditions are implemented and exercised in a real Linux test
-environment, `TCPConnectInspector` remains a bounded connect-only adapter with
-a best-effort DNS elapsed-time check, not a hard-cancellable scanner.
-
 ## Isolated DNS resolver adapter
 
 `ProcessIsolatedResolver` is now implemented as an optional synchronous resolver
@@ -111,7 +79,7 @@ propagate as inspection failures. The adapter must be called outside an active
 asyncio event loop; the existing network-exposure tool dispatch runs synchronous
 handlers in a worker thread.
 
-This adapter has not yet been exercised against a real Linux resolver process.
+The adapter's protocol and failure paths have regression tests, but it has not yet been exercised against a real Linux resolver process. Calls through this synchronous adapter are serialized because the process runner owns asyncio primitives and each invocation creates a fresh event loop.
 The runner's process-group and resource controls are not equivalent to a network
 namespace or DNS egress policy. Do not enable it in production until process
 timeout, descendant cleanup, cancellation, and DNS behavior have been verified

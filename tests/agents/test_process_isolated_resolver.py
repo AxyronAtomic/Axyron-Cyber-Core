@@ -44,6 +44,29 @@ class ProcessIsolatedResolverTests(unittest.TestCase):
         ))
         self.assertEqual(ProcessIsolatedResolver(runner=runner)("example.test", 443), ())
 
+    def test_rejects_worker_answer_count_above_adapter_limit(self):
+        runner = self.make_runner(ProcessResult(
+            0,
+            b'{"status":"ok","addresses":["192.0.2.1","192.0.2.2"]}',
+            b"", 0.01,
+        ))
+        with self.assertRaises(ResolverExecutionError):
+            ProcessIsolatedResolver(runner=runner, max_addresses=1)("example.test", 443)
+
+    def test_propagates_process_timeout_without_fallback(self):
+        runner = self.make_runner()
+        runner.run.side_effect = TimeoutError("worker timeout")
+        with self.assertRaisesRegex(TimeoutError, "worker timeout"):
+            ProcessIsolatedResolver(runner=runner)("example.test", 443)
+        runner.run.assert_awaited_once()
+
+    def test_rejects_invalid_response_schema(self):
+        runner = self.make_runner(ProcessResult(
+            0, b'{"status":"ok","addresses":"192.0.2.10"}', b"", 0.01
+        ))
+        with self.assertRaises(ResolverExecutionError):
+            ProcessIsolatedResolver(runner=runner)("example.test", 443)
+
     def test_rejects_nonzero_worker_exit(self):
         runner = self.make_runner(ProcessResult(23, b"", b"", 0.01))
         with self.assertRaises(ResolverExecutionError):

@@ -6,9 +6,12 @@ and is solely responsible for opening TCP sockets to allowlisted numeric IPs.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import ipaddress
 import json
 import sys
+import threading
+from pathlib import Path
 from typing import Any
 
 from core.agent_runtime.process_sandbox import RestrictedProcessRunner
@@ -72,12 +75,12 @@ class ProcessIsolatedResolver:
     agent's synchronous tool handler already runs in a worker thread.
     """
 
-    __slots__ = ("_runner", "_max_addresses", "_command")
+    __slots__ = ("_runner", "_max_addresses", "_command", "_call_lock")
 
     @staticmethod
     def allowed_command() -> tuple[str, ...]:
         """Exact command tuple that must be allowlisted by the process runner."""
-        return (sys.executable, "-I", "-c", _DNS_WORKER_SOURCE)
+        return (str(Path(sys.executable).resolve(strict=True)), "-I", "-c", _DNS_WORKER_SOURCE)
 
     def __init__(
         self,
@@ -104,11 +107,13 @@ class ProcessIsolatedResolver:
         self._runner = runner
         self._max_addresses = max_addresses
         self._command = command
+        # Serialize calls: the runner owns asyncio primitives and each call creates a fresh loop.
+        self._call_lock = threading.Lock()
 
     @property
     def __axyron_identity_material__(self) -> str:
         return json.dumps({
-            "worker_source_sha256": __import__("hashlib").sha256(
+            "worker_source_sha256": hashlib.sha256(
                 _DNS_WORKER_SOURCE.encode("utf-8")
             ).hexdigest(),
             "max_addresses": self._max_addresses,
@@ -135,7 +140,8 @@ class ProcessIsolatedResolver:
         else:
             raise RuntimeError("ProcessIsolatedResolver must not run inside an active event loop")
 
-        result = asyncio.run(self._runner.run(self._command, input_data=request))
+        with self._call_lock:
+            result = asyncio.run(self._runner.run(self._command, input_data=request))
         if result.returncode != 0:
             raise ResolverExecutionError(
                 f"DNS worker exited with status {result.returncode}"
