@@ -2,7 +2,7 @@
 from __future__ import annotations
 import asyncio
 from datetime import datetime, timezone
-from core.agent_runtime.base import Agent, AgentExecutionContext
+from core.agent_runtime.base import Agent, AgentExecutionContext, TaskCancellationRequested
 from core.contracts import TaskRequest, TaskResult, TaskStatus
 from core.event_bus.bus import Event, EventBus
 from core.policy_engine.decision import Authorizer
@@ -25,6 +25,15 @@ class Orchestrator:
         # an agent's self-declared manifest alone.
         self._trusted_retry_agent_ids = frozenset(trusted_retry_agent_ids)
         self._agents: dict[str, Agent] = {}
+
+    async def cancel_task(self, task_id: str) -> bool:
+        """Persist a cancellation request; agents must acknowledge it cooperatively."""
+        accepted = await self._state.request_cancel(task_id)
+        if accepted:
+            self._events.publish(Event("task.cancel_requested", task_id, {
+                "task_id": task_id, "mode": "cooperative",
+            }))
+        return accepted
 
     def register(self, agent: Agent) -> None:
         manifest = agent.manifest
@@ -53,6 +62,9 @@ class Orchestrator:
         async with self._semaphore:
             await self._state.save(TaskResult(task.task_id, TaskStatus.RUNNING, started_at=started))
             self._events.publish(Event("task.started", task.task_id, {"task_type": task.task_type}))
+            if await self._state.is_cancel_requested(task.task_id):
+                return await self._finish(TaskResult(task.task_id, TaskStatus.CANCELLED,
+                    error="Task cancelled before agent execution.", started_at=started))
             # Retrying is opt-in per trusted agent manifest; cybersecurity actions
             # are assumed non-idempotent unless the agent explicitly declares otherwise.
             retry_is_trusted = (
@@ -81,7 +93,10 @@ class Orchestrator:
                     return write_checkpoint, revoke
 
                 write_checkpoint, revoke_checkpoint = make_checkpoint_capability()
-                context = AgentExecutionContext(task.task_id, write_checkpoint)
+                async def check_cancellation() -> bool:
+                    return await self._state.is_cancel_requested(task.task_id)
+
+                context = AgentExecutionContext(task.task_id, write_checkpoint, check_cancellation)
                 try:
                     contextual = getattr(agent, "execute_with_context", None)
                     operation = contextual(task, context) if callable(contextual) else agent.execute(task)
@@ -91,10 +106,15 @@ class Orchestrator:
                     revoke_checkpoint()
                     return await self._finish(TaskResult(task.task_id, TaskStatus.SUCCEEDED,
                         output=output, started_at=started))
+                except TaskCancellationRequested:
+                    revoke_checkpoint()
+                    return await self._finish(TaskResult(task.task_id, TaskStatus.CANCELLED,
+                        error="Agent acknowledged cooperative cancellation.", started_at=started))
                 except asyncio.CancelledError:
                     revoke_checkpoint()
                     await self._finish(TaskResult(task.task_id, TaskStatus.CANCELLED,
-                        error="Task cancelled.", started_at=started))
+                        error="Orchestrator coroutine cancelled; external side effects may require review.",
+                        started_at=started))
                     raise
                 except Exception as exc:
                     revoke_checkpoint()

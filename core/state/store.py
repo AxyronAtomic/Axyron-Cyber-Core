@@ -1,7 +1,7 @@
 """State-store contract and in-memory development adapter."""
 from __future__ import annotations
 from typing import Protocol
-from core.contracts import CheckpointRecord, TaskResult
+from core.contracts import CheckpointRecord, TaskResult, TaskStatus
 
 class CheckpointStore(Protocol):
     async def save_checkpoint(self, task_id: str, payload: dict[str, object]) -> CheckpointRecord: ...
@@ -12,11 +12,14 @@ class StateStore(Protocol):
     async def create_if_absent(self, result: TaskResult) -> bool: ...
     async def save(self, result: TaskResult) -> None: ...
     async def get(self, task_id: str) -> TaskResult | None: ...
+    async def request_cancel(self, task_id: str) -> bool: ...
+    async def is_cancel_requested(self, task_id: str) -> bool: ...
 
 class InMemoryStateStore:
     """Non-durable adapter for tests and development only."""
     def __init__(self) -> None:
         self._items: dict[str, TaskResult] = {}
+        self._cancel_requests: set[str] = set()
 
     async def create_if_absent(self, result: TaskResult) -> bool:
         if result.task_id in self._items:
@@ -33,6 +36,16 @@ class InMemoryStateStore:
 
     async def get(self, task_id: str) -> TaskResult | None:
         return self._items.get(task_id)
+
+    async def request_cancel(self, task_id: str) -> bool:
+        current = self._items.get(task_id)
+        if current is None or current.status not in (TaskStatus.PENDING, TaskStatus.RUNNING):
+            return False
+        self._cancel_requests.add(task_id)
+        return True
+
+    async def is_cancel_requested(self, task_id: str) -> bool:
+        return task_id in self._cancel_requests
 
 def _validate_transition(current, new) -> None:
     allowed = {

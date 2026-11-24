@@ -60,12 +60,14 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Append-only task checkpoints with SHA-256 integrity verification and schema migration
 - [x] Runtime capability for checkpoint-aware agents, scoped to active execution
 - [ ] Safe checkpoint resume after explicit human approval and agent revalidation
-- [x] Initial timeout, cancellation and bounded-attempt controls
+- [x] Initial timeout and bounded-attempt controls
+- [x] Durable cooperative cancellation request API and context-aware agent acknowledgement
 - [x] Initial persisted running-state transition and duplicate task-ID rejection
 - [x] Initial concurrency limit
 - [x] Initial interrupted-task recovery that fails closed and requires human review (no automatic replay)
 - [x] Automatic retries disabled by default; retry requires both an agent idempotency declaration and an exact agent-ID allowlist in trusted orchestrator configuration
-- [ ] Retry backoff, durable cancellation and complete failure recovery
+- [x] Durable cooperative cancellation requests and agent acknowledgement checkpoints (external process termination remains out of scope)
+- [ ] Retry backoff, forced process cancellation, and complete failure recovery
 - [ ] Per-agent resource budgets and isolation
 
 ## Phase 2 — Security Kernel and trust controls

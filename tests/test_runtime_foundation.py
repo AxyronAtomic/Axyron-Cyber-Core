@@ -55,6 +55,31 @@ class RuntimeFoundationTests(unittest.TestCase):
             self.assertEqual(result.status,TaskStatus.SUCCEEDED); self.assertTrue((await store.get(task.task_id)).output["observed"])
         asyncio.run(run())
 
+    def test_agent_can_acknowledge_durable_cooperative_cancellation(self):
+        async def run(path):
+            store=SQLiteStateStore(path)
+            entered=asyncio.Event()
+            class CooperativeAgent(_Agent):
+                async def execute_with_context(self, task, context):
+                    entered.set()
+                    while not await context.cancellation_requested():
+                        await asyncio.sleep(0.005)
+                    await context.raise_if_cancelled()
+                    return {"unreachable":True}
+            engine=Orchestrator(authorizer=_Allow(),state=store,events=EventBus())
+            engine.register(CooperativeAgent())
+            task=TaskRequest("inventory","localhost","test")
+            running=asyncio.create_task(engine.submit(task))
+            await entered.wait()
+            self.assertTrue(await engine.cancel_task(task.task_id))
+            result=await running
+            self.assertEqual(result.status,TaskStatus.CANCELLED)
+            self.assertTrue(await store.is_cancel_requested(task.task_id))
+            self.assertFalse(await engine.cancel_task(task.task_id))
+            store.close()
+        with tempfile.TemporaryDirectory() as directory:
+            asyncio.run(run(Path(directory)/"state.db"))
+
     def test_checkpointable_agent_persists_checkpoint_during_execution(self):
         async def run(path):
             store=SQLiteStateStore(path)

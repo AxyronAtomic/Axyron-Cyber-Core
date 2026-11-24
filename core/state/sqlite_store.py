@@ -11,7 +11,7 @@ from uuid import uuid4
 from core.contracts import CheckpointRecord, TaskResult, TaskStatus
 from core.state.store import _validate_transition
 
-_SCHEMA_VERSION = 2
+_SCHEMA_VERSION = 3
 _MAX_CHECKPOINT_BYTES = 1_048_576
 
 class SQLiteStateStore:
@@ -53,7 +53,7 @@ class SQLiteStateStore:
                 "SELECT value FROM metadata WHERE key='schema_version'"
             ).fetchone()
             version = int(row[0]) if row else 0
-            if version not in (0, 1, _SCHEMA_VERSION):
+            if version not in (0, 1, 2, _SCHEMA_VERSION):
                 raise RuntimeError("unsupported SQLite state schema version")
             self._connection.execute("""CREATE TABLE IF NOT EXISTS tasks (
                 task_id TEXT PRIMARY KEY,
@@ -74,6 +74,10 @@ class SQLiteStateStore:
             self._connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_checkpoints_task ON checkpoints(task_id, sequence)"
             )
+            self._connection.execute("""CREATE TABLE IF NOT EXISTS cancellation_requests (
+                task_id TEXT PRIMARY KEY REFERENCES tasks(task_id) ON DELETE RESTRICT,
+                requested_at TEXT NOT NULL
+            )""")
             self._connection.execute(
                 "INSERT INTO metadata(key,value) VALUES('schema_version',?) "
                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -302,6 +306,37 @@ class SQLiteStateStore:
         return True
 
 
+
+    def _request_cancel_sync(self, task_id: str) -> bool:
+        """Persist a cooperative cancellation request only for unfinished tasks."""
+        with self._lock:
+            self._ensure_open()
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._connection.execute(
+                    "SELECT status FROM tasks WHERE task_id=?", (task_id,)
+                ).fetchone()
+                if row is None or row[0] not in (TaskStatus.PENDING.value, TaskStatus.RUNNING.value):
+                    self._connection.execute("COMMIT")
+                    return False
+                self._connection.execute(
+                    "INSERT OR IGNORE INTO cancellation_requests(task_id,requested_at) VALUES(?,?)",
+                    (task_id, datetime.now(timezone.utc).isoformat()),
+                )
+                self._connection.execute("COMMIT")
+                return True
+            except Exception:
+                self._connection.execute("ROLLBACK")
+                raise
+
+    def _is_cancel_requested_sync(self, task_id: str) -> bool:
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute(
+                "SELECT 1 FROM cancellation_requests WHERE task_id=?", (task_id,)
+            ).fetchone()
+            return row is not None
+
     # Async public API: every SQLite operation runs off the event-loop thread.
     async def create_if_absent(self, result: TaskResult) -> bool:
         return await asyncio.to_thread(self._create_if_absent_sync, result)
@@ -311,6 +346,12 @@ class SQLiteStateStore:
 
     async def get(self, task_id: str) -> TaskResult | None:
         return await asyncio.to_thread(self._get_sync, task_id)
+
+    async def request_cancel(self, task_id: str) -> bool:
+        return await asyncio.to_thread(self._request_cancel_sync, task_id)
+
+    async def is_cancel_requested(self, task_id: str) -> bool:
+        return await asyncio.to_thread(self._is_cancel_requested_sync, task_id)
 
     async def list_by_status(self, status: TaskStatus) -> list[TaskResult]:
         return await asyncio.to_thread(self._list_by_status_sync, status)

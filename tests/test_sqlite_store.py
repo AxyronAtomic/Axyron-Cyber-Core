@@ -21,6 +21,21 @@ class SQLiteStateStoreTests(unittest.TestCase):
             self.assertTrue(await store.integrity_check())
             store.close()
         with tempfile.TemporaryDirectory() as d: asyncio.run(run(Path(d)/"state.db"))
+    def test_cancellation_request_is_durable_and_rejected_for_terminal_tasks(self):
+        async def run(path):
+            store=SQLiteStateStore(path)
+            await store.create_if_absent(TaskResult("cancel-me",TaskStatus.PENDING))
+            self.assertTrue(await store.request_cancel("cancel-me"))
+            self.assertTrue(await store.is_cancel_requested("cancel-me"))
+            store.close()
+            reopened=SQLiteStateStore(path)
+            self.assertTrue(await reopened.is_cancel_requested("cancel-me"))
+            await reopened.save(TaskResult("cancel-me",TaskStatus.RUNNING))
+            await reopened.save(TaskResult("cancel-me",TaskStatus.CANCELLED))
+            self.assertFalse(await reopened.request_cancel("cancel-me"))
+            reopened.close()
+        with tempfile.TemporaryDirectory() as d: asyncio.run(run(Path(d)/"state.db"))
+
     def test_recovery_marks_running_failed_without_replay(self):
         async def run(path):
             store=SQLiteStateStore(path)
@@ -78,7 +93,7 @@ class SQLiteStateStoreTests(unittest.TestCase):
             store.close()
         with tempfile.TemporaryDirectory() as d: asyncio.run(run(Path(d)/"state.db"))
 
-    def test_schema_v1_migrates_to_checkpoint_schema_v2(self):
+    def test_schema_v1_migrates_to_cancellation_schema_v3(self):
         import sqlite3
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/"state.db"; con=sqlite3.connect(path)
@@ -87,8 +102,9 @@ class SQLiteStateStoreTests(unittest.TestCase):
             con.commit(); con.close()
             store=SQLiteStateStore(path)
             version=store._connection.execute("SELECT value FROM metadata WHERE key='schema_version'").fetchone()[0]
-            self.assertEqual(version,"2")
+            self.assertEqual(version,"3")
             self.assertTrue(store._connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='checkpoints'").fetchone())
+            self.assertTrue(store._connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cancellation_requests'").fetchone())
             store.close()
 
     def test_store_rejects_unknown_schema(self):

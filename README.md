@@ -54,3 +54,8 @@ The runtime foundation includes typed task contracts, an event bus, agent interf
 ## Agent retry safety
 
 Automatic retries are disabled by default. Retry requires **two independent conditions**: the agent manifest declares `retry_safe=True`, and the agent ID is explicitly included in the orchestrator's locally configured `trusted_retry_agent_ids` allowlist. The manifest is only an idempotency claim; it cannot grant retry authority to itself. The allowlist must be maintained by the trusted application/operator configuration after code review and verification. Unknown outcomes and side-effecting cybersecurity actions must not be retried automatically.
+
+
+## Cooperative task cancellation
+
+The orchestrator exposes `cancel_task(task_id)`, which records a durable cancellation request and emits an event-bus notification. Context-aware agents can poll `context.cancellation_requested()` and must call `context.raise_if_cancelled()` at safe boundaries; checkpoint writes also check for cancellation first. The runtime marks a task cancelled only after an agent acknowledges the request. This is cooperative cancellation, not forced process termination: legacy agents and external subprocesses are not guaranteed to stop. An unresponsive operation remains running until it returns or times out, and uncertain external side effects require human review. Cancellation requests survive restart; interrupted tasks continue through fail-closed recovery and are never replayed automatically.
