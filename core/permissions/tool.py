@@ -1,0 +1,26 @@
+"""Fail-closed tool permissions bound to trusted agents."""
+from __future__ import annotations
+from dataclasses import dataclass
+
+@dataclass(frozen=True, slots=True)
+class ToolPermission:
+    permission_id: str
+    agent_id: str
+    tool_id: str
+    action: str
+    resource: str = "*"
+    enabled: bool = True
+    def allows(self, agent_id: str, tool_id: str, action: str, resource: str) -> bool:
+        return self.enabled and self.agent_id == agent_id and self.tool_id == tool_id and self.action == action and (self.resource == "*" or self.resource == resource)
+
+class ToolPermissionSet:
+    def __init__(self) -> None: self._items: dict[str, ToolPermission] = {}
+    def grant(self, permission: ToolPermission) -> None:
+        if permission.permission_id in self._items: raise ValueError("tool permission already exists")
+        if not permission.agent_id.strip() or not permission.tool_id.strip(): raise ValueError("agent_id and tool_id are required")
+        self._items[permission.permission_id] = permission
+    def revoke(self, permission_id: str) -> None:
+        item=self._items.get(permission_id)
+        if item is not None: self._items[permission_id]=ToolPermission(item.permission_id,item.agent_id,item.tool_id,item.action,item.resource,False)
+    def allows(self, agent_id: str, tool_id: str, action: str, resource: str) -> bool:
+        return any(item.allows(agent_id,tool_id,action,resource) for item in self._items.values())

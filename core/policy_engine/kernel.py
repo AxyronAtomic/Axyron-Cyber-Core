@@ -14,6 +14,7 @@ from core.contracts import AgentManifest, TaskRequest
 from core.identity.models import AuthContext
 from core.identity.store import IdentityStore
 from core.permissions.capability import CapabilitySet
+from core.permissions.tool import ToolPermissionSet
 from .approval import ApprovalGate
 from .decision import PolicyDecision
 from .risk import RiskClassifier
@@ -29,6 +30,7 @@ class SecurityKernelAuthorizer:
         risk: RiskClassifier | None = None,
         approvals: ApprovalGate | None = None,
         agent_trust: AgentTrustRegistry | None = None,
+        tool_permissions: ToolPermissionSet | None = None,
     ) -> None:
         self._identities = identities
         self._capabilities = capabilities
@@ -36,6 +38,7 @@ class SecurityKernelAuthorizer:
         self._risk = risk or RiskClassifier()
         self._approvals = approvals
         self._agent_trust = agent_trust or InMemoryAgentTrustRegistry()
+        self._tool_permissions = tool_permissions or ToolPermissionSet()
 
     def register_agent(
         self,
@@ -75,6 +78,18 @@ class SecurityKernelAuthorizer:
                 "agent-revoked",
             )
         )
+
+    def authorize_tool(self, *, agent_id: str, agent_manifest: AgentManifest, tool_id: str, action: str, resource: str = "*") -> PolicyDecision:
+        """Authorize a tool invocation only for the trusted agent and manifest."""
+        task = TaskRequest(task_type="tool.invoke", target=resource, requested_by=agent_id)
+        tool_resource = f"tool:{tool_id}:{resource}"
+        if not self._trusted_agent(agent_id):
+            return self._deny(task, "tool.invoke", tool_resource, "unknown-or-revoked-agent")
+        if not self._agent_manifest_trusted(agent_id, agent_manifest):
+            return self._deny(task, "tool.invoke", tool_resource, "agent-manifest-integrity-failed")
+        if not self._tool_permissions.allows(agent_id, tool_id, action, resource):
+            return self._deny(task, "tool.invoke", tool_resource, "tool-permission-denied")
+        return self._record(task, "tool.invoke", tool_resource, True, "tool-authorized")
 
     def _trusted_agent(self, agent_id: str) -> bool:
         record = self._agent_trust.get(agent_id)
