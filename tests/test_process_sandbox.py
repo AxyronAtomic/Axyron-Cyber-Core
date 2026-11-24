@@ -280,9 +280,14 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
                         if marker.exists():
                             raise AssertionError("target ran before cgroup attachment")
                         self.attached = True
-                    def close(self):
+                    terminated = False
+                    def terminate_and_wait_empty(self):
                         if not self.attached:
-                            raise AssertionError("lease closed before child attachment")
+                            raise AssertionError("termination requested before attachment")
+                        self.terminated = True
+                    def close(self):
+                        if not self.terminated:
+                            raise AssertionError("lease closed before descendants were terminated")
                         self.closed = True
                 lease = FakeLease()
                 with patch("core.agent_runtime.cgroup_v2.CgroupV2Lease.create", return_value=lease):
@@ -295,6 +300,7 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0)
                 self.assertTrue(marker.exists())
                 self.assertTrue(lease.attached)
+                self.assertTrue(lease.terminated)
                 self.assertTrue(lease.closed)
         asyncio.run(run())
 
@@ -307,6 +313,8 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
                     closed = False
                     def attach_pre_exec_child(self, pid):
                         raise PermissionError("simulated cgroup attach failure")
+                    def terminate_and_wait_empty(self):
+                        raise AssertionError("unattached lease must not terminate a workload")
                     def close(self):
                         self.closed = True
                 lease = FakeLease()

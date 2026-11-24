@@ -102,8 +102,9 @@ class CgroupV2Tests(unittest.TestCase):
 
     def test_terminate_and_wait_empty_rejects_invalid_timeout(self):
         lease = CgroupV2Lease(10, 11, "job")
-        with self.assertRaises(ValueError):
-            lease.terminate_and_wait_empty(timeout_seconds=True)
+        for value in (True, 0, float("nan"), float("inf")):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                lease.terminate_and_wait_empty(timeout_seconds=value)
 
 
 if __name__ == "__main__":
