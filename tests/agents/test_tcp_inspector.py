@@ -110,6 +110,17 @@ class TCPConnectInspectorTests(unittest.TestCase):
         self.assertEqual(result["status"], "deadline_exceeded")
         create_socket.assert_not_called()
 
+    def test_resolver_timeout_is_not_reported_as_dns_negative_answer(self):
+        def timed_out(host, port):
+            raise TimeoutError("DNS worker exceeded wall-time limit")
+
+        inspector = TCPConnectInspector(
+            allowed_addresses={"example.test": frozenset({"192.0.2.10"})},
+            resolver=timed_out,
+        )
+        with self.assertRaisesRegex(TimeoutError, "wall-time limit"):
+            inspector("example.test", 443)
+
     def test_socket_creation_failure_is_reported_as_unreachable(self):
         inspector = TCPConnectInspector(allowed_addresses={"127.0.0.1": frozenset({"127.0.0.1"})})
         with patch("security.network_exposure.tcp_inspector.socket.socket", side_effect=OSError("unavailable")):

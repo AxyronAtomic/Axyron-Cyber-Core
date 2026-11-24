@@ -109,6 +109,9 @@ class TCPConnectInspector:
                 resolved = tuple(dict.fromkeys(
                     str(ipaddress.ip_address(item)) for item in self._resolver(host, port)
                 ))
+        except TimeoutError:
+            # A resolver deadline is an execution failure, not a negative DNS answer.
+            raise
         except (OSError, ValueError):
             return {"status": "resolution_failed", "address_count": 0}
 

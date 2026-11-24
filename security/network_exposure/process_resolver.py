@@ -154,7 +154,11 @@ class ProcessIsolatedResolver:
             raise RuntimeError("ProcessIsolatedResolver must not run inside an active event loop")
 
         with self._call_lock:
-            result = asyncio.run(self._runner.run(self._command, input_data=request))
+            try:
+                result = asyncio.run(self._runner.run(self._command, input_data=request))
+            except (OSError, TimeoutError) as exc:
+                # Process-launch and wall-time failures are not negative DNS answers.
+                raise ResolverExecutionError("isolated DNS worker execution failed") from exc
         if result.returncode != 0:
             raise ResolverExecutionError(
                 f"DNS worker exited with status {result.returncode}"
