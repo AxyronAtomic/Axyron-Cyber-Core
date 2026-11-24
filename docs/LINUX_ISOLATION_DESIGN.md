@@ -91,3 +91,10 @@ This validates that a bounded scratch filesystem can be mounted in the disposabl
 The PID-namespace init performs a destructive self-test in its disposable mount namespace. It mounts a fresh 16 MiB tmpfs with `nosuid,nodev`, creates the required old-root mountpoint, invokes `pivot_root`, detaches the old root, and verifies that `/` is tmpfs and representative host paths (`/etc/passwd` and `/proc/1/root`) are absent. The init exits immediately; namespace teardown removes the temporary root.
 
 This demonstrates an empty-root transition in a disposable namespace. It is **not a production workload root**: there is no curated runtime filesystem, read-only system mount layout, controlled device/proc mounts, descriptor allowlist, cgroup enforcement or seccomp policy. No workload is executed, and the service must not infer execution authorization from this probe. Any setup or verification failure rejects the probe.
+
+
+## Disposable seccomp enforcement proof
+
+After the empty-root pivot test, the disposable PID-namespace init installs a tiny architecture-checked seccomp-BPF filter under `no_new_privs`. The filter kills on an unexpected syscall architecture and returns `EPERM` for the native-ABI `socket` syscall; the helper then attempts that syscall and requires the kernel to deny it.
+
+This is an enforcement self-test for filter installation and one deny action, not a production syscall policy. It does not establish a safe syscall allowlist, cover every ABI/compatibility entry point, or authorize workload execution. Unsupported build architectures fail the self-test closed. The helper still launches no workload.

@@ -9,12 +9,17 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/magic.h>
+#include <linux/audit.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
 #include <sched.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mount.h>
+#include <sys/socket.h>
+#include <stddef.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/prctl.h>
@@ -173,6 +178,46 @@ cleanup:
     return 0;
 }
 
+
+/*
+ * Disposable seccomp enforcement probe, not a workload policy. It validates
+ * the native syscall ABI and proves that no_new_privs permits a filter to deny
+ * one syscall. It must never be treated as sufficient isolation for workloads.
+ */
+static int seccomp_socket_deny_self_test(void) {
+#if defined(__x86_64__)
+    const uint32_t expected_arch = AUDIT_ARCH_X86_64;
+#elif defined(__aarch64__)
+    const uint32_t expected_arch = AUDIT_ARCH_AARCH64;
+#else
+    return 0;
+#endif
+    struct sock_filter instructions[] = {
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
+                 (uint32_t)offsetof(struct seccomp_data, arch)),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, expected_arch, 1, 0),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
+                 (uint32_t)offsetof(struct seccomp_data, nr)),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (uint32_t)__NR_socket, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | (EPERM & SECCOMP_RET_DATA)),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+    };
+    struct sock_fprog program = {
+        .len = (unsigned short)(sizeof(instructions) / sizeof(instructions[0])),
+        .filter = instructions,
+    };
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) return 0;
+    if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &program) != 0) return 0;
+    errno = 0;
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd >= 0) {
+        close(fd);
+        return 0;
+    }
+    return errno == EPERM;
+}
+
 static int namespace_child(int ready_fd, int release_fd,
                            uid_t host_uid, gid_t host_gid) {
     char ready = 'R';
@@ -198,6 +243,7 @@ static int namespace_child(int ready_fd, int release_fd,
     if (init_pid == 0) {
         if (getpid() != 1) _exit(1);
         if (!pivoted_tmpfs_root_self_test()) _exit(1);
+        if (!seccomp_socket_deny_self_test()) _exit(1);
         _exit(0);
     }
     int status = 0;
