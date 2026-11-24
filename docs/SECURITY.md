@@ -34,3 +34,5 @@ Red-team and scanning modules may only target systems for which the operator has
 
 
 22. The Linux subprocess runner is a restricted execution primitive, not a complete sandbox. It must not be used for malware detonation or untrusted binaries until filesystem/network isolation and adversarial validation exist. Unsupported platforms must fail closed.
+
+23. When cgroup v2 enforcement is enabled, workloads must execute under a dedicated non-root UID/GID distinct from the local supervisor identity. The supervisor retains cgroup-management authority; the workload must not share that identity. This is required for cgroup v2 delegation containment: a non-root writer must have permission on both the destination cgroup and the common ancestor of the source and destination before migration is accepted.

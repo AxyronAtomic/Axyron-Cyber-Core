@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from core.agent_runtime.process_sandbox import (
-    ProcessLimitExceeded, ProcessLimits, RestrictedProcessRunner,
+    ProcessIdentity, ProcessLimitExceeded, ProcessLimits, RestrictedProcessRunner,
 )
 
 
@@ -268,6 +268,20 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
         asyncio.run(run())
 
 
+    def test_cgroup_requires_dedicated_workload_identity(self):
+        command = (sys.executable, "-c", "pass")
+        with self.assertRaises(ValueError):
+            RestrictedProcessRunner(
+                allowed_commands=frozenset({command}),
+                cgroup_root="/delegated/cgroup",
+            )
+
+    def test_process_identity_rejects_root(self):
+        with self.assertRaises(ValueError):
+            ProcessIdentity(0, 65534)
+        with self.assertRaises(ValueError):
+            ProcessIdentity(65534, 0)
+
     def test_cgroup_child_is_attached_before_allowlisted_command_executes(self):
         async def run():
             with tempfile.TemporaryDirectory() as directory:
@@ -295,6 +309,7 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
                         allowed_commands=frozenset({command}),
                         limits=ProcessLimits(wall_time_seconds=5),
                         cgroup_root="/delegated/cgroup",
+                        workload_identity=ProcessIdentity(65534, 65534),
                     )
                     result = await runner.run(command)
                 self.assertEqual(result.returncode, 0)

@@ -2,6 +2,11 @@
 
 This is not a complete OS sandbox: it does not isolate network or filesystem
 namespaces. Use only for explicitly allowlisted executables and low-risk jobs.
+
+When cgroup enforcement is enabled, the runner requires a dedicated non-root
+workload identity. The supervisor must remain a different identity so the
+workload cannot satisfy the cgroup-v2 common-ancestor permission check needed
+to migrate itself out of the delegated subtree.
 """
 from __future__ import annotations
 
@@ -49,6 +54,22 @@ class ProcessResult:
     stdout: bytes
     stderr: bytes
     duration_seconds: float
+
+
+@dataclass(frozen=True, slots=True)
+class ProcessIdentity:
+    """Dedicated non-root identity used for hostile or untrusted workloads."""
+
+    uid: int
+    gid: int
+
+    def __post_init__(self) -> None:
+        for name in ("uid", "gid"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        if self.uid == 0 or self.gid == 0:
+            raise ValueError("workload identity must be non-root")
 
 
 class ProcessLimitExceeded(RuntimeError):
@@ -102,7 +123,8 @@ class RestrictedProcessRunner:
                  limits: ProcessLimits = ProcessLimits(),
                  work_root: str | Path | None = None,
                  max_concurrent_processes: int = 2,
-                 cgroup_root: str | Path | None = None) -> None:
+                 cgroup_root: str | Path | None = None,
+                 workload_identity: ProcessIdentity | None = None) -> None:
         if sys.platform != "linux":
             raise NotImplementedError(
                 "resource-limited process execution is currently supported only on Linux"
@@ -124,6 +146,18 @@ class RestrictedProcessRunner:
         self._allowed = frozenset(resolved)
         self._limits = limits
         self._cgroup_root = Path(cgroup_root) if cgroup_root is not None else None
+        self._workload_identity = workload_identity
+        if self._cgroup_root is not None:
+            if workload_identity is None:
+                raise ValueError(
+                    "cgroup enforcement requires a dedicated non-root workload_identity"
+                )
+            if os.geteuid() != 0:
+                raise PermissionError(
+                    "cgroup-enforced workload identity switching requires a privileged local service"
+                )
+            if workload_identity.uid == os.geteuid():
+                raise ValueError("workload identity must differ from the cgroup supervisor identity")
         self._process_slots = asyncio.Semaphore(max_concurrent_processes)
         self._work_root = self._prepare_work_root(work_root) if work_root else None
 
@@ -145,9 +179,17 @@ class RestrictedProcessRunner:
         return resolved
 
     @staticmethod
-    def _wrapper(limits: ProcessLimits) -> str:
-        # Apply limits in a fresh interpreter, avoiding preexec_fn in the
-        # multithreaded parent process; then replace it with the target program.
+    def _wrapper(limits: ProcessLimits, identity: ProcessIdentity | None) -> str:
+        # Apply limits and permanently drop to the dedicated workload identity
+        # before exec. The parent keeps cgroup management authority.
+        identity_code = ""
+        if identity is not None:
+            identity_code = (
+                f"os.setgroups([])\n"
+                f"os.setresgid({identity.gid}, {identity.gid}, {identity.gid})\n"
+                f"os.setresuid({identity.uid}, {identity.uid}, {identity.uid})\n"
+                f"if os.geteuid() != {identity.uid} or os.getegid() != {identity.gid}: raise SystemExit(124)\n"
+            )
         return (
             "import os, resource, sys\n"
             "gate_fd = int(sys.argv[2])\n"
@@ -159,6 +201,7 @@ class RestrictedProcessRunner:
             f"resource.setrlimit(resource.RLIMIT_NOFILE, ({limits.open_files}, {limits.open_files}))\n"
             "resource.setrlimit(resource.RLIMIT_CORE, (0, 0))\n"
             "os.umask(0o077)\n"
+            + identity_code +
             "gate = os.read(gate_fd, 1)\n"
             "os.close(gate_fd)\n"
             "if gate != b'G': raise SystemExit(125)\n"
@@ -235,6 +278,9 @@ class RestrictedProcessRunner:
 
         with tempfile.TemporaryDirectory(prefix="axyron-agent-", dir=self._work_root) as workdir:
             os.chmod(workdir, 0o700)
+            if self._workload_identity is not None:
+                os.chown(workdir, self._workload_identity.uid, self._workload_identity.gid)
+                os.chmod(workdir, 0o700)
             if self._cgroup_root is not None:
                 lease = await _create_cgroup_lease_safely(self._cgroup_root)
             try:
@@ -245,7 +291,7 @@ class RestrictedProcessRunner:
                 raise
             try:
                 process = await asyncio.create_subprocess_exec(
-                    sys.executable, "-I", "-c", self._wrapper(limits), "--",
+                    sys.executable, "-I", "-c", self._wrapper(limits, self._workload_identity), "--",
                     str(gate_read), executable, *argv[1:],
                     cwd=workdir, env=child_env,
                     stdin=asyncio.subprocess.DEVNULL,
