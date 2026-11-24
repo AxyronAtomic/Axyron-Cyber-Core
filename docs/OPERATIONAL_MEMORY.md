@@ -29,3 +29,8 @@ Existing records are not migrated or rewritten. If multiple principals previousl
 When configured on the orchestrator, `OperationalMemoryContextBuilder` retrieves a bounded set of deterministically ranked lexical matches using the authenticated `AuthContext.principal.principal_id`. The current task is excluded in the database query before the bounded candidate window is selected, so it cannot crowd out relevant prior records. The resulting immutable `MemoryContext` is exposed to context-aware agents as `AgentExecutionContext.memory`; legacy agents are unaffected. The window is capped by entry count and estimated characters.
 
 If memory retrieval fails, the orchestrator denies the task rather than silently executing without the configured context. If no authenticated context is supplied, no memory is retrieved. Retrieved entries remain untrusted historical evidence. The builder does not convert records into instructions, policy, permissions, or verified facts. Semantic/vector retrieval, tokenizer-aware budgeting, case authorization, and source-specific trust scoring remain future work.
+
+
+## Data-only agent projection
+
+MemoryContext.to_untrusted_payload() returns a versioned structured data object. Source labels are explicitly marked unverified, content is explicitly marked untrusted, and each record has authority set to none. Caller-supplied metadata is omitted from this projection. This is a safer data contract, not a complete prompt-injection defense: downstream model adapters must preserve a separate data channel and must never interpret record text as system/developer instructions or authorization. Source verification, redaction and tokenizer-aware budgets remain pending.

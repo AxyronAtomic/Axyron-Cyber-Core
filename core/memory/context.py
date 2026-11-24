@@ -1,6 +1,8 @@
 """Bounded, principal-scoped operational memory context for agents."""
 from __future__ import annotations
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, replace
+from datetime import timezone
 from core.memory.store import OperationalMemoryEntry, SQLiteOperationalMemoryStore
 
 @dataclass(frozen=True, slots=True)
@@ -13,6 +15,26 @@ class MemoryContext:
     @property
     def is_empty(self) -> bool:
         return not self.entries
+
+    def to_untrusted_payload(self) -> dict[str, object]:
+        """Return a data-only projection without caller-supplied metadata."""
+        return {
+            "schema": "axyron.memory-context.v1",
+            "trust_boundary": "All record values are untrusted historical data.",
+            "principal_id": self.principal_id,
+            "records": [
+                {
+                    "memory_id": entry.memory_id,
+                    "case_id": entry.case_id,
+                    "task_id": entry.task_id,
+                    "source_label_unverified": entry.source,
+                    "content_untrusted": entry.content,
+                    "created_at": entry.created_at.astimezone(timezone.utc).isoformat(),
+                    "authority": "none",
+                }
+                for entry in self.entries
+            ],
+        }
 
 class OperationalMemoryContextBuilder:
     """Build small deterministic context windows from one authenticated principal."""
@@ -36,10 +58,21 @@ class OperationalMemoryContextBuilder:
         selected=[]
         used=0
         for entry in found:
-            cost=len(entry.content)+len(entry.source)+len(entry.case_id)+len(entry.task_id)+128
+            # Metadata stays in local storage; it may contain secrets or oversized blobs.
+            projected=replace(entry, metadata={})
+            record={
+                "memory_id": projected.memory_id,
+                "case_id": projected.case_id,
+                "task_id": projected.task_id,
+                "source_label_unverified": projected.source,
+                "content_untrusted": projected.content,
+                "created_at": projected.created_at.astimezone(timezone.utc).isoformat(),
+                "authority": "none",
+            }
+            cost=len(json.dumps(record,ensure_ascii=False,separators=(",",":"),allow_nan=False))
             if used+cost>self._max_chars:
                 continue
-            selected.append(entry)
+            selected.append(projected)
             used+=cost
             if len(selected)>=self._max_entries:
                 break
