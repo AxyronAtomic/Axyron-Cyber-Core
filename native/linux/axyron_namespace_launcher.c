@@ -24,6 +24,7 @@
 #include <linux/audit.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
+#include <linux/landlock.h>
 #include <asm/unistd.h>
 #include <stddef.h>
 
@@ -228,6 +229,105 @@ static int install_workload_seccomp(void) {
     return 1;
 }
 
+static int install_workload_landlock(void) {
+    /*
+     * Filesystem policy: the trusted root is readable/executable, while only
+     * the explicitly provisioned writable tmpfs mounts may be modified.
+     * Landlock is an additional object-level restriction on top of mount
+     * namespaces, DAC, seccomp and the read-only rootfs.
+     */
+    struct landlock_ruleset_attr ruleset = {
+        .handled_access_fs =
+            LANDLOCK_ACCESS_FS_EXECUTE |
+            LANDLOCK_ACCESS_FS_WRITE_FILE |
+            LANDLOCK_ACCESS_FS_READ_FILE |
+            LANDLOCK_ACCESS_FS_READ_DIR |
+            LANDLOCK_ACCESS_FS_REMOVE_DIR |
+            LANDLOCK_ACCESS_FS_REMOVE_FILE |
+            LANDLOCK_ACCESS_FS_MAKE_CHAR |
+            LANDLOCK_ACCESS_FS_MAKE_DIR |
+            LANDLOCK_ACCESS_FS_MAKE_REG |
+            LANDLOCK_ACCESS_FS_MAKE_SOCK |
+            LANDLOCK_ACCESS_FS_MAKE_FIFO |
+            LANDLOCK_ACCESS_FS_MAKE_BLOCK |
+            LANDLOCK_ACCESS_FS_MAKE_SYM |
+            LANDLOCK_ACCESS_FS_REFER |
+            LANDLOCK_ACCESS_FS_TRUNCATE |
+            LANDLOCK_ACCESS_FS_IOCTL_DEV
+    };
+    int ruleset_fd = syscall(SYS_landlock_create_ruleset, &ruleset,
+                             sizeof(ruleset), 0);
+    if (ruleset_fd < 0)
+        return fail("create Landlock ruleset");
+
+    struct landlock_path_beneath_attr root_rule = {
+        .allowed_access =
+            LANDLOCK_ACCESS_FS_EXECUTE |
+            LANDLOCK_ACCESS_FS_READ_FILE |
+            LANDLOCK_ACCESS_FS_READ_DIR,
+        .parent_fd = open("/", O_PATH | O_CLOEXEC | O_DIRECTORY),
+    };
+    if (root_rule.parent_fd < 0) {
+        close(ruleset_fd);
+        return fail("open Landlock root");
+    }
+    if (syscall(SYS_landlock_add_rule, ruleset_fd, LANDLOCK_RULE_PATH_BENEATH,
+                &root_rule, 0) < 0) {
+        close(root_rule.parent_fd);
+        close(ruleset_fd);
+        return fail("allow Landlock root read/execute");
+    }
+    close(root_rule.parent_fd);
+
+    const char *writable[] = {"/tmp", "/run", "/work"};
+    const unsigned long long writable_access =
+        LANDLOCK_ACCESS_FS_EXECUTE |
+        LANDLOCK_ACCESS_FS_WRITE_FILE |
+        LANDLOCK_ACCESS_FS_READ_FILE |
+        LANDLOCK_ACCESS_FS_READ_DIR |
+        LANDLOCK_ACCESS_FS_REMOVE_DIR |
+        LANDLOCK_ACCESS_FS_REMOVE_FILE |
+        LANDLOCK_ACCESS_FS_MAKE_CHAR |
+        LANDLOCK_ACCESS_FS_MAKE_DIR |
+        LANDLOCK_ACCESS_FS_MAKE_REG |
+        LANDLOCK_ACCESS_FS_MAKE_SOCK |
+        LANDLOCK_ACCESS_FS_MAKE_FIFO |
+        LANDLOCK_ACCESS_FS_MAKE_BLOCK |
+        LANDLOCK_ACCESS_FS_MAKE_SYM |
+        LANDLOCK_ACCESS_FS_REFER |
+        LANDLOCK_ACCESS_FS_TRUNCATE |
+        LANDLOCK_ACCESS_FS_IOCTL_DEV;
+
+    for (size_t i = 0; i < sizeof(writable) / sizeof(writable[0]); ++i) {
+        struct landlock_path_beneath_attr rule = {
+            .allowed_access = writable_access,
+            .parent_fd = open(writable[i], O_PATH | O_CLOEXEC | O_DIRECTORY),
+        };
+        if (rule.parent_fd < 0) {
+            close(ruleset_fd);
+            return fail("open Landlock writable directory");
+        }
+        if (syscall(SYS_landlock_add_rule, ruleset_fd,
+                    LANDLOCK_RULE_PATH_BENEATH, &rule, 0) < 0) {
+            close(rule.parent_fd);
+            close(ruleset_fd);
+            return fail("allow Landlock writable directory");
+        }
+        close(rule.parent_fd);
+    }
+
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
+        close(ruleset_fd);
+        return fail("set no_new_privs before Landlock");
+    }
+    if (syscall(SYS_landlock_restrict_self, ruleset_fd, 0) < 0) {
+        close(ruleset_fd);
+        return fail("enforce Landlock filesystem policy");
+    }
+    close(ruleset_fd);
+    return 1;
+}
+
 static int setup_rootfs(const char *rootfs) {
     if (!mkdir_existing_ok("/tmp", 01777)) return fail("create /tmp");
     if (!mkdir_existing_ok("/tmp/axyron-root", 0700)) return fail("create staging root");
@@ -275,6 +375,7 @@ static int setup_rootfs(const char *rootfs) {
 
     if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0)
         return fail("set no_new_privs");
+    if (!install_workload_landlock()) return 0;
     if (chdir("/work") != 0) return fail("enter work directory");
     return 1;
 }
