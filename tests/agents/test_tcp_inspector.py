@@ -72,8 +72,13 @@ class TCPConnectInspectorTests(unittest.TestCase):
             allowed_addresses={"example.test": frozenset({"192.0.2.10"})},
             timeout_seconds=2.0, resolver=resolver,
         )
+        changed_deadline = TCPConnectInspector(
+            allowed_addresses={"example.test": frozenset({"192.0.2.10"})},
+            timeout_seconds=1.0, total_timeout_seconds=2.0, resolver=resolver,
+        )
         self.assertNotEqual(handler_digest(first), handler_digest(changed_scope))
         self.assertNotEqual(handler_digest(first), handler_digest(changed_timeout))
+        self.assertNotEqual(handler_digest(first), handler_digest(changed_deadline))
 
     def test_rejects_invalid_timeout_and_address_policy(self):
         with self.assertRaises(ValueError):
@@ -81,3 +86,6 @@ class TCPConnectInspectorTests(unittest.TestCase):
                                 timeout_seconds=10)
         with self.assertRaises(ValueError):
             TCPConnectInspector(allowed_addresses={"example.test": frozenset({"192.0.2.1/24"})})
+        with self.assertRaises(ValueError):
+            TCPConnectInspector(allowed_addresses={"example.test": frozenset({"192.0.2.1"})},
+                                total_timeout_seconds=20)

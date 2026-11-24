@@ -26,12 +26,14 @@ Every DNS answer must be in that allowlist; otherwise the entire resolution is
 rejected. The socket connects to the checked numeric address, avoiding a
 second DNS lookup.
 
-The adapter defaults to a 1-second per-address timeout and at most four
-resolved addresses. It returns structured observations without raw socket
-errors. It is not automatically registered or enabled: deployment must register
-the handler and grant its exact tool permission through the Security Kernel.
-Its identity material binds the configured address allowlist, timeout, address
-cap, and resolver fingerprint to the registered tool identity.
+The adapter defaults to a 1-second per-address timeout, a 4-second overall
+inspection budget, and at most four resolved addresses. It returns structured
+observations without raw socket errors. It is not automatically registered or
+enabled: deployment must register the handler and grant its exact tool permission
+through the Security Kernel. Its identity material binds the configured address
+allowlist, both timeout limits, address cap, and resolver fingerprint to the
+registered tool identity. Synchronous DNS resolution cannot be forcibly
+interrupted and may exceed the elapsed inspection budget.
 
 ## Persistent endpoint inventory
 
@@ -45,7 +47,9 @@ removed services. The inventory hash chain detects accidental or unauthorized
 record alteration but is not externally signed or immutable against an attacker
 who can rewrite the database and recompute the chain.
 
-The agent invokes endpoints sequentially. A global task deadline and safe
-cancellation of an in-flight synchronous socket operation remain outstanding.
+The agent invokes endpoints sequentially. The orchestrator enforces its configured
+task timeout, but cancelling an asyncio wrapper around a worker thread does not
+terminate that thread or its in-flight socket call. A process-isolated worker
+supervisor is still required for hard cancellation and resource reclamation.
 Full test execution and platform-specific socket behavior require a real Python
 test environment.

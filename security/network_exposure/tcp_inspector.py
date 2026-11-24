@@ -42,6 +42,7 @@ class TCPConnectInspector:
         allowed_addresses: dict[str, frozenset[str]],
         timeout_seconds: float = 1.0,
         max_addresses_per_host: int = 4,
+        total_timeout_seconds: float = 4.0,
         resolver: Resolver = _system_resolver,
     ) -> None:
         if not isinstance(allowed_addresses, dict) or not allowed_addresses:
@@ -54,6 +55,10 @@ class TCPConnectInspector:
             raise ValueError("max_addresses_per_host must be an integer")
         if not 1 <= max_addresses_per_host <= 4:
             raise ValueError("max_addresses_per_host must be between 1 and 4")
+        if not isinstance(total_timeout_seconds, (int, float)) or isinstance(total_timeout_seconds, bool):
+            raise ValueError("total_timeout_seconds must be numeric")
+        if not 0.1 <= total_timeout_seconds <= 10.0:
+            raise ValueError("total_timeout_seconds must be between 0.1 and 10.0")
         if not callable(resolver):
             raise TypeError("resolver must be callable")
 
@@ -67,6 +72,7 @@ class TCPConnectInspector:
         self._allowed = MappingProxyType(normalized)
         self._timeout = float(timeout_seconds)
         self._max_addresses = max_addresses_per_host
+        self._total_timeout = float(total_timeout_seconds)
         self._resolver = resolver
 
     @property
@@ -78,6 +84,7 @@ class TCPConnectInspector:
             },
             "timeout_seconds": self._timeout,
             "max_addresses_per_host": self._max_addresses,
+            "total_timeout_seconds": self._total_timeout,
             "resolver_digest": handler_digest(self._resolver),
         }
         return json.dumps(material, sort_keys=True, separators=(",", ":"))
@@ -89,6 +96,7 @@ class TCPConnectInspector:
         if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
             raise ValueError("port must be an integer from 1 to 65535")
 
+        deadline = monotonic() + self._total_timeout
         try:
             if _is_ip(host):
                 resolved = (host,)
@@ -99,6 +107,10 @@ class TCPConnectInspector:
         except (OSError, ValueError) as exc:
             return {"status": "resolution_failed", "address_count": 0}
 
+        if monotonic() >= deadline:
+            # Synchronous DNS cannot be forcibly interrupted; no socket activity
+            # is started after the inspection budget has elapsed.
+            return {"status": "deadline_exceeded", "address_count": len(resolved)}
         if not resolved:
             return {"status": "resolution_failed", "address_count": 0}
         if len(resolved) > self._max_addresses:
@@ -108,12 +120,16 @@ class TCPConnectInspector:
 
         observations: list[dict[str, object]] = []
         for address in resolved:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                return {"status": "deadline_exceeded", "address_count": len(observations),
+                        "observations": observations}
             ip = ipaddress.ip_address(address)
             family = socket.AF_INET6 if ip.version == 6 else socket.AF_INET
             destination = (address, port, 0, 0) if ip.version == 6 else (address, port)
             started = monotonic()
             sock = socket.socket(family, socket.SOCK_STREAM)
-            sock.settimeout(self._timeout)
+            sock.settimeout(min(self._timeout, remaining))
             try:
                 sock.connect(destination)
                 status = "open"
@@ -129,7 +145,7 @@ class TCPConnectInspector:
             })
 
         return {
-            "status": "observed",
+            "status": "observed" if monotonic() < deadline else "deadline_exceeded",
             "address_count": len(observations),
             "observations": observations,
         }
