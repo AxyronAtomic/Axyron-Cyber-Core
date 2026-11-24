@@ -1,5 +1,6 @@
 """Durable SQLite task state and immutable integrity-checked checkpoints."""
 from __future__ import annotations
+import asyncio
 import hashlib
 import json
 import sqlite3
@@ -139,7 +140,7 @@ class SQLiteStateStore:
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise RuntimeError("corrupt checkpoint record") from exc
 
-    async def create_if_absent(self, result: TaskResult) -> bool:
+    def _create_if_absent_sync(self, result: TaskResult) -> bool:
         if result.status is not TaskStatus.PENDING:
             raise ValueError("new tasks must begin in pending state")
         payload = self._encode(result)
@@ -157,7 +158,7 @@ class SQLiteStateStore:
                 self._connection.execute("ROLLBACK")
                 raise
 
-    async def save(self, result: TaskResult) -> None:
+    def _save_sync(self, result: TaskResult) -> None:
         payload = self._encode(result)
         with self._lock:
             self._ensure_open()
@@ -178,7 +179,7 @@ class SQLiteStateStore:
                 self._connection.execute("ROLLBACK")
                 raise
 
-    async def get(self, task_id: str) -> TaskResult | None:
+    def _get_sync(self, task_id: str) -> TaskResult | None:
         with self._lock:
             self._ensure_open()
             row = self._connection.execute(
@@ -186,7 +187,7 @@ class SQLiteStateStore:
             ).fetchone()
         return self._decode(row[0]) if row else None
 
-    async def list_by_status(self, status: TaskStatus) -> list[TaskResult]:
+    def _list_by_status_sync(self, status: TaskStatus) -> list[TaskResult]:
         with self._lock:
             self._ensure_open()
             rows = self._connection.execute(
@@ -195,7 +196,7 @@ class SQLiteStateStore:
             ).fetchall()
         return [self._decode(row[0]) for row in rows]
 
-    async def save_checkpoint(self, task_id: str, payload: dict[str, object]) -> CheckpointRecord:
+    def _save_checkpoint_sync(self, task_id: str, payload: dict[str, object]) -> CheckpointRecord:
         """Append a checkpoint only while the owning task is running."""
         encoded = self._canonical_payload(payload)
         created_at = datetime.now(timezone.utc)
@@ -228,7 +229,7 @@ class SQLiteStateStore:
                 self._connection.execute("ROLLBACK")
                 raise
 
-    async def list_checkpoints(self, task_id: str) -> list[CheckpointRecord]:
+    def _list_checkpoints_sync(self, task_id: str) -> list[CheckpointRecord]:
         with self._lock:
             self._ensure_open()
             rows = self._connection.execute(
@@ -237,7 +238,7 @@ class SQLiteStateStore:
             ).fetchall()
         return [self._checkpoint_from_row(row) for row in rows]
 
-    async def verify_checkpoint(self, checkpoint: CheckpointRecord) -> bool:
+    def _verify_checkpoint_sync(self, checkpoint: CheckpointRecord) -> bool:
         try:
             encoded = self._canonical_payload(checkpoint.payload)
             expected = self._checkpoint_digest(checkpoint.task_id, checkpoint.sequence, encoded)
@@ -253,7 +254,7 @@ class SQLiteStateStore:
         except (TypeError, ValueError, RuntimeError):
             return False
 
-    async def recover_interrupted_tasks(self) -> int:
+    def _recover_interrupted_tasks_sync(self) -> int:
         """Mark unfinished tasks failed; never replay side-effecting cybersecurity actions."""
         with self._lock:
             self._ensure_open()
@@ -281,7 +282,7 @@ class SQLiteStateStore:
                 self._connection.execute("ROLLBACK")
                 raise
 
-    async def integrity_check(self) -> bool:
+    def _integrity_check_sync(self) -> bool:
         with self._lock:
             self._ensure_open()
             rows = self._connection.execute("PRAGMA integrity_check").fetchall()
@@ -299,6 +300,35 @@ class SQLiteStateStore:
         except (RuntimeError, TypeError, ValueError):
             return False
         return True
+
+
+    # Async public API: every SQLite operation runs off the event-loop thread.
+    async def create_if_absent(self, result: TaskResult) -> bool:
+        return await asyncio.to_thread(self._create_if_absent_sync, result)
+
+    async def save(self, result: TaskResult) -> None:
+        await asyncio.to_thread(self._save_sync, result)
+
+    async def get(self, task_id: str) -> TaskResult | None:
+        return await asyncio.to_thread(self._get_sync, task_id)
+
+    async def list_by_status(self, status: TaskStatus) -> list[TaskResult]:
+        return await asyncio.to_thread(self._list_by_status_sync, status)
+
+    async def save_checkpoint(self, task_id: str, payload: dict[str, object]) -> CheckpointRecord:
+        return await asyncio.to_thread(self._save_checkpoint_sync, task_id, payload)
+
+    async def list_checkpoints(self, task_id: str) -> list[CheckpointRecord]:
+        return await asyncio.to_thread(self._list_checkpoints_sync, task_id)
+
+    async def verify_checkpoint(self, checkpoint: CheckpointRecord) -> bool:
+        return await asyncio.to_thread(self._verify_checkpoint_sync, checkpoint)
+
+    async def recover_interrupted_tasks(self) -> int:
+        return await asyncio.to_thread(self._recover_interrupted_tasks_sync)
+
+    async def integrity_check(self) -> bool:
+        return await asyncio.to_thread(self._integrity_check_sync)
 
     def close(self) -> None:
         with self._lock:
