@@ -297,6 +297,26 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
                 self._assert_pid_stopped(int(pid_file.read_text()))
         asyncio.run(run())
 
+    def test_timeout_kills_descendant_holding_pipes_after_leader_exits(self):
+        async def run():
+            with tempfile.TemporaryDirectory() as directory:
+                pid_file = Path(directory) / "orphan.pid"
+                code = (
+                    "import subprocess,sys; "
+                    "p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(30)']); "
+                    f"open({str(pid_file)!r},'w').write(str(p.pid))"
+                )
+                command = (sys.executable, "-c", code)
+                runner = RestrictedProcessRunner(
+                    allowed_commands=frozenset({command}),
+                    limits=ProcessLimits(wall_time_seconds=0.25),
+                )
+                with self.assertRaises(TimeoutError):
+                    await runner.run(command)
+                self.assertTrue(pid_file.exists(), "descendant did not start")
+                self._assert_pid_stopped(int(pid_file.read_text()))
+        asyncio.run(run())
+
     def test_cancellation_kills_descendants_and_reaps_process_group(self):
         async def run():
             with tempfile.TemporaryDirectory() as directory:
