@@ -27,7 +27,13 @@ class SOCConnectorProtocolError(SOCConnectorError):
 
 
 class SOCConnectorTransportError(SOCConnectorError):
-    """Bounded HTTPS transport failure."""
+    """Bounded HTTPS transport failure with advisory retry metadata."""
+
+    def __init__(self, message: str, *, retry_after_seconds: float | None = None) -> None:
+        super().__init__(message)
+        if retry_after_seconds is not None and not 0 <= retry_after_seconds <= 3600:
+            raise ValueError("retry_after_seconds must be between 0 and 3600")
+        self.retry_after_seconds = retry_after_seconds
 
 
 class SOCConnectorCredentials(Protocol):
@@ -161,6 +167,18 @@ class SOCHTTPSClient:
                 if content_type and content_type != "application/json":
                     raise SOCConnectorProtocolError("remote response is not JSON")
         except HTTPError as exc:
+            if exc.code == 429:
+                retry_after = exc.headers.get("Retry-After") if exc.headers else None
+                retry_after_seconds = None
+                if retry_after is not None:
+                    try:
+                        retry_after_seconds = float(retry_after)
+                    except (TypeError, ValueError):
+                        retry_after_seconds = None
+                raise SOCConnectorTransportError(
+                    "HTTPS request rate limited",
+                    retry_after_seconds=retry_after_seconds,
+                ) from None
             raise SOCConnectorTransportError(
                 f"HTTPS request returned HTTP {exc.code}"
             ) from None
