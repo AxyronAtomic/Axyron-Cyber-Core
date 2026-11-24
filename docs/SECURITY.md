@@ -1,0 +1,19 @@
+# Security Policy
+
+## Mandatory invariants
+1. Deny by default; least privilege for every agent and integration.
+2. Authenticate identity and authorize each action at execution time.
+3. Grant explicit, scoped capabilities; no wildcard tool access by default.
+4. Keep secrets out of prompts, logs, events and evidence. Pass references, not values.
+5. Require human approval for destructive, external-impacting or privilege-changing actions.
+6. Validate tool/MCP inputs and outputs; treat all external content as untrusted.
+7. Record privileged decisions and actions with correlation IDs and tamper-evident audit metadata.
+8. Isolate agent workloads and constrain filesystem, network, CPU and memory.
+9. Checkpoint data must be versioned, integrity-checked and safe to resume.
+10. Security controls cannot be overridden by agent instructions or tool output.
+
+## Vulnerability reporting
+Do not publish exploit details or secrets in public issues. Report suspected vulnerabilities privately to the repository maintainers with reproduction steps and impact.
+
+## Authorized testing
+Red-team and scanning modules may only target systems for which the operator has explicit authorization and a defined scope.
