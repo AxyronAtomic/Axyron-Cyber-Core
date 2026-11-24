@@ -84,5 +84,27 @@ class CgroupV2Tests(unittest.TestCase):
                 __import__("os").close(fd)
 
 
+    def test_terminate_and_wait_empty_uses_recursive_kernel_kill(self):
+        lease = CgroupV2Lease(10, 11, "job")
+        with patch("core.agent_runtime.cgroup_v2._write") as write, \
+             patch("core.agent_runtime.cgroup_v2._read",
+                   side_effect=["populated 1\nfrozen 0", "populated 0\nfrozen 0"]), \
+             patch("core.agent_runtime.cgroup_v2.time.sleep"):
+            lease.terminate_and_wait_empty()
+        write.assert_called_once_with(11, "cgroup.kill", "1")
+
+    def test_terminate_and_wait_empty_rejects_malformed_kernel_state(self):
+        lease = CgroupV2Lease(10, 11, "job")
+        with patch("core.agent_runtime.cgroup_v2._write"), \
+             patch("core.agent_runtime.cgroup_v2._read", return_value="frozen 0"):
+            with self.assertRaises(PermissionError):
+                lease.terminate_and_wait_empty(timeout_seconds=0.1)
+
+    def test_terminate_and_wait_empty_rejects_invalid_timeout(self):
+        lease = CgroupV2Lease(10, 11, "job")
+        with self.assertRaises(ValueError):
+            lease.terminate_and_wait_empty(timeout_seconds=True)
+
+
 if __name__ == "__main__":
     unittest.main()

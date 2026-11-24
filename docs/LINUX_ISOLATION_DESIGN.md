@@ -186,3 +186,20 @@ pipe-creation and process-spawn failures close the lease before returning.
 This protects the cgroup lifecycle from common cancellation and startup
 failure paths, but does not replace kernel-level cgroup delegation and
 containment validation.
+
+
+## Descendant termination and cgroup-empty barrier
+
+A delegated lease now requires the kernel's recursive `cgroup.kill` control
+before it is returned. The runner uses it after the main command exits and
+during timeout/cancellation cleanup, then waits for `cgroup.events` to report
+`populated 0` before removing the cgroup. This prevents background descendants
+from silently surviving a completed command or holding the lease open. If the
+kernel lacks `cgroup.kill`, the configured cgroup runner fails before
+launching a workload. If the subtree cannot become empty within the bounded
+wait, cleanup reports failure and does not pretend the lease was safely removed.
+
+This containment applies only when the administrator explicitly configures a
+delegated cgroup v2 root. The runner remains an allowlisted process executor,
+not a complete filesystem/network sandbox. Tests for the kernel-control
+sequence are authored but have not been executed here.

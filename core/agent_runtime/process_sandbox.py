@@ -55,6 +55,22 @@ class ProcessLimitExceeded(RuntimeError):
     """The child exceeded its combined stdout/stderr output budget."""
 
 
+async def _terminate_and_close_cgroup_safely(lease) -> None:
+    """Kill descendants and reap cgroup membership despite caller cancellation."""
+    cleanup = asyncio.create_task(asyncio.to_thread(lease.terminate_and_wait_empty))
+    try:
+        await asyncio.shield(cleanup)
+    except asyncio.CancelledError:
+        await asyncio.gather(cleanup, return_exceptions=True)
+        raise
+    close_task = asyncio.create_task(asyncio.to_thread(lease.close))
+    try:
+        await asyncio.shield(close_task)
+    except asyncio.CancelledError:
+        await asyncio.gather(close_task, return_exceptions=True)
+        raise
+
+
 async def _create_cgroup_lease_safely(root: Path):
     """Do not leak a lease when the awaiting task is cancelled during thread I/O."""
     from core.agent_runtime.cgroup_v2 import CgroupV2Lease
@@ -289,7 +305,7 @@ class RestrictedProcessRunner:
                 await asyncio.gather(cancellation_monitor, return_exceptions=True)
                 await asyncio.gather(*readers, return_exceptions=True)
                 if lease is not None:
-                    await asyncio.to_thread(lease.close)
+                    await _terminate_and_close_cgroup_safely(lease)
 
             async def shielded_cleanup() -> None:
                 cleanup_task = asyncio.create_task(cleanup_process_group())
@@ -315,7 +331,7 @@ class RestrictedProcessRunner:
                 await shielded_cleanup()
                 raise
             if lease is not None:
-                await asyncio.to_thread(lease.close)
+                await _terminate_and_close_cgroup_safely(lease)
             if cancellation_observed.is_set():
                 raise TaskCancellationRequested("subprocess stopped after cooperative cancellation")
             if overflow.is_set():

@@ -6,6 +6,7 @@ import os
 import re
 import stat
 import struct
+import time
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
@@ -182,6 +183,10 @@ class CgroupV2Lease:
                 _write(child, "cpu.max", f"{limits.cpu_quota_us} {limits.cpu_period_us}")
                 _write(child, "memory.max", str(limits.memory_max_bytes))
                 _write(child, "pids.max", str(limits.pids_max))
+                # Require recursive cgroup.kill support before any workload starts.
+                kill_fd = os.open("cgroup.kill", os.O_WRONLY | os.O_CLOEXEC | os.O_NOFOLLOW,
+                                  dir_fd=child)
+                os.close(kill_fd)
                 if _read(child, "cpu.max").split() != [str(limits.cpu_quota_us), str(limits.cpu_period_us)]:
                     raise PermissionError("kernel did not retain cpu.max")
                 for file, expected in (("memory.max", str(limits.memory_max_bytes)),
@@ -210,6 +215,31 @@ class CgroupV2Lease:
         _write(self._child_fd, "cgroup.procs", str(pid))
         if str(pid) not in _read(self._child_fd, "cgroup.procs").split():
             raise PermissionError("kernel did not confirm cgroup membership")
+
+    def terminate_and_wait_empty(self, timeout_seconds: float = 5.0) -> None:
+        """Kill every process in this cgroup subtree and wait for populated=0."""
+        if self._closed or self._child_fd < 0:
+            raise RuntimeError("cgroup lease is closed")
+        if (isinstance(timeout_seconds, bool)
+                or not isinstance(timeout_seconds, (int, float))
+                or timeout_seconds <= 0):
+            raise ValueError("timeout_seconds must be positive")
+        _write(self._child_fd, "cgroup.kill", "1")
+        deadline = time.monotonic() + timeout_seconds
+        while True:
+            fields = {}
+            for line in _read(self._child_fd, "cgroup.events").splitlines():
+                parts = line.split()
+                if len(parts) == 2:
+                    fields[parts[0]] = parts[1]
+            populated = fields.get("populated")
+            if populated == "0":
+                return
+            if populated != "1":
+                raise PermissionError("cgroup.events has no valid populated state")
+            if time.monotonic() >= deadline:
+                raise TimeoutError("cgroup subtree did not become empty after cgroup.kill")
+            time.sleep(min(0.02, max(0.0, deadline - time.monotonic())))
 
     def close(self) -> None:
         if self._closed:
