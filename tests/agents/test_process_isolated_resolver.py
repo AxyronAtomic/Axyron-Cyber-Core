@@ -44,6 +44,7 @@ class ProcessIsolatedResolverTests(unittest.TestCase):
             EAI_NONAME=-2,
             EAI_AGAIN=-3,
             EAI_NODATA=-5,
+            EAI_SYSTEM=-11,
             SOCK_STREAM=1,
             getaddrinfo=fail_lookup,
         )
@@ -72,6 +73,11 @@ class ProcessIsolatedResolverTests(unittest.TestCase):
         with self.assertRaises(Exception) as caught:
             self._run_worker_with_dns_error(-3)
         self.assertEqual(getattr(caught.exception, "errno", None), -3)
+
+    def test_worker_does_not_convert_system_dns_failure_to_empty_answer(self):
+        with self.assertRaises(FakeGaiError) as caught:
+            self._run_worker_with_dns_error(-11)
+        self.assertEqual(caught.exception.errno, -11)
 
     def test_worker_converts_eai_nodata_to_empty_answer(self):
         exit_code, output = self._run_worker_with_dns_error(-5)
