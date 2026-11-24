@@ -1,0 +1,20 @@
+# Linux native isolation primitives
+
+The native Linux layer contains two deliberately separate components:
+
+- `axyron_isolation_helper.c`: disposable namespace/filesystem/seccomp self-tests. It never launches a workload.
+- `axyron_namespace_launcher.c`: workload launcher primitive. It creates user, mount, network and PID namespaces, pivots into a caller-supplied private rootfs, detaches the host root, mounts controlled `/proc`, `/dev`, `/tmp`, `/run`, and `/work`, sets `no_new_privs`, and then executes the already-selected command.
+
+## Security boundary
+
+The launcher is **not setuid/setgid** and must not be installed with elevated file capabilities. The caller/supervisor remains responsible for:
+
+1. exact command allowlisting;
+2. dedicated non-root workload identity;
+3. cgroup-v2 attachment before releasing the workload;
+4. resource limits and cancellation;
+5. constructing and validating the trusted root filesystem.
+
+The launcher itself does not accept arbitrary host paths as workload mounts and does not expose a host filesystem bind mount after `pivot_root`.
+
+The current launcher uses a read-only bind of the trusted rootfs plus private tmpfs mounts. It is a primitive for the Axyron runner, not a complete production sandbox. Seccomp policy, device policy, rootfs population/provenance, adversarial integration testing, and network policy remain separate controls.
