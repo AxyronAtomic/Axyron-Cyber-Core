@@ -9,7 +9,9 @@ from core.permissions.tool import ToolPermission, ToolPermissionSet
 from core.permissions.tool_executor import AuthorizedToolExecutor
 from core.permissions.tool_registry import ToolManifest, handler_digest
 from core.policy_engine.kernel import SecurityKernelAuthorizer
-from security.asset_discovery import AssetDiscoveryAgent
+from security.asset_discovery import AssetDiscoveryAgent, SQLiteAssetInventoryStore
+import tempfile
+from pathlib import Path
 
 
 class AssetDiscoveryTests(unittest.IsolatedAsyncioTestCase):
@@ -59,6 +61,42 @@ class AssetDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                 await agent.execute(TaskRequest("asset.discovery", "inventory", "operator",
                                                  {"targets": targets}))
         self.assertEqual(calls, [])
+
+
+    async def test_persists_inventory_observations_when_store_configured(self):
+        with tempfile.TemporaryDirectory() as directory:
+            inventory = SQLiteAssetInventoryStore(Path(directory) / "assets.sqlite3")
+            calls = []
+            permissions = ToolPermissionSet()
+            handler = lambda target: calls.append(target) or {"status": "inventory-only"}
+            digest = handler_digest(handler)
+            permissions.grant(ToolPermission(
+                "asset-inspect-permission", "asset-discovery", "asset.inspect",
+                "inspect", "*", True, "1.0.0", digest,
+            ))
+            kernel = SecurityKernelAuthorizer(
+                identities=InMemoryIdentityStore(), capabilities=CapabilitySet(),
+                audit=InMemoryAuditTrail(), tool_permissions=permissions,
+            )
+            manifest = AgentManifest("asset-discovery", "Asset Discovery",
+                                     frozenset({"asset.discovery"}))
+            kernel.register_agent(manifest)
+            executor = AuthorizedToolExecutor(authorizer=kernel)
+            executor.register(ToolManifest("asset.inspect", "Asset inventory lookup",
+                                           "1.0.0", "test-fixture", digest), handler)
+            agent = AssetDiscoveryAgent(executor=executor, manifest=manifest,
+                                        authorized_targets=frozenset({"example.com"}),
+                                        inventory_store=inventory)
+            task = TaskRequest("asset.discovery", "inventory", "operator",
+                               {"targets": ["example.com"]})
+            result = await agent.execute(task)
+            observations = inventory.list_for_task(task.task_id)
+            self.assertEqual(len(observations), 1)
+            self.assertEqual(observations[0].target, "example.com")
+            self.assertEqual(result["findings"][0]["observation_id"],
+                             observations[0].observation_id)
+            self.assertTrue(inventory.verify())
+            inventory.close()
 
     async def test_rejects_wrong_task_type_and_target_overflow(self):
         agent, calls = self.make_agent()
