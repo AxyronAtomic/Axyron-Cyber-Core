@@ -16,4 +16,4 @@ native-linux:
 	$(CC) -Wall -Wextra -Werror -O2 -D_GNU_SOURCE native/linux/axyron_namespace_launcher.c -o native/linux/axyron-ns-launcher
 
 native-linux-test: native-linux
-	python3 -m unittest tests.test_native_layout -v
+	python3 -m unittest tests.test_native_layout tests.test_native_adversarial -v
