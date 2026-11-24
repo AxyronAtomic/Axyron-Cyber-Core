@@ -8,6 +8,7 @@
  */
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/magic.h>
 #include <sched.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -16,6 +17,7 @@
 #include <sys/mount.h>
 #include <sys/prctl.h>
 #include <sys/types.h>
+#include <sys/vfs.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -98,6 +100,47 @@ static int write_setgroups_deny(pid_t pid) {
     return ok;
 }
 
+
+static int bounded_tmpfs_self_test(void) {
+    char template[] = "/tmp/axyron-scratch.XXXXXX";
+    char *directory = mkdtemp(template);
+    if (directory == NULL) return 0;
+
+    int mounted = 0;
+    int ok = 0;
+    const char *options = "size=16m,mode=0700";
+    if (mount("tmpfs", directory, "tmpfs",
+              MS_NOSUID | MS_NODEV | MS_NOEXEC, options) != 0)
+        goto cleanup;
+    mounted = 1;
+
+    struct statfs info;
+    if (statfs(directory, &info) != 0 || info.f_type != TMPFS_MAGIC)
+        goto cleanup;
+    if ((uint64_t)info.f_blocks * (uint64_t)info.f_bsize >
+        16u * 1024u * 1024u)
+        goto cleanup;
+
+    char probe_path[sizeof(template) + 16];
+    int length = snprintf(probe_path, sizeof(probe_path), "%s/probe", directory);
+    if (length <= 0 || (size_t)length >= sizeof(probe_path))
+        goto cleanup;
+    int fd = open(probe_path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW,
+                  0600);
+    if (fd < 0) goto cleanup;
+    const char marker[] = "scratch-ok";
+    int wrote = write_all(fd, marker, sizeof(marker) - 1);
+    if (close(fd) != 0) wrote = 0;
+    if (!wrote) goto cleanup;
+    if (unlink(probe_path) != 0) goto cleanup;
+    ok = 1;
+
+cleanup:
+    if (mounted && umount2(directory, MNT_DETACH) != 0) ok = 0;
+    if (rmdir(directory) != 0) ok = 0;
+    return ok;
+}
+
 static int namespace_child(int ready_fd, int release_fd,
                            uid_t host_uid, gid_t host_gid) {
     char ready = 'R';
@@ -116,6 +159,7 @@ static int namespace_child(int ready_fd, int release_fd,
     if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) return 1;
     if (unshare(CLONE_NEWNS | CLONE_NEWNET | CLONE_NEWPID) != 0) return 1;
     if (mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL) != 0) return 1;
+    if (!bounded_tmpfs_self_test()) return 1;
 
     pid_t init_pid = fork();
     if (init_pid < 0) return 1;
@@ -227,9 +271,10 @@ int main(void) {
     }
 
     /*
-     * Namespace self-test only. It creates user, mount, network and PID
-     * namespaces, makes mount propagation private and exits without launching
-     * any workload. This does not implement filesystem/cgroup/seccomp policy.
+     * Namespace/filesystem primitive self-test only. It creates user, mount,
+     * network and PID namespaces, makes mount propagation private, and mounts
+     * a bounded tmpfs scratch area inside that private mount namespace. It
+     * exits without launching any workload or hiding the host filesystem.
      */
     return namespace_self_test();
 }

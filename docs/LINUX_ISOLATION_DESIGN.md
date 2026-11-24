@@ -77,3 +77,10 @@ Availability probes are hints only. The helper must attempt each operation and v
 
 ## Current implementation boundary
 LinuxIsolationProbe checks interfaces and cgroup/seccomp prerequisites. verify_linux_helper_artifact verifies staged file metadata and digest but does not protect parent directories or provide an execution token. RestrictedProcessRunner provides resource limits for exact allowlisted commands but does not isolate filesystem or network. These limitations remain until native launcher is implemented, reviewed and tested.
+
+
+## Bounded scratch-mount primitive self-test
+
+The disposable namespace child now mounts a 16 MiB tmpfs beneath a freshly created private temporary directory after making mount propagation private. The mount uses `nosuid`, `nodev` and `noexec`; the helper verifies the filesystem type and reported size ceiling, creates and removes a probe file, then detaches the mount and removes the directory. Any failed step rejects the self-test.
+
+This validates that a bounded scratch filesystem can be mounted in the disposable user/mount namespace on the current host. It does **not** create a new root, hide host paths, make host mounts read-only, enforce a per-workload cgroup, install seccomp, or launch a workload. The host filesystem remains visible to the disposable test process; no claim of filesystem sandboxing is made.
