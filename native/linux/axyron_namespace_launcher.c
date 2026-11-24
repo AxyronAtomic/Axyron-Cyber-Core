@@ -262,6 +262,17 @@ static int install_workload_seccomp(void) {
 
 static int install_workload_landlock(void) {
     /*
+     * This policy depends on Landlock ABI 5 because it uses REFER, TRUNCATE
+     * and IOCTL_DEV. Query the running kernel instead of trusting compile-time
+     * headers; older kernels fail closed rather than silently weakening the
+     * workload filesystem boundary.
+     */
+    const int LANDLOCK_ABI_REQUIRED = 5;
+    int abi = (int)syscall(SYS_landlock_create_ruleset, NULL, 0,
+                           LANDLOCK_CREATE_RULESET_VERSION);
+    if (abi < LANDLOCK_ABI_REQUIRED)
+        return fail("required Landlock ABI unavailable");
+    /*
      * Filesystem policy: the trusted root is readable/executable, while only
      * the explicitly provisioned writable tmpfs mounts may be modified.
      * Landlock is an additional object-level restriction on top of mount
