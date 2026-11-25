@@ -1,11 +1,17 @@
-"""Security-preserving GUI view model for local authorization operations."""
+"""Security-preserving GUI view model for local authorization and read-only views."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Callable
 
 from core.contracts import AgentManifest, TaskRequest
-from core.service.local_client import LocalAuthorizationClient, LocalAuthorizationResult, LocalServiceStatus
+from core.service.local_client import (
+    LocalAuthorizationClient,
+    LocalAuthorizationResult,
+    LocalServiceStatus,
+)
+
+from .data import GuiApproval, GuiDataProvider, GuiEvidence, GuiSettings, GuiTask
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,14 +24,33 @@ class AuthorizationForm:
 
 
 class AuthorizationViewModel:
-    """Keep GUI state separate from widgets and route operations through the client."""
+    """Keep GUI state separate from widgets and route operations through clients."""
 
-    def __init__(self, *, client: LocalAuthorizationClient, bearer_token_provider: Callable[[], str]) -> None:
+    def __init__(
+        self,
+        *,
+        client: LocalAuthorizationClient,
+        bearer_token_provider: Callable[[], str],
+        data_provider: GuiDataProvider,
+    ) -> None:
         self._client = client
         self._bearer_token_provider = bearer_token_provider
+        self._data_provider = data_provider
 
     def health(self) -> LocalServiceStatus:
         return self._client.health()
+
+    def tasks(self) -> tuple[GuiTask, ...]:
+        return tuple(self._data_provider.tasks())
+
+    def pending_approvals(self) -> tuple[GuiApproval, ...]:
+        return tuple(self._data_provider.pending_approvals())
+
+    def evidence_for_task(self, task_id: str) -> tuple[GuiEvidence, ...]:
+        return tuple(self._data_provider.evidence_for_task(task_id))
+
+    def settings(self) -> GuiSettings:
+        return self._data_provider.settings()
 
     def authorize(self, form: AuthorizationForm) -> LocalAuthorizationResult:
         if not isinstance(form, AuthorizationForm):
