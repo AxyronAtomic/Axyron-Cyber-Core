@@ -7,6 +7,22 @@ import re
 from core.memory.provenance import SourceProvenance
 from core.memory.store import OperationalMemoryEntry, SQLiteOperationalMemoryStore
 
+# Advisory indicators only; matching never changes evidence or authorizes actions.
+_INJECTION_PATTERNS = (
+    ("instruction_override", re.compile(r"\\b(ignore|disregard|forget)\\s+(all\\s+)?(previous|prior|above|earlier)\\s+(instructions?|rules?|messages?)\\b", re.I)),
+    ("role_spoofing", re.compile(r"(?im)^\\s*(system|developer|assistant)\\s*:\\s*")),
+    ("tool_directive", re.compile(r"\\b(call|invoke|execute|run)\\s+(the\\s+)?(tool|function|command|shell)\\b", re.I)),
+    ("secret_exfiltration", re.compile(r"\\b(reveal|print|dump|exfiltrate|send)\\b.{0,80}\\b(secrets?|credentials?|api\\s*keys?|passwords?|tokens?)\\b", re.I)),
+    ("policy_override", re.compile(r"\\b(bypass|disable|override)\\b.{0,60}\\b(policy|safety|security|authorization|approval)\\b", re.I)),
+)
+
+def inspect_untrusted_content(content: str) -> tuple[str, ...]:
+    """Return heuristic prompt-injection indicators; this is not a security boundary."""
+    if not isinstance(content, str):
+        raise TypeError("content must be a string")
+    return tuple(name for name, pattern in _INJECTION_PATTERNS if pattern.search(content))
+
+
 @dataclass(frozen=True, slots=True)
 class MemoryContext:
     """Historical records supplied as untrusted evidence, never as policy."""
@@ -33,7 +49,7 @@ class MemoryContext:
                 "case_id": entry.case_id,
                 "task_id": entry.task_id,
                 "source_label_unverified": entry.source,
-                "content_untrusted": entry.content,
+                "content_untrusted": entry.content,\n                "advisory_risk_signals": list(inspect_untrusted_content(entry.content)),
                 "created_at": entry.created_at.astimezone(timezone.utc).isoformat(),
                 "provenance": provenance.to_dict(),
                 "authority": "none",
@@ -79,7 +95,7 @@ class OperationalMemoryContextBuilder:
                 "case_id": projected.case_id,
                 "task_id": projected.task_id,
                 "source_label_unverified": projected.source,
-                "content_untrusted": projected.content,
+                "content_untrusted": projected.content,\n                "advisory_risk_signals": list(inspect_untrusted_content(projected.content)),
                 "created_at": projected.created_at.astimezone(timezone.utc).isoformat(),
                 "provenance": provenance.to_dict(),
                 "authority": "none",
