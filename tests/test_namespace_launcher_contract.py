@@ -13,14 +13,16 @@ class NamespaceLauncherContractTests(unittest.TestCase):
 
     def test_launcher_requires_complete_argument_contract(self):
         source = self._source()
-        self.assertIn("if (argc < 11 ||", source)
+        self.assertIn("if (argc < 13 ||", source)
         self.assertIn('strcmp(argv[1], "--rootfs")', source)
         self.assertIn('strcmp(argv[3], "--uid")', source)
         self.assertIn('strcmp(argv[5], "--gid")', source)
         self.assertIn('strcmp(argv[7], "--network")', source)
         self.assertIn('strcmp(argv[8], "deny-all")', source)
-        self.assertIn('strcmp(argv[9], "--")', source)
-        self.assertIn("&argv[10]", source)
+        self.assertIn('strcmp(argv[9], "--attest-fd")', source)
+        self.assertIn('strcmp(argv[11], "--")', source)
+        self.assertIn("attest_fd", source)
+        self.assertIn("&argv[12]", source)
 
     def test_launcher_has_no_implicit_network_mode(self):
         source = self._source()
@@ -30,6 +32,7 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         )
         self.assertNotIn('"allow-all"', source)
         self.assertNotIn('"default"', source)
+        self.assertIn("AXYRON-ISOLATION-V1", source)
 
     def test_launcher_creates_private_network_namespace(self):
         source = self._source()
