@@ -422,7 +422,7 @@ static int setup_rootfs(const char *rootfs) {
     return 1;
 }
 
-static int run_namespaced(const char *rootfs, char *const command[]) {
+static int run_namespaced(const char *rootfs, int attest_fd, char *const command[]) {
     if (unshare(CLONE_NEWNS | CLONE_NEWNET | CLONE_NEWPID | CLONE_NEWCGROUP) != 0)
         return fail("create mount/network/PID namespaces");
     if (mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL) != 0)
@@ -436,6 +436,8 @@ static int run_namespaced(const char *rootfs, char *const command[]) {
         if (!install_workload_seccomp()) _exit(70);
         if (!drop_workload_capabilities()) _exit(70);
         if (!close_inherited_fds()) _exit(70);
+        if (!write_all(attest_fd, "AXYRON-ISOLATION-V1\\n", 20)) _exit(70);
+        close(attest_fd);
         if (command[0][0] != '/' || strchr(command[0], '\0') == NULL)
             return fail("workload executable must be an absolute path");
         execv(command[0], command);
@@ -459,12 +461,18 @@ int main(int argc, char **argv) {
         strcmp(argv[5], "--gid") != 0 ||
         strcmp(argv[7], "--network") != 0 ||\n        strcmp(argv[8], "deny-all") != 0 ||\n        strcmp(argv[9], "--") != 0) {
         fprintf(stderr,
-                "usage: %s --rootfs DIR --uid UID --gid GID --network deny-all -- COMMAND [ARGS...]\n",
+                "usage: %s --rootfs DIR --uid UID --gid GID --network deny-all --attest-fd FD -- COMMAND [ARGS...]\n",
                 argv[0]);
         return 64;
     }
 
     const char *rootfs = argv[2];
+    char *attest_end = NULL;
+    errno = 0;
+    long attest_fd_long = strtol(argv[10], &attest_end, 10);
+    if (errno != 0 || attest_end == argv[10] || *attest_end != '\0' || attest_fd_long < 0 || attest_fd_long > INT_MAX)
+        return 64;
+    int attest_fd = (int)attest_fd_long;
     char *uid_end = NULL;
     char *gid_end = NULL;
     errno = 0;
@@ -507,7 +515,7 @@ int main(int argc, char **argv) {
 
         if (setresgid(0, 0, 0) != 0 || setresuid(0, 0, 0) != 0)
             _exit(70);
-        _exit(run_namespaced(rootfs, &argv[10]));
+        _exit(run_namespaced(rootfs, attest_fd, &argv[12]));
     }
 
     close(ready[1]);
