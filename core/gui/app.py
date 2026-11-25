@@ -22,8 +22,8 @@ class AxyronCoreApp:
             client=client or LocalAuthorizationClient(),
             bearer_token_provider=token_provider,
             data_provider=data_provider or EmptyGuiDataProvider(),
+            approval_decider=approval_decider,
         )
-        self._view_model._approval_decider = approval_decider
         frame=ttk.Frame(root,padding=12); frame.grid(sticky="nsew")
         root.columnconfigure(0,weight=1); root.rowconfigure(0,weight=1)
         frame.columnconfigure(0,weight=1); frame.rowconfigure(1,weight=1)
