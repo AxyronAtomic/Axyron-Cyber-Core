@@ -146,7 +146,7 @@ async def _terminate_and_close_cgroup_safely(lease) -> None:
         except BaseException as exc:
             failures.append(exc)
         try:
-            await asyncio.to_thread(lease.close)
+            await _terminate_and_close_cgroup_safely(lease)
         except BaseException as exc:
             failures.append(exc)
         if len(failures) == 1:
@@ -485,7 +485,7 @@ class RestrictedProcessRunner:
                 attest_read, attest_write = os.pipe()
             except BaseException:
                 if lease is not None:
-                    await asyncio.to_thread(lease.close)
+                    await _terminate_and_close_cgroup_safely(lease)
                 raise
             try:
                 if self._namespace_helper is not None:
@@ -543,7 +543,7 @@ class RestrictedProcessRunner:
                         pass
                     rootfs_fd = None
                 if lease is not None:
-                    await asyncio.to_thread(lease.close)
+                    await _terminate_and_close_cgroup_safely(lease)
                 raise
             os.close(gate_read)
             os.close(attest_write)
@@ -601,7 +601,7 @@ class RestrictedProcessRunner:
                     pass
                 await process.wait()
                 if lease is not None:
-                    await asyncio.to_thread(lease.close)
+                    await _terminate_and_close_cgroup_safely(lease)
                 raise
             finally:
                 try:
