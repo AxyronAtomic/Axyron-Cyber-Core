@@ -5,10 +5,24 @@ from core.agent_runtime.lifecycle import (
     AgentResourceBudget,
     AgentResourceSnapshot,
 )
+from core.agent_runtime.sandbox_policy import (
+    SandboxCapabilities,
+    SandboxPlatform,
+    SandboxPolicy,
+    SandboxPolicyError,
+    SandboxRequirement,
+    validate_capabilities,
+)
 
 __all__ = [
     "AgentLifecycle",
     "AgentLifecycleManager",
     "AgentResourceBudget",
     "AgentResourceSnapshot",
+    "SandboxCapabilities",
+    "SandboxPlatform",
+    "SandboxPolicy",
+    "SandboxPolicyError",
+    "SandboxRequirement",
+    "validate_capabilities",
 ]
