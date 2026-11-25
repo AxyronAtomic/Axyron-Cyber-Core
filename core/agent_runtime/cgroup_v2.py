@@ -127,11 +127,27 @@ def _open_dir(path: str) -> int:
             if part in ("", "."):
                 continue
             nxt = os.open(part, flags | os.O_NOFOLLOW, dir_fd=fd)
-            os.close(fd)
+            try:
+                os.close(fd)
+            except BaseException as close_error:
+                try:
+                    os.close(nxt)
+                except BaseException as next_close_error:
+                    raise BaseExceptionGroup(
+                        "cgroup path traversal failed and next descriptor close failed",
+                        [close_error, next_close_error],
+                    )
+                raise
             fd = nxt
         return fd
-    except Exception:
-        os.close(fd)
+    except BaseException as traversal_error:
+        try:
+            os.close(fd)
+        except BaseException as cleanup_error:
+            raise BaseExceptionGroup(
+                "cgroup path traversal failed and current descriptor close failed",
+                [traversal_error, cleanup_error],
+            )
         raise
 
 
