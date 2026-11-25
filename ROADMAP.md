@@ -295,3 +295,6 @@ A feature is complete only when implementation, tests, security controls, audita
 
 
 > Cgroup telemetry/descriptor lifecycle (2026-11-25): `read_usage()` now holds the same per-lease lifecycle lock as attach, termination and close. Concurrent cleanup can no longer close the directory descriptor midway through a multi-file usage snapshot; entering a lease is synchronized with closure as well. Checklist counts remain unchanged.
+
+
+> Cgroup process-identity binding (2026-11-25): pre-exec attachment now reads the target's kernel process record before migration, requires it to be a direct child of the supervisor, and confirms the parent PID and process start-time remain unchanged after migration. This rejects unrelated PIDs and detects PID reuse/identity changes around the cgroup move. Existing gate-before-exec behavior remains required; checklist counts unchanged.
