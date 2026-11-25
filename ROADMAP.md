@@ -224,7 +224,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Product decision: CLI available alongside the GUI
 - [x] Initial loopback-only, read-only health service
 - [x] Initial CLI service start and health-status commands
-- [ ] Authenticate and authorize local GUI/CLI clients before control operations
+- [x] Authenticate and authorize local GUI/CLI clients before control operations (CLI and native Tkinter GUI now route privileged authorization through the authenticated loopback client)
 - [x] Add authenticated loopback /v1/authorize transport bound to bearer identity, agent trust and exact task capability; execution remains outside the transport
 - [x] Add in-process bearer-backed GUI/CLI client sessions with principal binding and Security Kernel revalidation on each operation (authenticated CLI transport now wired; GUI transport remains pending; regressions authored, not executed)
 - [ ] Execute local client-authentication, principal-binding, revoked-session and transport-client regressions in the target environment
@@ -256,7 +256,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 98 / 196 deliverables complete = 50.00%.**
+**Overall: 99 / 196 deliverables complete = 50.51%.**
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
@@ -270,7 +270,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 | Phase 7 — Specialist agents | 4 | 13 | 30.8% |
 | Phase 8 — External integrations | 0 | 9 | 0.0% |
 | Phase 9 — Verification and resilience | 1 | 15 | 6.7% |
-| Local UX — service, GUI and CLI | 8 | 15 | 53.3% |
+| Local UX — service, GUI and CLI | 9 | 15 | 60.0% |
 | Phase 10 — Installation and production readiness | 0 | 14 | 0.0% |
 Agent runtime lifecycle is now explicit (registered/starting/running/stopping/stopped/failed/revoked) with per-agent concurrency/execution/runtime budgets and monotonic accounting integrated into the orchestrator; the existing restricted process runner remains the isolation boundary, while production enforcement is tracked separately. The runtime now includes a durable SQLite job scheduler with leased claims, bounded async execution, retry-safe backoff, expired-lease recovery and fail-closed human-review transitions for unsafe/exhausted jobs. The core runtime now adds bounded exponential retry backoff for explicitly trusted idempotent agents, forced orchestrator-task cancellation that reaches cancellation-safe process cleanup, and fail-closed durable recovery orchestration that marks interrupted work for human review without automatic replay. The SOC triage writer now wraps case creation, finding inserts, append-only event-chain writes and principal/task-scoped deduplication claims in one SQLite transaction. A database uniqueness constraint plus BEGIN IMMEDIATE protects deduplication across concurrent store instances and process restarts. The source monitor adds durable principal-scoped cursors with replay-safe at-least-once semantics. A provider-neutral HTTPS/JSON connector boundary now adds HTTPS-only transport, redirect refusal, bounded response bytes, explicit timeouts, injected bearer credentials, authenticated health checks and strict alert-envelope validation. The polling controller now persists principal/source runtime state, bounded backoff and Retry-After scheduling metadata in the same SOC SQLite store, while the controlled runner adds durable cross-process source leases with expiry and renewal; vendor-specific integrations and OS-level continuous service scheduling remain open. Regression tests are authored; local execution is still pending. No tests are claimed as passing until they are executed.
 
