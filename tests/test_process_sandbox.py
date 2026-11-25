@@ -343,6 +343,23 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
         asyncio.run(run())
 
 
+    def test_cgroup_mode_check_rejects_group_write_without_proven_supplementary_groups(self):
+        from core.agent_runtime.cgroup_v2 import _mode_allows_write
+        import stat
+        # A different primary GID does not prove the process lacks the file owner's
+        # group in its supplementary-group list; reject group-write conservatively.
+        self.assertTrue(_mode_allows_write(
+            stat.S_IWGRP | stat.S_IRUSR, 0, 100, 200, 300
+        ))
+
+    def test_cgroup_mode_check_uses_owner_precedence(self):
+        from core.agent_runtime.cgroup_v2 import _mode_allows_write
+        import stat
+        # POSIX owner permissions take precedence over group/other permissions.
+        self.assertFalse(_mode_allows_write(
+            stat.S_IWGRP | stat.S_IWOTH | stat.S_IRUSR, 100, 100, 100, 300
+        ))
+
     def test_cgroup_rejects_workload_writable_parent(self):
         from core.agent_runtime.cgroup_v2 import _assert_workload_cannot_write
         import stat
