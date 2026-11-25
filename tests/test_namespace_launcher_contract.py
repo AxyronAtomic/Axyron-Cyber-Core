@@ -78,6 +78,19 @@ class NamespaceLauncherContractTests(unittest.TestCase):
             source,
         )
 
+    def test_modern_syscall_denies_survive_older_kernel_headers(self):
+        source = self._source()
+        for syscall_name, syscall_number in (
+            ("__NR_io_uring_setup", 425),
+            ("__NR_io_uring_enter", 426),
+            ("__NR_io_uring_register", 427),
+            ("__NR_clone3", 435),
+        ):
+            self.assertIn(f"#ifndef {syscall_name}", source)
+            self.assertIn(f"#define {syscall_name} {syscall_number}", source)
+        fallback = source[source.index("These syscall numbers are stable"):source.index("static int write_all")]
+        self.assertIn("defined(__x86_64__) || defined(__aarch64__)", fallback)
+
     def test_seccomp_blocks_io_uring_bypass_interface(self):
         source = self._source()
         for syscall_name in (
