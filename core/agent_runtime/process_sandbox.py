@@ -315,7 +315,7 @@ class RestrictedProcessRunner:
 
     @property
     def backend_evidence(self):
-        """Evidence from the most recent namespace execution that passed the pre-exec gate."""
+        """Evidence from the most recent namespace execution that passed runtime attestation."""
         return self._last_backend_evidence
 
     @staticmethod
