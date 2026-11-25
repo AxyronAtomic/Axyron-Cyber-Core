@@ -14,7 +14,7 @@ class NamespaceLauncherContractTests(unittest.TestCase):
     def test_launcher_requires_complete_argument_contract(self):
         source = self._source()
         self.assertIn("if (argc < 13 ||", source)
-        self.assertIn('strcmp(argv[1], "--rootfs")', source)
+        self.assertIn('strcmp(argv[1], "--rootfs-fd")', source)
         self.assertIn('strcmp(argv[3], "--uid")', source)
         self.assertIn('strcmp(argv[5], "--gid")', source)
         self.assertIn('strcmp(argv[7], "--network")', source)
