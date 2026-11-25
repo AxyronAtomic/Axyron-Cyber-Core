@@ -457,9 +457,9 @@ int main(int argc, char **argv) {
         strcmp(argv[1], "--rootfs") != 0 ||
         strcmp(argv[3], "--uid") != 0 ||
         strcmp(argv[5], "--gid") != 0 ||
-        strcmp(argv[7], "--") != 0) {
+        strcmp(argv[7], "--network") != 0 ||\n        strcmp(argv[8], "deny-all") != 0 ||\n        strcmp(argv[9], "--") != 0) {
         fprintf(stderr,
-                "usage: %s --rootfs DIR --uid UID --gid GID -- COMMAND [ARGS...]\n",
+                "usage: %s --rootfs DIR --uid UID --gid GID --network deny-all -- COMMAND [ARGS...]\n",
                 argv[0]);
         return 64;
     }
@@ -507,7 +507,7 @@ int main(int argc, char **argv) {
 
         if (setresgid(0, 0, 0) != 0 || setresuid(0, 0, 0) != 0)
             _exit(70);
-        _exit(run_namespaced(rootfs, &argv[8]));
+        _exit(run_namespaced(rootfs, &argv[10]));
     }
 
     close(ready[1]);
