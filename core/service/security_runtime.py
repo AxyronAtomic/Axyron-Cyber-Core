@@ -49,7 +49,7 @@ class LocalSecurityRuntime:
 
     def allows_capability(self, principal_id: str, action: str, resource: str) -> bool:
         """Expose the Kernel capability check without exposing its mutable store."""
-        return self.authorizer._capabilities.allows(principal_id, action, resource)
+        return self.authorizer.capabilities_allows(principal_id, action, resource)
 
     def _deny_identity(self, task: TaskRequest, action: str, reason: str) -> PolicyDecision:
         self.audit.append(AuditEvent(
