@@ -218,6 +218,8 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] End-to-end cybersecurity workflow tests
 - [ ] CI quality and security gates
 
+> Verification update (2026-11-25): SQLite approval lifecycle regression coverage now includes injected audit-outbox insert failures for request creation, decision, and consumption, asserting that each failed state mutation rolls back atomically. These tests are authored but have not been executed locally; no passing status is claimed.
+
 ## Local user experience — service, GUI and CLI
 
 - [x] Product decision: local background service plus graphical control application
