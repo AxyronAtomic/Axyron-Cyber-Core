@@ -160,6 +160,19 @@ class SQLiteSOCCaseStore:
                     fingerprint TEXT NOT NULL,
                     PRIMARY KEY(principal_id, task_id, fingerprint)
                 );
+                CREATE TABLE IF NOT EXISTS soc_evidence_outbox (
+                    outbox_id TEXT PRIMARY KEY,
+                    task_id TEXT NOT NULL,
+                    principal_id TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK(status IN ('pending','delivered')),
+                    attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts >= 0),
+                    last_error TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_soc_evidence_outbox_pending
+                    ON soc_evidence_outbox(status, created_at, outbox_id);
                 CREATE TABLE IF NOT EXISTS soc_source_checkpoints (
                     principal_id TEXT NOT NULL,
                     source_id TEXT NOT NULL,
@@ -244,6 +257,100 @@ class SQLiteSOCCaseStore:
             cursor = self._db.execute(
                 "INSERT OR IGNORE INTO soc_finding_fingerprints(principal_id,task_id,fingerprint) "
                 "VALUES(?,?,?)", (principal_id, task_id, fingerprint),
+            )
+            return cursor.rowcount == 1
+
+    def enqueue_evidence_delivery(
+        self, *, outbox_id: str, task_id: str, principal_id: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Persist an immutable, idempotent evidence-delivery intent."""
+        outbox_id = _required(outbox_id, "outbox_id", 128)
+        task_id = _required(task_id, "task_id", 256)
+        principal_id = _required(principal_id, "principal_id", 256)
+        if not isinstance(payload, dict):
+            raise TypeError("payload must be a dictionary")
+        encoded = _canonical(payload)
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            self._ensure_open()
+            owns_transaction = not self._db.in_transaction
+            if owns_transaction:
+                self._db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._db.execute(
+                    "SELECT task_id,principal_id,payload,status,attempts,last_error "
+                    "FROM soc_evidence_outbox WHERE outbox_id=?", (outbox_id,)
+                ).fetchone()
+                if row is not None:
+                    if row[0] != task_id or row[1] != principal_id or row[2] != encoded:
+                        raise ValueError("outbox id already exists with different immutable content")
+                    result = {
+                        "outbox_id": outbox_id, "task_id": row[0],
+                        "principal_id": row[1], "payload": json.loads(row[2]),
+                        "status": row[3], "attempts": int(row[4]), "last_error": row[5],
+                    }
+                else:
+                    self._db.execute(
+                        "INSERT INTO soc_evidence_outbox(outbox_id,task_id,principal_id,payload,status,attempts,last_error,created_at,updated_at) "
+                        "VALUES(?,?,?,?, 'pending',0,NULL,?,?)",
+                        (outbox_id, task_id, principal_id, encoded, now, now),
+                    )
+                    result = {
+                        "outbox_id": outbox_id, "task_id": task_id,
+                        "principal_id": principal_id, "payload": payload,
+                        "status": "pending", "attempts": 0, "last_error": None,
+                    }
+                if owns_transaction:
+                    self._db.execute("COMMIT")
+                return result
+            except BaseException:
+                if owns_transaction and self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+
+    def list_pending_evidence_deliveries(
+        self, *, limit: int = 100,
+    ) -> tuple[dict[str, Any], ...]:
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("limit must be an integer between 1 and 1000")
+        with self._lock:
+            self._ensure_open()
+            rows = self._db.execute(
+                "SELECT outbox_id,task_id,principal_id,payload,status,attempts,last_error "
+                "FROM soc_evidence_outbox WHERE status='pending' "
+                "ORDER BY created_at,outbox_id LIMIT ?", (limit,),
+            ).fetchall()
+        return tuple({
+            "outbox_id": row[0], "task_id": row[1], "principal_id": row[2],
+            "payload": json.loads(row[3]), "status": row[4],
+            "attempts": int(row[5]), "last_error": row[6],
+        } for row in rows)
+
+    def record_evidence_delivery_failure(
+        self, *, outbox_id: str, error: str,
+    ) -> bool:
+        outbox_id = _required(outbox_id, "outbox_id", 128)
+        error = _required(error, "error", 2000)
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            self._ensure_open()
+            cursor = self._db.execute(
+                "UPDATE soc_evidence_outbox SET attempts=attempts+1,last_error=?,updated_at=? "
+                "WHERE outbox_id=? AND status='pending'",
+                (error, now, outbox_id),
+            )
+            return cursor.rowcount == 1
+
+    def mark_evidence_delivered(self, *, outbox_id: str) -> bool:
+        outbox_id = _required(outbox_id, "outbox_id", 128)
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            self._ensure_open()
+            cursor = self._db.execute(
+                "UPDATE soc_evidence_outbox SET status='delivered',last_error=NULL,updated_at=? "
+                "WHERE outbox_id=? AND status='pending'",
+                (now, outbox_id),
             )
             return cursor.rowcount == 1
 
