@@ -327,3 +327,69 @@ def test_dead_letter_replay_revalidates_identity_after_policy_decision(tmp_path)
         cases.close()
         evidence.close()
 
+
+
+def test_real_security_kernel_denies_dead_letter_replay_without_exact_capability(tmp_path):
+    import asyncio
+    import pytest
+
+    from core.audit.trail import InMemoryAuditTrail
+    from core.contracts import AgentManifest
+    from core.identity.store import InMemoryIdentityStore
+    from core.permissions.capability import CapabilitySet
+    from core.policy_engine.kernel import SecurityKernelAuthorizer
+
+    evidence = SQLiteEvidenceStore(tmp_path / "evidence.db")
+    cases = SQLiteSOCCaseStore(tmp_path / "soc.db", evidence_store=evidence)
+    try:
+        identities = InMemoryIdentityStore()
+        principal = SecurityPrincipal("principal-1", PrincipalType.LOCAL_USER)
+        identities.register(principal)
+        credential = identities.issue_credential(principal.principal_id)
+        context = identities.authenticate(credential)
+        assert context is not None
+
+        audit = InMemoryAuditTrail()
+        kernel = SecurityKernelAuthorizer(
+            identities=identities, capabilities=CapabilitySet(), audit=audit,
+        )
+        manifest = AgentManifest(
+            agent_id="assessment-agent", name="Assessment Agent",
+            supported_task_types=frozenset({"vulnerability.assessment.dead_letter.replay"}),
+        )
+        kernel.register_agent(manifest)
+
+        report = make_report()
+        outbox_id, payload = AssessmentPersistenceAdapter._outbox_payload(
+            report, report.findings[0],
+        )
+        cases.enqueue_evidence_delivery(
+            outbox_id=outbox_id, task_id=report.assessment_id,
+            principal_id=report.principal_id, payload=payload,
+        )
+        cases.record_evidence_delivery_failure(
+            outbox_id=outbox_id, error="retry budget exhausted",
+            retry_delay_seconds=0, max_attempts=1,
+        )
+        adapter = AssessmentPersistenceAdapter(
+            authorizer=kernel, agent_id="assessment-agent",
+            evidence_store=evidence, case_store=cases, auth_context=context,
+        )
+
+        with pytest.raises(PermissionError, match="missing-or-invalid-capability"):
+            asyncio.run(adapter.replay_dead_letter(outbox_id=outbox_id))
+
+        metrics = cases.evidence_outbox_metrics(principal_id="principal-1")
+        assert metrics["dead_letter"] == 1
+        assert cases.list_pending_evidence_deliveries() == ()
+        decisions = [
+            event for event in audit.events()
+            if event.event_type == "authorization.decision"
+        ]
+        assert decisions
+        assert decisions[-1].allowed is False
+        assert decisions[-1].reason == "missing-or-invalid-capability"
+        assert audit.verify()
+    finally:
+        cases.close()
+        evidence.close()
