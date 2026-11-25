@@ -20,6 +20,10 @@ class TaskRequest:
     requested_by: str
     parameters: dict[str, Any] = field(default_factory=dict)
     task_id: str = field(default_factory=lambda: str(uuid4()))
+    resume_from_task_id: str | None = None
+    resume_checkpoint_id: str | None = None
+    resume_approval_id: str | None = None
+    resume_approver_id: str | None = None
     def __post_init__(self) -> None:
         for name in ("task_type", "target", "requested_by", "task_id"):
             value = getattr(self, name)
@@ -27,6 +31,15 @@ class TaskRequest:
                 raise ValueError(f"{name} must be a non-empty string")
         if not isinstance(self.parameters, dict):
             raise TypeError("parameters must be a dictionary")
+        resume_fields = (
+            self.resume_from_task_id,
+            self.resume_checkpoint_id,
+            self.resume_approval_id,
+            self.resume_approver_id,
+        )
+        if any(value is not None for value in resume_fields):
+            if any(not isinstance(value, str) or not value.strip() for value in resume_fields):
+                raise ValueError("checkpoint resume fields must be provided together as non-empty strings")
 
 @dataclass(frozen=True, slots=True)
 class TaskResult:
