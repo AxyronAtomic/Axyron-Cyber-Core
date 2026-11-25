@@ -485,7 +485,7 @@ class RestrictedProcessRunner:
                             os.close(attest_read)
                         except OSError:
                             pass
-                    if attestation != b"AXYRON-ISOLATION-V1\\n":
+                    if attestation != b"AXYRON-ISOLATION-V1\n":
                         raise PermissionError("namespace launcher did not provide the required isolation attestation")
                     from core.agent_runtime.linux_isolation import LinuxIsolationBackendEvidence
                     self._last_backend_evidence = LinuxIsolationBackendEvidence(
