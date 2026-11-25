@@ -418,6 +418,7 @@ class RestrictedProcessRunner:
         limits = self._limits
         lease = None
         helper_fd = None
+        rootfs_fd = None
         started = time.monotonic()
         stdout_data = bytearray()
         stderr_data = bytearray()
@@ -478,12 +479,23 @@ class RestrictedProcessRunner:
                     helper_fd = self._open_verified_file_sha256(
                         self._namespace_helper, self._namespace_helper_sha256, executable=True
                     )
+                    rootfs_fd = os.open(
+                        self._trusted_rootfs,
+                        os.O_PATH | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW,
+                    )
+                    rootfs_meta = os.fstat(rootfs_fd)
+                    if (
+                        not stat.S_ISDIR(rootfs_meta.st_mode)
+                        or rootfs_meta.st_uid != os.geteuid()
+                        or rootfs_meta.st_mode & 0o022
+                    ):
+                        raise PermissionError("trusted rootfs descriptor failed final ownership checks")
                 process = await asyncio.create_subprocess_exec(
                     sys.executable, "-I", "-c",
                     self._wrapper(limits, None if self._namespace_helper is not None else self._workload_identity),
                     "--", str(gate_read),
                     *([
-                        f"/proc/self/fd/{helper_fd}", "--rootfs", self._trusted_rootfs,
+                        f"/proc/self/fd/{helper_fd}", "--rootfs-fd", str(rootfs_fd),
                         "--uid", str(self._workload_identity.uid),
                         "--gid", str(self._workload_identity.gid),
                         "--network", "deny-all", "--attest-fd", str(attest_write), "--",
@@ -492,7 +504,7 @@ class RestrictedProcessRunner:
                     cwd=workdir, env=child_env, stdin=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                     start_new_session=True,
-                    pass_fds=tuple(fd for fd in (gate_read, attest_write, helper_fd) if fd is not None),
+                    pass_fds=tuple(fd for fd in (gate_read, attest_write, helper_fd, rootfs_fd) if fd is not None),
                 )
             except BaseException:
                 os.close(gate_read)
@@ -505,6 +517,12 @@ class RestrictedProcessRunner:
                     except OSError:
                         pass
                     helper_fd = None
+                if rootfs_fd is not None:
+                    try:
+                        os.close(rootfs_fd)
+                    except OSError:
+                        pass
+                    rootfs_fd = None
                 if lease is not None:
                     await asyncio.to_thread(lease.close)
                 raise
@@ -513,6 +531,9 @@ class RestrictedProcessRunner:
             if helper_fd is not None:
                 os.close(helper_fd)
                 helper_fd = None
+            if rootfs_fd is not None:
+                os.close(rootfs_fd)
+                rootfs_fd = None
             attach_task = None
             try:
                 if lease is not None:
