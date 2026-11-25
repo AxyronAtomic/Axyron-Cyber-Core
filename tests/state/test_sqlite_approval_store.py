@@ -211,8 +211,15 @@ def test_sqlite_approval_audit_lifecycle_uses_unique_event_ids(tmp_path: Path):
 
 
 class _FailingAudit:
+    def __init__(self, *, fail_after=0):
+        self.calls = 0
+        self.fail_after = fail_after
+
     def append(self, event):
-        raise RuntimeError("audit unavailable")
+        if self.calls >= self.fail_after:
+            raise RuntimeError("audit unavailable")
+        self.calls += 1
+        return event
 
 
 def test_sqlite_approval_audit_outbox_survives_audit_failure_and_replays(tmp_path: Path):
@@ -222,20 +229,26 @@ def test_sqlite_approval_audit_outbox_survives_audit_failure_and_replays(tmp_pat
     audit_db = tmp_path / "audit.db"
     store = SQLiteStateStore(db)
     try:
-        failing_audit = _FailingAudit()
+        failing_audit = _FailingAudit(fail_after=1)
         gate = ApprovalGate(store.approval_store(), audit=failing_audit)
         request = gate.request(
             "task-7", "alice", "task.execute", "task:status:local", "high",
         )
-        assert store.approval_store().pending_audit_events()[0].event_id == f"{request.approval_id}:requested"
-        assert gate.decision(request.approval_id) is None
+        with pytest.raises(RuntimeError, match="audit unavailable"):
+            gate.decide(request.approval_id, "bob", True, "reviewed")
+        pending = store.approval_store().pending_audit_events()
+        assert [event.event_type for event in pending] == [
+            "approval.requested", "approval.approved",
+        ]
 
         audit = SQLiteAuditTrail(audit_db)
         try:
             drained = store.approval_store().drain_audit_outbox(audit)
-            assert drained == 1
+            assert drained == 2
             assert audit.verify() is True
-            assert [event.event_type for event in audit.events()] == ["approval.requested"]
+            assert [event.event_type for event in audit.events()] == [
+                "approval.requested", "approval.approved",
+            ]
             assert store.approval_store().pending_audit_events() == ()
         finally:
             audit.close()
@@ -250,7 +263,7 @@ def test_sqlite_approval_decision_audit_is_atomic_with_state(tmp_path: Path):
     audit_db = tmp_path / "audit.db"
     store = SQLiteStateStore(db)
     try:
-        gate = ApprovalGate(store.approval_store(), audit=_FailingAudit())
+        gate = ApprovalGate(store.approval_store(), audit=_FailingAudit(fail_after=1))
         request = gate.request(
             "task-8", "alice", "task.execute", "task:status:local", "high",
         )
