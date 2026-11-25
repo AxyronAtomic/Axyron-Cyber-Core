@@ -126,11 +126,11 @@ def _approval_fixture():
     runtime = LocalSecurityRuntime(
         identities=identities, capabilities=capabilities, audit=audit, approvals=approvals,
     )
-    return identities, alice_token, bob_token, audit, approvals, runtime
+    return identities, alice_token, bob_token, audit, capabilities, approvals, runtime
 
 
 def test_approval_service_requires_exact_capability_and_denies_adjacent_scope():
-    identities, alice_token, bob_token, audit, approvals, runtime = _approval_fixture()
+    identities, alice_token, bob_token, audit, capabilities, approvals, runtime = _approval_fixture()
     alice = identities.authenticate(alice_token)
     request = approvals.request("task-1", "alice", "task.execute", "task:status:local", "high")
     service = LocalApprovalDecisionService(runtime=runtime, approvals=approvals)
@@ -149,8 +149,7 @@ def test_approval_service_allows_granted_scope_and_rejects_replay():
     bob = identities.authenticate(bob_token)
     request = approvals.request("task-1", "alice", "task.execute", "task:status:local", "high")
     # The fixture grants approval:approval-1, so use a deterministic request id for the capability.
-    store = runtime.authorizer._capabilities
-    store.grant(Capability("cap-bob-request", "bob", "task.approve", f"approval:{request.approval_id}"))
+    capabilities.grant(Capability("cap-bob-request", "bob", "task.approve", f"approval:{request.approval_id}"))
     service = LocalApprovalDecisionService(runtime=runtime, approvals=approvals)
 
     decision = service.decide(
@@ -168,7 +167,7 @@ def test_approval_service_denies_self_approval():
     identities, alice_token, bob_token, audit, approvals, runtime = _approval_fixture()
     alice = identities.authenticate(alice_token)
     request = approvals.request("task-1", "alice", "task.execute", "task:status:local", "high")
-    runtime.authorizer._capabilities.grant(
+    capabilities.grant(
         Capability("cap-alice-approval", "alice", "task.approve", f"approval:{request.approval_id}")
     )
     service = LocalApprovalDecisionService(runtime=runtime, approvals=approvals)
