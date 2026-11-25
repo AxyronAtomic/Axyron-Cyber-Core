@@ -85,6 +85,13 @@ class ProductionSandboxRunnerBoundaryTests(unittest.TestCase):
         self.assertIn("seccomp=2 netns=", content)
         self.assertIn('"--attest-fd"', content)
 
+    def test_rootfs_is_fingerprinted_from_pinned_descriptor(self):
+        source = Path(__file__).parents[1] / "core/agent_runtime/process_sandbox.py"
+        content = source.read_text(encoding="utf-8")
+        self.assertIn('fingerprint_trusted_rootfs(', content)
+        self.assertIn('f"/proc/self/fd/{rootfs_fd}"', content)
+        self.assertIn("pinned_rootfs_digest", content)
+
     def test_namespace_helper_is_executed_from_verified_descriptor(self):
         source = Path(__file__).parents[1] / "core/agent_runtime/process_sandbox.py"
         content = source.read_text(encoding="utf-8")
