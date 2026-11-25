@@ -97,6 +97,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Add threshold/dead-letter alert callback using payload-free principal-scoped outbox metrics
 - [x] Add explicit Security Kernel/identity/store dependency composition without permissive service defaults
 - [x] Add principal-scoped, policy-authorized dead-letter replay with immutable-envelope validation and preserved retry history
+- [x] Add a real Security Kernel integration regression proving dead-letter replay is denied without its exact capability (tests authored; local execution pending)
 - [ ] Wire production identity/authorizer dependencies into the installed service and configure an external alert sink
 - [ ] Wire the production Security Kernel authorizer and authenticated identity provider into assessment persistence
 - [x] Risk classification and durable, expiring, single-use human approvals for high/critical actions
@@ -230,13 +231,13 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 81 / 170 deliverables complete = 47.65%.**
+**Overall: 82 / 171 deliverables complete = 47.95%.**
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
 | Phase 0 — Product foundation | 13 | 13 | 100.0% |
 | Phase 1 — Core runtime | 24 | 25 | 96.0% |
-| Phase 2 — Security Kernel | 22 | 27 | 81.5% |
+| Phase 2 — Security Kernel | 23 | 28 | 82.1% |
 | Phase 3 — Platform model API | 5 | 11 | 45.5% |
 | Phase 4 — Intelligence and memory | 4 | 10 | 40.0% |
 | Phase 5 — Data curation / model improvement | 0 | 15 | 0.0% |
