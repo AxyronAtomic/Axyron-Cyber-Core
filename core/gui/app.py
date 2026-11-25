@@ -1,7 +1,7 @@
 """Accessible Tkinter control surface for Axyron-Core."""
 from __future__ import annotations
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, simpledialog
 from typing import Callable
 from core.contracts import AgentManifest
 from core.service.local_client import LocalAuthorizationClient
@@ -13,7 +13,8 @@ class AxyronCoreApp:
     def __init__(self, root: tk.Tk, *, token_provider: Callable[[], str],
                  requested_by: str, agent_manifest: AgentManifest,
                  client: LocalAuthorizationClient | None = None,
-                 data_provider: GuiDataProvider | None = None) -> None:
+                 data_provider: GuiDataProvider | None = None,
+                 approval_decider: Callable[[str, bool, str], object] | None = None) -> None:
         self.root=root; self.root.title("Axyron-Core Control"); self.root.minsize(760,520)
         self._agent_manifest=agent_manifest
         self._requested_by=requested_by
@@ -22,6 +23,7 @@ class AxyronCoreApp:
             bearer_token_provider=token_provider,
             data_provider=data_provider or EmptyGuiDataProvider(),
         )
+        self._view_model._approval_decider = approval_decider
         frame=ttk.Frame(root,padding=12); frame.grid(sticky="nsew")
         root.columnconfigure(0,weight=1); root.rowconfigure(0,weight=1)
         frame.columnconfigure(0,weight=1); frame.rowconfigure(1,weight=1)
@@ -58,6 +60,8 @@ class AxyronCoreApp:
         tab=ttk.Frame(self.notebook,padding=10); self.notebook.add(tab,text="Approvals"); tab.columnconfigure(0,weight=1); tab.rowconfigure(1,weight=1)
         ttk.Label(tab,text="Read-only pending approvals; decisions remain behind the authorized service boundary.").grid(row=0,column=0,sticky="w")
         ttk.Button(tab,text="Refresh",command=self._refresh_approvals).grid(row=0,column=1,sticky="e")
+        ttk.Button(tab,text="Approve",command=lambda: self._decide_selected_approval(True)).grid(row=0,column=2,sticky="e")
+        ttk.Button(tab,text="Reject",command=lambda: self._decide_selected_approval(False)).grid(row=0,column=3,sticky="e")
         self.approvals_tree=self._tree(tab,("id","task","action","resource","risk","expires"),
           (("id","Approval ID",150),("task","Task ID",150),("action","Action",120),("resource","Resource",160),("risk","Risk",90),("expires","Expires",180)))
         self._refresh_approvals()
@@ -96,6 +100,23 @@ class AxyronCoreApp:
         for i in self.approvals_tree.get_children(): self.approvals_tree.delete(i)
         for x in self._view_model.pending_approvals(): self.approvals_tree.insert("","end",values=(x.approval_id,x.task_id,x.action,x.resource,x.risk_level,x.expires_at.isoformat()))
 
+    def _decide_selected_approval(self, approved: bool):
+        selected = self.approvals_tree.selection()
+        if not selected:
+            self.status.configure(text="Select an approval first")
+            return
+        approval_id = self.approvals_tree.item(selected[0], "values")[0]
+        reason = simpledialog.askstring("Approval decision", "Reason:", parent=self.root)
+        if reason is None or not reason.strip():
+            self.status.configure(text="A decision reason is required")
+            return
+        try:
+            self._view_model.decide_approval(approval_id, approved=approved, reason=reason.strip())
+            self.status.configure(text=f"Approval {approval_id} {'approved' if approved else 'rejected'}")
+            self._refresh_approvals()
+        except (PermissionError, RuntimeError, TypeError, ValueError) as exc:
+            self.status.configure(text=f"Approval decision denied: {exc}")
+
     def _refresh_evidence(self):
         tid=self.evidence_task_id.get().strip()
         if not tid: self.status.configure(text="Evidence task ID is required"); return
@@ -111,6 +132,8 @@ class AxyronCoreApp:
         self.settings_labels["request_timeout_seconds"].configure(text=f"{s.request_timeout_seconds:g} s")
 
 def launch(*, token_provider: Callable[[], str], requested_by: str, agent_manifest: AgentManifest,
-           data_provider: GuiDataProvider | None = None) -> None:
+           data_provider: GuiDataProvider | None = None,
+           approval_decider: Callable[[str, bool, str], object] | None = None) -> None:
     root=tk.Tk(); AxyronCoreApp(root,token_provider=token_provider,requested_by=requested_by,
-                                agent_manifest=agent_manifest,data_provider=data_provider); root.mainloop()
+                                agent_manifest=agent_manifest,data_provider=data_provider,
+                                approval_decider=approval_decider); root.mainloop()

@@ -47,6 +47,10 @@ class LocalSecurityRuntime:
     def validate_context(self, context: AuthContext, principal_id: str) -> bool:
         return self.authorizer.validate_auth_context(context, principal_id)
 
+    def allows_capability(self, principal_id: str, action: str, resource: str) -> bool:
+        """Expose the Kernel capability check without exposing its mutable store."""
+        return self.authorizer._capabilities.allows(principal_id, action, resource)
+
     def _deny_identity(self, task: TaskRequest, action: str, reason: str) -> PolicyDecision:
         self.audit.append(AuditEvent(
             "", "authorization.identity", task.requested_by, action,

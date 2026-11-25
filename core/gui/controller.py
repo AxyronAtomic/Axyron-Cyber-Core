@@ -36,6 +36,7 @@ class AuthorizationViewModel:
         self._client = client
         self._bearer_token_provider = bearer_token_provider
         self._data_provider = data_provider or EmptyGuiDataProvider()
+        self._approval_decider = None
 
     def health(self) -> LocalServiceStatus:
         return self._client.health()
@@ -51,6 +52,13 @@ class AuthorizationViewModel:
 
     def settings(self) -> GuiSettings:
         return self._data_provider.settings()
+
+    def decide_approval(self, approval_id: str, *, approved: bool, reason: str):
+        if self._approval_decider is None:
+            raise PermissionError("authorized approval decision service is not configured")
+        if not isinstance(approval_id, str) or not approval_id.strip():
+            raise ValueError("approval_id is required")
+        return self._approval_decider(approval_id, approved, reason)
 
     def authorize(self, form: AuthorizationForm) -> LocalAuthorizationResult:
         if not isinstance(form, AuthorizationForm):
