@@ -2,6 +2,8 @@
 from __future__ import annotations
 import asyncio
 import math
+import hashlib
+import json
 from dataclasses import dataclass
 from typing import Awaitable, Callable
 from datetime import datetime, timezone
@@ -10,6 +12,7 @@ from core.contracts import AgentManifest, TaskRequest, TaskResult, TaskStatus
 from core.event_bus.bus import Event, EventBus
 from core.identity.models import AuthContext
 from core.policy_engine.decision import Authorizer
+from core.policy_engine.approval import ApprovalGate
 from core.state.store import CancellationPendingError, StateStore
 from core.memory.context import OperationalMemoryContextBuilder
 from core.memory.store import SQLiteOperationalMemoryStore
@@ -104,6 +107,51 @@ class Orchestrator:
     async def submit(self, task: TaskRequest, *, auth_context: AuthContext | None = None,
                      approval_id: str | None = None) -> TaskResult:
         started=datetime.now(timezone.utc)
+        resume_checkpoint = None
+        if task.resume_from_task_id is not None:
+            if approval_id is not None:
+                raise ValueError("approval_id argument cannot be combined with typed resume approval fields")
+            if task.resume_from_task_id == task.task_id:
+                raise ValueError("resume task must use a new task ID")
+            original = await self._state.get(task.resume_from_task_id)
+            if original is None or original.status is not TaskStatus.FAILED:
+                raise PermissionError("checkpoint resume requires an existing failed task")
+            list_checkpoints = getattr(self._state, "list_checkpoints", None)
+            verify_checkpoint = getattr(self._state, "verify_checkpoint", None)
+            approval_store = getattr(self._state, "approval_store", None)
+            if not callable(list_checkpoints) or not callable(verify_checkpoint) or not callable(approval_store):
+                raise PermissionError("configured state store does not support safe checkpoint resume")
+            checkpoints = await list_checkpoints(task.resume_from_task_id)
+            resume_checkpoint = next(
+                (checkpoint for checkpoint in checkpoints if checkpoint.checkpoint_id == task.resume_checkpoint_id),
+                None,
+            )
+            if resume_checkpoint is None or not await verify_checkpoint(resume_checkpoint):
+                raise PermissionError("checkpoint is missing, out of scope, or integrity verification failed")
+            if auth_context is None or auth_context.principal.principal_id != task.requested_by:
+                raise PermissionError("checkpoint resume requires an authenticated principal matching the task")
+            binding = hashlib.sha256(json.dumps({
+                "task_id": task.resume_from_task_id,
+                "task_type": task.task_type,
+                "target": task.target,
+                "parameters": task.parameters,
+                "checkpoint_id": resume_checkpoint.checkpoint_id,
+                "checkpoint_digest": resume_checkpoint.digest,
+            }, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()).hexdigest()
+            gate = ApprovalGate(approval_store())
+            gate.consume(
+                task.resume_approval_id,
+                task_id=task.resume_from_task_id,
+                principal_id=task.requested_by,
+                action="task.resume",
+                resource=f"checkpoint-resume:{binding}",
+                approver_id=task.resume_approver_id,
+            )
+            self._events.publish(Event("task.checkpoint_resume.approved", task.task_id, {
+                "original_task_id": task.resume_from_task_id,
+                "checkpoint_id": resume_checkpoint.checkpoint_id,
+                "approval_consumed": True,
+            }))
         if not await self._state.create_if_absent(TaskResult(task.task_id,TaskStatus.PENDING,started_at=started)): raise ValueError("task_id already exists")
         current=asyncio.current_task()
         if current is not None:
@@ -193,7 +241,13 @@ class Orchestrator:
                             error="Operational memory retrieval could not be verified; task denied.",
                             started_at=started,
                         ))
-                context=AgentExecutionContext(task.task_id,write_checkpoint,check_cancellation,memory_context)
+                context=AgentExecutionContext(
+                    task.task_id,
+                    write_checkpoint,
+                    check_cancellation,
+                    memory_context,
+                    resume_checkpoint,
+                )
                 resource_started=self._lifecycle.begin_execution(manifest.agent_id)
                 try:
                     contextual=getattr(agent,"execute_with_context",None); operation=contextual(task,context) if callable(contextual) else agent.execute(task)
