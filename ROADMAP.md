@@ -332,3 +332,5 @@ A feature is complete only when implementation, tests, security controls, audita
 
 
 > Cgroup descriptor error preservation (2026-11-25): cgroup control reads/writes, procfs process-identity reads and pidfd lifetime management now preserve the primary operation error if closing the owned descriptor also fails. Both failures are surfaced together instead of allowing a `finally` close exception to mask the original failure. Checklist counts unchanged.
+
+> Cgroup ACL descriptor error preservation (2026-11-25): protected-control ACL inspection now uses the shared managed-descriptor guard. If ACL/mode evaluation fails and closing the opened control descriptor also fails, both causes are retained instead of allowing close failure to mask the permission-boundary error. Checklist counts unchanged.
