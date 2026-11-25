@@ -157,6 +157,15 @@ class Orchestrator:
         if current is not None:
             self._active_tasks[task.task_id]=current
             current.add_done_callback(lambda _: self._active_tasks.pop(task.task_id,None))
+        if task.task_type in {"vulnerability.assessment.scan", "vulnerability.assessment.persist"}:
+            validator = getattr(self._authorizer, "validate_auth_context", None)
+            if (auth_context is None or not callable(validator)
+                    or not validator(auth_context, task.requested_by)):
+                return await self._finish(TaskResult(
+                    task.task_id, TaskStatus.FAILED,
+                    error="Vulnerability assessment requires a live authenticated context matching the task principal.",
+                    started_at=started,
+                ))
         if self._soc_triage is not None:
             validator=getattr(self._authorizer,"validate_auth_context",None)
             if auth_context is None or not callable(validator) or not validator(auth_context, task.requested_by):
@@ -204,7 +213,10 @@ class Orchestrator:
                         await self._finish(TaskResult(task.task_id,TaskStatus.CANCELLED,error="Task forcibly cancelled during retry backoff.",started_at=started))
                         raise
                 try:
-                    dispatch_check=await self._authorizer.revalidate(task,manifest.agent_id, agent_manifest=manifest)
+                    dispatch_check=await self._authorizer.revalidate(
+                        task, manifest.agent_id, agent_manifest=manifest,
+                        auth_context=auth_context,
+                    )
                 except Exception:
                     return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="Dispatch authorization could not be verified; task denied.",started_at=started))
                 if not dispatch_check.allowed:
