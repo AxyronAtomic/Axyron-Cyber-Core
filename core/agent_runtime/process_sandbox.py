@@ -490,6 +490,12 @@ class RestrictedProcessRunner:
                         or rootfs_meta.st_mode & 0o022
                     ):
                         raise PermissionError("trusted rootfs descriptor failed final ownership checks")
+                    from core.agent_runtime.trusted_rootfs import fingerprint_trusted_rootfs
+                    pinned_rootfs_digest = fingerprint_trusted_rootfs(
+                        f"/proc/self/fd/{rootfs_fd}", supervisor_uid=os.geteuid()
+                    )
+                    if not hmac.compare_digest(pinned_rootfs_digest, self._trusted_rootfs_sha256):
+                        raise PermissionError("pinned trusted rootfs descriptor fingerprint does not match trusted digest")
                 process = await asyncio.create_subprocess_exec(
                     sys.executable, "-I", "-c",
                     self._wrapper(limits, None if self._namespace_helper is not None else self._workload_identity),
