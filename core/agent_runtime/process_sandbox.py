@@ -655,11 +655,13 @@ class RestrictedProcessRunner:
             except BaseException:
                 await shielded_cleanup()
                 raise
-            cgroup_usage = (
-                await asyncio.to_thread(lease.read_usage) if lease is not None else None
-            )
+            cgroup_usage = None
             if lease is not None:
-                await _terminate_and_close_cgroup_safely(lease)
+                try:
+                    cgroup_usage = await asyncio.to_thread(lease.read_usage)
+                finally:
+                    # Counter failures must never leak a live cgroup or its FDs.
+                    await _terminate_and_close_cgroup_safely(lease)
             if cancellation_observed.is_set():
                 raise TaskCancellationRequested("subprocess stopped after cooperative cancellation")
             if overflow.is_set():
