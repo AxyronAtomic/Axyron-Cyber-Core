@@ -51,7 +51,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Initial in-process typed event bus
 - [x] Initial async task orchestrator with concurrency and timeout bounds
 - [x] Full agent lifecycle, isolation and resource accounting (lifecycle state machine, per-agent execution budgets/accounting, and isolated process-runner boundary; production cgroup/seccomp/filesystem/network enforcement remains a separate item)
-- [ ] Durable scheduler, complete job model and automatic recovery orchestration
+- [x] Durable scheduler, complete job model and automatic recovery orchestration (durable SQLite job model, leased claims, bounded async worker, retry-safe backoff/retry, expired-lease recovery, and fail-closed human review for non-retryable/exhausted jobs; execution remains delegated to the Security Kernel/orchestrator boundary; local regression execution pending)
 - [x] Initial agent registry and trust registry with frozen manifests, capability declarations and explicit trust/revocation (dynamic discovery pending)
 - [ ] Task planning, delegation and controlled hand-offs
 - [x] Initial SQLite local task-state adapter with atomic task-ID reservation and guarded lifecycle transitions
@@ -212,12 +212,12 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 63 / 152 deliverables complete = 41.45%.** Each checklist item has equal weight. This is implementation/documentation accounting, not a quality score, test pass rate, or production-readiness claim.
+**Overall: 64 / 152 deliverables complete = 42.11%.** Each checklist item has equal weight. This is implementation/documentation accounting, not a quality score, test pass rate, or production-readiness claim.
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
 | Phase 0 — Product foundation | 13 | 13 | 100.0% |
-| Phase 1 — Core runtime | 21 | 25 | 84.0% |
+| Phase 1 — Core runtime | 22 | 25 | 88.0% |
 | Phase 2 — Security Kernel | 7 | 9 | 77.8% |
 | Phase 3 — Platform model API | 5 | 11 | 45.5% |
 | Phase 4 — Intelligence and memory | 4 | 10 | 40.0% |
@@ -229,7 +229,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 | Local UX — service, GUI and CLI | 4 | 9 | 44.4% |
 | Phase 10 — Installation and production readiness | 0 | 14 | 0.0% |
 
-Agent runtime lifecycle is now explicit (registered/starting/running/stopping/stopped/failed/revoked) with per-agent concurrency/execution/runtime budgets and monotonic accounting integrated into the orchestrator; the existing restricted process runner remains the isolation boundary, while production enforcement is tracked separately. The core runtime now adds bounded exponential retry backoff for explicitly trusted idempotent agents, forced orchestrator-task cancellation that reaches cancellation-safe process cleanup, and fail-closed durable recovery orchestration that marks interrupted work for human review without automatic replay. The SOC triage writer now wraps case creation, finding inserts, append-only event-chain writes and principal/task-scoped deduplication claims in one SQLite transaction. A database uniqueness constraint plus BEGIN IMMEDIATE protects deduplication across concurrent store instances and process restarts. The source monitor adds durable principal-scoped cursors with replay-safe at-least-once semantics. A provider-neutral HTTPS/JSON connector boundary now adds HTTPS-only transport, redirect refusal, bounded response bytes, explicit timeouts, injected bearer credentials, authenticated health checks and strict alert-envelope validation. The polling controller now persists principal/source runtime state, bounded backoff and Retry-After scheduling metadata in the same SOC SQLite store, while the controlled runner adds durable cross-process source leases with expiry and renewal; vendor-specific integrations and OS-level continuous service scheduling remain open. Regression tests are authored; local execution is still pending. No tests are claimed as passing until they are executed.
+Agent runtime lifecycle is now explicit (registered/starting/running/stopping/stopped/failed/revoked) with per-agent concurrency/execution/runtime budgets and monotonic accounting integrated into the orchestrator; the existing restricted process runner remains the isolation boundary, while production enforcement is tracked separately. The runtime now includes a durable SQLite job scheduler with leased claims, bounded async execution, retry-safe backoff, expired-lease recovery and fail-closed human-review transitions for unsafe/exhausted jobs. The core runtime now adds bounded exponential retry backoff for explicitly trusted idempotent agents, forced orchestrator-task cancellation that reaches cancellation-safe process cleanup, and fail-closed durable recovery orchestration that marks interrupted work for human review without automatic replay. The SOC triage writer now wraps case creation, finding inserts, append-only event-chain writes and principal/task-scoped deduplication claims in one SQLite transaction. A database uniqueness constraint plus BEGIN IMMEDIATE protects deduplication across concurrent store instances and process restarts. The source monitor adds durable principal-scoped cursors with replay-safe at-least-once semantics. A provider-neutral HTTPS/JSON connector boundary now adds HTTPS-only transport, redirect refusal, bounded response bytes, explicit timeouts, injected bearer credentials, authenticated health checks and strict alert-envelope validation. The polling controller now persists principal/source runtime state, bounded backoff and Retry-After scheduling metadata in the same SOC SQLite store, while the controlled runner adds durable cross-process source leases with expiry and renewal; vendor-specific integrations and OS-level continuous service scheduling remain open. Regression tests are authored; local execution is still pending. No tests are claimed as passing until they are executed.
 
 ## Definition of done
 
