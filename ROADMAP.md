@@ -75,6 +75,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Phase 2 — Security Kernel and trust controls
 - [x] Initial principal identity and authentication context validation, including enabled-principal and credential-context checks
+- [x] Require live principal-bound AuthContext for vulnerability scan/persist tasks and revalidate credential state immediately before agent dispatch (missing, mismatched and revoked-context regression tests authored; local execution pending)
 - [x] Vulnerability-assessment persistence requires a live authenticated principal context and passes it into per-asset Security Kernel authorization (test coverage authored; local execution pending)
 - [x] Initial role/capability-based authorization with principal, action, resource and optional agent binding
 - [x] Deny-by-default Security Kernel authorization path for task and tool execution
@@ -234,13 +235,13 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 85 / 174 deliverables complete = 48.85%.**
+**Overall: 86 / 175 deliverables complete = 49.14%.**
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
 | Phase 0 — Product foundation | 13 | 13 | 100.0% |
 | Phase 1 — Core runtime | 24 | 25 | 96.0% |
-| Phase 2 — Security Kernel | 23 | 28 | 82.1% |
+| Phase 2 — Security Kernel | 24 | 29 | 82.8% |
 | Phase 3 — Platform model API | 5 | 11 | 45.5% |
 | Phase 4 — Intelligence and memory | 4 | 10 | 40.0% |
 | Phase 5 — Data curation / model improvement | 0 | 15 | 0.0% |
