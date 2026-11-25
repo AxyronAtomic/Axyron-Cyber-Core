@@ -99,6 +99,10 @@ class SecurityKernelAuthorizer:
             return False
         return self._identities.validate_context(context)
 
+    def capabilities_allows(self, principal_id: str, action: str, resource: str) -> bool:
+        """Check one exact capability scope through the Security Kernel boundary."""
+        return self._capabilities.allows(principal_id, action, resource)
+
     def _trusted_agent(self, agent_id: str) -> bool:
         record = self._agent_trust.get(agent_id)
         return bool(record and record.enabled)
