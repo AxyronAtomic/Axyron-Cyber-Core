@@ -134,6 +134,36 @@ static int install_workload_seccomp(void) {
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
 #endif
 
+/*
+         * clone3 receives a pointer to a flags structure, which classic BPF
+         * seccomp cannot safely dereference. Deny it rather than allow a
+         * namespace-creation path that cannot be inspected here.
+         */
+#ifdef __NR_clone3
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_clone3, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+#endif
+        /*
+         * Legacy clone exposes flags in args[0]. Reject namespace creation
+         * while retaining ordinary thread/process creation. Restore nr after
+         * inspecting args[0] so the remaining syscall rules see the syscall.
+         */
+#ifdef __NR_clone
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_clone, 0, 3),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
+                  (unsigned int)offsetof(struct seccomp_data, args[0])),
+        BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K,
+                  (CLONE_NEWNS | CLONE_NEWCGROUP | CLONE_NEWUTS |
+                   CLONE_NEWIPC | CLONE_NEWUSER | CLONE_NEWPID | CLONE_NEWNET
+#ifdef CLONE_NEWTIME
+                   | CLONE_NEWTIME
+#endif
+                  ), 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
+                  (unsigned int)offsetof(struct seccomp_data, nr)),
+#endif
+
 #ifdef __NR_mount
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_mount, 0, 1),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
