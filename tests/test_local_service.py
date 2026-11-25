@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 import threading
 from unittest.mock import patch
-from core.service.local_api import AssessmentOutboxService, initialize_local_state, serve
+from core.service.local_api import AssessmentOutboxService, build_assessment_outbox_service, initialize_local_state, serve
 from core.state.sqlite_store import SQLiteStateStore
 from core.contracts import TaskResult, TaskStatus
 
@@ -62,3 +62,35 @@ class LocalServiceSafetyTests(unittest.TestCase):
             AssessmentOutboxService(FakeWorker(), interval_seconds=0)
 
 if __name__ == "__main__": unittest.main()
+
+
+    def test_outbox_service_composition_requires_explicit_authenticated_dependencies(self):
+        from core.evidence.store import InMemoryEvidenceStore
+        from core.identity.models import AuthContext, PrincipalType, SecurityPrincipal
+        from security.soc.cases import SQLiteSOCCaseStore
+
+        class FakeAuthorizer:
+            def validate_auth_context(self, context, principal_id):
+                return context.principal.principal_id == principal_id
+            async def authorize(self, task, agent_id, **kwargs):
+                from core.policy_engine.decision import PolicyDecision
+                return PolicyDecision(True, "test-only")
+
+        with tempfile.TemporaryDirectory() as directory:
+            evidence = InMemoryEvidenceStore()
+            cases = SQLiteSOCCaseStore(Path(directory) / "soc.db", evidence_store=evidence)
+            context = AuthContext.now(
+                SecurityPrincipal("principal-local", PrincipalType.LOCAL_USER),
+                "test-credential",
+            )
+            try:
+                service = build_assessment_outbox_service(
+                    authorizer=FakeAuthorizer(), agent_id="assessment-agent",
+                    evidence_store=evidence, case_store=cases,
+                    auth_context=context, interval_seconds=5,
+                )
+                self.assertIsInstance(service, AssessmentOutboxService)
+                self.assertIs(service._worker._adapter._auth_context, context)
+            finally:
+                cases.close()
+
