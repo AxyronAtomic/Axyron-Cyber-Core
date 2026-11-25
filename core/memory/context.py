@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, replace
 from datetime import timezone
+import re
 from core.memory.provenance import SourceProvenance
 from core.memory.store import OperationalMemoryEntry, SQLiteOperationalMemoryStore
 
