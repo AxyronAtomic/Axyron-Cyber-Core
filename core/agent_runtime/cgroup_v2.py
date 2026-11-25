@@ -182,6 +182,27 @@ def _write(fd: int, name: str, value: str) -> None:
         os.close(handle)
 
 
+@dataclass(frozen=True, slots=True)
+class CgroupV2Usage:
+    """Kernel-reported resource consumption for one agent cgroup."""
+
+    cpu_usage_usec: int
+    memory_current_bytes: int
+    memory_peak_bytes: int | None
+    pids_current: int
+    pids_peak: int | None
+
+
+def _read_optional_counter(fd: int, name: str) -> int | None:
+    try:
+        value = _read(fd, name)
+    except FileNotFoundError:
+        return None
+    if not value.isascii() or not value.isdecimal():
+        raise PermissionError(f"{name} contains an invalid kernel counter")
+    return int(value)
+
+
 class CgroupV2Lease:
     """One child cgroup. Caller must hold the child before exec until attach returns."""
 
@@ -263,6 +284,29 @@ class CgroupV2Lease:
         _write(self._child_fd, "cgroup.procs", str(pid))
         if str(pid) not in _read(self._child_fd, "cgroup.procs").split():
             raise PermissionError("kernel did not confirm cgroup membership")
+
+    def read_usage(self) -> CgroupV2Usage:
+        """Read resource counters while the per-agent cgroup still exists."""
+        if self._closed or self._child_fd < 0:
+            raise RuntimeError("cgroup lease is closed")
+        cpu_fields = {}
+        for line in _read(self._child_fd, "cpu.stat").splitlines():
+            parts = line.split()
+            if len(parts) == 2 and parts[1].isascii() and parts[1].isdecimal():
+                cpu_fields[parts[0]] = int(parts[1])
+        if "usage_usec" not in cpu_fields:
+            raise PermissionError("cpu.stat has no valid usage_usec counter")
+        memory_current = _read_optional_counter(self._child_fd, "memory.current")
+        pids_current = _read_optional_counter(self._child_fd, "pids.current")
+        if memory_current is None or pids_current is None:
+            raise PermissionError("required cgroup memory/pids usage counters are unavailable")
+        return CgroupV2Usage(
+            cpu_usage_usec=cpu_fields["usage_usec"],
+            memory_current_bytes=memory_current,
+            memory_peak_bytes=_read_optional_counter(self._child_fd, "memory.peak"),
+            pids_current=pids_current,
+            pids_peak=_read_optional_counter(self._child_fd, "pids.peak"),
+        )
 
     def terminate_and_wait_empty(self, timeout_seconds: float = 5.0) -> None:
         """Kill every process in this cgroup subtree and wait for populated=0."""
