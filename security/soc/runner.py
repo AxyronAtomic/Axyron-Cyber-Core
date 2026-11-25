@@ -220,7 +220,9 @@ class SOCSourceRunner:
                 if not outcome.polled:
                     wait_seconds = min(wait_seconds, self._config.idle_sleep_seconds)
                 if wait_seconds > 0:
-                    self._sleeper(wait_seconds)
+                    self._sleeper(
+                        min(wait_seconds, self._config.lease_renew_before_seconds)
+                    )
 
             stopped = stopped or self._stop_event.is_set()
             return SOCSourceRunSummary(
