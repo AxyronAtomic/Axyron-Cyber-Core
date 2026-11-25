@@ -81,6 +81,13 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Secrets management and redaction using OS-protected storage
 - [x] Append-only SHA-256 chained audit trail with verification
 - [x] Initial local evidence store with content hashes, task/principal scoping and integrity verification
+- [x] Durable SQLite evidence journal with task/principal-scoped reads, WAL/FULL commits and canonical digest verification (test coverage authored; local execution pending)
+- [x] Evidence-store documentation updated with trust boundaries and production limitations
+- [x] Vulnerability-assessment-to-SOC persistence documentation added
+- [x] SOC case/finding workflow documentation updated for evidence-linked assessment ingestion
+- [ ] Execute durable evidence and assessment/SOC persistence tests in the target environment
+- [ ] Reconcile evidence and SOC writes across separate databases with an outbox/recovery workflow
+- [ ] Wire the production Security Kernel authorizer and authenticated identity provider into assessment persistence
 - [x] Risk classification and durable, expiring, single-use human approvals for high/critical actions
 - [ ] Isolation boundaries and safe execution defaults
 
