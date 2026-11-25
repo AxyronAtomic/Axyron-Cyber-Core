@@ -1,0 +1,150 @@
+from __future__ import annotations
+
+import pytest
+
+from core.evidence.sqlite_store import SQLiteEvidenceStore
+from core.identity.models import AuthContext, PrincipalType, SecurityPrincipal
+from core.policy_engine.decision import PolicyDecision
+from security.soc.cases import SQLiteSOCCaseStore
+from security.vulnerability_assessment.assessment import (
+    AssessmentReport, Evidence, VulnerabilityFinding,
+)
+from security.vulnerability_assessment.persistence import AssessmentPersistenceAdapter
+
+
+class AllowAssessmentAuthorizer:
+    def validate_auth_context(self, context, principal_id):
+        return (
+            isinstance(context, AuthContext)
+            and context.principal.principal_id == principal_id
+            and context.principal.enabled
+            and context.credential_id == "test-credential"
+        )
+
+    async def authorize(self, task, agent_id, **kwargs):
+        return PolicyDecision(True, "test-authorized")
+
+
+def make_report():
+    evidence = Evidence.create(
+        source="scanner", reference="scan://asset-1/package-a",
+        observed_at="2026-11-25T12:00:00Z", summary="Affected package detected",
+    )
+    finding = VulnerabilityFinding.create(
+        asset_id="asset-1", title="Vulnerable package",
+        cve_id="CVE-2026-12345", cvss_score=8.1,
+        confidence="high", evidence=(evidence,),
+    )
+    return AssessmentReport.build(
+        assessment_id="assessment-1", principal_id="principal-1",
+        authorized_assets=frozenset({"asset-1"}), findings=(finding,),
+    )
+
+
+def make_adapter(evidence_store, case_store):
+    context = AuthContext.now(
+        SecurityPrincipal("principal-1", PrincipalType.LOCAL_USER),
+        "test-credential",
+    )
+    return AssessmentPersistenceAdapter(
+        authorizer=AllowAssessmentAuthorizer(), agent_id="assessment-agent",
+        evidence_store=evidence_store, case_store=case_store,
+        auth_context=context,
+    )
+
+
+def test_assessment_outbox_completes_and_links_durable_evidence(tmp_path):
+    evidence = SQLiteEvidenceStore(tmp_path / "evidence.db")
+    cases = SQLiteSOCCaseStore(tmp_path / "soc.db", evidence_store=evidence)
+    try:
+        result = pytest.run(asyncio=True) if False else None
+        import asyncio
+        persisted = asyncio.run(make_adapter(evidence, cases).persist(make_report()))
+        assert persisted["persisted_findings"] == 1
+        assert persisted["pending_deliveries"] == 0
+        stored_cases = cases.list_cases(principal_id="principal-1")
+        assert len(stored_cases) == 1
+        findings = cases.list_findings(
+            case_id=stored_cases[0].case_id, principal_id="principal-1",
+        )
+        assert len(findings) == 1
+        assert len(findings[0].evidence_ids) == 1
+        assert len(evidence.list_for_task("assessment-1", principal_id="principal-1")) == 1
+        assert cases.list_pending_evidence_deliveries() == ()
+        assert cases.verify() and evidence.verify()
+    finally:
+        cases.close()
+        evidence.close()
+
+
+class FailFindingOnceStore(SQLiteSOCCaseStore):
+    def __init__(self, *args, **kwargs):
+        self.fail_finding_once = True
+        super().__init__(*args, **kwargs)
+
+    def add_finding(self, **kwargs):
+        if self.fail_finding_once:
+            self.fail_finding_once = False
+            raise RuntimeError("injected failure before SOC commit")
+        return super().add_finding(**kwargs)
+
+
+def test_outbox_recovers_after_evidence_append_before_soc_commit(tmp_path):
+    evidence_path = tmp_path / "evidence.db"
+    soc_path = tmp_path / "soc.db"
+    evidence = SQLiteEvidenceStore(evidence_path)
+    cases = FailFindingOnceStore(soc_path, evidence_store=evidence)
+    try:
+        import asyncio
+        first = asyncio.run(make_adapter(evidence, cases).persist(make_report()))
+        assert first["persisted_findings"] == 0
+        assert first["pending_deliveries"] == 1
+        assert len(evidence.list_for_task("assessment-1", principal_id="principal-1")) == 1
+        assert cases.list_cases(principal_id="principal-1") == ()
+
+        cases.close()
+        evidence.close()
+        evidence = SQLiteEvidenceStore(evidence_path)
+        cases = SQLiteSOCCaseStore(soc_path, evidence_store=evidence)
+        recovered = asyncio.run(make_adapter(evidence, cases).drain_pending())
+        assert recovered["delivered_findings"] == 1
+        assert recovered["pending"] == 0
+        assert len(cases.list_cases(principal_id="principal-1")) == 1
+        assert len(evidence.list_for_task("assessment-1", principal_id="principal-1")) == 1
+    finally:
+        cases.close()
+        evidence.close()
+
+
+class FailAcknowledgeOnceStore(SQLiteSOCCaseStore):
+    def __init__(self, *args, **kwargs):
+        self.fail_ack_once = True
+        super().__init__(*args, **kwargs)
+
+    def mark_evidence_delivered(self, *, outbox_id):
+        if self.fail_ack_once:
+            self.fail_ack_once = False
+            raise RuntimeError("injected interruption after SOC commit")
+        return super().mark_evidence_delivered(outbox_id=outbox_id)
+
+
+def test_outbox_retry_after_soc_commit_does_not_duplicate_finding(tmp_path):
+    evidence = SQLiteEvidenceStore(tmp_path / "evidence.db")
+    cases = FailAcknowledgeOnceStore(tmp_path / "soc.db", evidence_store=evidence)
+    try:
+        import asyncio
+        adapter = make_adapter(evidence, cases)
+        first = asyncio.run(adapter.persist(make_report()))
+        assert first["pending_deliveries"] == 1
+        assert len(cases.list_cases(principal_id="principal-1")) == 1
+        retry = asyncio.run(adapter.drain_pending())
+        assert retry["duplicates"] == 1
+        assert retry["pending"] == 0
+        assert len(cases.list_cases(principal_id="principal-1")) == 1
+        case = cases.list_cases(principal_id="principal-1")[0]
+        assert len(cases.list_findings(
+            case_id=case.case_id, principal_id="principal-1",
+        )) == 1
+    finally:
+        cases.close()
+        evidence.close()
