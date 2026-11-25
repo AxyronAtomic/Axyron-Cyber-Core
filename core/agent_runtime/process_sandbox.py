@@ -146,7 +146,7 @@ async def _terminate_and_close_cgroup_safely(lease) -> None:
         except BaseException as exc:
             failures.append(exc)
         try:
-            await _terminate_and_close_cgroup_safely(lease)
+            await asyncio.to_thread(lease.close)
         except BaseException as exc:
             failures.append(exc)
         if len(failures) == 1:
