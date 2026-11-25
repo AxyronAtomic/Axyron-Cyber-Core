@@ -213,6 +213,37 @@ def _read_optional_counter(fd: int, name: str) -> int | None:
     return int(value)
 
 
+def _read_process_identity(pid: int) -> tuple[int, int]:
+    """Return (parent PID, start time) from procfs without trusting a reused PID."""
+    path = f"/proc/{pid}/stat"
+    flags = os.O_RDONLY | os.O_CLOEXEC | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags)
+        try:
+            chunks = bytearray()
+            while True:
+                chunk = os.read(fd, 4096)
+                if not chunk:
+                    break
+                chunks.extend(chunk)
+                if len(chunks) > 16384:
+                    raise PermissionError("process identity record exceeds read limit")
+        finally:
+            os.close(fd)
+        record = chunks.decode("ascii")
+    except (OSError, UnicodeError) as exc:
+        raise PermissionError("cannot establish target process identity") from exc
+    # comm (field 2) is parenthesized and may itself contain spaces or ')'.
+    closing = record.rfind(")")
+    if closing < 0:
+        raise PermissionError("process identity record is malformed")
+    fields = record[closing + 1:].split()
+    # The suffix starts at field 3 (state): PPid is field 4 and starttime field 22.
+    if len(fields) < 20 or not fields[1].isascii() or not fields[1].isdecimal() or not fields[19].isascii() or not fields[19].isdecimal():
+        raise PermissionError("process identity record is incomplete")
+    return int(fields[1]), int(fields[19])
+
+
 class CgroupV2Lease:
     """One child cgroup. Caller must hold the child before exec until attach returns."""
 
@@ -296,7 +327,13 @@ class CgroupV2Lease:
                 raise RuntimeError("cannot attach a process after cgroup termination has begun")
             if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 1:
                 raise ValueError("pid must identify a non-init child process")
+            before = _read_process_identity(pid)
+            if before[0] != os.getpid():
+                raise PermissionError("cgroup attachment target is not a direct child of the supervisor")
             _write(self._child_fd, "cgroup.procs", str(pid))
+            after = _read_process_identity(pid)
+            if after != before:
+                raise PermissionError("process identity changed during cgroup attachment")
             if str(pid) not in _read(self._child_fd, "cgroup.procs").split():
                 raise PermissionError("kernel did not confirm cgroup membership")
 
