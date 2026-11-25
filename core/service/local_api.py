@@ -148,7 +148,12 @@ def initialize_local_security_runtime(
             raise RuntimeError("local capability database integrity check failed")
     else:
         active_capabilities = capabilities
-    identities = initialize_local_identity_store(identity_db)
+    try:
+        identities = initialize_local_identity_store(identity_db)
+    except Exception:
+        if durable_capabilities:
+            active_capabilities.close()
+        raise
     try:
         audit = initialize_local_audit_trail(audit_db)
     except Exception:
