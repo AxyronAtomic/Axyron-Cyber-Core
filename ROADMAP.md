@@ -307,3 +307,6 @@ A feature is complete only when implementation, tests, security controls, audita
 
 
 > Cgroup creation rollback reporting (2026-11-25): failed lease initialization no longer suppresses errors while closing the child descriptor or removing the partially-created cgroup. The original creation failure and every rollback failure are surfaced together as a `BaseExceptionGroup`, making orphaned resource state explicit instead of silently reporting only the initial error. Checklist counts unchanged.
+
+
+> Cgroup recursive-empty close guard (2026-11-25): `close()` now checks the kernel's recursive `cgroup.events: populated` state in addition to the immediate `cgroup.procs` list before removing the lease. Descendant cgroups containing processes are rejected explicitly; malformed or missing population state fails closed. The same strict parser is shared by termination and close to keep their interpretation consistent. Checklist counts unchanged.
