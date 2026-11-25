@@ -30,6 +30,26 @@
 #include <stddef.h>
 #include <limits.h>
 
+/*
+ * These syscall numbers are stable on the only supported ABIs (x86_64 and
+ * AArch64). Keep the deny rules active when building with older Linux headers
+ * that predate clone3/io_uring declarations.
+ */
+#if defined(__x86_64__) || defined(__aarch64__)
+#ifndef __NR_io_uring_setup
+#define __NR_io_uring_setup 425
+#endif
+#ifndef __NR_io_uring_enter
+#define __NR_io_uring_enter 426
+#endif
+#ifndef __NR_io_uring_register
+#define __NR_io_uring_register 427
+#endif
+#ifndef __NR_clone3
+#define __NR_clone3 435
+#endif
+#endif
+
 static int write_all(int fd, const char *buf, size_t len) {
     size_t off = 0;
     while (off < len) {
