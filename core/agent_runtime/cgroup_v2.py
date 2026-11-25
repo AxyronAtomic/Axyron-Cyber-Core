@@ -333,11 +333,16 @@ class CgroupV2Lease:
         _write(self._child_fd, "cgroup.kill", "1")
         deadline = time.monotonic() + timeout_seconds
         while True:
-            fields = {}
+            fields: dict[str, str] = {}
             for line in _read(self._child_fd, "cgroup.events").splitlines():
                 parts = line.split()
-                if len(parts) == 2:
-                    fields[parts[0]] = parts[1]
+                if (len(parts) != 2
+                        or not re.fullmatch(r"[a-z][a-z0-9_]*", parts[0])
+                        or not parts[1].isascii()
+                        or not parts[1].isdecimal()
+                        or parts[0] in fields):
+                    raise PermissionError("cgroup.events contains a malformed or duplicate field")
+                fields[parts[0]] = parts[1]
             populated = fields.get("populated")
             if populated == "0":
                 return
