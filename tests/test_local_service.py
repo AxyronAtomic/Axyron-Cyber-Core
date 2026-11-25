@@ -22,15 +22,10 @@ class LocalServiceSafetyTests(unittest.TestCase):
             security = initialize_local_security_runtime(
                 identity_db=Path(directory) / "identity.sqlite3",
                 audit_db=Path(directory) / "audit.sqlite3",
-                capabilities=__import__("core.permissions.capability", fromlist=["CapabilitySet"]).CapabilitySet(),
+                capabilities=CapabilitySet(),
             )
-            token = security.identities.issue_credential(
-                security.identities.register(
-                    __import__("core.identity.models", fromlist=["SecurityPrincipal", "PrincipalType"]).SecurityPrincipal(
-                        "operator", __import__("core.identity.models", fromlist=["PrincipalType"]).PrincipalType.LOCAL_USER
-                    )
-                )
-            )
+            security.identities.register(SecurityPrincipal("operator", PrincipalType.LOCAL_USER))
+            token = security.identities.issue_credential("operator")
             manifest = AgentManifest(
                 agent_id="local-status-agent",
                 name="Local status agent",
@@ -42,9 +37,8 @@ class LocalServiceSafetyTests(unittest.TestCase):
                 "task:maintenance.status:local", agent_id=manifest.agent_id,
             ))
             _Handler.runtime = security.runtime
-            server = __import__("http.server", fromlist=["ThreadingHTTPServer"]).ThreadingHTTPServer(
-                ("127.0.0.1", 0), _Handler
-            )
+            from http.server import ThreadingHTTPServer
+            server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
