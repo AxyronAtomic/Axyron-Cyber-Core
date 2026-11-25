@@ -11,7 +11,7 @@ from core.service.local_client import (
     LocalServiceStatus,
 )
 
-from .data import GuiApproval, GuiDataProvider, GuiEvidence, GuiSettings, GuiTask
+from .data import EmptyGuiDataProvider, GuiApproval, GuiDataProvider, GuiEvidence, GuiSettings, GuiTask
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,11 +31,11 @@ class AuthorizationViewModel:
         *,
         client: LocalAuthorizationClient,
         bearer_token_provider: Callable[[], str],
-        data_provider: GuiDataProvider,
+        data_provider: GuiDataProvider | None = None,
     ) -> None:
         self._client = client
         self._bearer_token_provider = bearer_token_provider
-        self._data_provider = data_provider
+        self._data_provider = data_provider or EmptyGuiDataProvider()
 
     def health(self) -> LocalServiceStatus:
         return self._client.health()
