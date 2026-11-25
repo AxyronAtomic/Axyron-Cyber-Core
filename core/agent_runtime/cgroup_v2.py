@@ -306,13 +306,22 @@ class CgroupV2Lease:
                     if _read(child, file) != expected:
                         raise PermissionError(f"kernel did not retain {file}")
                 return cls(parent, child, workload_id)
-            except Exception:
+            except BaseException as creation_error:
+                cleanup_errors: list[BaseException] = []
                 if child >= 0:
-                    os.close(child)
+                    try:
+                        os.close(child)
+                    except BaseException as exc:
+                        cleanup_errors.append(exc)
                 try:
                     os.rmdir(workload_id, dir_fd=parent)
-                except OSError:
-                    pass
+                except BaseException as exc:
+                    cleanup_errors.append(exc)
+                if cleanup_errors:
+                    raise BaseExceptionGroup(
+                        "cgroup creation failed and rollback was incomplete",
+                        [creation_error, *cleanup_errors],
+                    )
                 raise
         except Exception:
             os.close(parent)
