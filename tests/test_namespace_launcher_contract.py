@@ -35,6 +35,8 @@ class NamespaceLauncherContractTests(unittest.TestCase):
             source,
         )
         self.assertIn("SECCOMP_RET_KILL_PROCESS", source)
+        self.assertIn("BPF_JMP | BPF_JSET | BPF_K, __X32_SYSCALL_BIT, 0, 1", source)
+        self.assertIn("x32 shares AUDIT_ARCH_X86_64", source)
         # The supported-architecture branches must jump past the kill rule.
         gate = source[source.index("AUDIT_ARCH_X86_64"):source.index("BPF_STMT(BPF_LD | BPF_W | BPF_ABS,\n                  (unsigned int)offsetof(struct seccomp_data, nr))")]
         self.assertIn("AUDIT_ARCH_X86_64, 2, 0", gate)
