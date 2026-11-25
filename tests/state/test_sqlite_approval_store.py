@@ -535,6 +535,76 @@ def test_sqlite_audit_append_is_idempotent_for_same_event_id(tmp_path: Path):
         audit.close()
 
 
+def test_sqlite_approval_audit_outbox_retries_after_partial_multi_event_dispatch(tmp_path: Path):
+    from core.audit.sqlite_trail import SQLiteAuditTrail
+
+    db = tmp_path / "state.db"
+    audit_db = tmp_path / "audit.db"
+    store = SQLiteStateStore(db)
+    audit = SQLiteAuditTrail(audit_db)
+    try:
+        gate = ApprovalGate(store.approval_store(), audit=audit)
+        request = gate.request(
+            "task-14", "alice", "task.execute", "task:status:local", "high",
+        )
+        gate.decide(request.approval_id, "bob", True, "reviewed")
+        gate.consume(
+            request.approval_id,
+            task_id=request.task_id,
+            principal_id=request.principal_id,
+            action=request.action,
+            resource=request.resource,
+            approver_id="bob",
+        )
+        assert store.approval_store().pending_audit_events()
+    finally:
+        audit.close()
+        store.close()
+
+    class _CrashAfterFirstAppend:
+        def __init__(self, audit):
+            self.audit = audit
+            self.calls = 0
+
+        def append(self, event):
+            result = self.audit.append(event)
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("simulated dispatcher crash")
+            return result
+
+    first_state = SQLiteStateStore(db)
+    first_audit = SQLiteAuditTrail(audit_db)
+    try:
+        crashing = _CrashAfterFirstAppend(first_audit)
+        with pytest.raises(RuntimeError, match="simulated dispatcher crash"):
+            first_state.approval_store().drain_audit_outbox(crashing)
+        assert [event.event_type for event in first_audit.events()] == [
+            "approval.requested",
+        ]
+        assert [event.event_type for event in first_state.approval_store().pending_audit_events()] == [
+            "approval.requested", "approval.approved", "approval.consumed",
+        ]
+    finally:
+        first_audit.close()
+        first_state.close()
+
+    recovered_state = SQLiteStateStore(db)
+    recovered_audit = SQLiteAuditTrail(audit_db)
+    try:
+        assert recovered_state.approval_store().drain_audit_outbox(recovered_audit) == 3
+        events = recovered_audit.events()
+        assert [event.event_type for event in events] == [
+            "approval.requested", "approval.approved", "approval.consumed",
+        ]
+        assert len({event.event_id for event in events}) == 3
+        assert recovered_audit.verify() is True
+        assert recovered_state.approval_store().pending_audit_events() == ()
+    finally:
+        recovered_audit.close()
+        recovered_state.close()
+
+
 def test_sqlite_approval_audit_outbox_supports_concurrent_drainers(tmp_path: Path):
     from concurrent.futures import ThreadPoolExecutor
     from core.audit.sqlite_trail import SQLiteAuditTrail
