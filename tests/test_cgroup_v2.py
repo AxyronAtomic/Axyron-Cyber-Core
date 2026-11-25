@@ -101,6 +101,25 @@ class CgroupV2Tests(unittest.TestCase):
         self.assertEqual(usage.pids_current, 3)
         self.assertEqual(usage.pids_peak, 7)
 
+    def test_read_usage_rejects_malformed_or_duplicate_cpu_counters(self):
+        lease = CgroupV2Lease(10, 11, "job")
+        for cpu_stat in (
+            "usage_usec nope",
+            "usage_usec 1\\nusage_usec 2",
+            "usage_usec 1\\nmalformed",
+            "usage_usec -1",
+        ):
+            with self.subTest(cpu_stat=cpu_stat):
+                values = {
+                    "cpu.stat": cpu_stat,
+                    "memory.current": "1024",
+                    "pids.current": "1",
+                }
+                with patch("core.agent_runtime.cgroup_v2._read",
+                           side_effect=lambda fd, name: values[name]):
+                    with self.assertRaises(PermissionError):
+                        lease.read_usage()
+
     def test_read_usage_fails_closed_when_required_counters_are_missing(self):
         lease = CgroupV2Lease(10, 11, "job")
         values = {"cpu.stat": "usage_usec 12", "memory.current": "1024"}
