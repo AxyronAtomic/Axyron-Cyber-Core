@@ -133,6 +133,11 @@ class SecurityKernelAuthorizer:
                 task, action, resource, "unknown-or-disabled-principal"
             )
 
+        if task.task_type in {"vulnerability.assessment.scan", "vulnerability.assessment.persist"}:
+            if (auth_context is None
+                    or not self.validate_auth_context(auth_context, task.requested_by)):
+                return self._deny(task, action, resource, "live-authenticated-context-required")
+
         if not isinstance(agent_id, str) or not agent_id.strip():
             return self._deny(
                 task, action, resource, "missing-agent-identity"
@@ -306,8 +311,9 @@ class SecurityKernelAuthorizer:
         agent_id: str,
         *,
         agent_manifest: AgentManifest | None = None,
+        auth_context: AuthContext | None = None,
     ) -> PolicyDecision:
-        """Re-check trust and execution capability immediately before dispatch."""
+        """Re-check identity, trust and execution capability immediately before dispatch."""
         action = "task.execute"
         resource = f"task:{task.task_type}:{task.target}"
 
@@ -316,6 +322,11 @@ class SecurityKernelAuthorizer:
             return self._deny(
                 task, action, resource, "unknown-or-disabled-principal"
             )
+
+        if task.task_type in {"vulnerability.assessment.scan", "vulnerability.assessment.persist"}:
+            if (auth_context is None
+                    or not self.validate_auth_context(auth_context, task.requested_by)):
+                return self._deny(task, action, resource, "authenticated-context-revoked-before-dispatch")
 
         if not isinstance(agent_id, str) or not agent_id.strip():
             return self._deny(
