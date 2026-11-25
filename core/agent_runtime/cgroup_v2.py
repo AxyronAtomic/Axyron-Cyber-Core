@@ -289,11 +289,15 @@ class CgroupV2Lease:
         """Read resource counters while the per-agent cgroup still exists."""
         if self._closed or self._child_fd < 0:
             raise RuntimeError("cgroup lease is closed")
-        cpu_fields = {}
+        cpu_fields: dict[str, int] = {}
         for line in _read(self._child_fd, "cpu.stat").splitlines():
             parts = line.split()
-            if len(parts) == 2 and parts[1].isascii() and parts[1].isdecimal():
-                cpu_fields[parts[0]] = int(parts[1])
+            if (len(parts) != 2 or not parts[0].isascii()
+                    or not re.fullmatch(r"[a-z][a-z0-9_]*", parts[0])
+                    or not parts[1].isascii() or not parts[1].isdecimal()
+                    or parts[0] in cpu_fields):
+                raise PermissionError("cpu.stat contains a malformed or duplicate counter")
+            cpu_fields[parts[0]] = int(parts[1])
         if "usage_usec" not in cpu_fields:
             raise PermissionError("cpu.stat has no valid usage_usec counter")
         memory_current = _read_optional_counter(self._child_fd, "memory.current")
