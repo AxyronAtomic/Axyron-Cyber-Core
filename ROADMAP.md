@@ -93,7 +93,9 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Add an explicit principal-scoped assessment outbox worker tick guarded by a durable SQLite lease, including competing-worker exclusion and expired-lease recovery
 - [x] Persist outbox retry deadlines with additive SQLite migration, capped exponential backoff, maximum-attempt dead-lettering and due-only retrieval
 - [x] Expose principal-scoped outbox operational counters and oldest-pending age without returning payload data
-- [ ] Wire periodic service scheduling, alert routing and operator-controlled dead-letter replay
+- [x] Add a lifecycle-managed periodic assessment outbox service with bounded shutdown and explicit worker dependency injection
+- [x] Add threshold/dead-letter alert callback using payload-free principal-scoped outbox metrics
+- [ ] Wire production identity/authorizer dependencies into the service, configure external alert delivery and add operator-controlled dead-letter replay
 - [ ] Wire the production Security Kernel authorizer and authenticated identity provider into assessment persistence
 - [x] Risk classification and durable, expiring, single-use human approvals for high/critical actions
 - [ ] Isolation boundaries and safe execution defaults
@@ -226,13 +228,13 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 77 / 166 deliverables complete = 46.39%.**
+**Overall: 79 / 168 deliverables complete = 47.02%.**
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
 | Phase 0 — Product foundation | 13 | 13 | 100.0% |
 | Phase 1 — Core runtime | 24 | 25 | 96.0% |
-| Phase 2 — Security Kernel | 18 | 23 | 78.3% |
+| Phase 2 — Security Kernel | 20 | 25 | 80.0% |
 | Phase 3 — Platform model API | 5 | 11 | 45.5% |
 | Phase 4 — Intelligence and memory | 4 | 10 | 40.0% |
 | Phase 5 — Data curation / model improvement | 0 | 15 | 0.0% |
