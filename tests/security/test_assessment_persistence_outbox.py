@@ -215,3 +215,75 @@ def test_outbox_retry_backoff_and_dead_letter_metrics(tmp_path):
         assert metrics["delivered"] == 0
     finally:
         cases.close()
+
+
+def test_dead_letter_replay_requires_authorization_and_preserves_retry_history(tmp_path):
+    import asyncio
+
+    evidence = SQLiteEvidenceStore(tmp_path / "evidence.db")
+    cases = SQLiteSOCCaseStore(tmp_path / "soc.db", evidence_store=evidence)
+    try:
+        report = make_report()
+        outbox_id, payload = AssessmentPersistenceAdapter._outbox_payload(
+            report, report.findings[0],
+        )
+        cases.enqueue_evidence_delivery(
+            outbox_id=outbox_id, task_id=report.assessment_id,
+            principal_id=report.principal_id, payload=payload,
+        )
+        assert cases.record_evidence_delivery_failure(
+            outbox_id=outbox_id, error="retry budget exhausted",
+            retry_delay_seconds=0, max_attempts=1,
+        )
+        adapter = make_adapter(evidence, cases)
+        replay = asyncio.run(adapter.replay_dead_letter(outbox_id=outbox_id))
+        assert replay["requeued"] is True
+        assert replay["attempts_preserved"] == 1
+        metrics = cases.evidence_outbox_metrics(principal_id="principal-1")
+        assert metrics["dead_letter"] == 0
+        assert metrics["pending"] == 1
+        pending = cases.list_pending_evidence_deliveries()
+        assert len(pending) == 1
+        assert pending[0]["attempts"] == 1
+    finally:
+        cases.close()
+        evidence.close()
+
+
+def test_dead_letter_replay_denial_keeps_item_quarantined(tmp_path):
+    import asyncio
+    import pytest
+
+    evidence = SQLiteEvidenceStore(tmp_path / "evidence.db")
+    cases = SQLiteSOCCaseStore(tmp_path / "soc.db", evidence_store=evidence)
+    try:
+        report = make_report()
+        outbox_id, payload = AssessmentPersistenceAdapter._outbox_payload(
+            report, report.findings[0],
+        )
+        cases.enqueue_evidence_delivery(
+            outbox_id=outbox_id, task_id=report.assessment_id,
+            principal_id=report.principal_id, payload=payload,
+        )
+        cases.record_evidence_delivery_failure(
+            outbox_id=outbox_id, error="retry budget exhausted",
+            retry_delay_seconds=0, max_attempts=1,
+        )
+        allowed_adapter = make_adapter(evidence, cases)
+        context = allowed_adapter._auth_context
+
+        class DenyReplayAuthorizer(AllowAssessmentAuthorizer):
+            async def authorize(self, task, agent_id, **kwargs):
+                return PolicyDecision(False, "operator capability missing")
+
+        denied = AssessmentPersistenceAdapter(
+            authorizer=DenyReplayAuthorizer(), agent_id="assessment-agent",
+            evidence_store=evidence, case_store=cases, auth_context=context,
+        )
+        with pytest.raises(PermissionError, match="operator capability missing"):
+            asyncio.run(denied.replay_dead_letter(outbox_id=outbox_id))
+        assert cases.evidence_outbox_metrics(principal_id="principal-1")["dead_letter"] == 1
+        assert cases.list_pending_evidence_deliveries() == ()
+    finally:
+        cases.close()
+        evidence.close()
