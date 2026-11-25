@@ -63,7 +63,8 @@ class EvidenceStore(Protocol):
     def append(self, task_id: str, principal_id: str, kind: str, content: bytes,
                *, source_label: str = "unspecified",
                classification: EvidenceClassification = EvidenceClassification.UNCLASSIFIED,
-               media_type: str = "application/octet-stream",\n               evidence_id: str | None = None) -> EvidenceRecord: ...
+               media_type: str = "application/octet-stream",
+               evidence_id: str | None = None) -> EvidenceRecord: ...
     def list_for_task(self, task_id: str, *, principal_id: str) -> tuple[EvidenceRecord, ...]: ...
 
 
@@ -76,7 +77,8 @@ class InMemoryEvidenceStore:
     def append(self, task_id: str, principal_id: str, kind: str, content: bytes,
                *, source_label: str = "unspecified",
                classification: EvidenceClassification = EvidenceClassification.UNCLASSIFIED,
-               media_type: str = "application/octet-stream") -> EvidenceRecord:
+               media_type: str = "application/octet-stream",
+               evidence_id: str | None = None) -> EvidenceRecord:
         for name, value in (("task_id", task_id), ("principal_id", principal_id),
                             ("kind", kind), ("source_label", source_label),
                             ("media_type", media_type)):
@@ -88,8 +90,12 @@ class InMemoryEvidenceStore:
             raise ValueError("evidence content exceeds 1 MiB")
         if not isinstance(classification, EvidenceClassification):
             raise TypeError("classification must be an EvidenceClassification")
+        if evidence_id is None:
+            evidence_id = str(uuid4())
+        if not isinstance(evidence_id, str) or not evidence_id.strip():
+            raise ValueError("evidence_id must be a non-empty string when supplied")
         record = EvidenceRecord(
-            evidence_id=str(uuid4()), task_id=task_id, principal_id=principal_id,
+            evidence_id=evidence_id, task_id=task_id, principal_id=principal_id,
             kind=kind, content=content, digest="", created_at=datetime.now(timezone.utc),
             source_label_unverified=source_label, classification=classification,
             media_type=media_type, origin_verified=False,
@@ -104,6 +110,21 @@ class InMemoryEvidenceStore:
             origin_verified=False,
         )
         with self._lock:
+            for existing in self._records:
+                if existing.evidence_id == stored.evidence_id:
+                    if (
+                        existing.task_id != stored.task_id
+                        or existing.principal_id != stored.principal_id
+                        or existing.kind != stored.kind
+                        or existing.content != stored.content
+                        or existing.source_label_unverified != stored.source_label_unverified
+                        or existing.classification != stored.classification
+                        or existing.media_type != stored.media_type
+                    ):
+                        raise ValueError(
+                            "evidence_id already exists with different immutable content"
+                        )
+                    return existing
             self._records.append(stored)
         return stored
 
