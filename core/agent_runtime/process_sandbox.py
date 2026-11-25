@@ -441,7 +441,8 @@ class RestrictedProcessRunner:
                         [
                             self._namespace_helper, "--rootfs", self._trusted_rootfs,
                             "--uid", str(self._workload_identity.uid),
-                            "--gid", str(self._workload_identity.gid), "--",
+                            "--gid", str(self._workload_identity.gid),
+                            "--network", "deny-all", "--",
                             executable, *argv[1:],
                         ]
                         if self._namespace_helper is not None
