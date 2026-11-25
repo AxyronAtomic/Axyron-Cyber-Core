@@ -17,6 +17,8 @@
 
 The authorizer must be the application's real Security Kernel policy boundary. Current adapter tests use a deterministic test authorizer; they do not prove production identity or policy wiring. The report's authorized-assets set is a scope claim, not an authorization grant.
 
+`security.vulnerability_assessment.agent.VulnerabilityAssessmentAgent` now provides an orchestrator-compatible intake for pre-collected reports. It binds report lookup to the task assessment ID and requested principal, rejects cross-principal or cross-assessment results, bounds the returned persistence summary, and delegates policy checks and durable writes to the injected adapter. It deliberately performs no scanning or target discovery.
+
 ## Trust and transaction boundaries
 
 The SOC store is not an authorization engine or automated analyst. Principal IDs must originate from an authenticated application boundary. Findings and evidence supplied by agents/scanners remain untrusted input; confidence is recorded, not independently calibrated.
