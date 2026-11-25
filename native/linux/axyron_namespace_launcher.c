@@ -435,8 +435,24 @@ static int run_namespaced(const char *rootfs, int attest_fd, char *const command
         if (getpid() != 1) _exit(70);
         if (!setup_rootfs(rootfs)) _exit(70);
         if (!install_workload_seccomp()) _exit(70);
+        if (prctl(PR_GET_SECCOMP, 0, 0, 0, 0) != 2) _exit(70);
         if (!drop_workload_capabilities()) _exit(70);
-        if (!write_all(attest_fd, "AXYRON-ISOLATION-V1\n", 20)) _exit(70);
+
+        struct stat netns_meta, mntns_meta, pidns_meta;
+        if (stat("/proc/self/ns/net", &netns_meta) != 0 ||
+            stat("/proc/self/ns/mnt", &mntns_meta) != 0 ||
+            stat("/proc/self/ns/pid", &pidns_meta) != 0)
+            _exit(70);
+
+        char attestation[192];
+        int attestation_len = snprintf(
+            attestation, sizeof(attestation),
+            "AXYRON-ISOLATION-V1 seccomp=2 netns=%llu mntns=%llu pidns=%llu\n",
+            (unsigned long long)netns_meta.st_ino,
+            (unsigned long long)mntns_meta.st_ino,
+            (unsigned long long)pidns_meta.st_ino);
+        if (attestation_len <= 0 || (size_t)attestation_len >= sizeof(attestation) ||
+            !write_all(attest_fd, attestation, (size_t)attestation_len)) _exit(70);
         close(attest_fd);
         if (!close_inherited_fds()) _exit(70);
         if (command[0][0] != '/' || strchr(command[0], '\0') == NULL)
