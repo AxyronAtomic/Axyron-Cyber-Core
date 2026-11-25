@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import pytest
 
 from core.evidence.sqlite_store import SQLiteEvidenceStore
 from core.identity.models import AuthContext, PrincipalType, SecurityPrincipal
@@ -57,7 +56,6 @@ def test_assessment_outbox_completes_and_links_durable_evidence(tmp_path):
     evidence = SQLiteEvidenceStore(tmp_path / "evidence.db")
     cases = SQLiteSOCCaseStore(tmp_path / "soc.db", evidence_store=evidence)
     try:
-        result = pytest.run(asyncio=True) if False else None
         import asyncio
         persisted = asyncio.run(make_adapter(evidence, cases).persist(make_report()))
         assert persisted["persisted_findings"] == 1
