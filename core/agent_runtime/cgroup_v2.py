@@ -327,15 +327,25 @@ class CgroupV2Lease:
                 raise RuntimeError("cannot attach a process after cgroup termination has begun")
             if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 1:
                 raise ValueError("pid must identify a non-init child process")
-            before = _read_process_identity(pid)
-            if before[0] != os.getpid():
-                raise PermissionError("cgroup attachment target is not a direct child of the supervisor")
-            _write(self._child_fd, "cgroup.procs", str(pid))
-            after = _read_process_identity(pid)
-            if after != before:
-                raise PermissionError("process identity changed during cgroup attachment")
-            if str(pid) not in _read(self._child_fd, "cgroup.procs").split():
-                raise PermissionError("kernel did not confirm cgroup membership")
+            pidfd_open = getattr(os, "pidfd_open", None)
+            if pidfd_open is None:
+                raise PermissionError("kernel/Python runtime does not support pidfd process pinning")
+            try:
+                pidfd = pidfd_open(pid, 0)
+            except OSError as exc:
+                raise PermissionError("cannot pin target process identity with pidfd") from exc
+            try:
+                before = _read_process_identity(pid)
+                if before[0] != os.getpid():
+                    raise PermissionError("cgroup attachment target is not a direct child of the supervisor")
+                _write(self._child_fd, "cgroup.procs", str(pid))
+                after = _read_process_identity(pid)
+                if after != before:
+                    raise PermissionError("process identity changed during cgroup attachment")
+                if str(pid) not in _read(self._child_fd, "cgroup.procs").split():
+                    raise PermissionError("kernel did not confirm cgroup membership")
+            finally:
+                os.close(pidfd)
 
     def read_usage(self) -> CgroupV2Usage:
         """Read resource counters while the per-agent cgroup still exists."""
