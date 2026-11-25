@@ -95,7 +95,9 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Expose principal-scoped outbox operational counters and oldest-pending age without returning payload data
 - [x] Add a lifecycle-managed periodic assessment outbox service with bounded shutdown and explicit worker dependency injection
 - [x] Add threshold/dead-letter alert callback using payload-free principal-scoped outbox metrics
-- [ ] Wire production identity/authorizer dependencies into the service, configure external alert delivery and add operator-controlled dead-letter replay
+- [x] Add explicit Security Kernel/identity/store dependency composition without permissive service defaults
+- [x] Add principal-scoped, policy-authorized dead-letter replay with immutable-envelope validation and preserved retry history
+- [ ] Wire production identity/authorizer dependencies into the installed service and configure an external alert sink
 - [ ] Wire the production Security Kernel authorizer and authenticated identity provider into assessment persistence
 - [x] Risk classification and durable, expiring, single-use human approvals for high/critical actions
 - [ ] Isolation boundaries and safe execution defaults
@@ -228,13 +230,13 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 79 / 168 deliverables complete = 47.02%.**
+**Overall: 81 / 170 deliverables complete = 47.65%.**
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
 | Phase 0 — Product foundation | 13 | 13 | 100.0% |
 | Phase 1 — Core runtime | 24 | 25 | 96.0% |
-| Phase 2 — Security Kernel | 20 | 25 | 80.0% |
+| Phase 2 — Security Kernel | 22 | 27 | 81.5% |
 | Phase 3 — Platform model API | 5 | 11 | 45.5% |
 | Phase 4 — Intelligence and memory | 4 | 10 | 40.0% |
 | Phase 5 — Data curation / model improvement | 0 | 15 | 0.0% |
