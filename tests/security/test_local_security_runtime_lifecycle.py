@@ -111,6 +111,33 @@ class LocalSecurityRuntimeLifecycleTests(unittest.TestCase):
             finally:
                 reopened.close()
 
+    def test_handle_composes_identity_admin_with_shared_trusted_dependencies(self):
+        from core.service.identity_admin import IdentityAdministrationService
+
+        with tempfile.TemporaryDirectory() as directory:
+            handle = initialize_local_security_runtime(
+                capability_db=Path(directory) / "capabilities.sqlite3",
+                identity_db=Path(directory) / "identity.sqlite3",
+                audit_db=Path(directory) / "audit.sqlite3",
+            )
+            identities = handle.identities
+            audit = handle.audit
+            runtime = handle.runtime
+            try:
+                self.assertIsInstance(handle.identity_admin, IdentityAdministrationService)
+                self.assertIs(handle.identity_admin._identities, identities)
+                self.assertIs(handle.identity_admin._runtime, runtime)
+                self.assertIs(handle.identity_admin._audit, audit)
+                self.assertIs(runtime.identities, identities)
+                self.assertIs(runtime.audit, audit)
+            finally:
+                handle.close()
+
+            with self.assertRaises(RuntimeError):
+                identities.integrity_check()
+            with self.assertRaises(RuntimeError):
+                audit.events()
+
     def test_runtime_requires_explicit_capability_set(self):
         with self.assertRaises(ValueError):
             initialize_local_security_runtime()
