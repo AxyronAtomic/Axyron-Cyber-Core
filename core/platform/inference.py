@@ -124,7 +124,7 @@ class PlatformInferenceProvider:
                 token = await token
         except Exception:
             raise PlatformAPIError("Axyron Platform credential acquisition failed") from None
-        if not isinstance(token, str) or not token or any(c in token for c in "\\r\\n"):
+        if not isinstance(token, str) or not token or any(c in token for c in "\r\n"):
             raise PlatformAPIError("Axyron Platform credential provider returned an invalid token")
         try:
             payload = self._request_encoder(request)
