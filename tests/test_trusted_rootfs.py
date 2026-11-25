@@ -5,6 +5,7 @@ from pathlib import Path
 
 from core.agent_runtime.trusted_rootfs import (
     TrustedRootfsError,
+    fingerprint_trusted_rootfs,
     validate_trusted_rootfs,
 )
 
@@ -48,6 +49,19 @@ class TrustedRootfsTests(unittest.TestCase):
             os.mkfifo(fifo)
             with self.assertRaises(TrustedRootfsError):
                 validate_trusted_rootfs(root)
+
+    def test_fingerprint_changes_when_file_content_changes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "rootfs"
+            root.mkdir(mode=0o755)
+            tool = root / "tool"
+            tool.write_bytes(b"one")
+            first = fingerprint_trusted_rootfs(root, supervisor_uid=os.geteuid())
+            tool.write_bytes(b"two")
+            second = fingerprint_trusted_rootfs(root, supervisor_uid=os.geteuid())
+            self.assertNotEqual(first, second)
+            self.assertEqual(len(first), 64)
+            self.assertEqual(len(second), 64)
 
 if __name__ == "__main__":
     unittest.main()
