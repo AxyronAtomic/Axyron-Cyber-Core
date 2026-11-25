@@ -187,3 +187,33 @@ def test_approval_service_rejects_revoked_context():
 
     with pytest.raises(PermissionError, match="live authenticated context"):
         service.decide(context=bob, approval_id=request.approval_id, approved=True, reason="reviewed")
+
+
+def test_approval_service_bearer_adapter_authenticates_before_decision():
+    from core.identity.models import PrincipalType, SecurityPrincipal
+    from core.permissions.capability import Capability
+    from core.policy_engine.approval import ApprovalGate
+    from core.audit.trail import InMemoryAuditTrail
+    from core.identity.store import InMemoryIdentityStore
+    from core.permissions.capability import CapabilitySet
+    from core.service.approval_decision import LocalApprovalDecisionService
+    from core.service.security_runtime import LocalSecurityRuntime
+
+    identities = InMemoryIdentityStore()
+    identities.register(SecurityPrincipal("alice", PrincipalType.LOCAL_USER))
+    identities.register(SecurityPrincipal("bob", PrincipalType.LOCAL_USER))
+    alice_token = identities.issue_credential("alice")
+    bob_token = identities.issue_credential("bob")
+    audit = InMemoryAuditTrail()
+    capabilities = CapabilitySet()
+    store = _ApprovalStore()
+    approvals = ApprovalGate(store, audit=audit)
+    runtime = LocalSecurityRuntime(identities=identities, capabilities=capabilities, audit=audit, approvals=approvals)
+    request = approvals.request("task-1", "alice", "task.execute", "task:status:local", "high")
+    capabilities.grant(Capability("cap-bob", "bob", "task.approve", f"approval:{request.approval_id}"))
+
+    service = LocalApprovalDecisionService(runtime=runtime, approvals=approvals)
+    decider = service.bearer_decider(lambda: bob_token)
+
+    decision = decider(request.approval_id, True, "reviewed")
+    assert decision.approved is True
