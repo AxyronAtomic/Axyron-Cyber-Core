@@ -24,7 +24,7 @@ class ApprovalAuditEvent:
     def to_audit_event(self) -> AuditEvent:
         allowed = self.event in {"approved", "consumed"}
         return AuditEvent(
-            event_id=self.approval_id,
+            event_id=f"{self.approval_id}:{self.event}",
             event_type=f"approval.{self.event}",
             principal_id=self.actor_id,
             action=self.action,
