@@ -298,3 +298,6 @@ A feature is complete only when implementation, tests, security controls, audita
 
 
 > Cgroup process-identity binding (2026-11-25): pre-exec attachment now reads the target's kernel process record before migration, requires it to be a direct child of the supervisor, and confirms the parent PID and process start-time remain unchanged after migration. This rejects unrelated PIDs and detects PID reuse/identity changes around the cgroup move. Existing gate-before-exec behavior remains required; checklist counts unchanged.
+
+
+> Linux seccomp cross-process boundary (2026-11-25): the workload deny profile now also blocks `pidfd_getfd` and `process_madvise` where the running architecture exposes them. These close additional pidfd-based descriptor-import and cross-process memory-advice interfaces alongside the existing ptrace and `process_vm_*` restrictions. The policy remains default-allow/denylist, not a complete syscall allowlist; checklist counts unchanged.
