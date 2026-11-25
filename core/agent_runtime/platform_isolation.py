@@ -1,8 +1,8 @@
 """Platform-specific isolation capability boundaries.
 
-Linux capabilities are derived from the read-only host preflight and an explicit
-backend-enforcement proof. Windows and macOS deliberately report unavailable
-until their native enforcement primitives are integrated and tested.
+Linux capabilities require both host readiness and concrete backend evidence.
+Windows and macOS deliberately report unavailable until native enforcement
+primitives are integrated and tested.
 """
 from __future__ import annotations
 
@@ -56,11 +56,11 @@ class PlatformIsolationEnforcer:
 
 
 class LinuxIsolationEnforcer(PlatformIsolationEnforcer):
-    """Expose only capabilities supported by an explicit Linux readiness proof.
+    """Expose only capabilities backed by concrete isolation evidence.
 
-    A readiness probe is necessary but not sufficient for production. The
-    backend_enforced bit must come from the integration that actually installs
-    the namespace/cgroup/seccomp/filesystem/network controls.
+    A read-only readiness probe is necessary but insufficient. The backend
+    evidence must identify the helper/rootfs and report every required layer
+    as installed; a raw boolean can no longer promote the host to production.
     """
 
     def __init__(self, readiness: LinuxIsolationReadiness | None = None) -> None:
@@ -72,7 +72,7 @@ class LinuxIsolationEnforcer(PlatformIsolationEnforcer):
 
     def capabilities(self) -> PlatformIsolationCapabilities:
         r = self._readiness
-        backend = r.backend_enforced
+        backend = r.backend_evidence is not None and r.backend_evidence.verified
         return PlatformIsolationCapabilities(
             platform=IsolationPlatform.LINUX,
             cpu_memory_pid_enforcement=backend and r.cgroup_v2_interface and r.cgroup_required_controllers,
