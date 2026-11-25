@@ -50,10 +50,7 @@ class GuiSettings:
 class GuiDataProvider(Protocol):
     """Principal-scoped, read-only data source supplied by the trusted host."""
 
-    def tasks(self) -> Sequence[GuiTask]:
-        # The durable task table is not principal-scoped yet. Fail closed
-        # rather than exposing another principal's task metadata.
-        return ()
+    def tasks(self) -> Sequence[GuiTask]: ...
 
     def pending_approvals(self) -> Sequence[GuiApproval]: ...
 
