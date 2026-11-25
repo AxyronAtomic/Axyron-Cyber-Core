@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Callable
 from core.audit.trail import AuditEvent
 from core.identity.models import AuthContext
 from core.policy_engine.approval import ApprovalDecision, ApprovalGate
@@ -56,6 +57,26 @@ class LocalApprovalDecisionService:
             approved=approved,
             reason=reason,
         )
+
+    def bearer_decider(self, token_provider: Callable[[], str]) -> Callable[[str, bool, str], ApprovalDecision]:
+        """Build the GUI/CLI boundary from an opaque bearer-token provider."""
+        if not callable(token_provider):
+            raise TypeError("token_provider must be callable")
+
+        def decide(approval_id: str, approved: bool, reason: str) -> ApprovalDecision:
+            token = token_provider()
+            context = self._runtime.authenticate(token)
+            if context is None:
+                self._audit_denial("", approval_id, "bearer-authentication-failed")
+                raise PermissionError("live authenticated context is required")
+            return self.decide(
+                context=context,
+                approval_id=approval_id,
+                approved=approved,
+                reason=reason,
+            )
+
+        return decide
 
     def _audit_denial(self, principal_id: str, approval_id: str, reason: str) -> None:
         self._runtime.audit.append(
