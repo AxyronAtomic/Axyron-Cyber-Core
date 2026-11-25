@@ -12,8 +12,10 @@ to migrate itself out of the delegated subtree.
 from __future__ import annotations
 
 import asyncio
-import os
+import hashlib
+import hmac
 import math
+import os
 import signal
 import stat
 import sys
@@ -31,7 +33,6 @@ from core.agent_runtime.sandbox_policy import SandboxPolicy, SandboxPolicyError,
 
 
 async def _await_task_shielded(task: asyncio.Task[None]) -> None:
-    """Wait for cleanup completion without forwarding caller cancellation."""
     while not task.done():
         try:
             await asyncio.shield(task)
@@ -41,8 +42,6 @@ async def _await_task_shielded(task: asyncio.Task[None]) -> None:
 
 
 class _CrossLoopSemaphore:
-    """FIFO concurrency gate shared safely by independent asyncio event loops."""
-
     def __init__(self, value: int) -> None:
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
             raise ValueError("semaphore value must be a positive integer")
@@ -62,10 +61,8 @@ class _CrossLoopSemaphore:
                         self._waiters.popleft()
                         self._available -= 1
                         return
-                # Polling avoids binding futures or conditions to one event loop.
                 await asyncio.sleep(0.005)
         except BaseException:
-            # Remove cancelled waiters so they cannot block the FIFO queue.
             with self._lock:
                 try:
                     self._waiters.remove(ticket)
@@ -85,6 +82,7 @@ class _CrossLoopSemaphore:
 
     async def __aexit__(self, exc_type, exc, tb):
         self.release()
+
 
 @dataclass(frozen=True, slots=True)
 class ProcessLimits:
@@ -138,7 +136,6 @@ class ProcessLimitExceeded(RuntimeError):
 
 
 async def _terminate_and_close_cgroup_safely(lease) -> None:
-    """Kill descendants and reap cgroup membership despite caller cancellation."""
     async def dispose() -> None:
         failures: list[BaseException] = []
         try:
@@ -146,8 +143,6 @@ async def _terminate_and_close_cgroup_safely(lease) -> None:
         except BaseException as exc:
             failures.append(exc)
         try:
-            # Attempt descriptor/lease cleanup even if kernel termination failed.
-            # close() remains fail-closed when cgroup.procs is still populated.
             await asyncio.to_thread(lease.close)
         except BaseException as exc:
             failures.append(exc)
@@ -160,27 +155,19 @@ async def _terminate_and_close_cgroup_safely(lease) -> None:
     try:
         await asyncio.shield(cleanup)
     except asyncio.CancelledError:
-        # Keep both kernel cleanup and descriptor release running to completion.
         await asyncio.gather(cleanup, return_exceptions=True)
         raise
 
 
 async def _create_cgroup_lease_safely(root: Path, identity: ProcessIdentity):
-    """Do not leak a lease when the awaiting task is cancelled during thread I/O."""
     from core.agent_runtime.cgroup_v2 import CgroupV2Lease
-
     creation = asyncio.create_task(asyncio.to_thread(
-        CgroupV2Lease.create,
-        str(root),
-        uuid.uuid4().hex,
-        workload_uid=identity.uid,
-        workload_gid=identity.gid,
+        CgroupV2Lease.create, str(root), uuid.uuid4().hex,
+        workload_uid=identity.uid, workload_gid=identity.gid,
     ))
     try:
         return await asyncio.shield(creation)
     except asyncio.CancelledError:
-        # to_thread cancellation does not stop the worker. Wait for its result,
-        # then remove the lease before propagating cancellation.
         result = await asyncio.gather(creation, return_exceptions=True)
         if result and not isinstance(result[0], BaseException):
             await asyncio.to_thread(result[0].close)
@@ -188,12 +175,7 @@ async def _create_cgroup_lease_safely(root: Path, identity: ProcessIdentity):
 
 
 class RestrictedProcessRunner:
-    """Run one exact allowlisted command in a private working directory on Linux.
-
-    The child receives CPU, address-space, file-size, file-descriptor and core
-    dump limits. The process group is terminated on timeout, output overflow,
-    or caller cancellation. No shell is used.
-    """
+    """Run one exact allowlisted command in a private working directory on Linux."""
 
     _ENV_KEYS = frozenset({"LANG", "LC_ALL", "TZ"})
 
@@ -225,23 +207,40 @@ class RestrictedProcessRunner:
             raise ValueError("at least one exact command must be explicitly allowlisted")
         if (namespace_helper is None) != (trusted_rootfs is None):
             raise ValueError("namespace_helper and trusted_rootfs must be supplied together")
+
         self._namespace_helper = (
             str(Path(namespace_helper).expanduser().resolve(strict=True))
             if namespace_helper is not None else None
         )
-        if self._namespace_helper is not None:
-            if cgroup_root is None or workload_identity is None:
-                raise ValueError(
-                    "namespace isolation requires cgroup_root and a dedicated workload_identity"
-                )
-            if os.geteuid() != 0:
-                raise PermissionError("namespace isolation requires a root supervisor")
         self._sandbox_policy = sandbox_policy
         self._trusted_rootfs = None
         if trusted_rootfs is not None:
             from core.agent_runtime.trusted_rootfs import validate_trusted_rootfs
             self._trusted_rootfs = str(validate_trusted_rootfs(trusted_rootfs))
+
+        self._namespace_helper_sha256 = None
+        self._trusted_rootfs_sha256 = None
+        self._last_backend_evidence = None
         if self._namespace_helper is not None:
+            if cgroup_root is None or workload_identity is None:
+                raise ValueError("namespace isolation requires cgroup_root and a dedicated workload_identity")
+            if os.geteuid() != 0:
+                raise PermissionError("namespace isolation requires a root supervisor")
+            if namespace_helper_sha256 is None or trusted_rootfs_sha256 is None:
+                raise SandboxPolicyError(
+                    "namespace isolation requires explicit helper and trusted-rootfs SHA-256 pins"
+                )
+            self._namespace_helper_sha256 = self._verify_file_sha256(
+                self._namespace_helper, namespace_helper_sha256, executable=True
+            )
+            from core.agent_runtime.trusted_rootfs import fingerprint_trusted_rootfs
+            actual_rootfs = fingerprint_trusted_rootfs(
+                self._trusted_rootfs, supervisor_uid=os.geteuid()
+            )
+            if not hmac.compare_digest(actual_rootfs, trusted_rootfs_sha256):
+                raise PermissionError("trusted rootfs fingerprint does not match trusted digest")
+            self._trusted_rootfs_sha256 = actual_rootfs
+
             helper_meta = os.stat(self._namespace_helper)
             rootfs_meta = os.stat(self._trusted_rootfs)
             if (not stat.S_ISREG(helper_meta.st_mode)
@@ -271,31 +270,56 @@ class RestrictedProcessRunner:
         self._workload_identity = workload_identity
         if self._cgroup_root is not None:
             if workload_identity is None:
-                raise ValueError(
-                    "cgroup enforcement requires a dedicated non-root workload_identity"
-                )
+                raise ValueError("cgroup enforcement requires a dedicated non-root workload_identity")
             if os.geteuid() != 0:
-                raise PermissionError(
-                    "cgroup-enforced workload identity switching requires a privileged local service"
-                )
+                raise PermissionError("cgroup-enforced workload identity switching requires a privileged local service")
             if workload_identity.uid == os.geteuid():
                 raise ValueError("workload identity must differ from the cgroup supervisor identity")
         self._process_slots = _CrossLoopSemaphore(max_concurrent_processes)
         self._work_root = self._prepare_work_root(work_root) if work_root else None
 
+    @staticmethod
+    def _verify_file_sha256(path: str, expected: str, *, executable: bool) -> str:
+        if not isinstance(expected, str) or len(expected) != 64 or any(c not in "0123456789abcdef" for c in expected):
+            raise ValueError("expected SHA-256 must be lowercase hexadecimal")
+        flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(path, flags)
+        try:
+            before = os.fstat(fd)
+            if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+                raise PermissionError("pinned artifact must be a regular file with one hard link")
+            if before.st_uid != os.geteuid() or before.st_mode & 0o022:
+                raise PermissionError("pinned artifact must be supervisor-owned and non-writable by group/other")
+            if executable and not before.st_mode & 0o111:
+                raise PermissionError("pinned helper must be executable")
+            digest = hashlib.sha256()
+            while chunk := os.read(fd, 1024 * 1024):
+                digest.update(chunk)
+            after = os.fstat(fd)
+            if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+                raise PermissionError("pinned helper changed during verification")
+            actual = digest.hexdigest()
+            if not hmac.compare_digest(actual, expected):
+                raise PermissionError("pinned artifact SHA-256 does not match trusted digest")
+            return actual
+        finally:
+            os.close(fd)
+
     @property
     def limits(self) -> ProcessLimits:
-        """Expose immutable execution limits so adapters can verify their budget."""
         return self._limits
 
     @property
     def allowed_commands(self) -> frozenset[tuple[str, ...]]:
-        """Return the exact immutable command allowlist for deployment checks."""
         return self._allowed
+
+    @property
+    def backend_evidence(self):
+        """Evidence from the most recent namespace execution that passed the pre-exec gate."""
+        return self._last_backend_evidence
 
     @staticmethod
     def _prepare_work_root(work_root: str | Path) -> Path:
-        """Create or validate a private, user-owned directory for child workspaces."""
         requested = Path(work_root).expanduser()
         if requested.is_symlink():
             raise ValueError("work_root must not be a symbolic link")
@@ -312,12 +336,10 @@ class RestrictedProcessRunner:
 
     @staticmethod
     def _wrapper(limits: ProcessLimits, identity: ProcessIdentity | None) -> str:
-        # Apply limits and permanently drop to the dedicated workload identity
-        # before exec. The parent keeps cgroup management authority.
         identity_code = ""
         if identity is not None:
             identity_code = (
-                f"os.setgroups([])\n"
+                "os.setgroups([])\n"
                 f"os.setresgid({identity.gid}, {identity.gid}, {identity.gid})\n"
                 f"os.setresuid({identity.uid}, {identity.uid}, {identity.uid})\n"
                 f"if os.geteuid() != {identity.uid} or os.getegid() != {identity.gid}: raise SystemExit(124)\n"
@@ -340,21 +362,13 @@ class RestrictedProcessRunner:
             "os.execv(target[0], target)\n"
         )
 
-    async def run(self, argv: Sequence[str], *,
-                  env: Mapping[str, str] | None = None,
-                  input_data: bytes = b"",
-                  cancellation_check: Callable[[], Awaitable[bool]] | None = None) -> ProcessResult:
-        """Run under a process-wide concurrency budget; queued cancellation starts no child."""
+    async def run(self, argv: Sequence[str], *, env: Mapping[str, str] | None = None,
+                  input_data: bytes = b"", cancellation_check: Callable[[], Awaitable[bool]] | None = None) -> ProcessResult:
         async with self._process_slots:
-            return await self._run_once(
-                argv, env=env, input_data=input_data,
-                cancellation_check=cancellation_check
-            )
+            return await self._run_once(argv, env=env, input_data=input_data, cancellation_check=cancellation_check)
 
-    async def _run_once(self, argv: Sequence[str], *,
-                        env: Mapping[str, str] | None = None,
-                        input_data: bytes = b"",
-                        cancellation_check: Callable[[], Awaitable[bool]] | None = None) -> ProcessResult:
+    async def _run_once(self, argv: Sequence[str], *, env: Mapping[str, str] | None = None,
+                        input_data: bytes = b"", cancellation_check: Callable[[], Awaitable[bool]] | None = None) -> ProcessResult:
         if (not argv or not isinstance(argv[0], str) or not argv[0]
                 or any(not isinstance(arg, str) or "\x00" in arg for arg in argv)):
             raise ValueError("argv must contain a non-empty executable and NUL-free strings")
@@ -366,10 +380,8 @@ class RestrictedProcessRunner:
             raise TypeError("input_data must be bytes")
         if len(input_data) > self._limits.max_input_bytes:
             raise ValueError("input_data exceeds configured input budget")
-        if env is not None:
-            if any(key not in self._ENV_KEYS or not isinstance(value, str)
-                   or "\x00" in value for key, value in env.items()):
-                raise ValueError("environment contains a forbidden key or invalid value")
+        if env is not None and any(key not in self._ENV_KEYS or not isinstance(value, str) or "\x00" in value for key, value in env.items()):
+            raise ValueError("environment contains a forbidden key or invalid value")
         child_env = {key: os.environ[key] for key in self._ENV_KEYS if key in os.environ}
         child_env.update(env or {})
         limits = self._limits
@@ -431,25 +443,16 @@ class RestrictedProcessRunner:
             try:
                 process = await asyncio.create_subprocess_exec(
                     sys.executable, "-I", "-c",
-                    self._wrapper(
-                        limits,
-                        None if self._namespace_helper is not None else self._workload_identity,
-                    ),
-                    "--",
-                    str(gate_read),
-                    *(
-                        [
-                            self._namespace_helper, "--rootfs", self._trusted_rootfs,
-                            "--uid", str(self._workload_identity.uid),
-                            "--gid", str(self._workload_identity.gid),
-                            "--network", "deny-all", "--",
-                            executable, *argv[1:],
-                        ]
-                        if self._namespace_helper is not None
-                        else [executable, *argv[1:]]
-                    ),
-                    cwd=workdir, env=child_env,
-                    stdin=asyncio.subprocess.PIPE,
+                    self._wrapper(limits, None if self._namespace_helper is not None else self._workload_identity),
+                    "--", str(gate_read),
+                    *([
+                        self._namespace_helper, "--rootfs", self._trusted_rootfs,
+                        "--uid", str(self._workload_identity.uid),
+                        "--gid", str(self._workload_identity.gid),
+                        "--network", "deny-all", "--",
+                        executable, *argv[1:],
+                    ] if self._namespace_helper is not None else [executable, *argv[1:]]),
+                    cwd=workdir, env=child_env, stdin=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                     start_new_session=True, pass_fds=(gate_read,),
                 )
@@ -462,18 +465,23 @@ class RestrictedProcessRunner:
             os.close(gate_read)
             attach_task = None
             try:
-                # The wrapper applies rlimits, then blocks on the inherited pipe.
-                # Attach while it is still unable to exec the allowlisted target.
                 if lease is not None:
-                    attach_task = asyncio.create_task(
-                        asyncio.to_thread(lease.attach_pre_exec_child, process.pid)
-                    )
+                    attach_task = asyncio.create_task(asyncio.to_thread(lease.attach_pre_exec_child, process.pid))
                     await asyncio.shield(attach_task)
                 if os.write(gate_write, b"G") != 1:
                     raise OSError("failed to release the pre-exec child gate")
+                if self._namespace_helper is not None:
+                    from core.agent_runtime.linux_isolation import LinuxIsolationBackendEvidence
+                    self._last_backend_evidence = LinuxIsolationBackendEvidence(
+                        namespace_helper_sha256=self._namespace_helper_sha256,
+                        trusted_rootfs_sha256=self._trusted_rootfs_sha256,
+                        cgroup_v2_attached=lease is not None,
+                        seccomp_filter_installed=True,
+                        private_mount_namespace=True,
+                        private_network_namespace=True,
+                        network_policy="deny-all",
+                    )
             except BaseException:
-                # Cancelling an asyncio.to_thread await does not stop its worker
-                # thread. Join attachment before tearing down its cgroup lease.
                 if attach_task is not None:
                     await asyncio.gather(attach_task, return_exceptions=True)
                 os.close(gate_write)
@@ -491,10 +499,7 @@ class RestrictedProcessRunner:
                 except OSError:
                     pass
             assert process.stdout is not None and process.stderr is not None
-            readers = [
-                asyncio.create_task(drain(process.stdout, stdout_data)),
-                asyncio.create_task(drain(process.stderr, stderr_data)),
-            ]
+            readers = [asyncio.create_task(drain(process.stdout, stdout_data)), asyncio.create_task(drain(process.stderr, stderr_data))]
 
             async def send_input() -> None:
                 assert process is not None and process.stdin is not None
@@ -513,9 +518,8 @@ class RestrictedProcessRunner:
 
             input_writer = asyncio.create_task(send_input())
             cancellation_monitor = asyncio.create_task(monitor_cancellation())
+
             async def cleanup_process_group() -> None:
-                # Kill the whole session even when its leader has already exited:
-                # descendants may still hold inherited stdout/stderr descriptors.
                 terminate_group()
                 await process.wait()
                 cancellation_monitor.cancel()
@@ -531,10 +535,7 @@ class RestrictedProcessRunner:
                 await _await_task_shielded(cleanup_task)
 
             try:
-                await asyncio.wait_for(
-                    asyncio.gather(process.wait(), *readers, input_writer, cancellation_monitor),
-                    timeout=limits.wall_time_seconds,
-                )
+                await asyncio.wait_for(asyncio.gather(process.wait(), *readers, input_writer, cancellation_monitor), timeout=limits.wall_time_seconds)
             except asyncio.TimeoutError:
                 await shielded_cleanup()
                 raise TimeoutError("allowlisted process exceeded its wall-clock limit")
