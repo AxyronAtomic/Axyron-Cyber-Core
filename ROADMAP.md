@@ -231,7 +231,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 0 / 0 deliverables complete = NaN%.**
+**Overall: 82 / 171 deliverables complete = 47.95%.**
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
