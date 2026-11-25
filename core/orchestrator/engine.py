@@ -152,7 +152,15 @@ class Orchestrator:
                 "checkpoint_id": resume_checkpoint.checkpoint_id,
                 "approval_consumed": True,
             }))
-        if not await self._state.create_if_absent(TaskResult(task.task_id,TaskStatus.PENDING,started_at=started)): raise ValueError("task_id already exists")
+        create_task = getattr(self._state, "create_task", None)
+        if auth_context is not None and callable(create_task):
+            principal_id = auth_context.principal.principal_id
+            if principal_id != task.requested_by:
+                raise PermissionError("authenticated principal must match task.requested_by")
+            created = await create_task(task, principal_id=principal_id)
+        else:
+            created = await self._state.create_if_absent(TaskResult(task.task_id,TaskStatus.PENDING,started_at=started))
+        if not created: raise ValueError("task_id already exists")
         current=asyncio.current_task()
         if current is not None:
             self._active_tasks[task.task_id]=current

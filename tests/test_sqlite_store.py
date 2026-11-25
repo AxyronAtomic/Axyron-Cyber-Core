@@ -140,6 +140,42 @@ class SQLiteStateStoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             asyncio.run(run(Path(d)/"state.db"))
 
+    def test_principal_scoped_task_metadata_is_atomic_and_isolated(self):
+        async def run(path):
+            store = SQLiteStateStore(path)
+            from core.contracts import TaskRequest
+            alice = TaskRequest("scan", "host-a", "alice", task_id="alice-task")
+            bob = TaskRequest("scan", "host-b", "bob", task_id="bob-task")
+            self.assertTrue(await store.create_task(alice, principal_id="alice"))
+            self.assertTrue(await store.create_task(bob, principal_id="bob"))
+            alice_rows = await store.list_task_views("alice")
+            bob_rows = await store.list_task_views("bob")
+            self.assertEqual(alice_rows[0][:5], ("alice-task", "scan", "host-a", "pending", "alice"))
+            self.assertEqual([row[0] for row in alice_rows], ["alice-task"])
+            self.assertEqual([row[0] for row in bob_rows], ["bob-task"])
+            store.close()
+        with tempfile.TemporaryDirectory() as d:
+            asyncio.run(run(Path(d) / "state.db"))
+
+    def test_schema_v4_migrates_to_task_metadata_schema_v5(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "state.db"
+            con = sqlite3.connect(path)
+            con.execute("CREATE TABLE metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL)")
+            con.execute("INSERT INTO metadata VALUES('schema_version','4')")
+            con.commit()
+            con.close()
+            store = SQLiteStateStore(path)
+            version = store._connection.execute(
+                "SELECT value FROM metadata WHERE key='schema_version'"
+            ).fetchone()[0]
+            self.assertEqual(version, "5")
+            self.assertTrue(store._connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='task_metadata'"
+            ).fetchone())
+            store.close()
+
     def test_closed_store_rejects_access(self):
         with tempfile.TemporaryDirectory() as d:
             store=SQLiteStateStore(Path(d)/"state.db"); store.close()

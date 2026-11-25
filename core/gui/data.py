@@ -1,12 +1,10 @@
 """Typed, principal-scoped GUI data adapters for local control surfaces."""
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol, Sequence
 
-from core.contracts import TaskStatus
 from core.evidence.sqlite_store import SQLiteEvidenceStore
 from core.state.sqlite_store import SQLiteStateStore
 
@@ -90,19 +88,20 @@ class SQLiteGuiDataProvider:
         )
 
     def tasks(self) -> Sequence[GuiTask]:
-        records = []
-        for status in TaskStatus:
-            records.extend(asyncio.run(self._state.list_by_status(status)))
+        list_views = getattr(self._state, "list_task_views", None)
+        if not callable(list_views):
+            return ()
+        records = list_views(self._principal_id)
         return tuple(
             GuiTask(
-                task_id=result.task_id,
-                task_type="unknown",
-                target="unknown",
-                status=result.status.value,
-                requested_by=self._principal_id,
-                updated_at=result.finished_at,
+                task_id=task_id,
+                task_type=task_type,
+                target=target,
+                status=status,
+                requested_by=requested_by,
+                updated_at=updated_at,
             )
-            for result in records
+            for task_id, task_type, target, status, requested_by, updated_at in records
         )
 
     def pending_approvals(self) -> Sequence[GuiApproval]:

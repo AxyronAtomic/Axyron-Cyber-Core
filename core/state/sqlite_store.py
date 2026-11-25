@@ -8,11 +8,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
 from uuid import uuid4
-from core.contracts import CheckpointRecord, TaskResult, TaskStatus
+from core.contracts import CheckpointRecord, TaskRequest, TaskResult, TaskStatus
 from core.state.store import CancellationPendingError, _validate_transition
 from core.policy_engine.approval import ApprovalDecision, ApprovalRequest
 
-_SCHEMA_VERSION = 4
+_SCHEMA_VERSION = 5
 _MAX_CHECKPOINT_BYTES = 1_048_576
 
 class SQLiteStateStore:
@@ -54,7 +54,7 @@ class SQLiteStateStore:
                 "SELECT value FROM metadata WHERE key='schema_version'"
             ).fetchone()
             version = int(row[0]) if row else 0
-            if version not in (0, 1, 2, 3, _SCHEMA_VERSION):
+            if version not in (0, 1, 2, 3, 4, _SCHEMA_VERSION):
                 raise RuntimeError("unsupported SQLite state schema version")
             self._connection.execute("""CREATE TABLE IF NOT EXISTS tasks (
                 task_id TEXT PRIMARY KEY,
@@ -63,6 +63,18 @@ class SQLiteStateStore:
                 updated_at TEXT NOT NULL
             )""")
             self._connection.execute("CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status)")
+            self._connection.execute("""CREATE TABLE IF NOT EXISTS task_metadata (
+                task_id TEXT PRIMARY KEY REFERENCES tasks(task_id) ON DELETE CASCADE,
+                principal_id TEXT NOT NULL,
+                task_type TEXT NOT NULL,
+                target TEXT NOT NULL,
+                requested_by TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )""")
+            self._connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_task_metadata_principal "
+                "ON task_metadata(principal_id,created_at,task_id)"
+            )
             self._connection.execute("""CREATE TABLE IF NOT EXISTS checkpoints (
                 checkpoint_id TEXT PRIMARY KEY,
                 task_id TEXT NOT NULL REFERENCES tasks(task_id) ON DELETE RESTRICT,
@@ -162,6 +174,51 @@ class SQLiteStateStore:
             )
         except (TypeError, ValueError, json.JSONDecodeError) as exc:
             raise RuntimeError("corrupt checkpoint record") from exc
+
+    def _create_task_sync(self, task: TaskRequest, principal_id: str) -> bool:
+        if not isinstance(task, TaskRequest):
+            raise TypeError("task must be a TaskRequest")
+        if not isinstance(principal_id, str) or not principal_id.strip():
+            raise ValueError("principal_id is required")
+        now = datetime.now(timezone.utc)
+        payload = self._encode(TaskResult(task.task_id, TaskStatus.PENDING, finished_at=now))
+        with self._lock:
+            self._ensure_open()
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                cursor = self._connection.execute(
+                    "INSERT OR IGNORE INTO tasks(task_id,status,payload,updated_at) VALUES(?,?,?,?)",
+                    (task.task_id, TaskStatus.PENDING.value, payload, now.isoformat()),
+                )
+                if cursor.rowcount != 1:
+                    self._connection.execute("ROLLBACK")
+                    return False
+                self._connection.execute(
+                    """INSERT INTO task_metadata(
+                        task_id,principal_id,task_type,target,requested_by,created_at
+                    ) VALUES(?,?,?,?,?,?)""",
+                    (task.task_id, principal_id, task.task_type, task.target, task.requested_by, now.isoformat()),
+                )
+                self._connection.execute("COMMIT")
+                return True
+            except Exception:
+                self._connection.execute("ROLLBACK")
+                raise
+
+    def _list_task_views_sync(self, principal_id: str) -> list[tuple[str, str, str, str, str, datetime]]:
+        if not isinstance(principal_id, str) or not principal_id.strip():
+            raise ValueError("principal_id is required")
+        with self._lock:
+            self._ensure_open()
+            rows = self._connection.execute(
+                """SELECT m.task_id,m.task_type,m.target,t.status,m.requested_by,t.updated_at
+                   FROM task_metadata AS m
+                   JOIN tasks AS t ON t.task_id=m.task_id
+                   WHERE m.principal_id=?
+                   ORDER BY t.updated_at,m.task_id""",
+                (principal_id,),
+            ).fetchall()
+        return [(row[0], row[1], row[2], row[3], row[4], datetime.fromisoformat(row[5])) for row in rows]
 
     def _create_if_absent_sync(self, result: TaskResult) -> bool:
         if result.status is not TaskStatus.PENDING:
@@ -416,6 +473,12 @@ class SQLiteStateStore:
         return SQLiteStateApprovalStore(self)
 
     # Async public API: every SQLite operation runs off the event-loop thread.
+    async def create_task(self, task: TaskRequest, *, principal_id: str) -> bool:
+        return await asyncio.to_thread(self._create_task_sync, task, principal_id)
+
+    async def list_task_views(self, principal_id: str) -> list[tuple[str, str, str, str, str, datetime]]:
+        return await asyncio.to_thread(self._list_task_views_sync, principal_id)
+
     async def create_if_absent(self, result: TaskResult) -> bool:
         return await asyncio.to_thread(self._create_if_absent_sync, result)
 
