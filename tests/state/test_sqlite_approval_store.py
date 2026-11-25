@@ -167,3 +167,44 @@ def test_sqlite_approval_consume_rejects_expired_approved_decision(tmp_path: Pat
         assert gate.decision(request.approval_id).approved is True
     finally:
         store.close()
+
+
+def test_sqlite_approval_audit_lifecycle_uses_unique_event_ids(tmp_path: Path):
+    from core.audit.sqlite_trail import SQLiteAuditTrail
+
+    db = tmp_path / "state.db"
+    audit_db = tmp_path / "audit.db"
+    store = SQLiteStateStore(db)
+    audit = SQLiteAuditTrail(audit_db)
+    try:
+        gate = ApprovalGate(store.approval_store(), audit=audit)
+        request = gate.request(
+            "task-6", "alice", "task.execute", "task:status:local", "high",
+        )
+        gate.decide(request.approval_id, "bob", True, "reviewed")
+        consumed = gate.consume(
+            request.approval_id,
+            task_id="task-6",
+            principal_id="alice",
+            action="task.execute",
+            resource="task:status:local",
+            approver_id="bob",
+        )
+
+        events = audit.events()
+        assert [event.event_type for event in events] == [
+            "approval.requested",
+            "approval.approved",
+            "approval.consumed",
+        ]
+        assert [event.event_id for event in events] == [
+            f"{request.approval_id}:requested",
+            f"{request.approval_id}:approved",
+            f"{request.approval_id}:consumed",
+        ]
+        assert len({event.event_id for event in events}) == 3
+        assert consumed.approval_id == request.approval_id
+        assert audit.verify() is True
+    finally:
+        audit.close()
+        store.close()
