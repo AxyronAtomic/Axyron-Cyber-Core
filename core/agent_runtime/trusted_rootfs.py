@@ -1,12 +1,12 @@
-"""Fail-closed structural validation for a supervisor-owned Linux rootfs.
+"""Fail-closed structural and provenance validation for a supervisor-owned Linux rootfs.
 
-This validator establishes filesystem ownership/permission invariants before the
-rootfs is handed to the native namespace launcher. It is intentionally not a
-cryptographic provenance system: callers still need a trusted source/build
-pipeline for the rootfs contents.
+Structural validation establishes ownership/permission invariants. Optional
+content hashing lets a production launcher pin the exact rootfs tree it was
+reviewed against.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import stat
 from pathlib import Path
@@ -24,12 +24,7 @@ def _check_metadata(path: Path, metadata: os.stat_result, root_uid: int) -> None
 
 
 def validate_trusted_rootfs(rootfs: str | Path, *, supervisor_uid: int | None = None) -> Path:
-    """Validate a private rootfs tree without following untrusted directory links.
-
-    Directories and regular files must be supervisor-owned and non-writable by
-    group/other. Symlinks are allowed only when they resolve to an existing
-    entry inside the rootfs. Device nodes, sockets and FIFOs are rejected.
-    """
+    """Validate a private rootfs tree without following untrusted directory links."""
     requested = Path(rootfs).expanduser()
     if requested.is_symlink():
         raise TrustedRootfsError("trusted rootfs must not be a symbolic link")
@@ -84,3 +79,27 @@ def validate_trusted_rootfs(rootfs: str | Path, *, supervisor_uid: int | None = 
                     f"rootfs contains unsupported special file: {entry_path}"
                 )
     return root
+
+
+def fingerprint_trusted_rootfs(rootfs: str | Path, *, supervisor_uid: int | None = None) -> str:
+    """Return a deterministic SHA-256 fingerprint after structural validation."""
+    root = validate_trusted_rootfs(rootfs, supervisor_uid=supervisor_uid)
+    digest = hashlib.sha256()
+    entries = sorted(root.rglob("*"), key=lambda p: p.relative_to(root).as_posix())
+    for entry in entries:
+        relative = entry.relative_to(root).as_posix().encode("utf-8")
+        metadata = entry.lstat()
+        mode = stat.S_IMODE(metadata.st_mode)
+        if stat.S_ISLNK(metadata.st_mode):
+            digest.update(b"L\0" + relative + b"\0" + str(mode).encode() + b"\0")
+            digest.update(os.readlink(entry).encode("utf-8") + b"\0")
+        elif stat.S_ISDIR(metadata.st_mode):
+            digest.update(b"D\0" + relative + b"\0" + str(mode).encode() + b"\0")
+        elif stat.S_ISREG(metadata.st_mode):
+            digest.update(b"F\0" + relative + b"\0" + str(mode).encode() + b"\0")
+            with entry.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+        else:
+            raise TrustedRootfsError(f"rootfs contains unsupported special file: {entry}")
+    return digest.hexdigest()
