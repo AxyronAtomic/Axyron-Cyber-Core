@@ -58,7 +58,10 @@ class PlatformAPIClient:
         parsed = urllib.parse.urlsplit(endpoint)
         decoded_segments = [urllib.parse.unquote(part) for part in parsed.path.split("/")]
         if (parsed.scheme or parsed.netloc or parsed.query or parsed.fragment
-                or any(part in ("", ".", "..") for part in decoded_segments)):
+                or any(part in ("", ".", "..") for part in decoded_segments)
+                or any("/" in part or "\\" in part
+                       or any(ord(ch) < 32 or ord(ch) == 127 for ch in part)
+                       for part in decoded_segments)):
             raise ValueError("endpoint must contain only safe relative path segments")
         return f"{base_url}/{endpoint}"
 
@@ -68,7 +71,7 @@ class PlatformAPIClient:
         url = self._endpoint_url(self._base_url, endpoint)
         if not isinstance(payload, dict):
             raise TypeError("payload must be a JSON object")
-        if not isinstance(bearer_token, str) or not bearer_token or any(c in bearer_token for c in "\\r\\n"):
+        if not isinstance(bearer_token, str) or not bearer_token or any(c in bearer_token for c in "\r\n"):
             raise ValueError("bearer_token must be a non-empty single-line string")
         try:
             body = json.dumps(payload, ensure_ascii=False, allow_nan=False,
