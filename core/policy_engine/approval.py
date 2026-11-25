@@ -26,8 +26,12 @@ class ApprovalGate:
         if ttl<=0: raise ValueError("ttl_seconds must be positive")
         now=datetime.now(timezone.utc)
         r=ApprovalRequest(str(uuid4()),task_id,principal_id,action,resource,risk_level,now,now+timedelta(seconds=ttl))
-        self._store.put_request(r)
-        self._emit(r.approval_id,task_id,principal_id,action,resource,"requested",principal_id,"human approval required")
+        event = ApprovalAuditEvent.create(
+            r.approval_id, task_id, principal_id, action, resource,
+            "requested", principal_id, "human approval required",
+        ).to_audit_event()
+        self._store.put_request(r, audit_event=event)
+        self._flush_audit()
         return r
 
     def decide(self, approval_id, decided_by, approved, reason):
@@ -39,18 +43,33 @@ class ApprovalGate:
         effective=bool(approved) and now<r.expires_at
         d=ApprovalDecision(approval_id,r.task_id,r.principal_id,r.action,r.resource,r.expires_at,
                            effective,now,decided_by,reason if effective else "approval expired")
-        self._store.put_decision(d)
-        self._emit(approval_id,r.task_id,r.principal_id,r.action,r.resource,
-                   "approved" if effective else "expired",decided_by,d.reason)
+        event = ApprovalAuditEvent.create(
+            approval_id, r.task_id, r.principal_id, r.action, r.resource,
+            "approved" if effective else "expired", decided_by, d.reason,
+        ).to_audit_event()
+        self._store.put_decision(d, audit_event=event)
+        self._flush_audit()
         return d
 
     def consume(self, approval_id, *, task_id, principal_id, action, resource, approver_id):
-        d=self._store.consume(approval_id,task_id=task_id,principal_id=principal_id,
-                              action=action,resource=resource,approver_id=approver_id)
+        event = ApprovalAuditEvent.create(
+            approval_id, task_id, principal_id, action, resource,
+            "consumed", approver_id, "single-use authorization consumed",
+        ).to_audit_event()
+        if hasattr(self._store, "drain_audit_outbox"):
+            d=self._store.consume(
+                approval_id, task_id=task_id, principal_id=principal_id,
+                action=action, resource=resource, approver_id=approver_id,
+                audit_event=event,
+            )
+        else:
+            d=self._store.consume(
+                approval_id, task_id=task_id, principal_id=principal_id,
+                action=action, resource=resource, approver_id=approver_id,
+            )
         if d is None:
             raise ValueError("approval denied, expired, out of scope, self-approved, or replayed")
-        self._emit(approval_id,d.task_id,d.principal_id,d.action,d.resource,"consumed",
-                   approver_id,"single-use authorization consumed")
+        self._flush_audit()
         return d
 
     def decision(self, approval_id): return self._store.get_decision(approval_id)
@@ -72,6 +91,15 @@ class ApprovalGate:
         return None
 
     def recover(self): return self._store.recover()
+
+    def _flush_audit(self):
+        if self._audit is None:
+            return
+        drain = getattr(self._store, "drain_audit_outbox", None)
+        if callable(drain):
+            drain(self._audit)
+            return
+        raise RuntimeError("approval store cannot safely flush a staged audit event")
 
     def _emit(self,approval_id,task_id,principal_id,action,resource,event,actor,reason):
         if self._audit is not None:
