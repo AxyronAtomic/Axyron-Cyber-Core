@@ -48,3 +48,17 @@ The encoder and decoder are explicit integration adapters because the authoritat
 4. Add contract tests against a Platform sandbox, plus outage, rate-limit and malformed-response tests.
 5. Add bounded retry only for explicitly idempotent operations and approved status codes.
 6. Add model-output parsing and policy validation as a separate layer; never let model output authorize execution.
+
+
+## Principal-scoped operational memory assembly
+
+`core.platform.context.attach_memory_context()` is the explicit bridge from the
+operational-memory retrieval layer to an inference request. The caller must pass
+the authenticated principal ID; both the context and every entry are checked
+against it before serialization. Empty memory leaves the request unchanged.
+Non-empty memory is serialized as bounded JSON and appended as a USER message
+with an explicit untrusted-data boundary. It is never inserted as a SYSTEM
+message, never interpreted as policy, and never grants tool authority. Both the
+serialized memory payload and the combined request context have independent
+character limits. This remains character-based defensive budgeting, not
+tokenizer-aware budgeting; the Platform tokenizer contract is still required.
