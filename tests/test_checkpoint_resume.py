@@ -37,16 +37,6 @@ class CheckpointResumeTests(unittest.IsolatedAsyncioTestCase):
                 error="Task interrupted before completion; human review required before retry.",
             ))
 
-            resumed = TaskRequest(
-                "inventory",
-                "host-a",
-                "principal-a",
-                task_id="resume-task-1",
-                resume_from_task_id=original.task_id,
-                resume_checkpoint_id=checkpoint.checkpoint_id,
-                resume_approval_id="approval-1",
-                resume_approver_id="human-1",
-            )
             binding = hashlib.sha256(json.dumps({
                 "task_id": original.task_id,
                 "task_type": resumed.task_type,
@@ -63,8 +53,18 @@ class CheckpointResumeTests(unittest.IsolatedAsyncioTestCase):
                 f"checkpoint-resume:{binding}",
                 "high",
             )
-            self.assertEqual(request.approval_id, "approval-1")
-            gate.decide("approval-1", "human-1", True, "Resume reviewed and approved.")
+            self.assertTrue(request.approval_id)
+            resumed = TaskRequest(
+                "inventory",
+                "host-a",
+                "principal-a",
+                task_id="resume-task-1",
+                resume_from_task_id=original.task_id,
+                resume_checkpoint_id=checkpoint.checkpoint_id,
+                resume_approval_id=request.approval_id,
+                resume_approver_id="human-1",
+            )
+            gate.decide(request.approval_id, "human-1", True, "Resume reviewed and approved.")
 
             seen = {}
 
