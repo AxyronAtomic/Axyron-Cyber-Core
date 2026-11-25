@@ -32,11 +32,12 @@ class AuthorizationViewModel:
         client: LocalAuthorizationClient,
         bearer_token_provider: Callable[[], str],
         data_provider: GuiDataProvider | None = None,
+        approval_decider: Callable[[str, bool, str], object] | None = None,
     ) -> None:
         self._client = client
         self._bearer_token_provider = bearer_token_provider
         self._data_provider = data_provider or EmptyGuiDataProvider()
-        self._approval_decider = None
+        self._approval_decider = approval_decider
 
     def health(self) -> LocalServiceStatus:
         return self._client.health()
