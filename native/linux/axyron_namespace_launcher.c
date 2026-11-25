@@ -311,6 +311,23 @@ static int install_workload_seccomp(void) {
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_fanotify_mark, 0, 1),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
 #endif
+#ifdef __NR_personality
+        /*
+         * Do not allow personality changes that can disable ASLR, alter
+         * executable-memory semantics, or otherwise change the process ABI
+         * personality after the workload boundary is established.
+         */
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_personality, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+#endif
+#ifdef __NR_modify_ldt
+        /*
+         * Legacy x86 LDT manipulation is unnecessary for normal workloads and
+         * exposes a process-ABI/kernel state interface outside this sandbox.
+         */
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_modify_ldt, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+#endif
 #ifdef __NR_init_module
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_init_module, 0, 1),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
