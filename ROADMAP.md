@@ -128,7 +128,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Add typed inference messages, task/correlation/request IDs and bounded character context (tokenizer-aware budgeting and durable conversation history pending)
 - [x] Enforce request/output character bounds and sanitize credential/decoder failures (tokenizer-aware truncation and production failure policy pending)
 - [x] Mark all generated content as untrusted in the typed inference result; model output cannot authorize execution
-- [ ] Add safe model/API observability
+- [x] Add safe model/API observability (optional immutable payload-free request events with correlation ID, outcome, latency, byte counts and status; observer failures cannot affect API results)
 - [ ] Test authentication, malformed responses, outages and rate limits
 
 ## Phase 4 — Cybersecurity intelligence, operational memory and agent workflows
@@ -205,7 +205,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Initial regression coverage for subprocess limits, private work directories, durable cancellation, cancellation/success races and process-group descendant cleanup (tests authored; local execution pending)
 - [x] Unit tests for runtime, policy, identity and API clients (expanded lifecycle budget/revocation, exact-scope Security Kernel, SQLite identity corruption/schema and Platform API malformed-response/redirect/transport regressions; authored, local execution pending)
 - [ ] Execute local identity database startup, corruption and shutdown lifecycle regressions in the target environment
-- [ ] Integration tests with mocked Axyron Platform APIs
+- [x] Integration tests with mocked Axyron Platform APIs (typed provider, injected contract encoder/decoder, HTTPS client and payload-free telemetry exercised end-to-end; tests authored, local execution pending)
 - [ ] Contract tests against real platform APIs when available
 - [ ] Agent isolation and permission-boundary tests
 - [ ] Prompt-injection and malicious-tool-output regression tests

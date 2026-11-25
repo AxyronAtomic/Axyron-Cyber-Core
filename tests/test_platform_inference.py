@@ -13,8 +13,8 @@ class _Client:
     def __init__(self, response=None):
         self.response = response or {"reply": "generated"}
         self.calls = []
-    async def post_json(self, endpoint, payload, *, bearer_token):
-        self.calls.append((endpoint, payload, bearer_token))
+    async def post_json(self, endpoint, payload, *, bearer_token, request_id=None):
+        self.calls.append((endpoint, payload, bearer_token, request_id))
         return self.response
 
 
@@ -45,10 +45,11 @@ class PlatformInferenceTests(unittest.TestCase):
         result = asyncio.run(self._provider(client).generate(request))
         self.assertEqual(result.content, "generated")
         self.assertTrue(result.untrusted)
-        endpoint, payload, token = client.calls[0]
+        endpoint, payload, token, request_id = client.calls[0]
         self.assertEqual(endpoint, "v1/inference")
         self.assertEqual(payload["request_id"], request.request_id)
         self.assertEqual(token, "short-lived")
+        self.assertEqual(request_id, request.request_id)
 
     def test_supports_async_token_provider(self):
         async def token():

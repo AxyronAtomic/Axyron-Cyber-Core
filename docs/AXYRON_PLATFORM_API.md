@@ -26,9 +26,9 @@ result = await provider.generate(InferenceRequest(
 # result.content is untrusted model output; it cannot authorize a tool.
 ```
 
-The transport provides HTTPS-only communication, default certificate verification, bearer authentication supplied at call time, safe base-URL and relative-endpoint validation, redirect refusal, finite JSON serialization, strict JSON response parsing (duplicate keys and NaN/Infinity are rejected), request/response byte limits, finite positive timeouts and sanitized transport errors. The internal provider layer adds typed request/message/result contracts, request correlation, bounded context size, asynchronous token acquisition and injected wire encoders/decoders.
+The transport provides HTTPS-only communication, default certificate verification, bearer authentication supplied at call time, safe base-URL and relative-endpoint validation, redirect refusal, finite JSON serialization, strict JSON response parsing (duplicate keys and NaN/Infinity are rejected), request/response byte limits, finite positive timeouts and sanitized transport errors. An optional payload-free observer receives immutable request events with the internal request ID, relative endpoint, outcome, elapsed time, byte counts and HTTP status; it never receives tokens or request/response bodies. Observer failures are isolated from request outcomes. The internal provider layer adds typed request/message/result contracts, request correlation, bounded context size, asynchronous token acquisition and injected wire encoders/decoders.
 
-The encoder and decoder are explicit integration adapters because the authoritative Platform wire schema has not yet been supplied. No route or payload shape is assumed by Core. No automatic retries are performed.
+The encoder and decoder are explicit integration adapters because the authoritative Platform wire schema has not yet been supplied. No route or payload shape is assumed by Core. No automatic retries are performed. Mocked integration coverage exercises the typed-provider → injected encoder → HTTPS client → mock response decoder path and confirms model output remains untrusted.
 
 ## Security boundary
 

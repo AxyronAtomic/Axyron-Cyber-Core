@@ -132,7 +132,9 @@ class PlatformInferenceProvider:
             raise PlatformAPIError("Axyron Platform request encoding failed") from None
         if not isinstance(payload, dict):
             raise PlatformAPIError("Axyron Platform request encoder must return a JSON object")
-        response = await self._client.post_json(self._endpoint, payload, bearer_token=token)
+        response = await self._client.post_json(
+            self._endpoint, payload, bearer_token=token, request_id=request.request_id
+        )
         try:
             result = self._response_decoder(response, request.request_id)
         except Exception:

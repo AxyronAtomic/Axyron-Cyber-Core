@@ -1,5 +1,5 @@
 """Secure client boundary for Axyron Platform services."""
-from core.platform.client import PlatformAPIClient, PlatformAPIError
+from core.platform.client import PlatformAPIClient, PlatformAPIError, PlatformRequestEvent
 from core.platform.inference import (
     InferenceMessage,
     InferenceProvider,
@@ -10,7 +10,7 @@ from core.platform.inference import (
 )
 
 __all__ = [
-    "PlatformAPIClient", "PlatformAPIError", "InferenceMessage",
+    "PlatformAPIClient", "PlatformAPIError", "PlatformRequestEvent", "InferenceMessage",
     "InferenceProvider", "InferenceRequest", "InferenceResult",
     "MessageRole", "PlatformInferenceProvider",
 ]

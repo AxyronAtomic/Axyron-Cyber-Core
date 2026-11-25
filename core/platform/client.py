@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
+from dataclasses import dataclass
+from typing import Callable
 import math
 import urllib.error
 import urllib.parse
@@ -41,12 +44,27 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+@dataclass(frozen=True, slots=True)
+class PlatformRequestEvent:
+    """Payload-free request telemetry; never contains tokens or request bodies."""
+
+    request_id: str | None
+    endpoint: str
+    outcome: str
+    duration_seconds: float
+    request_bytes: int
+    response_bytes: int
+    status_code: int | None
+
+
 class PlatformAPIClient:
+
     """Small async HTTPS client; endpoint contracts remain owned by Platform."""
 
     def __init__(self, base_url: str, *, timeout_seconds: float = 20.0,
                  max_request_bytes: int = 1_048_576,
-                 max_response_bytes: int = 2_097_152) -> None:
+                 max_response_bytes: int = 2_097_152,
+                 observer: Callable[[PlatformRequestEvent], None] | None = None) -> None:
         if not isinstance(base_url, str):
             raise TypeError("base_url must be a string")
         if (not base_url or base_url != base_url.strip()
@@ -79,6 +97,9 @@ class PlatformAPIClient:
         self._timeout = float(timeout_seconds)
         self._max_request_bytes = max_request_bytes
         self._max_response_bytes = max_response_bytes
+        if observer is not None and not callable(observer):
+            raise TypeError("observer must be callable or None")
+        self._observer = observer
         self._opener = urllib.request.build_opener(_NoRedirect())
 
     @staticmethod
@@ -96,9 +117,13 @@ class PlatformAPIClient:
         return f"{base_url}/{endpoint}"
 
     async def post_json(self, endpoint: str, payload: dict[str, Any], *,
-                        bearer_token: str) -> dict[str, Any]:
+                        bearer_token: str, request_id: str | None = None) -> dict[str, Any]:
         """POST JSON to an explicitly supplied Platform endpoint over HTTPS."""
         url = self._endpoint_url(self._base_url, endpoint)
+        if request_id is not None and (not isinstance(request_id, str)
+                or not request_id or len(request_id) > 128
+                or any(ord(ch) < 33 or ord(ch) > 126 for ch in request_id)):
+            raise ValueError("request_id must be a printable identifier of at most 128 characters")
         if not isinstance(payload, dict):
             raise TypeError("payload must be a JSON object")
         if (not isinstance(bearer_token, str) or not bearer_token
@@ -111,9 +136,48 @@ class PlatformAPIClient:
             raise ValueError("payload must contain finite JSON-compatible values") from None
         if len(body) > self._max_request_bytes:
             raise ValueError("Platform request exceeds configured size limit")
-        return await asyncio.to_thread(self._post_sync, url, body, bearer_token)
+        return await asyncio.to_thread(
+            self._post_sync, url, endpoint, body, bearer_token, request_id
+        )
 
-    def _post_sync(self, url: str, body: bytes, bearer_token: str) -> dict[str, Any]:
+    def _emit(self, event: PlatformRequestEvent) -> None:
+        if self._observer is None:
+            return
+        try:
+            self._observer(event)
+        except Exception:
+            return
+
+    def _post_sync(self, url: str, endpoint: str, body: bytes, bearer_token: str,
+                   request_id: str | None) -> dict[str, Any]:
+        started = time.monotonic()
+        status: int | None = None
+        response_bytes = 0
+        outcome = "transport_error"
+        try:
+            result, status, response_bytes = self._perform_request(url, body, bearer_token)
+            outcome = "success"
+            return result
+        except PlatformAPIError as exc:
+            status = exc.status_code
+            if str(exc) in ("Axyron Platform rejected the request",
+                            "Axyron Platform returned an unsuccessful status"):
+                outcome = "http_error"
+            elif str(exc) == "Axyron Platform request failed":
+                outcome = "transport_error"
+            else:
+                outcome = "invalid_response"
+            raise
+        finally:
+            self._emit(PlatformRequestEvent(
+                request_id=request_id, endpoint=endpoint, outcome=outcome,
+                duration_seconds=max(0.0, time.monotonic() - started),
+                request_bytes=len(body), response_bytes=response_bytes,
+                status_code=status,
+            ))
+
+    def _perform_request(self, url: str, body: bytes, bearer_token: str
+                         ) -> tuple[dict[str, Any], int, int]:
         request = urllib.request.Request(
             url, data=body, method="POST",
             headers={"Authorization": f"Bearer {bearer_token}",
@@ -145,4 +209,4 @@ class PlatformAPIClient:
             raise PlatformAPIError("Axyron Platform returned invalid JSON", status_code=status) from None
         if not isinstance(decoded, dict):
             raise PlatformAPIError("Axyron Platform response must be a JSON object", status_code=status)
-        return decoded
+        return decoded, status, len(raw)

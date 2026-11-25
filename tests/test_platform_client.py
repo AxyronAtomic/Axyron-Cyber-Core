@@ -143,6 +143,54 @@ class PlatformAPIClientTests(unittest.TestCase):
                 ))
         opened.assert_not_called()
 
+    def test_payload_free_observer_reports_success(self):
+        events = []
+        client = PlatformAPIClient("https://platform.example", observer=events.append)
+        with patch.object(client._opener, "open", return_value=_Response(b'{"ok":true}')):
+            asyncio.run(client.post_json("v1/inference", {"private": "request-body"},
+                                          bearer_token="secret-token", request_id="req-123"))
+        event = events[-1]
+        self.assertEqual((event.request_id, event.endpoint, event.outcome, event.status_code),
+                         ("req-123", "v1/inference", "success", 200))
+        self.assertGreater(event.request_bytes, 0)
+        self.assertGreater(event.response_bytes, 0)
+        self.assertNotIn("secret-token", repr(event))
+        self.assertNotIn("request-body", repr(event))
+
+    def test_observer_failure_does_not_change_request_result(self):
+        def broken_observer(event):
+            raise RuntimeError("telemetry backend secret")
+        client = PlatformAPIClient("https://platform.example", observer=broken_observer)
+        with patch.object(client._opener, "open", return_value=_Response(b'{"ok":true}')):
+            result = asyncio.run(client.post_json("v1/inference", {}, bearer_token="token"))
+        self.assertEqual(result, {"ok": True})
+
+    def test_request_id_is_validated_before_network_access(self):
+        client = PlatformAPIClient("https://platform.example")
+        with patch.object(client._opener, "open") as opened:
+            for request_id in ("", "contains space", "bad\\nvalue", "x" * 129):
+                with self.subTest(request_id=repr(request_id)), self.assertRaises(ValueError):
+                    asyncio.run(client.post_json("v1/inference", {}, bearer_token="token",
+                                                  request_id=request_id))
+        opened.assert_not_called()
+
+    def test_rate_limit_is_reported_without_retry_or_body_leak(self):
+        import urllib.error
+        events = []
+        client = PlatformAPIClient("https://platform.example", observer=events.append)
+        error = urllib.error.HTTPError("https://platform.example/v1/inference", 429,
+                                       "rate limited", {"Retry-After": "30"},
+                                       io.BytesIO(b"private response"))
+        with patch.object(client._opener, "open", side_effect=error) as opened:
+            with self.assertRaises(PlatformAPIError) as caught:
+                asyncio.run(client.post_json("v1/inference", {}, bearer_token="secret",
+                                              request_id="rate-1"))
+        self.assertEqual(caught.exception.status_code, 429)
+        self.assertEqual(opened.call_count, 1)
+        self.assertEqual((events[0].outcome, events[0].status_code), ("http_error", 429))
+        self.assertNotIn("private response", repr(events[0]))
+        self.assertNotIn("secret", repr(events[0]))
+
 
 if __name__ == "__main__":
     unittest.main()
