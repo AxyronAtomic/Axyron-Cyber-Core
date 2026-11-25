@@ -16,7 +16,10 @@ from core.agent_runtime.sandbox_policy import (
 
 class ProductionSandboxRunnerBoundaryTests(unittest.TestCase):
     def test_production_policy_requires_all_kernel_layers(self):
-        policy = SandboxPolicy(requirements=frozenset({SandboxRequirement.CGROUP_V2}))
+        policy = SandboxPolicy(requirements=frozenset({
+            SandboxRequirement.CGROUP_V2,
+            SandboxRequirement.NETWORK_POLICY,
+        }))
         with self.assertRaises(SandboxPolicyError):
             RestrictedProcessRunner(
                 allowed_commands=frozenset({(sys.executable, "-c", "pass")}),
@@ -96,7 +99,7 @@ class ProductionSandboxRunnerBoundaryTests(unittest.TestCase):
         source = Path(__file__).parents[1] / "core/agent_runtime/process_sandbox.py"
         content = source.read_text(encoding="utf-8")
         self.assertIn("_open_verified_file_sha256", content)
-        self.assertIn("f"/proc/self/fd/{helper_fd}"", content)
+        self.assertIn('f"/proc/self/fd/{helper_fd}"', content)
         self.assertIn("pass_fds=tuple(fd for fd in (gate_read, attest_write, helper_fd)", content)
     def test_production_policy_requires_non_root_workload_identity(self):
         policy = SandboxPolicy(requirements=frozenset({
