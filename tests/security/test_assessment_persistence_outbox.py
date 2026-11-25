@@ -183,3 +183,35 @@ def test_outbox_worker_respects_and_recovers_expired_principal_lease(tmp_path):
     finally:
         cases.close()
         evidence.close()
+
+
+def test_outbox_retry_backoff_and_dead_letter_metrics(tmp_path):
+    cases = SQLiteSOCCaseStore(tmp_path / "soc.db")
+    try:
+        staged = cases.enqueue_evidence_delivery(
+            outbox_id="assessment-retry-test", task_id="assessment-retry",
+            principal_id="principal-1", payload={"schema": "test"},
+        )
+        assert staged["status"] == "pending"
+        assert len(cases.list_pending_evidence_deliveries()) == 1
+        assert cases.record_evidence_delivery_failure(
+            outbox_id="assessment-retry-test", error="temporary outage",
+            retry_delay_seconds=60, max_attempts=2,
+        )
+        assert cases.list_pending_evidence_deliveries() == ()
+        metrics = cases.evidence_outbox_metrics(principal_id="principal-1")
+        assert metrics["pending"] == 1
+        assert metrics["due"] == 0
+        assert metrics["dead_letter"] == 0
+
+        assert cases.record_evidence_delivery_failure(
+            outbox_id="assessment-retry-test", error="retry exhausted",
+            retry_delay_seconds=0, max_attempts=2,
+        )
+        assert cases.list_pending_evidence_deliveries() == ()
+        metrics = cases.evidence_outbox_metrics(principal_id="principal-1")
+        assert metrics["pending"] == 0
+        assert metrics["dead_letter"] == 1
+        assert metrics["delivered"] == 0
+    finally:
+        cases.close()
