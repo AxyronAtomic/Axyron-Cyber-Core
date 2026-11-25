@@ -79,6 +79,43 @@ class SQLiteAuditTrail:
                 previous = self._connection.execute(
                     "SELECT digest FROM audit_events ORDER BY sequence DESC LIMIT 1"
                 ).fetchone()
+                existing = self._connection.execute(
+                    """SELECT sequence,event_id,event_type,principal_id,action,
+                    resource,allowed,reason,occurred_at,previous_digest,digest
+                    FROM audit_events WHERE event_id=?""",
+                    (event.event_id,),
+                ).fetchone()
+                if existing is not None:
+                    stored = self._event(existing)
+                    candidate = AuditEvent(
+                        event_id=event.event_id,
+                        event_type=event.event_type,
+                        principal_id=event.principal_id,
+                        action=event.action,
+                        resource=event.resource,
+                        allowed=event.allowed,
+                        reason=event.reason,
+                        occurred_at=event.occurred_at,
+                        previous_digest="",
+                        digest="",
+                    )
+                    expected = AuditEvent(
+                        event_id=stored.event_id,
+                        event_type=stored.event_type,
+                        principal_id=stored.principal_id,
+                        action=stored.action,
+                        resource=stored.resource,
+                        allowed=stored.allowed,
+                        reason=stored.reason,
+                        occurred_at=stored.occurred_at,
+                        previous_digest="",
+                        digest="",
+                    )
+                    if candidate.canonical() != expected.canonical():
+                        raise ValueError("audit event_id already exists with different payload")
+                    self._connection.execute("COMMIT")
+                    return stored
+
                 candidate = AuditEvent(
                     event_id=event.event_id or str(uuid4()),
                     event_type=event.event_type,
