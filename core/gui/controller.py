@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from core.contracts import AgentManifest, TaskRequest
-from core.service.local_client import LocalAuthorizationClient, LocalAuthorizationResult
+from core.service.local_client import LocalAuthorizationClient, LocalAuthorizationResult, LocalServiceStatus
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,16 +18,14 @@ class AuthorizationForm:
 
 
 class AuthorizationViewModel:
-    """Keep GUI state separate from widgets and route authorization through the client."""
+    """Keep GUI state separate from widgets and route operations through the client."""
 
-    def __init__(
-        self,
-        *,
-        client: LocalAuthorizationClient,
-        bearer_token_provider: Callable[[], str],
-    ) -> None:
+    def __init__(self, *, client: LocalAuthorizationClient, bearer_token_provider: Callable[[], str]) -> None:
         self._client = client
         self._bearer_token_provider = bearer_token_provider
+
+    def health(self) -> LocalServiceStatus:
+        return self._client.health()
 
     def authorize(self, form: AuthorizationForm) -> LocalAuthorizationResult:
         if not isinstance(form, AuthorizationForm):
