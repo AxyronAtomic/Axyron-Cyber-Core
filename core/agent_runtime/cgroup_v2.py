@@ -82,7 +82,16 @@ def _verify_cgroup2_mount(fd: int, delegated_path: str,
     """Require the opened directory to reside on a real cgroup2 mount."""
     if _statfs_type(fd) != _CGROUP2_SUPER_MAGIC:
         raise PermissionError("delegated path is not on a cgroup2 filesystem")
-    requested = PurePosixPath(os.path.normpath(delegated_path))
+    # Validate the directory actually held by fd, not the caller's pathname.
+    # A directory can be renamed or detached after open(); trusting the original
+    # string would let mount-table validation describe a different object.
+    try:
+        descriptor_path = os.readlink(f"/proc/self/fd/{fd}")
+    except OSError as exc:
+        raise PermissionError("cannot resolve the opened cgroup directory") from exc
+    if descriptor_path.endswith(" (deleted)") or not descriptor_path.startswith("/"):
+        raise PermissionError("opened cgroup directory is detached or unresolved")
+    requested = PurePosixPath(os.path.normpath(descriptor_path))
     try:
         with open(mountinfo_path, "r", encoding="utf-8") as stream:
             mounts = _parse_mountinfo(stream.read())
