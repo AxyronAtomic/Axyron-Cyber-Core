@@ -40,3 +40,27 @@ def test_sqlite_evidence_fails_closed_after_close(tmp_path):
     store.close()
     with pytest.raises(RuntimeError):
         store.verify()
+
+
+def test_sqlite_evidence_append_is_idempotent_for_stable_id(tmp_path):
+    path = tmp_path / "evidence.db"
+    store = SQLiteEvidenceStore(path)
+    first = store.append(
+        "task-1", "principal-1", "assessment.evidence", b"proof",
+        source_label="scanner", classification=EvidenceClassification.INTERNAL,
+        media_type="application/json", evidence_id="delivery-001",
+    )
+    retry = store.append(
+        "task-1", "principal-1", "assessment.evidence", b"proof",
+        source_label="scanner", classification=EvidenceClassification.INTERNAL,
+        media_type="application/json", evidence_id="delivery-001",
+    )
+    assert retry == first
+    assert len(store.list_for_task("task-1", principal_id="principal-1")) == 1
+    with pytest.raises(ValueError):
+        store.append(
+            "task-1", "principal-1", "assessment.evidence", b"changed",
+            source_label="scanner", classification=EvidenceClassification.INTERNAL,
+            media_type="application/json", evidence_id="delivery-001",
+        )
+    store.close()
