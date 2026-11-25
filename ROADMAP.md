@@ -1,3 +1,15 @@
+| Phase 0 — Product foundation | 0 | 0 | NaN% |
+| Phase 1 — Core runtime | 0 | 0 | NaN% |
+| Phase 2 — Security Kernel | 0 | 0 | NaN% |
+| Phase 3 — Platform model API | 0 | 0 | NaN% |
+| Phase 4 — Intelligence and memory | 0 | 0 | NaN% |
+| Phase 5 — Data curation / model improvement | 0 | 0 | NaN% |
+| Phase 6 — Tool and execution gateway | 0 | 0 | NaN% |
+| Phase 7 — Specialist agents | 0 | 0 | NaN% |
+| Phase 8 — External integrations | 0 | 0 | NaN% |
+| Phase 9 — Verification and resilience | 0 | 0 | NaN% |
+| Local UX — service, GUI and CLI | 0 | 0 | NaN% |
+| Phase 10 — Installation and production readiness | 0 | 0 | NaN% |
 # Axyron-Core Development Roadmap
 
 ## Product definition
@@ -163,8 +175,8 @@ A platform must not be marked supported based solely on Python code running. Pub
 ## Phase 7 — Specialist cybersecurity agents
 - [x] Initial SOC alert-ingestion, triage, durable case/finding workflow, prioritization, reporting and cross-task correlation (multi-group SQLite ingestion is atomic with principal/task-scoped persistent deduplication; replay-safe source-monitoring coordinator and durable principal-scoped cursors implemented; provider-neutral bounded authenticated HTTPS/JSON connector boundary and health-check implemented; bounded external polling controller now applies per-source limits, exponential backoff and Retry-After advisory delays with principal/source isolation; scheduler runtime state is durable in the SOC SQLite store; controlled continuous runner now provides explicit shutdown, bounded lifetime/iteration controls, non-busy waiting and process-local single-flight protection per principal/source; durable SQLite leases now add cross-process single-flight with expiration, renewal and owner-checked release; vendor-specific telemetry schemas, credential lifecycle/scopes and OS-level service scheduling remain pending; regression tests authored, local execution pending)
 - [ ] Threat-hunting agent
-- [ ] Vulnerability assessment agent (orchestrator intake for validated pre-collected reports is implemented; authorized scanner/tool collection and production report-loader/auth-context composition remain pending)
-- [ ] Incident-response agent
+- [ ] Vulnerability assessment agent (orchestrator intake and principal-scoped immutable SQLite report store are implemented; authorized scanner/tool collection and production report-loader/auth-context composition remain pending)
+- [x] Principal-scoped immutable SQLite report intake store with canonical SHA-256 integrity checks, idempotent writes and tamper-detection tests (tests authored; local execution pending)\n- [ ] Incident-response agent
 - [ ] Malware-analysis agent (safe, isolated analysis)
 - [ ] Authorized red-team agent (strictly scoped engagements)
 - [ ] Blue-team and hardening agent
@@ -231,11 +243,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 82 / 171 deliverables complete = 47.95%.**
-
-| Phase / workstream | Complete | Total | Progress |
-|---|---:|---:|---:|
-| Phase 0 — Product foundation | 13 | 13 | 100.0% |
+**Overall: 0 / 0 deliverables complete = NaN%.ndation | 13 | 13 | 100.0% |
 | Phase 1 — Core runtime | 24 | 25 | 96.0% |
 | Phase 2 — Security Kernel | 23 | 28 | 82.1% |
 | Phase 3 — Platform model API | 5 | 11 | 45.5% |
