@@ -87,7 +87,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Vulnerability-assessment-to-SOC persistence documentation added
 - [x] SOC case/finding workflow documentation updated for evidence-linked assessment ingestion
 - [ ] Execute durable evidence and assessment/SOC persistence tests in the target environment
-- [x] Durable SOC evidence-delivery outbox primitives: immutable idempotency key, pending queue, persisted retry/error metadata and restart-safe completion (adapter wiring remains pending)
+- [x] Durable SOC evidence-delivery outbox primitives: immutable idempotency key, pending queue, persisted retry/error metadata and restart-safe completion (assessment adapter now stages and drains findings; automatic background worker remains pending)
 - [x] Stable caller-supplied evidence IDs with idempotent immutable-payload checks in in-memory and SQLite evidence stores (outbox adapter integration and cross-database recovery remain pending)\n- [ ] Reconcile evidence and SOC writes across separate databases with an outbox/recovery workflow
 - [ ] Wire the production Security Kernel authorizer and authenticated identity provider into assessment persistence
 - [x] Risk classification and durable, expiring, single-use human approvals for high/critical actions
@@ -221,7 +221,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 73 / 161 deliverables complete = 45.34%.** Each checklist item has equal weight. This is implementation/documentation accounting, not a quality score, test pass rate, or production-readiness claim. The durable evidence store supports caller-stable idempotent evidence IDs, and the SOC outbox primitives are durable; assessment adapter wiring, cross-database recovery, local test execution and production identity/policy wiring remain open.
+**Overall: 73 / 161 deliverables complete = 45.34%.**
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
