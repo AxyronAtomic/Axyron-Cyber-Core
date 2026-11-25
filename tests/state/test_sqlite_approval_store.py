@@ -451,6 +451,49 @@ def test_sqlite_approval_audit_outbox_is_idempotent_after_consume_audit_accepts_
         reopened.close()
 
 
+def test_sqlite_approval_audit_outbox_fails_closed_on_conflicting_event_payload(tmp_path: Path):
+    from datetime import datetime, timezone
+    from core.audit.sqlite_trail import SQLiteAuditTrail
+    from core.audit.trail import AuditEvent
+
+    db = tmp_path / "state.db"
+    audit_db = tmp_path / "audit.db"
+    store = SQLiteStateStore(db)
+    audit = SQLiteAuditTrail(audit_db)
+    try:
+        request = ApprovalGate(store.approval_store()).request(
+            "task-13", "alice", "task.execute", "task:status:local", "high",
+        )
+        pending = store.approval_store().pending_audit_events()
+        assert len(pending) == 1
+        original = pending[0]
+
+        conflicting = AuditEvent(
+            event_id=original.event_id,
+            event_type=original.event_type,
+            principal_id=original.principal_id,
+            action=original.action,
+            resource="task:other",
+            allowed=original.allowed,
+            reason=original.reason,
+            occurred_at=datetime.now(timezone.utc),
+        )
+        audit.append(conflicting)
+
+        with pytest.raises(ValueError, match="different payload"):
+            store.approval_store().drain_audit_outbox(audit)
+
+        assert store.approval_store().pending_audit_events() == (original,)
+        assert len(audit.events()) == 1
+        assert audit.events()[0].event_id == original.event_id
+        assert audit.events()[0].resource == "task:other"
+        assert audit.verify() is True
+        assert request.approval_id == original.event_id.removesuffix(":requested")
+    finally:
+        audit.close()
+        store.close()
+
+
 def test_sqlite_audit_append_is_idempotent_for_same_event_id(tmp_path: Path):
     from datetime import datetime, timezone
     from core.audit.sqlite_trail import SQLiteAuditTrail
