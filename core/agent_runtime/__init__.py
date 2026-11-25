@@ -7,7 +7,7 @@ from core.agent_runtime.lifecycle import (
 )
 from core.agent_runtime.sandbox_policy import (
     SandboxCapabilities,
-    SandboxPlatform,
+    SandboxNetworkMode,\n    SandboxPlatform,
     SandboxPolicy,
     SandboxPolicyError,
     SandboxRequirement,
@@ -20,7 +20,7 @@ __all__ = [
     "AgentResourceBudget",
     "AgentResourceSnapshot",
     "SandboxCapabilities",
-    "SandboxPlatform",
+    "SandboxNetworkMode",\n    "SandboxPlatform",
     "SandboxPolicy",
     "SandboxPolicyError",
     "SandboxRequirement",
