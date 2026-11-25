@@ -138,7 +138,9 @@ def serve(
             assessment_outbox_service.start()
         server.serve_forever()
     finally:
-        if assessment_outbox_service is not None:
-            assessment_outbox_service.stop()
-        server.server_close()
-        store.close()
+        try:
+            if assessment_outbox_service is not None:
+                assessment_outbox_service.stop()
+        finally:
+            server.server_close()
+            store.close()
