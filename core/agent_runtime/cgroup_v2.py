@@ -8,6 +8,7 @@ import re
 import stat
 import struct
 import time
+import threading
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
@@ -219,6 +220,8 @@ class CgroupV2Lease:
         self._parent_fd, self._child_fd, self.name = parent_fd, child_fd, name
         self._closed = False
         self._removed = False
+        self._terminating = False
+        self._lifecycle_lock = threading.RLock()
 
     @classmethod
     def create(cls, delegated_path: str, workload_id: str,
@@ -286,13 +289,16 @@ class CgroupV2Lease:
 
     def attach_pre_exec_child(self, pid: int) -> None:
         """Attach a trusted child that is already blocked from exec by its parent."""
-        if self._closed or self._child_fd < 0:
-            raise RuntimeError("cgroup lease is closed")
-        if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 1:
-            raise ValueError("pid must identify a non-init child process")
-        _write(self._child_fd, "cgroup.procs", str(pid))
-        if str(pid) not in _read(self._child_fd, "cgroup.procs").split():
-            raise PermissionError("kernel did not confirm cgroup membership")
+        with self._lifecycle_lock:
+            if self._closed or self._child_fd < 0:
+                raise RuntimeError("cgroup lease is closed")
+            if self._terminating:
+                raise RuntimeError("cannot attach a process after cgroup termination has begun")
+            if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 1:
+                raise ValueError("pid must identify a non-init child process")
+            _write(self._child_fd, "cgroup.procs", str(pid))
+            if str(pid) not in _read(self._child_fd, "cgroup.procs").split():
+                raise PermissionError("kernel did not confirm cgroup membership")
 
     def read_usage(self) -> CgroupV2Usage:
         """Read resource counters while the per-agent cgroup still exists."""
@@ -323,52 +329,58 @@ class CgroupV2Lease:
 
     def terminate_and_wait_empty(self, timeout_seconds: float = 5.0) -> None:
         """Kill every process in this cgroup subtree and wait for populated=0."""
-        if self._closed or self._child_fd < 0:
-            raise RuntimeError("cgroup lease is closed")
-        if (isinstance(timeout_seconds, bool)
-                or not isinstance(timeout_seconds, (int, float))
-                or not math.isfinite(timeout_seconds)
-                or timeout_seconds <= 0):
-            raise ValueError("timeout_seconds must be positive")
-        _write(self._child_fd, "cgroup.kill", "1")
-        deadline = time.monotonic() + timeout_seconds
-        while True:
-            fields: dict[str, str] = {}
-            for line in _read(self._child_fd, "cgroup.events").splitlines():
-                parts = line.split()
-                if (len(parts) != 2
-                        or not re.fullmatch(r"[a-z][a-z0-9_]*", parts[0])
-                        or not parts[1].isascii()
-                        or not parts[1].isdecimal()
-                        or parts[0] in fields):
-                    raise PermissionError("cgroup.events contains a malformed or duplicate field")
-                fields[parts[0]] = parts[1]
-            populated = fields.get("populated")
-            if populated == "0":
-                return
-            if populated != "1":
-                raise PermissionError("cgroup.events has no valid populated state")
-            if time.monotonic() >= deadline:
-                raise TimeoutError("cgroup subtree did not become empty after cgroup.kill")
-            time.sleep(min(0.02, max(0.0, deadline - time.monotonic())))
+        with self._lifecycle_lock:
+            if self._closed or self._child_fd < 0:
+                raise RuntimeError("cgroup lease is closed")
+            if (isinstance(timeout_seconds, bool)
+                    or not isinstance(timeout_seconds, (int, float))
+                    or not math.isfinite(timeout_seconds)
+                    or timeout_seconds <= 0):
+                raise ValueError("timeout_seconds must be positive")
+            # Seal the lease before issuing the recursive kill. The same lock
+            # serializes attach_pre_exec_child(), preventing a late supervisor
+            # attach from repopulating the subtree after populated=0 is observed.
+            self._terminating = True
+            _write(self._child_fd, "cgroup.kill", "1")
+            deadline = time.monotonic() + timeout_seconds
+            while True:
+                fields: dict[str, str] = {}
+                for line in _read(self._child_fd, "cgroup.events").splitlines():
+                    parts = line.split()
+                    if (len(parts) != 2
+                            or not re.fullmatch(r"[a-z][a-z0-9_]*", parts[0])
+                            or not parts[1].isascii()
+                            or not parts[1].isdecimal()
+                            or parts[0] in fields):
+                        raise PermissionError("cgroup.events contains a malformed or duplicate field")
+                    fields[parts[0]] = parts[1]
+                populated = fields.get("populated")
+                if populated == "0":
+                    return
+                if populated != "1":
+                    raise PermissionError("cgroup.events has no valid populated state")
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("cgroup subtree did not become empty after cgroup.kill")
+                time.sleep(min(0.02, max(0.0, deadline - time.monotonic())))
 
     def close(self) -> None:
-        if self._closed:
-            return
-        if self._child_fd >= 0 and _read(self._child_fd, "cgroup.procs").split():
-            raise RuntimeError("cannot remove cgroup while processes remain attached")
-        # Keep descriptors until rmdir succeeds. A transient busy/error condition
-        # leaves the lease retryable rather than half-closed.
-        if not self._removed:
-            os.rmdir(self.name, dir_fd=self._parent_fd)
-            self._removed = True
-        if self._child_fd >= 0:
-            os.close(self._child_fd)
-            self._child_fd = -1
-        if self._parent_fd >= 0:
-            os.close(self._parent_fd)
-            self._parent_fd = -1
-        self._closed = True
+        with self._lifecycle_lock:
+            if self._closed:
+                return
+            if self._child_fd >= 0 and _read(self._child_fd, "cgroup.procs").split():
+                raise RuntimeError("cannot remove cgroup while processes remain attached")
+            # Keep descriptors until rmdir succeeds. A transient busy/error condition
+            # leaves the lease retryable rather than half-closed.
+            if not self._removed:
+                os.rmdir(self.name, dir_fd=self._parent_fd)
+                self._removed = True
+            if self._child_fd >= 0:
+                os.close(self._child_fd)
+                self._child_fd = -1
+            if self._parent_fd >= 0:
+                os.close(self._parent_fd)
+                self._parent_fd = -1
+            self._closed = True
 
     def __enter__(self):
         if self._closed:
