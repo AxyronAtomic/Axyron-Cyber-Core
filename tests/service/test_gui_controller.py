@@ -46,8 +46,9 @@ def test_gui_controller_rejects_missing_bearer_before_client_call() -> None:
 def test_gui_controller_routes_approval_decision_to_authorized_host_service() -> None:
     client = Mock()
     decider = Mock(return_value=object())
-    view_model = AuthorizationViewModel(client=client, bearer_token_provider=lambda: "secret-token")
-    view_model._approval_decider = decider
+    view_model = AuthorizationViewModel(
+        client=client, bearer_token_provider=lambda: "secret-token", approval_decider=decider,
+    )
 
     result = view_model.decide_approval("approval-1", approved=True, reason="Reviewed scope and impact")
 
