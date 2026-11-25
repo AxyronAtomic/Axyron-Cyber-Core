@@ -11,7 +11,8 @@ from unittest.mock import patch
 from core.service.local_api import AssessmentOutboxService, build_assessment_outbox_service, initialize_local_identity_store, initialize_local_state, initialize_local_security_runtime, serve, _Handler
 from core.state.sqlite_store import SQLiteStateStore
 from core.contracts import TaskResult, TaskStatus, AgentManifest
-from core.permissions.capability import Capability
+from core.permissions.capability import Capability, CapabilitySet
+from core.identity.models import PrincipalType, SecurityPrincipal
 
 
 class LocalServiceSafetyTests(unittest.TestCase):
