@@ -20,6 +20,10 @@ def default_identity_db_path() -> Path:
     """Return the separate OS-native per-user identity database path."""
     return _state_root() / "identity.sqlite3"
 
+def default_audit_db_path() -> Path:
+    """Return the separate OS-native per-user security audit database path."""
+    return _state_root() / "audit.sqlite3"
+
 def prepare_state_directory(database_path: str | Path) -> Path:
     """Create the parent directory and restrict POSIX access to the current user."""
     path = Path(database_path).expanduser()
