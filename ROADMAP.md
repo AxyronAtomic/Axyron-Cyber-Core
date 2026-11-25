@@ -79,6 +79,8 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Local service startup opens and integrity-checks the separate per-user identity database before binding; shutdown closes it and corrupt identity state fails startup (lifecycle regressions authored; local execution pending)
 - [x] Add opt-in LocalSecurityRuntime composition binding SQLite-compatible identity, explicit capabilities and audit to SecurityKernelAuthorizer; require live principal-bound context on every task authorization and dispatch revalidation (three regressions authored; not wired to HTTP/CLI handlers)
 - [x] Add durable SQLite hash-chained security audit storage with serialized append, restart verification, integrity checks and a per-user audit database initializer (four regressions authored; not yet wired into service runtime lifecycle)
+- [x] Open and integrity-check the durable audit database before the local service binds, close it on shutdown, and expose an explicit CLI database-path override (service lifecycle regression authored; local execution pending)
+- [ ] Execute local service audit startup, corrupt-database fail-closed and shutdown lifecycle regressions
 - [ ] Execute durable SQLite audit persistence, tamper-detection and concurrent-writer regressions locally
 - [ ] Execute LocalSecurityRuntime identity, capability-denial, audit-chain and revocation regressions locally
 - [ ] Execute SQLite identity-store restart, revocation and isolation regression tests in the target environment
@@ -243,13 +245,13 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 90 / 183 deliverables complete = 49.18%.**
+**Overall: 91 / 185 deliverables complete = 49.19%.**
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
 | Phase 0 — Product foundation | 13 | 13 | 100.0% |
 | Phase 1 — Core runtime | 24 | 25 | 96.0% |
-| Phase 2 — Security Kernel | 28 | 36 | 77.8% |
+| Phase 2 — Security Kernel | 29 | 38 | 76.3% |
 | Phase 3 — Platform model API | 5 | 11 | 45.5% |
 | Phase 4 — Intelligence and memory | 4 | 10 | 40.0% |
 | Phase 5 — Data curation / model improvement | 0 | 15 | 0.0% |
