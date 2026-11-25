@@ -90,6 +90,8 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Durable SOC evidence-delivery outbox primitives: immutable idempotency key, pending queue, persisted retry/error metadata and restart-safe completion (assessment adapter now stages and drains findings; automatic background worker remains pending)
 - [x] Stable caller-supplied evidence IDs with idempotent immutable-payload checks in in-memory and SQLite evidence stores (wired into deterministic assessment retries)
 - [x] Recover evidence and SOC writes across separate databases with a durable at-least-once outbox and explicit drain_pending() recovery (not a distributed transaction or exactly-once guarantee)
+- [x] Add an explicit principal-scoped assessment outbox worker tick guarded by a durable SQLite lease, including competing-worker exclusion and expired-lease recovery (service scheduler wiring remains pending)
+- [ ] Wire periodic service scheduling, bounded retry backoff/dead-letter policy and operational alerting for assessment outbox delivery
 - [ ] Wire the production Security Kernel authorizer and authenticated identity provider into assessment persistence
 - [x] Risk classification and durable, expiring, single-use human approvals for high/critical actions
 - [ ] Isolation boundaries and safe execution defaults
@@ -222,13 +224,13 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 74 / 162 deliverables complete = 45.68%.**
+**Overall: 75 / 164 deliverables complete = 45.73%.**
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
 | Phase 0 — Product foundation | 13 | 13 | 100.0% |
 | Phase 1 — Core runtime | 24 | 25 | 96.0% |
-| Phase 2 — Security Kernel | 15 | 19 | 78.9% |
+| Phase 2 — Security Kernel | 16 | 21 | 76.2% |
 | Phase 3 — Platform model API | 5 | 11 | 45.5% |
 | Phase 4 — Intelligence and memory | 4 | 10 | 40.0% |
 | Phase 5 — Data curation / model improvement | 0 | 15 | 0.0% |
