@@ -165,6 +165,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Threat-hunting agent
 - [ ] Vulnerability assessment agent (orchestrator intake and principal-scoped immutable SQLite report store are implemented; authorized scanner/tool collection and production report-loader/auth-context composition remain pending)
 - [x] Principal-scoped immutable SQLite report intake store with canonical SHA-256 integrity checks, idempotent writes and tamper-detection tests (tests authored; local execution pending)
+- [x] Bounded vulnerability scanner bridge through AuthorizedToolExecutor with exact asset allowlists, Security Kernel tool authorization and strict finding/evidence schema validation (scanner implementation and production permission provisioning remain pending)
 - [ ] Incident-response agent
 - [ ] Malware-analysis agent (safe, isolated analysis)
 - [ ] Authorized red-team agent (strictly scoped engagements)
@@ -232,7 +233,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 83 / 172 deliverables complete = 48.26%.**
+**Overall: 84 / 173 deliverables complete = 48.55%.**
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
@@ -243,7 +244,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 | Phase 4 — Intelligence and memory | 4 | 10 | 40.0% |
 | Phase 5 — Data curation / model improvement | 0 | 15 | 0.0% |
 | Phase 6 — Tool and execution gateway | 7 | 13 | 53.8% |
-| Phase 7 — Specialist agents | 2 | 11 | 18.2% |
+| Phase 7 — Specialist agents | 3 | 12 | 25.0% |
 | Phase 8 — External integrations | 0 | 9 | 0.0% |
 | Phase 9 — Verification and resilience | 1 | 14 | 7.1% |
 | Local UX — service, GUI and CLI | 4 | 9 | 44.4% |
