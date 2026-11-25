@@ -34,6 +34,31 @@ class _Store:
             "last_error": kwargs["last_error"],
         }
 
+    def acquire_source_lease(self, *, principal_id, source_id, owner_id, lease_until):
+        key = (principal_id, source_id)
+        current = self.rows.get(("lease",) + key)
+        now = datetime.now(timezone.utc)
+        if current and current["lease_until"] > now and current["owner_id"] != owner_id:
+            return False
+        self.rows[("lease",) + key] = {"owner_id": owner_id, "lease_until": lease_until}
+        return True
+
+    def renew_source_lease(self, *, principal_id, source_id, owner_id, lease_until):
+        key = ("lease", principal_id, source_id)
+        current = self.rows.get(key)
+        if current is None or current["owner_id"] != owner_id:
+            return False
+        current["lease_until"] = lease_until
+        return True
+
+    def release_source_lease(self, *, principal_id, source_id, owner_id):
+        key = ("lease", principal_id, source_id)
+        current = self.rows.get(key)
+        if current is None or current["owner_id"] != owner_id:
+            return False
+        del self.rows[key]
+        return True
+
 
 class _Monitor:
     def __init__(self):
@@ -121,6 +146,27 @@ class SOCSourceRunnerTests(unittest.TestCase):
         summary = runner.run()
         self.assertEqual(summary.polls, 1)
         self.assertEqual(sleeps, [30.0])
+
+    def test_durable_lease_blocks_second_owner(self):
+        store = _Store()
+        until = datetime.now(timezone.utc) + timedelta(seconds=30)
+        self.assertTrue(store.acquire_source_lease(
+            principal_id="p1", source_id="siem", owner_id="one", lease_until=until
+        ))
+        self.assertFalse(store.acquire_source_lease(
+            principal_id="p1", source_id="siem", owner_id="two", lease_until=until
+        ))
+
+    def test_durable_lease_can_be_reclaimed_after_expiry(self):
+        store = _Store()
+        expired = datetime.now(timezone.utc) - timedelta(seconds=1)
+        future = datetime.now(timezone.utc) + timedelta(seconds=30)
+        self.assertTrue(store.acquire_source_lease(
+            principal_id="p1", source_id="siem", owner_id="one", lease_until=expired
+        ))
+        self.assertTrue(store.acquire_source_lease(
+            principal_id="p1", source_id="siem", owner_id="two", lease_until=future
+        ))
 
 
 if __name__ == "__main__":
