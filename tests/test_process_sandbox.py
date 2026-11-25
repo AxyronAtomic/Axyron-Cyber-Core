@@ -548,5 +548,52 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
         asyncio.run(run())
 
 
+    def test_cgroup_resource_limits_are_forwarded_to_lease_creation(self):
+        from core.agent_runtime.cgroup_v2 import CgroupV2Limits
+        async def run():
+            limits = CgroupV2Limits(
+                cpu_quota_us=25000, cpu_period_us=100000,
+                memory_max_bytes=96 * 1024 * 1024, pids_max=17,
+            )
+            identity = ProcessIdentity(65534, 65534)
+            sentinel = object()
+            with patch("core.agent_runtime.cgroup_v2.CgroupV2Lease.create", return_value=sentinel) as create:
+                result = await _create_cgroup_lease_safely(Path("/delegated"), identity, limits)
+            self.assertIs(result, sentinel)
+            args = create.call_args
+            self.assertEqual(args.args[2], limits)
+            self.assertEqual(args.kwargs, {"workload_uid": 65534, "workload_gid": 65534})
+        asyncio.run(run())
+
+    def test_runner_derives_cgroup_memory_limit_from_agent_memory_budget(self):
+        from core.agent_runtime.cgroup_v2 import CgroupV2Limits
+        command = (sys.executable, "-c", "pass")
+        runner = RestrictedProcessRunner(
+            allowed_commands=frozenset({command}),
+            limits=ProcessLimits(memory_bytes=128 * 1024 * 1024),
+        )
+        self.assertEqual(runner._cgroup_limits.memory_max_bytes, 128 * 1024 * 1024)
+        self.assertIsInstance(runner._cgroup_limits, CgroupV2Limits)
+
+    def test_runner_accepts_explicit_per_agent_cgroup_cpu_memory_and_pid_budget(self):
+        from core.agent_runtime.cgroup_v2 import CgroupV2Limits
+        command = (sys.executable, "-c", "pass")
+        budget = CgroupV2Limits(
+            cpu_quota_us=50000, cpu_period_us=100000,
+            memory_max_bytes=256 * 1024 * 1024, pids_max=23,
+        )
+        runner = RestrictedProcessRunner(
+            allowed_commands=frozenset({command}), cgroup_limits=budget,
+        )
+        self.assertEqual(runner._cgroup_limits, budget)
+
+    def test_runner_rejects_untyped_cgroup_budget(self):
+        command = (sys.executable, "-c", "pass")
+        with self.assertRaises(TypeError):
+            RestrictedProcessRunner(
+                allowed_commands=frozenset({command}), cgroup_limits={"memory": 10},
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
