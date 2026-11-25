@@ -499,6 +499,12 @@ class RestrictedProcessRunner:
                 os.close(gate_write)
                 os.close(attest_read)
                 os.close(attest_write)
+                if helper_fd is not None:
+                    try:
+                        os.close(helper_fd)
+                    except OSError:
+                        pass
+                    helper_fd = None
                 if lease is not None:
                     await asyncio.to_thread(lease.close)
                 raise
