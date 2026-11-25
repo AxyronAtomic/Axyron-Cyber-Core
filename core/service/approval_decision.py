@@ -1,6 +1,7 @@
 """Capability-gated approval decisions for trusted local GUI/CLI hosts."""
 from __future__ import annotations
 
+from datetime import datetime
 from core.audit.trail import AuditEvent
 from core.identity.models import AuthContext
 from core.policy_engine.approval import ApprovalDecision, ApprovalGate
@@ -39,7 +40,7 @@ class LocalApprovalDecisionService:
             raise ValueError("approval unknown, expired, or already decided")
         if self._approvals.decision(approval_id) is not None:
             raise ValueError("approval unknown, expired, or already decided")
-        if request.expires_at <= __import__("datetime").datetime.now(request.expires_at.tzinfo):
+        if request.expires_at <= datetime.now(request.expires_at.tzinfo):
             raise ValueError("approval unknown, expired, or already decided")
         if request.principal_id == principal_id:
             self._audit_denial(principal_id, approval_id, "self-approval-denied")
