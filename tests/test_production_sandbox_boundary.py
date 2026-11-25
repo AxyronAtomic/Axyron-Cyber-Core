@@ -85,6 +85,12 @@ class ProductionSandboxRunnerBoundaryTests(unittest.TestCase):
         self.assertIn("seccomp=2 netns=", content)
         self.assertIn('"--attest-fd"', content)
 
+    def test_namespace_helper_is_executed_from_verified_descriptor(self):
+        source = Path(__file__).parents[1] / "core/agent_runtime/process_sandbox.py"
+        content = source.read_text(encoding="utf-8")
+        self.assertIn("_open_verified_file_sha256", content)
+        self.assertIn("f"/proc/self/fd/{helper_fd}"", content)
+        self.assertIn("pass_fds=tuple(fd for fd in (gate_read, attest_write, helper_fd)", content)
     def test_production_policy_requires_non_root_workload_identity(self):
         policy = SandboxPolicy(requirements=frozenset({
             SandboxRequirement.CGROUP_V2,
