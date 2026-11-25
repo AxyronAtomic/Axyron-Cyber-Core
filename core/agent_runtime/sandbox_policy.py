@@ -19,7 +19,7 @@ class SandboxPlatform(StrEnum):
     UNSUPPORTED = "unsupported"
 
 
-class SandboxRequirement(StrEnum):
+class SandboxNetworkMode(StrEnum):\n    """Network semantics supported by the reviewed Linux launcher."""\n\n    DENY_ALL = "deny-all"\n\n\nclass SandboxRequirement(StrEnum):
     CGROUP_V2 = "cgroup-v2"
     SECCOMP = "seccomp"
     PRIVATE_FILESYSTEM = "private-filesystem"
@@ -56,7 +56,7 @@ class SandboxPolicy:
     requirements: frozenset[SandboxRequirement]
     read_only_root: Path | None = None
     writable_tmpfs: bool = True
-    allow_network: bool = False
+    network_mode: SandboxNetworkMode = SandboxNetworkMode.DENY_ALL
 
     def __post_init__(self) -> None:
         if not self.requirements:
