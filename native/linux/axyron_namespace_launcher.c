@@ -286,6 +286,21 @@ static int install_workload_seccomp(void) {
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_kexec_load, 0, 1),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
 #endif
+#ifdef __NR_kexec_file_load
+        /* Prevent loading a new kernel image from the workload boundary. */
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_kexec_file_load, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+#endif
+#ifdef __NR_sysfs
+        /* Legacy sysfs() exposes host kernel/device metadata and is unnecessary here. */
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_sysfs, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+#endif
+#ifdef __NR_lookup_dcookie
+        /* Do not expose host filesystem event cookies to the isolated workload. */
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_lookup_dcookie, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+#endif
 #ifdef __NR_init_module
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_init_module, 0, 1),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
