@@ -1,4 +1,5 @@
 """Regression tests for durable principal and credential lifecycle."""
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -69,7 +70,7 @@ class SQLiteIdentityStoreTests(unittest.TestCase):
                 store.issue_credential("missing")
             principal = SecurityPrincipal("agent-1", PrincipalType.AGENT)
             store.register(principal)
-            with self.assertRaises(Exception):
+            with self.assertRaises(sqlite3.IntegrityError):
                 store.register(principal)
             self.assertIsNone(store.authenticate("not-a-token"))
             store.close()
