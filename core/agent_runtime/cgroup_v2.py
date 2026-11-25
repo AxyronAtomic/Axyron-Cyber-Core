@@ -203,6 +203,25 @@ class CgroupV2Usage:
     pids_peak: int | None
 
 
+
+def _cgroup_is_populated(fd: int) -> bool:
+    """Read cgroup.events strictly and return its recursive populated state."""
+    fields: dict[str, str] = {}
+    for line in _read(fd, "cgroup.events").splitlines():
+        parts = line.split()
+        if (len(parts) != 2
+                or not re.fullmatch(r"[a-z][a-z0-9_]*", parts[0])
+                or not parts[1].isascii()
+                or not parts[1].isdecimal()
+                or parts[0] in fields):
+            raise PermissionError("cgroup.events contains a malformed or duplicate field")
+        fields[parts[0]] = parts[1]
+    populated = fields.get("populated")
+    if populated not in {"0", "1"}:
+        raise PermissionError("cgroup.events has no valid populated state")
+    return populated == "1"
+
+
 def _read_optional_counter(fd: int, name: str) -> int | None:
     try:
         value = _read(fd, name)
@@ -401,21 +420,8 @@ class CgroupV2Lease:
             _write(self._child_fd, "cgroup.kill", "1")
             deadline = time.monotonic() + timeout_seconds
             while True:
-                fields: dict[str, str] = {}
-                for line in _read(self._child_fd, "cgroup.events").splitlines():
-                    parts = line.split()
-                    if (len(parts) != 2
-                            or not re.fullmatch(r"[a-z][a-z0-9_]*", parts[0])
-                            or not parts[1].isascii()
-                            or not parts[1].isdecimal()
-                            or parts[0] in fields):
-                        raise PermissionError("cgroup.events contains a malformed or duplicate field")
-                    fields[parts[0]] = parts[1]
-                populated = fields.get("populated")
-                if populated == "0":
+                if not _cgroup_is_populated(self._child_fd):
                     return
-                if populated != "1":
-                    raise PermissionError("cgroup.events has no valid populated state")
                 if time.monotonic() >= deadline:
                     raise TimeoutError("cgroup subtree did not become empty after cgroup.kill")
                 time.sleep(min(0.02, max(0.0, deadline - time.monotonic())))
@@ -424,8 +430,12 @@ class CgroupV2Lease:
         with self._lifecycle_lock:
             if self._closed:
                 return
-            if self._child_fd >= 0 and _read(self._child_fd, "cgroup.procs").split():
-                raise RuntimeError("cannot remove cgroup while processes remain attached")
+            if self._child_fd >= 0:
+                if _read(self._child_fd, "cgroup.procs").split():
+                    raise RuntimeError("cannot remove cgroup while processes remain attached")
+                # populated is recursive and also detects processes in descendant cgroups.
+                if _cgroup_is_populated(self._child_fd):
+                    raise RuntimeError("cannot remove cgroup while its subtree remains populated")
             # Keep descriptors until rmdir succeeds. A transient busy/error condition
             # leaves the lease retryable rather than half-closed.
             if not self._removed:
