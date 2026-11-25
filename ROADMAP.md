@@ -327,3 +327,5 @@ A feature is complete only when implementation, tests, security controls, audita
 
 
 > Cgroup ACL permission boundary (2026-11-25): workload access checks now inspect the opened cgroup control's POSIX access-ACL xattr before relying on owner/group/other mode bits. Any present ACL is rejected conservatively because named-user/group entries and ACL masks can grant write access that the mode-bit-only check cannot establish. ACL-query errors other than explicit absence or filesystem-level unsupported status fail closed. Checklist counts unchanged.
+
+> Linux legacy socket syscall boundary (2026-11-25): the deny-all network seccomp profile now also rejects `socketcall` on architectures that expose the legacy multiplexed socket API (notably 32-bit Linux ABIs). This closes the old syscall entry point alongside the individually filtered socket syscalls; the profile remains default-allow/denylist and Phase 1 remains incomplete. Checklist counts unchanged.
