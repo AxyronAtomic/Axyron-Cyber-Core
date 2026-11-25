@@ -59,7 +59,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Initial durable task history lookup by status
 - [x] Append-only task checkpoints with SHA-256 integrity verification and schema migration
 - [x] Runtime capability for checkpoint-aware agents, scoped to active execution
-- [ ] Safe checkpoint resume after explicit human approval and agent revalidation
+- [x] Safe checkpoint resume after explicit human approval and agent revalidation (resume requires a new task ID, an intact task-scoped checkpoint, a single-use human approval bound to the exact resume request/checkpoint digest, authenticated principal matching and agent authorization/revalidation; verified checkpoint payload is exposed only through the checkpoint-aware execution context; local regression execution pending)
 - [x] Initial timeout and bounded-attempt controls
 - [x] Durable cooperative cancellation request API and context-aware agent acknowledgement
 - [x] Initial persisted running-state transition and duplicate task-ID rejection
@@ -212,12 +212,12 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 65 / 152 deliverables complete = 42.76%.** Each checklist item has equal weight. This is implementation/documentation accounting, not a quality score, test pass rate, or production-readiness claim.
+**Overall: 66 / 152 deliverables complete = 43.42%.** Each checklist item has equal weight. This is implementation/documentation accounting, not a quality score, test pass rate, or production-readiness claim.
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
 | Phase 0 — Product foundation | 13 | 13 | 100.0% |
-| Phase 1 — Core runtime | 23 | 25 | 92.0% |
+| Phase 1 — Core runtime | 24 | 25 | 96.0% |
 | Phase 2 — Security Kernel | 7 | 9 | 77.8% |
 | Phase 3 — Platform model API | 5 | 11 | 45.5% |
 | Phase 4 — Intelligence and memory | 4 | 10 | 40.0% |
