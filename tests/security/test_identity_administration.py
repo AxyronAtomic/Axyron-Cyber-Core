@@ -33,7 +33,9 @@ class IdentityAdministrationTests(unittest.IsolatedAsyncioTestCase):
         self.directory.cleanup()
 
     def grant(self, task_type, target):
-        self.capabilities.grant(Capability(f"grant-{task_type}-{target}", "operator", "task.execute", f"task:{task_type}:{target}", agent_id=self.manifest.agent_id))
+        capability_id = f"grant-{task_type}-{target}"
+        self.capabilities.grant(Capability(capability_id, "operator", "task.execute", f"task:{task_type}:{target}", agent_id=self.manifest.agent_id))
+        return capability_id
 
     async def test_missing_exact_capability_denies_principal_creation(self):
         with self.assertRaises(PermissionError):
@@ -60,6 +62,35 @@ class IdentityAdministrationTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(PermissionError):
             await self.service.create_principal(context=self.context, manifest=self.manifest, principal_id="blocked", principal_type=PrincipalType.LOCAL_USER)
         self.assertIsNone(self.identities.get("blocked"))
+        self.assertTrue(self.audit.verify())
+
+    async def test_capability_revoked_after_authorize_is_denied_before_mutation(self):
+        capability_id = self.grant("identity.principal.create", "principal:race")
+        original_authorize = self.runtime.authorize
+
+        async def authorize_then_revoke(*args, **kwargs):
+            decision = await original_authorize(*args, **kwargs)
+            self.capabilities.revoke(capability_id)
+            return decision
+
+        self.runtime.authorize = authorize_then_revoke
+        with self.assertRaises(PermissionError):
+            await self.service.create_principal(
+                context=self.context, manifest=self.manifest,
+                principal_id="race", principal_type=PrincipalType.LOCAL_USER,
+            )
+        self.assertIsNone(self.identities.get("race"))
+        self.assertTrue(self.audit.verify())
+
+    async def test_successful_mutation_has_audited_intent_and_result(self):
+        self.grant("identity.principal.create", "principal:audited")
+        await self.service.create_principal(
+            context=self.context, manifest=self.manifest,
+            principal_id="audited", principal_type=PrincipalType.LOCAL_USER,
+        )
+        reasons = [event.reason for event in self.audit.events()]
+        self.assertIn("mutation-started", reasons)
+        self.assertIn("principal-created", reasons)
         self.assertTrue(self.audit.verify())
 
 if __name__ == "__main__":
