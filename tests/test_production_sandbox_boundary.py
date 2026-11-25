@@ -38,6 +38,25 @@ class ProductionSandboxRunnerBoundaryTests(unittest.TestCase):
                 sandbox_policy=policy,
             )
 
+    def test_production_policy_requires_provenance_pins(self):
+        policy = SandboxPolicy(
+            requirements=frozenset({
+                SandboxRequirement.CGROUP_V2,
+                SandboxRequirement.SECCOMP,
+                SandboxRequirement.PRIVATE_FILESYSTEM,
+                SandboxRequirement.NETWORK_POLICY,
+            })
+        )
+        with self.assertRaises(SandboxPolicyError):
+            RestrictedProcessRunner(
+                allowed_commands=frozenset({(sys.executable, "-c", "pass")}),
+                sandbox_policy=policy,
+                namespace_helper=Path("/missing-helper"),
+                trusted_rootfs=Path("/missing-rootfs"),
+                cgroup_root=Path("/missing-cgroup"),
+                workload_identity=ProcessIdentity(uid=1001, gid=1001),
+            )
+
     def test_plain_runner_remains_explicitly_non_production(self):
         runner = RestrictedProcessRunner(
             allowed_commands=frozenset({(sys.executable, "-c", "pass")})
