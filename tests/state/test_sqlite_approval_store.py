@@ -40,14 +40,15 @@ def test_sqlite_approval_consume_is_single_use_across_connections(tmp_path: Path
         assert sorted(kind for kind, _ in results) == ["denied", "ok"]
         assert sum(kind == "ok" for kind, _ in results) == 1
         assert gate1.decision(request.approval_id) is not None
-        assert gate2.consume(
-            request.approval_id,
-            task_id="task-1",
-            principal_id="alice",
-            action="task.execute",
-            resource="task:status:local",
-            approver_id="bob",
-        ) is None
+        with pytest.raises(ValueError, match="approval denied"):
+            gate2.consume(
+                request.approval_id,
+                task_id="task-1",
+                principal_id="alice",
+                action="task.execute",
+                resource="task:status:local",
+                approver_id="bob",
+            )
     finally:
         second.close()
         first.close()
