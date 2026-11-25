@@ -226,7 +226,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Initial CLI service start and health-status commands
 - [ ] Authenticate and authorize local GUI/CLI clients before control operations
 - [x] Add authenticated loopback /v1/authorize transport bound to bearer identity, agent trust and exact task capability; execution remains outside the transport
-- [x] Add in-process bearer-backed GUI/CLI client sessions with principal binding and Security Kernel revalidation on each operation (transport wiring intentionally pending; regressions authored, not executed)
+- [x] Add in-process bearer-backed GUI/CLI client sessions with principal binding and Security Kernel revalidation on each operation (authenticated CLI transport now wired; GUI transport remains pending; regressions authored, not executed)
 - [ ] Execute local client-authentication, principal-binding and revoked-session regressions in the target environment
 - [x] Add capability-gated local identity administration for principal creation, credential issue/revoke and enable/disable (trusted caller only; not exposed over HTTP/CLI; regressions authored, not executed)
 - [x] Compose IdentityAdministrationService into the trusted LocalSecurityRuntimeHandle using the exact shared identity/runtime/audit dependencies; keep it out of HTTP/CLI handlers
