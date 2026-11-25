@@ -1,14 +1,16 @@
 """Platform-specific isolation capability boundaries.
 
-Only Linux currently has a reviewed kernel-enforcement path in this repository.
-Windows and macOS adapters deliberately report unavailable until their native
-job/token and sandbox/container primitives are integrated and tested.
+Linux capabilities are derived from the read-only host preflight and an explicit
+backend-enforcement proof. Windows and macOS deliberately report unavailable
+until their native enforcement primitives are integrated and tested.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
 import platform
+
+from .linux_isolation import LinuxIsolationProbe, LinuxIsolationReadiness
 
 
 class IsolationPlatform(StrEnum):
@@ -54,13 +56,29 @@ class PlatformIsolationEnforcer:
 
 
 class LinuxIsolationEnforcer(PlatformIsolationEnforcer):
+    """Expose only capabilities supported by an explicit Linux readiness proof.
+
+    A readiness probe is necessary but not sufficient for production. The
+    backend_enforced bit must come from the integration that actually installs
+    the namespace/cgroup/seccomp/filesystem/network controls.
+    """
+
+    def __init__(self, readiness: LinuxIsolationReadiness | None = None) -> None:
+        self._readiness = readiness if readiness is not None else LinuxIsolationProbe().inspect()
+
+    @property
+    def readiness(self) -> LinuxIsolationReadiness:
+        return self._readiness
+
     def capabilities(self) -> PlatformIsolationCapabilities:
+        r = self._readiness
+        backend = r.backend_enforced
         return PlatformIsolationCapabilities(
             platform=IsolationPlatform.LINUX,
-            cpu_memory_pid_enforcement=True,
-            syscall_enforcement=True,
-            filesystem_enforcement=True,
-            network_enforcement=True,
+            cpu_memory_pid_enforcement=backend and r.cgroup_v2_interface and r.cgroup_required_controllers,
+            syscall_enforcement=backend and r.seccomp_interface and r.seccomp_required_actions,
+            filesystem_enforcement=backend and r.mount_namespace_interface,
+            network_enforcement=backend and r.network_namespace_interface,
         )
 
 
