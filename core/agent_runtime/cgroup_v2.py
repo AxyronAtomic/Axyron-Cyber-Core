@@ -302,30 +302,31 @@ class CgroupV2Lease:
 
     def read_usage(self) -> CgroupV2Usage:
         """Read resource counters while the per-agent cgroup still exists."""
-        if self._closed or self._child_fd < 0:
-            raise RuntimeError("cgroup lease is closed")
-        cpu_fields: dict[str, int] = {}
-        for line in _read(self._child_fd, "cpu.stat").splitlines():
-            parts = line.split()
-            if (len(parts) != 2 or not parts[0].isascii()
-                    or not re.fullmatch(r"[a-z][a-z0-9_]*", parts[0])
-                    or not parts[1].isascii() or not parts[1].isdecimal()
-                    or parts[0] in cpu_fields):
-                raise PermissionError("cpu.stat contains a malformed or duplicate counter")
-            cpu_fields[parts[0]] = int(parts[1])
-        if "usage_usec" not in cpu_fields:
-            raise PermissionError("cpu.stat has no valid usage_usec counter")
-        memory_current = _read_optional_counter(self._child_fd, "memory.current")
-        pids_current = _read_optional_counter(self._child_fd, "pids.current")
-        if memory_current is None or pids_current is None:
-            raise PermissionError("required cgroup memory/pids usage counters are unavailable")
-        return CgroupV2Usage(
-            cpu_usage_usec=cpu_fields["usage_usec"],
-            memory_current_bytes=memory_current,
-            memory_peak_bytes=_read_optional_counter(self._child_fd, "memory.peak"),
-            pids_current=pids_current,
-            pids_peak=_read_optional_counter(self._child_fd, "pids.peak"),
-        )
+        with self._lifecycle_lock:
+            if self._closed or self._child_fd < 0:
+                raise RuntimeError("cgroup lease is closed")
+            cpu_fields: dict[str, int] = {}
+            for line in _read(self._child_fd, "cpu.stat").splitlines():
+                parts = line.split()
+                if (len(parts) != 2 or not parts[0].isascii()
+                        or not re.fullmatch(r"[a-z][a-z0-9_]*", parts[0])
+                        or not parts[1].isascii() or not parts[1].isdecimal()
+                        or parts[0] in cpu_fields):
+                    raise PermissionError("cpu.stat contains a malformed or duplicate counter")
+                cpu_fields[parts[0]] = int(parts[1])
+            if "usage_usec" not in cpu_fields:
+                raise PermissionError("cpu.stat has no valid usage_usec counter")
+            memory_current = _read_optional_counter(self._child_fd, "memory.current")
+            pids_current = _read_optional_counter(self._child_fd, "pids.current")
+            if memory_current is None or pids_current is None:
+                raise PermissionError("required cgroup memory/pids usage counters are unavailable")
+            return CgroupV2Usage(
+                cpu_usage_usec=cpu_fields["usage_usec"],
+                memory_current_bytes=memory_current,
+                memory_peak_bytes=_read_optional_counter(self._child_fd, "memory.peak"),
+                pids_current=pids_current,
+                pids_peak=_read_optional_counter(self._child_fd, "pids.peak"),
+            )
 
     def terminate_and_wait_empty(self, timeout_seconds: float = 5.0) -> None:
         """Kill every process in this cgroup subtree and wait for populated=0."""
@@ -383,9 +384,10 @@ class CgroupV2Lease:
             self._closed = True
 
     def __enter__(self):
-        if self._closed:
-            raise RuntimeError("cgroup lease is closed")
-        return self
+        with self._lifecycle_lock:
+            if self._closed:
+                raise RuntimeError("cgroup lease is closed")
+            return self
 
     def __exit__(self, exc_type, exc, tb):
         self.close()
