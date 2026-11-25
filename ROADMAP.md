@@ -163,7 +163,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 ## Phase 7 — Specialist cybersecurity agents
 - [x] Initial SOC alert-ingestion, triage, durable case/finding workflow, prioritization, reporting and cross-task correlation (multi-group SQLite ingestion is atomic with principal/task-scoped persistent deduplication; replay-safe source-monitoring coordinator and durable principal-scoped cursors implemented; provider-neutral bounded authenticated HTTPS/JSON connector boundary and health-check implemented; bounded external polling controller now applies per-source limits, exponential backoff and Retry-After advisory delays with principal/source isolation; scheduler runtime state is durable in the SOC SQLite store; controlled continuous runner now provides explicit shutdown, bounded lifetime/iteration controls, non-busy waiting and process-local single-flight protection per principal/source; durable SQLite leases now add cross-process single-flight with expiration, renewal and owner-checked release; vendor-specific telemetry schemas, credential lifecycle/scopes and OS-level service scheduling remain pending; regression tests authored, local execution pending)
 - [ ] Threat-hunting agent
-- [ ] Vulnerability assessment agent
+- [ ] Vulnerability assessment agent (orchestrator intake for validated pre-collected reports is implemented; authorized scanner/tool collection and production report-loader/auth-context composition remain pending)
 - [ ] Incident-response agent
 - [ ] Malware-analysis agent (safe, isolated analysis)
 - [ ] Authorized red-team agent (strictly scoped engagements)
@@ -231,7 +231,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 82 / 171 deliverables complete = 47.95%.**
+**Overall: 0 / 0 deliverables complete = NaN%.**
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
