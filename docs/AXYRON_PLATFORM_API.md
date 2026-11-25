@@ -24,9 +24,9 @@ result = await provider.generate(InferenceRequest(
     messages=(InferenceMessage(MessageRole.USER, "sanitized task context"),),
 ))
 # result.content is untrusted model output; it cannot authorize a tool.
-``` 
+```
 
-The transport provides HTTPS-only communication, default certificate verification, bearer authentication supplied at call time, relative endpoint paths, redirect refusal, finite JSON serialization, request/response byte limits, timeout and safe transport errors. The internal provider layer adds typed request/message/result contracts, request correlation, bounded context size, asynchronous token acquisition and injected wire encoders/decoders.
+The transport provides HTTPS-only communication, default certificate verification, bearer authentication supplied at call time, safe base-URL and relative-endpoint validation, redirect refusal, finite JSON serialization, strict JSON response parsing (duplicate keys and NaN/Infinity are rejected), request/response byte limits, finite positive timeouts and sanitized transport errors. The internal provider layer adds typed request/message/result contracts, request correlation, bounded context size, asynchronous token acquisition and injected wire encoders/decoders.
 
 The encoder and decoder are explicit integration adapters because the authoritative Platform wire schema has not yet been supplied. No route or payload shape is assumed by Core. No automatic retries are performed.
 

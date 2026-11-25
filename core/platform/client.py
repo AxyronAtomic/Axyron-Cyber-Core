@@ -1,13 +1,14 @@
 """Provider-neutral, bounded HTTPS transport for Axyron Platform APIs.
 
 The caller supplies the versioned endpoint and short-lived bearer token. This
-module deliberately does not guess Platform routes, persist credentials, retry
-requests, or interpret model output as permission to execute tools.
+module deliberately does not guess Platform routes, persist credentials,
+retry requests, or interpret model output as permission to execute tools.
 """
 from __future__ import annotations
 
 import asyncio
 import json
+import math
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -27,6 +28,19 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"non-finite JSON constant: {value}")
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON object key")
+        result[key] = value
+    return result
+
+
 class PlatformAPIClient:
     """Small async HTTPS client; endpoint contracts remain owned by Platform."""
 
@@ -35,12 +49,28 @@ class PlatformAPIClient:
                  max_response_bytes: int = 2_097_152) -> None:
         if not isinstance(base_url, str):
             raise TypeError("base_url must be a string")
+        if (not base_url or base_url != base_url.strip()
+                or any(ord(ch) < 32 or ord(ch) == 127 for ch in base_url)):
+            raise ValueError("Platform base_url contains invalid whitespace or control characters")
         parsed = urllib.parse.urlsplit(base_url)
-        if (parsed.scheme != "https" or not parsed.hostname or parsed.username
-                or parsed.password or parsed.query or parsed.fragment):
-            raise ValueError("Platform base_url must be an HTTPS URL without credentials, query, or fragment")
-        if not isinstance(timeout_seconds, (int, float)) or isinstance(timeout_seconds, bool) or timeout_seconds <= 0:
-            raise ValueError("timeout_seconds must be a positive number")
+        try:
+            hostname = parsed.hostname
+            port = parsed.port
+        except ValueError:
+            raise ValueError("Platform base_url contains an invalid host or port") from None
+        path_segments = [urllib.parse.unquote(part) for part in parsed.path.split("/") if part]
+        if (parsed.scheme != "https" or not hostname or parsed.username
+                or parsed.password or parsed.query or parsed.fragment
+                or (port is not None and not 1 <= port <= 65535)
+                or any(part in (".", "..") or "/" in part or "\\" in part
+                       or any(ord(ch) < 32 or ord(ch) == 127 for ch in part)
+                       for part in path_segments)
+                or "\\" in parsed.netloc):
+            raise ValueError("Platform base_url must be a safe HTTPS URL without credentials, query, or fragment")
+        if (not isinstance(timeout_seconds, (int, float))
+                or isinstance(timeout_seconds, bool)
+                or not math.isfinite(timeout_seconds) or timeout_seconds <= 0):
+            raise ValueError("timeout_seconds must be a finite positive number")
         for name, value in (("max_request_bytes", max_request_bytes),
                             ("max_response_bytes", max_response_bytes)):
             if not isinstance(value, int) or isinstance(value, bool) or value < 1:
@@ -71,13 +101,14 @@ class PlatformAPIClient:
         url = self._endpoint_url(self._base_url, endpoint)
         if not isinstance(payload, dict):
             raise TypeError("payload must be a JSON object")
-        if not isinstance(bearer_token, str) or not bearer_token or any(c in bearer_token for c in "\r\n"):
+        if (not isinstance(bearer_token, str) or not bearer_token
+                or any(c in bearer_token for c in "\\r\\n")):
             raise ValueError("bearer_token must be a non-empty single-line string")
         try:
             body = json.dumps(payload, ensure_ascii=False, allow_nan=False,
                               separators=(",", ":")).encode("utf-8")
-        except (TypeError, ValueError) as exc:
-            raise ValueError("payload must contain finite JSON-compatible values") from exc
+        except (TypeError, ValueError):
+            raise ValueError("payload must contain finite JSON-compatible values") from None
         if len(body) > self._max_request_bytes:
             raise ValueError("Platform request exceeds configured size limit")
         return await asyncio.to_thread(self._post_sync, url, body, bearer_token)
@@ -96,8 +127,7 @@ class PlatformAPIClient:
                 raw = response.read(self._max_response_bytes + 1)
         except urllib.error.HTTPError as exc:
             raise PlatformAPIError("Axyron Platform rejected the request", status_code=exc.code) from None
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            # Do not expose URLs, headers, credentials, or server exception text.
+        except (urllib.error.URLError, TimeoutError, OSError):
             raise PlatformAPIError("Axyron Platform request failed") from None
         if not 200 <= status < 300:
             raise PlatformAPIError("Axyron Platform returned an unsuccessful status", status_code=status)
@@ -106,8 +136,12 @@ class PlatformAPIClient:
         if content_type != "application/json":
             raise PlatformAPIError("Axyron Platform response was not JSON", status_code=status)
         try:
-            decoded = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
+            decoded = json.loads(
+                raw.decode("utf-8"),
+                parse_constant=_reject_json_constant,
+                object_pairs_hook=_unique_object,
+            )
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
             raise PlatformAPIError("Axyron Platform returned invalid JSON", status_code=status) from None
         if not isinstance(decoded, dict):
             raise PlatformAPIError("Axyron Platform response must be a JSON object", status_code=status)

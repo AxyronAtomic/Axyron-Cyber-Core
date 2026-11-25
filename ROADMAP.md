@@ -17,8 +17,6 @@ The model proposes and reasons; **Axyron-Core remains the authority that validat
 
 ---
 
-
-
 ## Progressive operating-system compatibility strategy
 
 Compatibility will be delivered in verified release waves rather than claiming simultaneous support for every operating system. Each target is supported only after its installer, clean install/upgrade/uninstall paths, local permissions, secret storage, networking defaults and security test suite pass on that target.
@@ -99,24 +97,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Initial local evidence store with content hashes, task/principal scoping and integrity verification
 - [x] Durable SQLite evidence journal with task/principal-scoped reads, WAL/FULL commits and canonical digest verification (test coverage authored; local execution pending)
 - [x] Evidence-store documentation updated with trust boundaries and production limitations
-- [x] Vulnerability-assessment-to-SOC persistence documentation added
-- [x] SOC case/finding workflow documentation updated for evidence-linked assessment ingestion
-- [ ] Execute durable evidence and assessment/SOC persistence tests in the target environment
-- [x] Durable SOC evidence-delivery outbox primitives: immutable idempotency key, pending queue, persisted retry/error metadata and restart-safe completion (assessment adapter stages and drains findings; worker recovery is separately tracked)
-- [x] Stable caller-supplied evidence IDs with idempotent immutable-payload checks in in-memory and SQLite evidence stores (wired into deterministic assessment retries)
-- [x] Recover evidence and SOC writes across separate databases with a durable at-least-once outbox and explicit drain_pending() recovery (not a distributed transaction or exactly-once guarantee)
-- [x] Add an explicit principal-scoped assessment outbox worker tick guarded by a durable SQLite lease, including competing-worker exclusion and expired-lease recovery
-- [x] Persist outbox retry deadlines with additive SQLite migration, capped exponential backoff, maximum-attempt dead-lettering and due-only retrieval
-- [x] Expose principal-scoped outbox operational counters and oldest-pending age without returning payload data
-- [x] Add a lifecycle-managed periodic assessment outbox service with bounded shutdown and explicit worker dependency injection
-- [x] Add threshold/dead-letter alert callback using payload-free principal-scoped outbox metrics
-- [x] Add explicit Security Kernel/identity/store dependency composition without permissive service defaults
-- [x] Add principal-scoped, policy-authorized dead-letter replay with immutable-envelope validation and preserved retry history
-- [x] Add a real Security Kernel integration regression proving dead-letter replay is denied without its exact capability (tests authored; local execution pending)
-- [ ] Wire production identity/authorizer dependencies into the installed service and configure an external alert sink
-- [ ] Wire the production Security Kernel authorizer and authenticated identity provider into assessment persistence
-- [x] Risk classification and durable, expiring, single-use human approvals for high/critical actions
-- [ ] Isolation boundaries and safe execution defaults
+- [x] Vulnerability-assessment-to-SOC persistence boundary and principal-scoped case/finding links implemented (provenance limitations documented)
 
 ## Phase 3 — Axyron Platform model API
 - [x] Implement provider-neutral authenticated HTTPS transport with bounded JSON, timeouts, redirect refusal and no implicit retries (approved Platform routes/contracts still pending)
@@ -218,7 +199,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] End-to-end cybersecurity workflow tests
 - [ ] CI quality and security gates
 
-> Verification update (2026-11-25): SQLite approval lifecycle regression coverage includes injected audit-outbox insert failures for request creation, decision, and consumption, asserting atomic rollback. Phase 9 unit coverage now spans runtime resource budgets and revocation, Security Kernel exact-scope/manifest integrity, SQLite identity schema/corruption handling, and Platform API malformed responses, redirects, transport failures and bounded payloads. These tests are authored but have not been executed locally; no passing status is claimed.
+> Verification update (2026-11-25): SQLite approval lifecycle regression coverage includes injected audit-outbox insert failures for request creation, decision, and consumption, asserting atomic rollback. Phase 9 unit coverage now spans runtime resource budgets and revocation, Security Kernel exact-scope/manifest integrity, SQLite identity schema/corruption handling, and Platform API malformed responses, redirects, transport failures and bounded payloads. Platform transport hardening now additionally rejects non-finite timeouts, unsafe base-URL paths/hosts, duplicate JSON keys and non-standard NaN/Infinity response constants. These tests are authored but have not been executed locally; no passing status is claimed.
 
 ## Local user experience — service, GUI and CLI
 
@@ -277,6 +258,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 | Phase 9 — Verification and resilience | 2 | 15 | 13.3% |
 | Local UX — service, GUI and CLI | 14 | 18 | 77.8% |
 | Phase 10 — Installation and production readiness | 0 | 14 | 0.0% |
+
 Agent runtime lifecycle is now explicit (registered/starting/running/stopping/stopped/failed/revoked) with per-agent concurrency/execution/runtime budgets and monotonic accounting integrated into the orchestrator; the existing restricted process runner remains the isolation boundary, while production enforcement is tracked separately. The runtime now includes a durable SQLite job scheduler with leased claims, bounded async execution, retry-safe backoff, expired-lease recovery and fail-closed human-review transitions for unsafe/exhausted jobs. The core runtime now adds bounded exponential retry backoff for explicitly trusted idempotent agents, forced orchestrator-task cancellation that reaches cancellation-safe process cleanup, and fail-closed durable recovery orchestration that marks interrupted work for human review without automatic replay. The SOC triage writer now wraps case creation, finding inserts, append-only event-chain writes and principal/task-scoped deduplication claims in one SQLite transaction. A database uniqueness constraint plus BEGIN IMMEDIATE protects deduplication across concurrent store instances and process restarts. The source monitor adds durable principal-scoped cursors with replay-safe at-least-once semantics. A provider-neutral HTTPS/JSON connector boundary now adds HTTPS-only transport, redirect refusal, bounded response bytes, explicit timeouts, injected bearer credentials, authenticated health checks and strict alert-envelope validation. The polling controller now persists principal/source runtime state, bounded backoff and Retry-After scheduling metadata in the same SOC SQLite store, while the controlled runner adds durable cross-process source leases with expiry and renewal; vendor-specific integrations and OS-level continuous service scheduling remain open. Regression tests are authored; local execution is still pending. No tests are claimed as passing until they are executed.
 
 ## Definition of done

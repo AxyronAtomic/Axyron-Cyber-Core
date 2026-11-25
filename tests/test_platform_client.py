@@ -38,14 +38,27 @@ class PlatformAPIClientTests(unittest.TestCase):
         self.assertEqual(opened.call_args.kwargs["timeout"], 3.0)
 
     def test_rejects_non_https_base_and_unsafe_endpoint(self):
-        with self.assertRaises(ValueError):
-            PlatformAPIClient("http://platform.example")
+        for base in ("http://platform.example", "https://user:pass@platform.example",
+                     "https://platform.example?token=x", "https://platform.example/a/../b",
+                     "https://platform.example/a%2fb", "https://platform.example:99999",
+                     "https://platform.example\\evil", " https://platform.example"):
+            with self.subTest(base=base), self.assertRaises(ValueError):
+                PlatformAPIClient(base)
         client = PlatformAPIClient("https://platform.example")
         for endpoint in ("/v1/inference", "../admin", "%2e%2e/admin",
                         "v1%2f..%2fadmin", "v1%5cadmin", "v1/%0aheader",
                         "https://evil.example/x", "v1/x?token=y"):
             with self.subTest(endpoint=endpoint), self.assertRaises(ValueError):
                 asyncio.run(client.post_json(endpoint, {}, bearer_token="token"))
+
+    def test_rejects_non_finite_timeout_and_invalid_limits(self):
+        for timeout in (float("nan"), float("inf"), float("-inf"), 0, -1, True):
+            with self.subTest(timeout=timeout), self.assertRaises(ValueError):
+                PlatformAPIClient("https://platform.example", timeout_seconds=timeout)
+        for name in ("max_request_bytes", "max_response_bytes"):
+            for value in (0, -1, True, 1.5):
+                with self.subTest(name=name, value=value), self.assertRaises(ValueError):
+                    PlatformAPIClient("https://platform.example", **{name: value})
 
     def test_rejects_line_breaks_in_bearer_token_before_network_access(self):
         client = PlatformAPIClient("https://platform.example")
@@ -74,6 +87,15 @@ class PlatformAPIClientTests(unittest.TestCase):
                 with self.assertRaisesRegex(PlatformAPIError, message):
                     asyncio.run(client.post_json("v1/inference", {}, bearer_token="token"))
 
+    def test_rejects_duplicate_keys_non_finite_constants_and_invalid_utf8(self):
+        cases = (b'{"role":"user","role":"admin"}',
+                 b'{"score":NaN}', b'{"score":Infinity}', b'\xff')
+        client = PlatformAPIClient("https://platform.example")
+        for body in cases:
+            with self.subTest(body=body), patch.object(client._opener, "open", return_value=_Response(body)):
+                with self.assertRaisesRegex(PlatformAPIError, "invalid JSON"):
+                    asyncio.run(client.post_json("v1/inference", {}, bearer_token="token"))
+
     def test_http_error_does_not_leak_response_body_or_credentials(self):
         import urllib.error
         client = PlatformAPIClient("https://platform.example")
@@ -83,7 +105,6 @@ class PlatformAPIClientTests(unittest.TestCase):
                 asyncio.run(client.post_json("v1/inference", {}, bearer_token="secret-token"))
         self.assertEqual(caught.exception.status_code, 401)
         self.assertNotIn("secret-token", str(caught.exception))
-
 
     def test_rejects_malformed_json_and_transport_errors_without_leaking_details(self):
         import urllib.error
