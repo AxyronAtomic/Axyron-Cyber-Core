@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -14,9 +16,7 @@ from core.agent_runtime.sandbox_policy import (
 
 class ProductionSandboxRunnerBoundaryTests(unittest.TestCase):
     def test_production_policy_requires_all_kernel_layers(self):
-        policy = SandboxPolicy(
-            requirements=frozenset({SandboxRequirement.CGROUP_V2})
-        )
+        policy = SandboxPolicy(requirements=frozenset({SandboxRequirement.CGROUP_V2}))
         with self.assertRaises(SandboxPolicyError):
             RestrictedProcessRunner(
                 allowed_commands=frozenset({(sys.executable, "-c", "pass")}),
@@ -24,14 +24,12 @@ class ProductionSandboxRunnerBoundaryTests(unittest.TestCase):
             )
 
     def test_production_policy_cannot_degrade_to_plain_runner(self):
-        policy = SandboxPolicy(
-            requirements=frozenset({
-                SandboxRequirement.CGROUP_V2,
-                SandboxRequirement.SECCOMP,
-                SandboxRequirement.PRIVATE_FILESYSTEM,
-                SandboxRequirement.NETWORK_POLICY,
-            })
-        )
+        policy = SandboxPolicy(requirements=frozenset({
+            SandboxRequirement.CGROUP_V2,
+            SandboxRequirement.SECCOMP,
+            SandboxRequirement.PRIVATE_FILESYSTEM,
+            SandboxRequirement.NETWORK_POLICY,
+        }))
         with self.assertRaises(SandboxPolicyError):
             RestrictedProcessRunner(
                 allowed_commands=frozenset({(sys.executable, "-c", "pass")}),
@@ -39,14 +37,12 @@ class ProductionSandboxRunnerBoundaryTests(unittest.TestCase):
             )
 
     def test_production_policy_requires_provenance_pins(self):
-        policy = SandboxPolicy(
-            requirements=frozenset({
-                SandboxRequirement.CGROUP_V2,
-                SandboxRequirement.SECCOMP,
-                SandboxRequirement.PRIVATE_FILESYSTEM,
-                SandboxRequirement.NETWORK_POLICY,
-            })
-        )
+        policy = SandboxPolicy(requirements=frozenset({
+            SandboxRequirement.CGROUP_V2,
+            SandboxRequirement.SECCOMP,
+            SandboxRequirement.PRIVATE_FILESYSTEM,
+            SandboxRequirement.NETWORK_POLICY,
+        }))
         with self.assertRaises(SandboxPolicyError):
             RestrictedProcessRunner(
                 allowed_commands=frozenset({(sys.executable, "-c", "pass")}),
@@ -62,16 +58,33 @@ class ProductionSandboxRunnerBoundaryTests(unittest.TestCase):
             allowed_commands=frozenset({(sys.executable, "-c", "pass")})
         )
         self.assertIsNotNone(runner.allowed_commands)
+        self.assertIsNone(runner.backend_evidence)
+
+    def test_helper_digest_verification_is_descriptor_based(self):
+        with tempfile.TemporaryDirectory() as directory:
+            helper = Path(directory) / "helper"
+            helper.write_bytes(b"trusted-helper")
+            helper.chmod(0o700)
+            expected = hashlib.sha256(helper.read_bytes()).hexdigest()
+            self.assertEqual(
+                RestrictedProcessRunner._verify_file_sha256(
+                    str(helper), expected, executable=True
+                ),
+                expected,
+            )
+            helper.write_bytes(b"tampered")
+            with self.assertRaises(PermissionError):
+                RestrictedProcessRunner._verify_file_sha256(
+                    str(helper), expected, executable=True
+                )
 
     def test_production_policy_requires_non_root_workload_identity(self):
-        policy = SandboxPolicy(
-            requirements=frozenset({
-                SandboxRequirement.CGROUP_V2,
-                SandboxRequirement.SECCOMP,
-                SandboxRequirement.PRIVATE_FILESYSTEM,
-                SandboxRequirement.NETWORK_POLICY,
-            })
-        )
+        policy = SandboxPolicy(requirements=frozenset({
+            SandboxRequirement.CGROUP_V2,
+            SandboxRequirement.SECCOMP,
+            SandboxRequirement.PRIVATE_FILESYSTEM,
+            SandboxRequirement.NETWORK_POLICY,
+        }))
         with self.assertRaises(SandboxPolicyError):
             RestrictedProcessRunner(
                 allowed_commands=frozenset({(sys.executable, "-c", "pass")}),
