@@ -292,3 +292,6 @@ A feature is complete only when implementation, tests, security controls, audita
 
 
 > Cgroup attach/termination serialization (2026-11-25): each lease now serializes process attachment, recursive termination and descriptor cleanup under one lifecycle lock. Termination seals the lease before `cgroup.kill`, so a concurrent or later supervisor attach cannot repopulate the subtree after the kernel reports `populated=0`. A failed termination remains sealed for safe retry; checklist counts remain unchanged.
+
+
+> Cgroup telemetry/descriptor lifecycle (2026-11-25): `read_usage()` now holds the same per-lease lifecycle lock as attach, termination and close. Concurrent cleanup can no longer close the directory descriptor midway through a multi-file usage snapshot; entering a lease is synchronized with closure as well. Checklist counts remain unchanged.
