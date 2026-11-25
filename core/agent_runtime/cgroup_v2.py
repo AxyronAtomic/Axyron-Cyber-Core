@@ -10,12 +10,31 @@ import stat
 import struct
 import time
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 _REQUIRED = frozenset({"cpu", "memory", "pids"})
 _NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 _CGROUP2_SUPER_MAGIC = 0x63677270
+
+
+@contextmanager
+def _managed_fd(fd: int):
+    """Close an owned descriptor without hiding an earlier operation failure."""
+    try:
+        yield fd
+    except BaseException as operation_error:
+        try:
+            os.close(fd)
+        except BaseException as close_error:
+            raise BaseExceptionGroup(
+                "cgroup operation failed and descriptor close failed",
+                [operation_error, close_error],
+            )
+        raise
+    else:
+        os.close(fd)
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,7 +173,7 @@ def _open_dir(path: str) -> int:
 
 def _read(fd: int, name: str) -> str:
     handle = os.open(name, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=fd)
-    try:
+    with _managed_fd(handle):
         if not stat.S_ISREG(os.fstat(handle).st_mode):
             raise PermissionError(f"{name} is not a regular cgroup control")
         data = bytearray()
@@ -166,8 +185,6 @@ def _read(fd: int, name: str) -> str:
             if len(data) > 65536:
                 raise ValueError("cgroup control exceeds read limit")
         return data.decode("ascii").strip()
-    finally:
-        os.close(handle)
 
 
 def _mode_allows_write(mode: int, owner_uid: int, owner_gid: int,
@@ -216,14 +233,12 @@ def _assert_workload_cannot_write(fd: int, name: str,
 
 def _write(fd: int, name: str, value: str) -> None:
     handle = os.open(name, os.O_WRONLY | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=fd)
-    try:
+    with _managed_fd(handle):
         if not stat.S_ISREG(os.fstat(handle).st_mode):
             raise PermissionError(f"{name} is not a regular cgroup control")
         payload = value.encode("ascii")
         if os.write(handle, payload) != len(payload):
             raise OSError(f"short write to {name}")
-    finally:
-        os.close(handle)
 
 
 @dataclass(frozen=True, slots=True)
@@ -272,7 +287,7 @@ def _read_process_identity(pid: int) -> tuple[int, int]:
     flags = os.O_RDONLY | os.O_CLOEXEC | getattr(os, "O_NOFOLLOW", 0)
     try:
         fd = os.open(path, flags)
-        try:
+        with _managed_fd(fd):
             chunks = bytearray()
             while True:
                 chunk = os.read(fd, 4096)
@@ -281,8 +296,6 @@ def _read_process_identity(pid: int) -> tuple[int, int]:
                 chunks.extend(chunk)
                 if len(chunks) > 16384:
                     raise PermissionError("process identity record exceeds read limit")
-        finally:
-            os.close(fd)
         record = chunks.decode("ascii")
     except (OSError, UnicodeError) as exc:
         raise PermissionError("cannot establish target process identity") from exc
@@ -402,7 +415,7 @@ class CgroupV2Lease:
                 pidfd = pidfd_open(pid, 0)
             except OSError as exc:
                 raise PermissionError("cannot pin target process identity with pidfd") from exc
-            try:
+            with _managed_fd(pidfd):
                 before = _read_process_identity(pid)
                 if before[0] != os.getpid():
                     raise PermissionError("cgroup attachment target is not a direct child of the supervisor")
@@ -412,8 +425,6 @@ class CgroupV2Lease:
                     raise PermissionError("process identity changed during cgroup attachment")
                 if str(pid) not in _read(self._child_fd, "cgroup.procs").split():
                     raise PermissionError("kernel did not confirm cgroup membership")
-            finally:
-                os.close(pidfd)
 
     def read_usage(self) -> CgroupV2Usage:
         """Read resource counters while the per-agent cgroup still exists."""
