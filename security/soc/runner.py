@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from threading import Event, Lock
 from time import monotonic, sleep
 from typing import Callable
+from uuid import uuid4
 
 from .scheduler import SOCSourceSchedule, SOCPollController, SOCPollOutcome
 from .source import SOCAlertSource
@@ -27,6 +28,8 @@ class SOCSourceRunnerConfig:
     max_iterations: int | None = None
     max_runtime_seconds: float | None = None
     idle_sleep_seconds: float = 1.0
+    lease_seconds: float = 300.0
+    lease_renew_before_seconds: float = 60.0
 
     def __post_init__(self) -> None:
         if self.max_iterations is not None and (
@@ -47,6 +50,14 @@ class SOCSourceRunnerConfig:
             or self.idle_sleep_seconds <= 0
         ):
             raise ValueError("idle_sleep_seconds must be positive")
+        for name, value in (
+            ("lease_seconds", self.lease_seconds),
+            ("lease_renew_before_seconds", self.lease_renew_before_seconds),
+        ):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+                raise ValueError(f"{name} must be positive")
+        if self.lease_renew_before_seconds >= self.lease_seconds:
+            raise ValueError("lease_renew_before_seconds must be < lease_seconds")
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +107,7 @@ class SOCSourceRunner:
         self._monotonic = monotonic_clock
         self._key = (principal_id, source_id)
         self._owned = False
+        self._lease_owner_id = uuid4().hex
 
     @property
     def key(self) -> tuple[str, str]:
@@ -120,8 +132,43 @@ class SOCSourceRunner:
             _ACTIVE_KEYS.discard(self._key)
             self._owned = False
 
+    def _acquire_durable_lease(self, now: datetime) -> None:
+        if not self._controller._store.acquire_source_lease(
+            principal_id=self._principal_id,
+            source_id=self._key[1],
+            owner_id=self._lease_owner_id,
+            lease_until=now + timedelta(seconds=self._config.lease_seconds),
+        ):
+            raise RuntimeError(
+                f"SOC durable source lease already active for principal/source {self._key!r}"
+            )
+
+    def _renew_durable_lease(self, now: datetime) -> None:
+        lease_until = now + timedelta(seconds=self._config.lease_seconds)
+        if not self._controller._store.renew_source_lease(
+            principal_id=self._principal_id,
+            source_id=self._key[1],
+            owner_id=self._lease_owner_id,
+            lease_until=lease_until,
+        ):
+            raise RuntimeError(
+                f"SOC durable source lease was lost for principal/source {self._key!r}"
+            )
+
+    def _release_durable_lease(self) -> None:
+        self._controller._store.release_source_lease(
+            principal_id=self._principal_id,
+            source_id=self._key[1],
+            owner_id=self._lease_owner_id,
+        )
+
     def run(self) -> SOCSourceRunSummary:
         self._acquire_single_flight()
+        try:
+            self._acquire_durable_lease(self._controller._clock())
+        except BaseException:
+            self._release_single_flight()
+            raise
         started = self._monotonic()
         iterations = polls = successes = failures = 0
         stopped = False
@@ -137,6 +184,15 @@ class SOCSourceRunner:
                     and self._monotonic() - started >= self._config.max_runtime_seconds
                 ):
                     break
+
+                now = self._controller._clock()
+                state = self._controller.state(
+                    principal_id=self._principal_id, source_id=self._key[1]
+                )
+                if state is None or (
+                    state.next_poll_at - now
+                ).total_seconds() <= self._config.lease_renew_before_seconds:
+                    self._renew_durable_lease(now)
 
                 outcome = self._controller.run_once(
                     source=self._source,
@@ -175,4 +231,7 @@ class SOCSourceRunner:
                 stopped=stopped,
             )
         finally:
-            self._release_single_flight()
+            try:
+                self._release_durable_lease()
+            finally:
+                self._release_single_flight()
