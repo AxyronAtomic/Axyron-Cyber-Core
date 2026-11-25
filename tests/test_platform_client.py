@@ -41,9 +41,19 @@ class PlatformAPIClientTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             PlatformAPIClient("http://platform.example")
         client = PlatformAPIClient("https://platform.example")
-        for endpoint in ("/v1/inference", "../admin", "%2e%2e/admin", "https://evil.example/x", "v1/x?token=y"):
+        for endpoint in ("/v1/inference", "../admin", "%2e%2e/admin",
+                        "v1%2f..%2fadmin", "v1%5cadmin", "v1/%0aheader",
+                        "https://evil.example/x", "v1/x?token=y"):
             with self.subTest(endpoint=endpoint), self.assertRaises(ValueError):
                 asyncio.run(client.post_json(endpoint, {}, bearer_token="token"))
+
+    def test_rejects_line_breaks_in_bearer_token_before_network_access(self):
+        client = PlatformAPIClient("https://platform.example")
+        with patch.object(client._opener, "open") as opened:
+            for token in ("bad\ntoken", "bad\rtoken"):
+                with self.subTest(token=repr(token)), self.assertRaises(ValueError):
+                    asyncio.run(client.post_json("v1/inference", {}, bearer_token=token))
+        opened.assert_not_called()
 
     def test_rejects_oversized_request_before_network_access(self):
         client = PlatformAPIClient("https://platform.example", max_request_bytes=4)
