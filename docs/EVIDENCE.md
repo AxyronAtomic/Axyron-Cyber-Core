@@ -1,20 +1,46 @@
-# Evidence staging and trust boundaries
+# Evidence staging, durable storage and trust boundaries
 
-## Current implementation
+## Implementations
 
-The initial `InMemoryEvidenceStore` stages immutable byte evidence in process memory. Every record is bound by a SHA-256 envelope digest to its evidence ID, task ID, principal ID, evidence kind, content digest and size, capture timestamp, claimed source label, classification and media type. Changing any bound field invalidates the digest.
+- `InMemoryEvidenceStore`: process-local staging for tests and development. Data is lost when the process exits.
+- `SQLiteEvidenceStore`: local durable storage in `core/evidence/sqlite_store.py`. It uses SQLite WAL, FULL synchronous commits, task/principal-scoped reads, a 1 MiB per-record limit and best-effort database-file mode 0600. `verify()` checks SQLite integrity and each record's canonical SHA-256 envelope digest.
 
-Reads require both the task ID and principal ID. The classification vocabulary is `unclassified`, `public`, `internal`, `confidential` and `restricted`; newly submitted evidence defaults to `unclassified`. A caller must not infer that evidence is safe to disclose or export merely because a classification was supplied.
+## Integrity and trust
 
-## Explicit non-guarantees
+Each record binds its evidence ID, task ID, principal ID, kind, content digest and size, timestamp, claimed source label, classification, media type and trust flag. Changing a bound field invalidates the canonical digest.
 
-- `source_label_unverified` is caller-provided descriptive text, not a collector identity.
-- `origin_verified` is always false. No signature, trusted key registry or collector attestation exists yet.
-- A SHA-256 envelope detects accidental or unauthorized field changes when the expected digest is retained; it does not prove who collected the evidence or prevent an attacker who can rewrite both record and digest.
-- The store is process-local and non-durable. It is not a production evidence archive.
-- Classification is a label, not an access-control decision, redaction, consent, license or export approval.
-- Evidence bytes are not automatically sanitized, uploaded, used for retrieval or submitted for model training.
+The source label is caller-provided and explicitly unverified. `origin_verified` remains false; no collector signature or attestation is implemented. SHA-256 detects changes relative to the stored envelope but does not authenticate the collector or prevent a privileged attacker from rewriting the database and recomputing hashes.
 
-## Required next controls
+Classification values are `unclassified`, `public`, `internal`, `confidential` and `restricted`. Classification is metadata, not authorization, redaction, consent, license or export approval.
 
-Before production use, add durable encrypted storage, OS-protected key management, authenticated collector identities, signed attestations, per-record authorization, retention/deletion controls, secret and PII scanning/redaction, immutable external audit anchoring, and a human-approved export pipeline. Any collector signature must bind the exact task, principal, target/scope, tool identity/version/digest, capture time and content digest.
+## Operational example
+
+```python
+from core.evidence.sqlite_store import SQLiteEvidenceStore
+
+store = SQLiteEvidenceStore("state/evidence.sqlite3")
+try:
+    record = store.append(
+        task_id="assessment-123",
+        principal_id="operator-456",
+        kind="vulnerability.assessment.evidence",
+        content=b'{"cve_id":"CVE-2026-1234"}',
+        source_label="vulnerability-assessment",
+        media_type="application/json",
+    )
+    assert store.verify()
+finally:
+    store.close()
+```
+
+## Explicit limitations
+
+- SQLite persistence is not encryption. Mode 0600 is best-effort and does not replace OS-protected key management.
+- Evidence bytes are not automatically sanitized, uploaded, retrieved or submitted for model training.
+- The evidence and SOC case stores are separate SQLite databases. Their writes are not one distributed transaction; a failed SOC write may leave evidence without a corresponding finding.
+- Orphan reconciliation, coordinated backup/restore, retention/deletion controls and external tamper anchoring are not implemented.
+- Tests have been authored but not executed in the target environment.
+
+## Production work remaining
+
+Add encrypted-at-rest storage and OS-protected keys, authenticated collector identities and signed attestations, per-record authorization, secret/PII scanning and redaction, retention/deletion controls, immutable external audit anchoring, coordinated backup/restore and human-approved export.
