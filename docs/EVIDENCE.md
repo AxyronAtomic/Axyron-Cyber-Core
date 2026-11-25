@@ -7,7 +7,7 @@
 
 ## Integrity and trust
 
-Each record binds its evidence ID, task ID, principal ID, kind, content digest and size, timestamp, claimed source label, classification, media type and trust flag. Changing a bound field invalidates the canonical digest.
+Each record binds its evidence ID, task ID, principal ID, kind, content digest and size, timestamp, claimed source label, classification, media type and trust flag. Changing a bound field invalidates the canonical digest. Both evidence-store implementations accept an optional caller-stable `evidence_id`: repeating the same ID and immutable payload returns the original record, while reusing the ID with a different task, principal, kind, bytes or metadata is rejected. This provides an idempotent sink primitive; it does not itself coordinate the SOC outbox.
 
 The source label is caller-provided and explicitly unverified. `origin_verified` remains false; no collector signature or attestation is implemented. SHA-256 detects changes relative to the stored envelope but does not authenticate the collector or prevent a privileged attacker from rewriting the database and recomputing hashes.
 
