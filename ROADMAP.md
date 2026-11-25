@@ -75,6 +75,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Phase 2 — Security Kernel and trust controls
 - [x] Initial principal identity and authentication context validation, including enabled-principal and credential-context checks
+- [x] Vulnerability-assessment persistence requires a live authenticated principal context and passes it into per-asset Security Kernel authorization (test coverage authored; local execution pending)
 - [x] Initial role/capability-based authorization with principal, action, resource and optional agent binding
 - [x] Deny-by-default Security Kernel authorization path for task and tool execution
 - [x] Capability permissions with exact principal/action/resource scopes and optional agent binding
@@ -219,13 +220,13 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 70 / 159 deliverables complete = 44.03%.** Each checklist item has equal weight. This is implementation/documentation accounting, not a quality score, test pass rate, or production-readiness claim. The durable evidence store and documentation are implemented; local tests, cross-database recovery and production identity/policy wiring remain open.
+**Overall: 71 / 160 deliverables complete = 44.38%.** Each checklist item has equal weight. This is implementation/documentation accounting, not a quality score, test pass rate, or production-readiness claim. The durable evidence store and documentation are implemented, and assessment persistence now requires a validated authenticated principal context; local tests, cross-database recovery and production identity/policy wiring remain open.
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
 | Phase 0 — Product foundation | 13 | 13 | 100.0% |
 | Phase 1 — Core runtime | 24 | 25 | 96.0% |
-| Phase 2 — Security Kernel | 11 | 16 | 68.8% |
+| Phase 2 — Security Kernel | 12 | 17 | 70.6% |
 | Phase 3 — Platform model API | 5 | 11 | 45.5% |
 | Phase 4 — Intelligence and memory | 4 | 10 | 40.0% |
 | Phase 5 — Data curation / model improvement | 0 | 15 | 0.0% |
