@@ -74,6 +74,7 @@ class AssessmentOutboxService:
         self._interval = float(interval_seconds)
         self._on_alert = on_alert
         self._alert_age = float(alert_oldest_pending_seconds)
+        self._last_alert_signature: tuple[int, bool] | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -91,15 +92,18 @@ class AssessmentOutboxService:
             try:
                 result = asyncio.run(self._worker.run_once())
                 metrics = result.get("outbox_metrics", {})
-                if self._on_alert is not None and (
-                    int(metrics.get("dead_letter", 0)) > 0
-                    or (
-                        metrics.get("oldest_pending_age_seconds") is not None
-                        and float(metrics["oldest_pending_age_seconds"]) >= self._alert_age
-                    )
-                ):
-                    # Deliberately send counters only; never send evidence payloads.
+                dead_letters = int(metrics.get("dead_letter", 0))
+                overdue = (
+                    metrics.get("oldest_pending_age_seconds") is not None
+                    and float(metrics["oldest_pending_age_seconds"]) >= self._alert_age
+                )
+                signature = (dead_letters, overdue) if dead_letters > 0 or overdue else None
+                if signature is None:
+                    self._last_alert_signature = None
+                elif self._on_alert is not None and signature != self._last_alert_signature:
+                    # Edge-triggered and payload-free to avoid paging on every tick.
                     self._on_alert(dict(metrics))
+                    self._last_alert_signature = signature
             except Exception:
                 _LOG.exception("assessment outbox service tick failed")
             self._stop.wait(self._interval)
@@ -115,6 +119,39 @@ class AssessmentOutboxService:
                 raise TimeoutError("assessment outbox worker did not stop within timeout")
             self._thread = None
 
+
+
+def build_assessment_outbox_service(
+    *,
+    authorizer: Any,
+    agent_id: str,
+    evidence_store: Any,
+    case_store: Any,
+    auth_context: Any,
+    interval_seconds: float = 15.0,
+    on_alert: Callable[[dict[str, Any]], None] | None = None,
+    alert_oldest_pending_seconds: float = 300.0,
+) -> AssessmentOutboxService:
+    """Compose the worker only from caller-supplied, already-governed dependencies.
+
+    The caller owns identity authentication, Security Kernel configuration,
+    capability grants, store lifetimes and credential refresh/revocation.
+    No service principal or permissive fallback is created here.
+    """
+    from security.vulnerability_assessment.persistence import (
+        AssessmentOutboxWorker, AssessmentPersistenceAdapter,
+    )
+
+    adapter = AssessmentPersistenceAdapter(
+        authorizer=authorizer, agent_id=agent_id,
+        evidence_store=evidence_store, case_store=case_store,
+        auth_context=auth_context,
+    )
+    worker = AssessmentOutboxWorker(adapter)
+    return AssessmentOutboxService(
+        worker, interval_seconds=interval_seconds, on_alert=on_alert,
+        alert_oldest_pending_seconds=alert_oldest_pending_seconds,
+    )
 
 def serve(
     host: str = "127.0.0.1",
