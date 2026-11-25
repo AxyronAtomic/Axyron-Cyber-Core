@@ -4,12 +4,75 @@ import tempfile
 import unittest
 from pathlib import Path
 import threading
+import json
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 from unittest.mock import patch
-from core.service.local_api import AssessmentOutboxService, build_assessment_outbox_service, initialize_local_identity_store, initialize_local_state, serve
+from core.service.local_api import AssessmentOutboxService, build_assessment_outbox_service, initialize_local_identity_store, initialize_local_state, initialize_local_security_runtime, serve, _Handler
 from core.state.sqlite_store import SQLiteStateStore
-from core.contracts import TaskResult, TaskStatus
+from core.contracts import TaskResult, TaskStatus, AgentManifest
+from core.permissions.capability import Capability
+
 
 class LocalServiceSafetyTests(unittest.TestCase):
+
+    def test_authenticated_authorization_transport_denies_without_bearer_and_allows_exact_scope(self):
+        with tempfile.TemporaryDirectory() as directory:
+            security = initialize_local_security_runtime(
+                identity_db=Path(directory) / "identity.sqlite3",
+                audit_db=Path(directory) / "audit.sqlite3",
+                capabilities=__import__("core.permissions.capability", fromlist=["CapabilitySet"]).CapabilitySet(),
+            )
+            token = security.identities.issue_credential(
+                security.identities.register(
+                    __import__("core.identity.models", fromlist=["SecurityPrincipal", "PrincipalType"]).SecurityPrincipal(
+                        "operator", __import__("core.identity.models", fromlist=["PrincipalType"]).PrincipalType.LOCAL_USER
+                    )
+                )
+            )
+            manifest = AgentManifest(
+                agent_id="local-status-agent",
+                name="Local status agent",
+                supported_task_types=frozenset({"maintenance.status"}),
+            )
+            security.runtime.authorizer.register_agent(manifest)
+            security.capabilities.grant(Capability(
+                "cap-1", "operator", "task.execute",
+                "task:maintenance.status:local", agent_id=manifest.agent_id,
+            ))
+            _Handler.runtime = security.runtime
+            server = __import__("http.server", fromlist=["ThreadingHTTPServer"]).ThreadingHTTPServer(
+                ("127.0.0.1", 0), _Handler
+            )
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                body = json.dumps({
+                    "task": {"task_type": "maintenance.status", "target": "local", "requested_by": "operator"},
+                    "agent_manifest": {
+                        "agent_id": manifest.agent_id, "name": manifest.name,
+                        "supported_task_types": ["maintenance.status"],
+                    },
+                }).encode()
+                with self.assertRaises(HTTPError) as missing:
+                    urlopen(Request(
+                        f"http://127.0.0.1:{server.server_port}/v1/authorize",
+                        data=body, headers={"Content-Type": "application/json"},
+                    ), timeout=2)
+                self.assertEqual(missing.exception.code, 401)
+                response = urlopen(Request(
+                    f"http://127.0.0.1:{server.server_port}/v1/authorize",
+                    data=body,
+                    headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
+                ), timeout=2)
+                self.assertEqual(json.loads(response.read())["allowed"], True)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
+                _Handler.runtime = None
+                security.close()
+
     def test_service_rejects_non_loopback_bind(self):
         with self.assertRaises(ValueError): serve(host="0.0.0.0", port=0)
     def test_startup_initializes_and_recovers_state_before_serving(self):
