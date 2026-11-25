@@ -138,6 +138,21 @@ class ProcessLimitExceeded(RuntimeError):
     """The child exceeded its combined stdout/stderr output budget."""
 
 
+def _close_fds_collect(*fds: int | None) -> list[BaseException]:
+    """Close every supplied descriptor and return all close failures."""
+    failures: list[BaseException] = []
+    seen: set[int] = set()
+    for fd in fds:
+        if fd is None or fd in seen:
+            continue
+        seen.add(fd)
+        try:
+            os.close(fd)
+        except BaseException as exc:
+            failures.append(exc)
+    return failures
+
+
 async def _terminate_and_close_cgroup_safely(lease) -> None:
     async def dispose() -> None:
         failures: list[BaseException] = []
@@ -486,12 +501,24 @@ class RestrictedProcessRunner:
                 lease = await _create_cgroup_lease_safely(
                     self._cgroup_root, self._workload_identity, self._cgroup_limits
                 )
+            gate_read = gate_write = attest_read = attest_write = None
             try:
                 gate_read, gate_write = os.pipe()
                 attest_read, attest_write = os.pipe()
-            except BaseException:
+            except BaseException as creation_error:
+                cleanup_errors = _close_fds_collect(
+                    gate_read, gate_write, attest_read, attest_write
+                )
                 if lease is not None:
-                    await _terminate_and_close_cgroup_safely(lease)
+                    try:
+                        await _terminate_and_close_cgroup_safely(lease)
+                    except BaseException as exc:
+                        cleanup_errors.append(exc)
+                if cleanup_errors:
+                    raise BaseExceptionGroup(
+                        "pipe setup failed and resource cleanup was incomplete",
+                        [creation_error, *cleanup_errors],
+                    )
                 raise
             try:
                 if self._namespace_helper is not None:
@@ -531,25 +558,23 @@ class RestrictedProcessRunner:
                     start_new_session=True,
                     pass_fds=tuple(fd for fd in (gate_read, attest_write, helper_fd, rootfs_fd) if fd is not None),
                 )
-            except BaseException:
-                os.close(gate_read)
-                os.close(gate_write)
-                os.close(attest_read)
-                os.close(attest_write)
-                if helper_fd is not None:
-                    try:
-                        os.close(helper_fd)
-                    except OSError:
-                        pass
-                    helper_fd = None
-                if rootfs_fd is not None:
-                    try:
-                        os.close(rootfs_fd)
-                    except OSError:
-                        pass
-                    rootfs_fd = None
+            except BaseException as spawn_error:
+                cleanup_errors = _close_fds_collect(
+                    gate_read, gate_write, attest_read, attest_write,
+                    helper_fd, rootfs_fd,
+                )
+                helper_fd = None
+                rootfs_fd = None
                 if lease is not None:
-                    await _terminate_and_close_cgroup_safely(lease)
+                    try:
+                        await _terminate_and_close_cgroup_safely(lease)
+                    except BaseException as exc:
+                        cleanup_errors.append(exc)
+                if cleanup_errors:
+                    raise BaseExceptionGroup(
+                        "workload spawn failed and resource cleanup was incomplete",
+                        [spawn_error, *cleanup_errors],
+                    )
                 raise
             os.close(gate_read)
             os.close(attest_write)
