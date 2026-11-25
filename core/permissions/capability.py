@@ -13,6 +13,21 @@ class Capability:
     revoked: bool = False
     agent_id: str | None = None
 
+    def __post_init__(self) -> None:
+        for name in ("capability_id", "principal_id", "action", "resource"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a non-empty string")
+        if self.agent_id is not None and (
+            not isinstance(self.agent_id, str) or not self.agent_id.strip()
+        ):
+            raise ValueError("agent_id must be a non-empty string when provided")
+        if not isinstance(self.revoked, bool):
+            raise TypeError("revoked must be a boolean")
+        if self.expires_at is not None:
+            if not isinstance(self.expires_at, datetime) or self.expires_at.tzinfo is None:
+                raise ValueError("expires_at must be timezone-aware")
+
     def valid_for(self, principal_id: str, action: str, resource: str,
                   now: datetime | None = None, agent_id: str | None = None) -> bool:
         if self.revoked or self.principal_id != principal_id or self.action != action or self.resource != resource:
