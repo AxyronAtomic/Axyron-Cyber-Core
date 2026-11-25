@@ -139,5 +139,43 @@ class SOCCaseStoreTests(unittest.TestCase):
         self.store._closed = True
 
 
+    def test_evidence_outbox_is_durable_idempotent_and_retryable(self):
+        payload = {"kind": "scanner.evidence", "content": "c2Nhbg=="}
+        first = self.store.enqueue_evidence_delivery(
+            outbox_id="delivery-001", task_id="task-1",
+            principal_id="analyst-1", payload=payload,
+        )
+        duplicate = self.store.enqueue_evidence_delivery(
+            outbox_id="delivery-001", task_id="task-1",
+            principal_id="analyst-1", payload=payload,
+        )
+        self.assertEqual(first, duplicate)
+        self.assertEqual(first["status"], "pending")
+        with self.assertRaises(ValueError):
+            self.store.enqueue_evidence_delivery(
+                outbox_id="delivery-001", task_id="task-2",
+                principal_id="analyst-1", payload=payload,
+            )
+        self.assertTrue(self.store.record_evidence_delivery_failure(
+            outbox_id="delivery-001", error="temporary evidence-store outage",
+        ))
+        self.assertEqual(self.store.list_pending_evidence_deliveries()[0]["attempts"], 1)
+
+        path = self.store.path
+        self.store.close()
+        reopened = SQLiteSOCCaseStore(path)
+        try:
+            pending = reopened.list_pending_evidence_deliveries()
+            self.assertEqual(len(pending), 1)
+            self.assertEqual(pending[0]["last_error"], "temporary evidence-store outage")
+            self.assertTrue(reopened.mark_evidence_delivered(outbox_id="delivery-001"))
+            self.assertFalse(reopened.mark_evidence_delivered(outbox_id="delivery-001"))
+            self.assertEqual(reopened.list_pending_evidence_deliveries(), ())
+            self.assertTrue(reopened.verify())
+        finally:
+            reopened.close()
+        self.store._closed = True
+
+
 if __name__ == "__main__":
     unittest.main()
