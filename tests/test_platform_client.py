@@ -197,6 +197,44 @@ class PlatformAPIClientTests(unittest.TestCase):
                 self.assertNotIn("private response stream", str(caught.exception))
                 self.assertNotIn("secret-token", str(caught.exception))
 
+    def test_bearer_token_validation_distinguishes_crlf_from_letters(self):
+        client = PlatformAPIClient("https://platform.example")
+        with patch.object(client._opener, "open", return_value=_Response(b'{"ok":true}')) as opened:
+            result = asyncio.run(client.post_json("v1/inference", {}, bearer_token="abc"))
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual(opened.call_count, 1)
+
+        with patch.object(client._opener, "open") as opened:
+            for token in ("\\nabc", "\\rabc"):
+                with self.subTest(token=repr(token)), self.assertRaises(ValueError):
+                    asyncio.run(client.post_json("v1/inference", {}, bearer_token=token))
+        opened.assert_not_called()
+
+    def test_auth_forbidden_server_and_rate_limit_errors_are_single_attempt_and_sanitized(self):
+        import urllib.error
+        for status in (401, 403, 429, 500, 502, 503):
+            events = []
+            client = PlatformAPIClient("https://platform.example", observer=events.append)
+            error = urllib.error.HTTPError(
+                "https://platform.example/v1/inference", status, "private reason",
+                {"Retry-After": "1"}, io.BytesIO(b"private body with secret-token"),
+            )
+            with self.subTest(status=status), patch.object(
+                client._opener, "open", side_effect=error
+            ) as opened:
+                with self.assertRaises(PlatformAPIError) as caught:
+                    asyncio.run(client.post_json(
+                        "v1/inference", {}, bearer_token="secret-token",
+                        request_id=f"http-{status}",
+                    ))
+            self.assertEqual(caught.exception.status_code, status)
+            self.assertEqual(opened.call_count, 1)
+            self.assertEqual(len(events), 1)
+            self.assertEqual((events[0].outcome, events[0].status_code),
+                             ("http_error", status))
+            self.assertNotIn("secret-token", str(caught.exception))
+            self.assertNotIn("private body", repr(events[0]))
+
     def test_rate_limit_is_reported_without_retry_or_body_leak(self):
         import urllib.error
         events = []
