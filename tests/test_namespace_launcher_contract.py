@@ -203,6 +203,21 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("__NR_memfd_create", control_block)
         self.assertIn("alternate in-memory code/data loading surface", source)
 
+    def test_seccomp_blocks_kernel_kexec_and_introspection_surface(self):
+        source = self._source()
+        for syscall_name in (
+            "__NR_kexec_load", "__NR_kexec_file_load", "__NR_sysfs", "__NR_lookup_dcookie",
+        ):
+            with self.subTest(syscall=syscall_name):
+                self.assertIn(f"#ifdef {syscall_name}", source)
+                self.assertIn(
+                    f"BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, {syscall_name}, 0, 1)",
+                    source,
+                )
+        self.assertIn("Prevent loading a new kernel image", source)
+        self.assertIn("exposes host kernel/device metadata", source)
+        self.assertIn("host filesystem event cookies", source)
+
     def test_deny_all_network_policy_blocks_socket_syscall_surface(self):
         source = self._source()
         self.assertIn("The production profile is deny-all networking", source)
