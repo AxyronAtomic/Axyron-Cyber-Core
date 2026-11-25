@@ -12,6 +12,7 @@ from typing import Any, Callable
 from uuid import uuid4
 
 from core.audit.sqlite_trail import SQLiteAuditTrail
+from core.contracts import AgentManifest, TaskRequest
 from core.identity.sqlite_store import SQLiteIdentityStore
 from core.permissions.capability import CapabilitySet
 from core.permissions.sqlite_store import SQLiteCapabilityStore
@@ -380,22 +381,19 @@ def serve(
         raise TypeError("assessment_outbox_service must be an AssessmentOutboxService")
     store = initialize_local_state(state_db)
     try:
-        identities = initialize_local_identity_store(identity_db)
+        security = initialize_local_security_runtime(
+            identity_db=identity_db,
+            audit_db=audit_db,
+            use_default_capability_db=True,
+        )
     except Exception:
         store.close()
         raise
+    _Handler.runtime = security.runtime
     try:
-        audit = initialize_local_audit_trail(audit_db)
-    except Exception:
-        identities.close()
-        store.close()
-        raise
-    try:
-        _Handler.runtime = runtime
         server = ThreadingHTTPServer((host, port), _Handler)
     except Exception:
-        audit.close()
-        identities.close()
+        security.close()
         store.close()
         raise
     try:
@@ -408,6 +406,6 @@ def serve(
                 assessment_outbox_service.stop()
         finally:
             server.server_close()
-            audit.close()
-            identities.close()
+            security.close()
             store.close()
+            _Handler.runtime = None
