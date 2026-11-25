@@ -14,6 +14,7 @@ from core.identity.sqlite_store import SQLiteIdentityStore
 from core.permissions.capability import CapabilitySet
 from core.permissions.sqlite_store import SQLiteCapabilityStore
 from core.service.security_runtime import LocalSecurityRuntime
+from core.service.identity_admin import IdentityAdministrationService
 from core.state.paths import (
     default_audit_db_path, default_capability_db_path, default_identity_db_path, default_state_db_path, prepare_state_directory,
 )
@@ -98,6 +99,10 @@ class LocalSecurityRuntimeHandle:
         self.audit = audit
         self.capabilities = capabilities
         self.runtime = runtime
+        # Trusted in-process composition only; deliberately not attached to HTTP/CLI handlers.
+        self.identity_admin = IdentityAdministrationService(
+            identities=identities, runtime=runtime, audit=audit,
+        )
         self._owns_capabilities = owns_capabilities
         self._closed = False
 
