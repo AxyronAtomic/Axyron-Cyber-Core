@@ -201,7 +201,7 @@ def _assert_workload_cannot_write(fd: int, name: str,
                                   workload_uid: int, workload_gid: int) -> None:
     """Fail closed if the workload identity can write a cgroup control file."""
     handle = os.open(name, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=fd)
-    try:
+    with _managed_fd(handle):
         metadata = os.fstat(handle)
         try:
             acl = os.getxattr(handle, "system.posix_acl_access")
@@ -227,8 +227,6 @@ def _assert_workload_cannot_write(fd: int, name: str,
             raise PermissionError(
                 f"workload identity has write access to protected cgroup control {name}"
             )
-    finally:
-        os.close(handle)
 
 
 def _write(fd: int, name: str, value: str) -> None:
