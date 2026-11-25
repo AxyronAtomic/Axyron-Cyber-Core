@@ -42,6 +42,36 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("AUDIT_ARCH_X86_64, 2, 0", gate)
         self.assertIn("AUDIT_ARCH_AARCH64, 1, 0", gate)
 
+    def test_seccomp_blocks_namespace_creation_via_clone_abis(self):
+        source = self._source()
+        self.assertIn("#ifdef __NR_clone3", source)
+        self.assertIn(
+            "BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_clone3, 0, 1)",
+            source,
+        )
+        self.assertIn("#ifdef __NR_clone", source)
+        self.assertIn(
+            "offsetof(struct seccomp_data, args[0])",
+            source,
+        )
+        for namespace_flag in (
+            "CLONE_NEWNS",
+            "CLONE_NEWCGROUP",
+            "CLONE_NEWUTS",
+            "CLONE_NEWIPC",
+            "CLONE_NEWUSER",
+            "CLONE_NEWPID",
+            "CLONE_NEWNET",
+        ):
+            self.assertIn(namespace_flag, source)
+        self.assertIn("CLONE_NEWTIME", source)
+        self.assertIn("BPF_JMP | BPF_JSET | BPF_K", source)
+        # The original syscall number is restored after inspecting clone flags.
+        self.assertIn(
+            "offsetof(struct seccomp_data, nr)),\n#endif\n\n#ifdef __NR_mount",
+            source,
+        )
+
     def test_seccomp_blocks_io_uring_bypass_interface(self):
         source = self._source()
         for syscall_name in (
