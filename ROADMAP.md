@@ -221,13 +221,13 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 73 / 162 deliverables complete = 45.06%.** Each checklist item has equal weight. This is implementation/documentation accounting, not a quality score, test pass rate, or production-readiness claim. The durable evidence store supports caller-stable idempotent evidence IDs, and the SOC outbox primitives are durable; assessment adapter wiring, cross-database recovery, local test execution and production identity/policy wiring remain open.
+**Overall: 73 / 161 deliverables complete = 45.34%.** Each checklist item has equal weight. This is implementation/documentation accounting, not a quality score, test pass rate, or production-readiness claim. The durable evidence store supports caller-stable idempotent evidence IDs, and the SOC outbox primitives are durable; assessment adapter wiring, cross-database recovery, local test execution and production identity/policy wiring remain open.
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
 | Phase 0 — Product foundation | 13 | 13 | 100.0% |
 | Phase 1 — Core runtime | 24 | 25 | 96.0% |
-| Phase 2 — Security Kernel | 14 | 19 | 73.7% |
+| Phase 2 — Security Kernel | 14 | 18 | 77.8% |
 | Phase 3 — Platform model API | 5 | 11 | 45.5% |
 | Phase 4 — Intelligence and memory | 4 | 10 | 40.0% |
 | Phase 5 — Data curation / model improvement | 0 | 15 | 0.0% |
