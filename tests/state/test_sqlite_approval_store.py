@@ -391,3 +391,61 @@ def test_sqlite_approval_audit_outbox_is_idempotent_after_audit_accepts_before_c
     finally:
         reopened_audit.close()
         reopened.close()
+
+
+
+def test_sqlite_approval_audit_outbox_is_idempotent_after_consume_audit_accepts_before_crash(tmp_path: Path):
+    from core.audit.sqlite_trail import SQLiteAuditTrail
+
+    db = tmp_path / "state.db"
+    audit_db = tmp_path / "audit.db"
+
+    first = SQLiteStateStore(db)
+    audit = SQLiteAuditTrail(audit_db)
+    try:
+        request = ApprovalGate(first.approval_store(), audit=audit).request(
+            "task-11", "alice", "task.execute", "task:status:local", "high",
+        )
+        ApprovalGate(first.approval_store(), audit=audit).decide(
+            request.approval_id, "bob", True, "reviewed",
+        )
+
+        crashing_audit = _CrashAfterAppendAudit(audit, crash_after=3)
+        gate = ApprovalGate(first.approval_store(), audit=crashing_audit)
+        with pytest.raises(RuntimeError, match="simulated crash after audit commit"):
+            gate.consume(
+                request.approval_id,
+                task_id=request.task_id,
+                principal_id=request.principal_id,
+                action=request.action,
+                resource=request.resource,
+                approver_id="bob",
+            )
+        assert first.approval_store().get_decision(request.approval_id) is None
+        assert [event.event_type for event in audit.events()] == [
+            "approval.requested", "approval.approved", "approval.consumed",
+        ]
+        assert len(first.approval_store().pending_audit_events()) == 3
+    finally:
+        audit.close()
+        first.close()
+
+    reopened = SQLiteStateStore(db)
+    reopened_audit = SQLiteAuditTrail(audit_db)
+    try:
+        assert reopened.approval_store().drain_audit_outbox(reopened_audit) == 3
+        events = reopened_audit.events()
+        assert [event.event_type for event in events] == [
+            "approval.requested", "approval.approved", "approval.consumed",
+        ]
+        assert [event.event_id for event in events] == [
+            f"{request.approval_id}:requested",
+            f"{request.approval_id}:approved",
+            f"{request.approval_id}:consumed",
+        ]
+        assert len({event.event_id for event in events}) == 3
+        assert reopened_audit.verify() is True
+        assert reopened.approval_store().pending_audit_events() == ()
+    finally:
+        reopened_audit.close()
+        reopened.close()
