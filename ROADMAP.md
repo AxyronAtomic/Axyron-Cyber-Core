@@ -212,13 +212,13 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 66 / 152 deliverables complete = 43.42%.** Each checklist item has equal weight. This is implementation/documentation accounting, not a quality score, test pass rate, or production-readiness claim.
+**Overall: 70 / 159 deliverables complete = 44.03%.** Each checklist item has equal weight. This is implementation/documentation accounting, not a quality score, test pass rate, or production-readiness claim. The durable evidence store and documentation are implemented; local tests, cross-database recovery and production identity/policy wiring remain open.
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
 | Phase 0 — Product foundation | 13 | 13 | 100.0% |
 | Phase 1 — Core runtime | 24 | 25 | 96.0% |
-| Phase 2 — Security Kernel | 7 | 9 | 77.8% |
+| Phase 2 — Security Kernel | 11 | 16 | 68.8% |
 | Phase 3 — Platform model API | 5 | 11 | 45.5% |
 | Phase 4 — Intelligence and memory | 4 | 10 | 40.0% |
 | Phase 5 — Data curation / model improvement | 0 | 15 | 0.0% |
