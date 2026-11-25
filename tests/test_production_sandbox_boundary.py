@@ -78,6 +78,12 @@ class ProductionSandboxRunnerBoundaryTests(unittest.TestCase):
                     str(helper), expected, executable=True
                 )
 
+    def test_production_evidence_requires_runtime_attestation_token(self):
+        source = Path(__file__).parents[1] / "core/agent_runtime/process_sandbox.py"
+        content = source.read_text(encoding="utf-8")
+        self.assertIn('attestation != b"AXYRON-ISOLATION-V1\\n"', content)
+        self.assertIn('"--attest-fd"', content)
+
     def test_production_policy_requires_non_root_workload_identity(self):
         policy = SandboxPolicy(requirements=frozenset({
             SandboxRequirement.CGROUP_V2,
