@@ -129,7 +129,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Enforce request/output character bounds and sanitize credential/decoder failures (tokenizer-aware truncation and production failure policy pending)
 - [x] Mark all generated content as untrusted in the typed inference result; model output cannot authorize execution
 - [x] Add safe model/API observability (optional immutable payload-free request events with correlation ID, outcome, latency, byte counts and status; observer failures cannot affect API results)
-- [ ] Test authentication, malformed responses, outages and rate limits
+- [x] Test authentication, malformed responses, outages and rate limits (401/403/429/5xx, sanitized errors, single-attempt behavior, malformed/oversized responses and payload-free telemetry covered; local execution pending)
 
 ## Phase 4 — Cybersecurity intelligence, operational memory and agent workflows
 - [ ] Security knowledge and retrieval layer with source/provenance tracking (operational-memory projection now includes non-authoritative snapshot provenance; authentic source verification remains pending)
