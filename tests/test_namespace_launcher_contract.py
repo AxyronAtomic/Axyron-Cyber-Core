@@ -170,5 +170,26 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("run_namespaced", source)
 
 
+    def test_deny_all_network_policy_blocks_socket_syscall_surface(self):
+        source = self._source()
+        self.assertIn("The production profile is deny-all networking", source)
+        for syscall_name in (
+            "__NR_socket", "__NR_socketpair", "__NR_connect", "__NR_bind",
+            "__NR_listen", "__NR_accept", "__NR_accept4", "__NR_sendto",
+            "__NR_recvfrom", "__NR_sendmsg", "__NR_recvmsg", "__NR_shutdown",
+            "__NR_getsockname", "__NR_getpeername",
+        ):
+            with self.subTest(syscall=syscall_name):
+                self.assertIn(f"#ifdef {syscall_name}", source)
+                self.assertIn(
+                    f"BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, {syscall_name}, 0, 1)",
+                    source,
+                )
+        network_block = source[source.index("The production profile is deny-all networking"):source.index("BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW)")]
+        self.assertGreaterEqual(network_block.count("SECCOMP_RET_ERRNO | EPERM"), 14)
+        self.assertIn("CLONE_NEWNET", source)
+
+
+
 if __name__ == "__main__":
     unittest.main()
