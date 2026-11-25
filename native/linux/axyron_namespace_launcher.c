@@ -453,7 +453,7 @@ static int run_namespaced(const char *rootfs, char *const command[]) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 9 ||
+    if (argc < 11 ||
         strcmp(argv[1], "--rootfs") != 0 ||
         strcmp(argv[3], "--uid") != 0 ||
         strcmp(argv[5], "--gid") != 0 ||
