@@ -378,6 +378,51 @@ class SQLiteSOCCaseStore:
                     self._db.execute("ROLLBACK")
                 raise
 
+    def get_dead_letter_evidence_delivery(
+        self, *, outbox_id: str, principal_id: str,
+    ) -> dict[str, Any] | None:
+        """Read one dead-letter intent only inside its authenticated principal scope."""
+        outbox_id = _required(outbox_id, "outbox_id", 128)
+        principal_id = _required(principal_id, "principal_id", 256)
+        with self._lock:
+            self._ensure_open()
+            row = self._db.execute(
+                "SELECT outbox_id,task_id,principal_id,payload,attempts,last_error "
+                "FROM soc_evidence_outbox WHERE outbox_id=? AND principal_id=? "
+                "AND status='pending' AND dead_letter=1",
+                (outbox_id, principal_id),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "outbox_id": row[0], "task_id": row[1], "principal_id": row[2],
+            "payload": json.loads(row[3]), "attempts": int(row[4]),
+            "last_error": row[5],
+        }
+
+    def requeue_dead_letter_evidence_delivery(
+        self, *, outbox_id: str, principal_id: str,
+    ) -> bool:
+        """Explicitly requeue a dead letter without erasing its retry history."""
+        outbox_id = _required(outbox_id, "outbox_id", 128)
+        principal_id = _required(principal_id, "principal_id", 256)
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            self._ensure_open()
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                cursor = self._db.execute(
+                    "UPDATE soc_evidence_outbox SET dead_letter=0,next_attempt_at=?,updated_at=? "
+                    "WHERE outbox_id=? AND principal_id=? AND status='pending' AND dead_letter=1",
+                    (now, now, outbox_id, principal_id),
+                )
+                self._db.execute("COMMIT")
+                return cursor.rowcount == 1
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+
     def evidence_outbox_metrics(self, *, principal_id: str) -> dict[str, int | float | None]:
         principal_id = _required(principal_id, "principal_id", 256)
         now = datetime.now(timezone.utc)
