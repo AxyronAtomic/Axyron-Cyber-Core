@@ -128,7 +128,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Phase 6 — Tool, MCP and local execution gateway
 - [x] Initial typed tool registry with handler identity digests, enable/revoke controls and manifest verification
-- [ ] MCP registry and server identity/trust validation
+- [ ] MCP registry and server identity/trust validation (initial local identity-pin registry, digest verification and revocation implemented; authenticated enrollment, protocol handshake, remote peer binding, persistence and Security Kernel integration remain pending)
 - [x] Per-agent tool permissions with exact action/resource scopes and optional version/digest binding
 - [ ] Input/output schema validation and output sanitization
 - [x] Security Kernel authorization immediately before guarded tool dispatch
