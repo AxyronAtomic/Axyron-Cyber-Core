@@ -15,6 +15,13 @@ class LocalAuthorizationResult:
     reason: str
 
 
+@dataclass(frozen=True, slots=True)
+class LocalServiceStatus:
+    service: str
+    status: str
+    api: str
+
+
 class LocalAuthorizationClient:
     """Call only the loopback authorization endpoint; never executes tasks."""
 
@@ -25,6 +32,21 @@ class LocalAuthorizationClient:
             raise ValueError("timeout must be between 0.1 and 30 seconds")
         self._port = port
         self._timeout = float(timeout)
+
+    def health(self) -> LocalServiceStatus:
+        """Read the loopback health endpoint; this operation is read-only."""
+        request = Request(
+            f"http://127.0.0.1:{self._port}/health",
+            headers={"Cache-Control": "no-store"},
+            method="GET",
+        )
+        try:
+            with urlopen(request, timeout=self._timeout) as response:
+                return self._decode_health(response.read())
+        except HTTPError as exc:
+            raise RuntimeError(f"local service returned HTTP {exc.code}") from exc
+        except (URLError, TimeoutError) as exc:
+            raise RuntimeError("local service unavailable") from exc
 
     def authorize(
         self,
@@ -72,6 +94,19 @@ class LocalAuthorizationClient:
             raise RuntimeError(f"local authorization service returned HTTP {exc.code}") from exc
         except (URLError, TimeoutError) as exc:
             raise RuntimeError("local authorization service unavailable") from exc
+
+    @staticmethod
+    def _decode_health(body: bytes) -> LocalServiceStatus:
+        try:
+            payload = json.loads(body)
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise RuntimeError("local service returned invalid JSON") from exc
+        if not isinstance(payload, dict):
+            raise RuntimeError("local service returned a non-object health response")
+        service, status, api = payload.get("service"), payload.get("status"), payload.get("api")
+        if not all(isinstance(value, str) and value for value in (service, status, api)):
+            raise RuntimeError("local service health response has invalid fields")
+        return LocalServiceStatus(service, status, api)
 
     @staticmethod
     def _decode(body: bytes, *, default_allowed: bool | None = None) -> LocalAuthorizationResult:
