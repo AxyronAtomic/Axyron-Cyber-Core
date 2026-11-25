@@ -51,6 +51,12 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL)", source)
         self.assertIn("LANDLOCK_ABI_REQUIRED = 5", source)
         self.assertIn("LANDLOCK_ACCESS_FS_REFER", source)
+        root_start = source.index("struct landlock_path_beneath_attr root_rule")
+        root_block = source[root_start:source.index("const char *writable[]", root_start)]
+        self.assertNotIn("LANDLOCK_ACCESS_FS_WRITE_FILE", root_block)
+        self.assertNotIn("LANDLOCK_ACCESS_FS_REMOVE_FILE", root_block)
+        self.assertNotIn("LANDLOCK_ACCESS_FS_REMOVE_DIR", root_block)
+        self.assertNotIn("LANDLOCK_ACCESS_FS_REFER", root_block)
         self.assertIn("LANDLOCK_ACCESS_FS_TRUNCATE", source)
         self.assertIn("LANDLOCK_ACCESS_FS_IOCTL_DEV", source)
         writable_start = source.index("const unsigned long long writable_access")
