@@ -177,7 +177,8 @@ class NamespaceLauncherContractTests(unittest.TestCase):
             "__NR_socket", "__NR_socketpair", "__NR_connect", "__NR_bind",
             "__NR_listen", "__NR_accept", "__NR_accept4", "__NR_sendto",
             "__NR_recvfrom", "__NR_sendmsg", "__NR_recvmsg", "__NR_shutdown",
-            "__NR_getsockname", "__NR_getpeername",
+            "__NR_getsockname", "__NR_getpeername", "__NR_getsockopt",
+            "__NR_setsockopt", "__NR_sendmmsg", "__NR_recvmmsg",
         ):
             with self.subTest(syscall=syscall_name):
                 self.assertIn(f"#ifdef {syscall_name}", source)
@@ -186,7 +187,7 @@ class NamespaceLauncherContractTests(unittest.TestCase):
                     source,
                 )
         network_block = source[source.index("The production profile is deny-all networking"):source.index("BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW)")]
-        self.assertGreaterEqual(network_block.count("SECCOMP_RET_ERRNO | EPERM"), 14)
+        self.assertGreaterEqual(network_block.count("SECCOMP_RET_ERRNO | EPERM"), 18)
         self.assertIn("CLONE_NEWNET", source)
 
 
