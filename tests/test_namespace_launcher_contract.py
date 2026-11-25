@@ -76,6 +76,18 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertNotIn("lstat(rootfs, &root_meta)", source)
         self.assertIn('umount2("/.oldroot", MNT_DETACH)', source)
 
+    def test_mount_propagation_is_private_before_namespace_init_fork(self):
+        source = self._source()
+        private_pos = source.index('mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL)')
+        fork_pos = source.index("pid_t init = fork();")
+        self.assertLess(private_pos, fork_pos)
+
+    def test_inherited_descriptors_are_closed_before_workload_exec(self):
+        source = self._source()
+        close_pos = source.index("close_inherited_fds();")
+        exec_pos = source.index("execv(command[0], command);")
+        self.assertLess(close_pos, exec_pos)
+
     def test_launcher_creates_private_network_namespace(self):
         source = self._source()
         self.assertIn("CLONE_NEWNET", source)
