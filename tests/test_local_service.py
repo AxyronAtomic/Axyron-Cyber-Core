@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 import threading
 from unittest.mock import patch
-from core.service.local_api import AssessmentOutboxService, build_assessment_outbox_service, initialize_local_state, serve
+from core.service.local_api import AssessmentOutboxService, build_assessment_outbox_service, initialize_local_identity_store, initialize_local_state, serve
 from core.state.sqlite_store import SQLiteStateStore
 from core.contracts import TaskResult, TaskStatus
 
@@ -60,6 +60,53 @@ class LocalServiceSafetyTests(unittest.TestCase):
             async def run_once(self): return {}
         with self.assertRaises(ValueError):
             AssessmentOutboxService(FakeWorker(), interval_seconds=0)
+
+
+    def test_identity_store_initializes_and_validates_before_service_use(self):
+        from core.identity.sqlite_store import SQLiteIdentityStore
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "private" / "identity.sqlite3"
+            identities = initialize_local_identity_store(path)
+            try:
+                self.assertTrue(identities.integrity_check())
+            finally:
+                identities.close()
+            reopened = SQLiteIdentityStore(path)
+            try:
+                self.assertTrue(reopened.integrity_check())
+            finally:
+                reopened.close()
+
+    def test_service_opens_and_closes_identity_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "state.sqlite3"
+            identity_path = Path(directory) / "identity.sqlite3"
+
+            class FakeServer:
+                def __init__(self, *args, **kwargs):
+                    self.closed = False
+                def serve_forever(self):
+                    return
+                def server_close(self):
+                    self.closed = True
+
+            with patch("core.service.local_api.ThreadingHTTPServer", FakeServer):
+                serve(port=0, state_db=state_path, identity_db=identity_path)
+
+            self.assertTrue(identity_path.exists())
+            identities = initialize_local_identity_store(identity_path)
+            try:
+                self.assertTrue(identities.integrity_check())
+            finally:
+                identities.close()
+
+    def test_corrupt_identity_database_fails_startup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "identity.sqlite3"
+            path.write_text("not a sqlite database", encoding="utf-8")
+            with self.assertRaises(Exception):
+                initialize_local_identity_store(path)
 
 if __name__ == "__main__": unittest.main()
 
