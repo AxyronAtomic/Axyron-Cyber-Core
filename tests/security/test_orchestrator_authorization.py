@@ -102,3 +102,79 @@ class AgentRevocationBoundaryTests(unittest.IsolatedAsyncioTestCase):
         orch.register(replacement)
         result=await orch.submit(TaskRequest("scan","host-1","alice"))
         self.assertEqual(result.status.value,"succeeded")
+
+
+class VulnerabilityTaskAgent:
+    manifest = AgentManifest(
+        "vulnerability-scanner", "Vulnerability Scanner",
+        frozenset({"vulnerability.assessment.scan"}),
+    )
+    def __init__(self):
+        self.calls = 0
+    async def execute(self, task):
+        self.calls += 1
+        return {"accepted": True}
+
+
+class VulnerabilityTaskIdentityBoundaryTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.identities = InMemoryIdentityStore()
+        self.identities.register(SecurityPrincipal("alice", PrincipalType.LOCAL_USER))
+        self.credential = self.identities.issue_credential("alice")
+        self.context = self.identities.authenticate(self.credential)
+        self.capabilities = CapabilitySet()
+        self.capabilities.grant(Capability(
+            "vuln-scan-cap", "alice", "task.execute",
+            "task:vulnerability.assessment.scan:assessment-1",
+            agent_id="vulnerability-scanner",
+        ))
+        self.audit = InMemoryAuditTrail()
+        self.kernel = SecurityKernelAuthorizer(
+            identities=self.identities, capabilities=self.capabilities,
+            audit=self.audit,
+        )
+        self.agent = VulnerabilityTaskAgent()
+        self.orchestrator = Orchestrator(
+            authorizer=self.kernel, state=InMemoryStateStore(), events=EventBus(),
+        )
+        self.orchestrator.register(self.agent)
+        self.task = TaskRequest(
+            "vulnerability.assessment.scan", "assessment-1", "alice",
+            {"assets": ["app.internal"]},
+        )
+
+    async def test_vulnerability_scan_requires_live_context_before_authorization(self):
+        result = await self.orchestrator.submit(self.task)
+        self.assertEqual(result.status.value, "failed")
+        self.assertEqual(self.agent.calls, 0)
+
+    async def test_live_context_is_bound_to_principal_and_allows_scoped_task(self):
+        result = await self.orchestrator.submit(self.task, auth_context=self.context)
+        self.assertEqual(result.status.value, "succeeded")
+        self.assertEqual(self.agent.calls, 1)
+        self.assertTrue(self.audit.verify())
+
+    async def test_revoked_credential_is_rejected_at_dispatch_revalidation(self):
+        identities = self.identities
+        credential = self.credential
+
+        class RevokingKernel(SecurityKernelAuthorizer):
+            async def authorize(inner, *args, **kwargs):
+                decision = await super(RevokingKernel, inner).authorize(*args, **kwargs)
+                identities.revoke_credential(credential)
+                return decision
+
+        kernel = RevokingKernel(
+            identities=self.identities, capabilities=self.capabilities,
+            audit=self.audit,
+        )
+        agent = VulnerabilityTaskAgent()
+        orchestrator = Orchestrator(
+            authorizer=kernel, state=InMemoryStateStore(), events=EventBus(),
+        )
+        orchestrator.register(agent)
+        result = await orchestrator.submit(self.task, auth_context=self.context)
+        self.assertEqual(result.status.value, "failed")
+        self.assertEqual(agent.calls, 0)
+        self.assertIn("authenticated-context-revoked-before-dispatch", result.error)
+        self.assertTrue(self.audit.verify())
