@@ -13,11 +13,12 @@ def main() -> int:
     start.add_argument("--port", type=int, default=8765)
     start.add_argument("--state-db", default=None, help="override the per-user SQLite state database path")
     start.add_argument("--identity-db", default=None, help="override the per-user SQLite identity database path")
+    start.add_argument("--audit-db", default=None, help="override the per-user SQLite security audit database path")
     status = commands.add_parser("status", help="query the local service health endpoint")
     status.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
     if args.command == "serve":
-        serve(port=args.port, state_db=args.state_db, identity_db=args.identity_db)
+        serve(port=args.port, state_db=args.state_db, identity_db=args.identity_db, audit_db=args.audit_db)
         return 0
     try:
         with urlopen(f"http://127.0.0.1:{args.port}/health", timeout=2) as response:
