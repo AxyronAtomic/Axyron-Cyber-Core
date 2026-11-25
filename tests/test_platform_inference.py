@@ -86,6 +86,23 @@ class PlatformInferenceTests(unittest.TestCase):
         self.assertNotIn("secret-value", str(caught.exception))
         self.assertEqual(client.calls, [])
 
+    def test_rejects_invalid_request_id_before_credentials_or_network(self):
+        client = _Client()
+        token_calls = []
+        def token_provider():
+            token_calls.append(True)
+            return "secret-token"
+        provider = self._provider(client, token_provider=token_provider)
+        for request_id in ("contains space", "line\\nbreak", "ñ", "x" * 129):
+            with self.subTest(request_id=repr(request_id)), self.assertRaises(ValueError):
+                InferenceRequest(
+                    task_id="task", correlation_id="corr",
+                    messages=(InferenceMessage(MessageRole.USER, "hello"),),
+                    request_id=request_id,
+                )
+        self.assertEqual(token_calls, [])
+        self.assertEqual(client.calls, [])
+
     def test_rejects_invalid_request_shapes_and_token_budgets(self):
         with self.assertRaises(ValueError):
             InferenceRequest(task_id="t", correlation_id="c", messages=())

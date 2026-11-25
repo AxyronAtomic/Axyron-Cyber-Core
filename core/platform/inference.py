@@ -49,8 +49,9 @@ class InferenceRequest:
             raise TypeError("request_id must be a string")
         if not self.request_id:
             object.__setattr__(self, "request_id", str(uuid4()))
-        elif not self.request_id.strip():
-            raise ValueError("request_id must not be blank")
+        elif (not self.request_id.strip() or len(self.request_id) > 128
+              or any(ord(char) < 33 or ord(char) > 126 for char in self.request_id)):
+            raise ValueError("request_id must be a printable ASCII identifier of at most 128 characters")
         if not isinstance(self.messages, tuple) or not self.messages:
             raise ValueError("messages must be a non-empty tuple")
         if any(not isinstance(message, InferenceMessage) for message in self.messages):

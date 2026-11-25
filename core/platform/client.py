@@ -127,7 +127,7 @@ class PlatformAPIClient:
         if not isinstance(payload, dict):
             raise TypeError("payload must be a JSON object")
         if (not isinstance(bearer_token, str) or not bearer_token
-                or any(c in bearer_token for c in "\\r\\n")):
+                or any(c in bearer_token for c in "\r\n")):
             raise ValueError("bearer_token must be a non-empty single-line string")
         try:
             body = json.dumps(payload, ensure_ascii=False, allow_nan=False,
