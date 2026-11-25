@@ -79,6 +79,8 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Local service startup opens and integrity-checks the separate per-user identity database before binding; shutdown closes it and corrupt identity state fails startup (lifecycle regressions authored; local execution pending)
 - [x] Add opt-in LocalSecurityRuntime composition binding SQLite-compatible identity, explicit capabilities and audit to SecurityKernelAuthorizer; require live principal-bound context on every task authorization and dispatch revalidation (three regressions authored; not wired to HTTP/CLI handlers)
 - [x] Compose durable SQLite identity and hash-chained audit stores into an owned LocalSecurityRuntime handle; require caller-provisioned CapabilitySet, close stores on failure/shutdown, and persist identity-denial audit events (lifecycle regressions authored; not wired to privileged HTTP/CLI handlers)
+- [x] Add durable SQLite capability grants with exact principal/action/resource/agent scope, expiry, persistent revocation and opt-in LocalSecurityRuntime ownership (regressions authored; no grant-management endpoint)
+- [ ] Execute durable capability persistence, expiry, exact-scope and revocation regressions locally
 - [x] Add durable SQLite hash-chained security audit storage with serialized append, restart verification, integrity checks and a per-user audit database initializer (four regressions authored; not yet wired into service runtime lifecycle)
 - [x] Open and integrity-check the durable audit database before the local service binds, close it on shutdown, and expose an explicit CLI database-path override (service lifecycle regression authored; local execution pending)
 - [ ] Execute local service audit startup, corrupt-database fail-closed and shutdown lifecycle regressions
@@ -246,13 +248,13 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 92 / 186 deliverables complete = 49.46%.**
+**Overall: 93 / 188 deliverables complete = 49.47%.**
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
 | Phase 0 — Product foundation | 13 | 13 | 100.0% |
 | Phase 1 — Core runtime | 24 | 25 | 96.0% |
-| Phase 2 — Security Kernel | 30 | 39 | 76.9% |
+| Phase 2 — Security Kernel | 31 | 41 | 75.6% |
 | Phase 3 — Platform model API | 5 | 11 | 45.5% |
 | Phase 4 — Intelligence and memory | 4 | 10 | 40.0% |
 | Phase 5 — Data curation / model improvement | 0 | 15 | 0.0% |
