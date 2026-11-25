@@ -168,6 +168,8 @@ class SQLiteSOCCaseStore:
                     status TEXT NOT NULL CHECK(status IN ('pending','delivered')),
                     attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts >= 0),
                     last_error TEXT,
+                    next_attempt_at TEXT,
+                    dead_letter INTEGER NOT NULL DEFAULT 0 CHECK(dead_letter IN (0,1)),
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
@@ -215,6 +217,13 @@ class SQLiteSOCCaseStore:
                     SELECT RAISE(ABORT, 'SOC case events are append-only');
                 END;
             """)
+            columns = {row[1] for row in self._db.execute("PRAGMA table_info(soc_evidence_outbox)")}
+            if "next_attempt_at" not in columns:
+                self._db.execute("ALTER TABLE soc_evidence_outbox ADD COLUMN next_attempt_at TEXT")
+                self._db.execute("UPDATE soc_evidence_outbox SET next_attempt_at=created_at")
+            if "dead_letter" not in columns:
+                self._db.execute("ALTER TABLE soc_evidence_outbox ADD COLUMN dead_letter INTEGER NOT NULL DEFAULT 0 CHECK(dead_letter IN (0,1))")
+            self._db.execute("CREATE INDEX IF NOT EXISTS idx_soc_outbox_due ON soc_evidence_outbox(principal_id,status,dead_letter,next_attempt_at,created_at)")
             try:
                 self.path.chmod(0o600)
             except OSError:
@@ -292,9 +301,9 @@ class SQLiteSOCCaseStore:
                     }
                 else:
                     self._db.execute(
-                        "INSERT INTO soc_evidence_outbox(outbox_id,task_id,principal_id,payload,status,attempts,last_error,created_at,updated_at) "
-                        "VALUES(?,?,?,?, 'pending',0,NULL,?,?)",
-                        (outbox_id, task_id, principal_id, encoded, now, now),
+                        "INSERT INTO soc_evidence_outbox(outbox_id,task_id,principal_id,payload,status,attempts,last_error,next_attempt_at,dead_letter,created_at,updated_at) "
+                        "VALUES(?,?,?,?, 'pending',0,NULL,?,0,?,?)",
+                        (outbox_id, task_id, principal_id, encoded, now, now, now),
                     )
                     result = {
                         "outbox_id": outbox_id, "task_id": task_id,
@@ -314,33 +323,77 @@ class SQLiteSOCCaseStore:
     ) -> tuple[dict[str, Any], ...]:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
             raise ValueError("limit must be an integer between 1 and 1000")
+        now = datetime.now(timezone.utc).isoformat()
         with self._lock:
             self._ensure_open()
             rows = self._db.execute(
-                "SELECT outbox_id,task_id,principal_id,payload,status,attempts,last_error "
-                "FROM soc_evidence_outbox WHERE status='pending' "
-                "ORDER BY created_at,outbox_id LIMIT ?", (limit,),
+                "SELECT outbox_id,task_id,principal_id,payload,status,attempts,last_error,next_attempt_at "
+                "FROM soc_evidence_outbox WHERE status='pending' AND dead_letter=0 "
+                "AND (next_attempt_at IS NULL OR next_attempt_at<=?) "
+                "ORDER BY created_at,outbox_id LIMIT ?", (now, limit),
             ).fetchall()
         return tuple({
             "outbox_id": row[0], "task_id": row[1], "principal_id": row[2],
             "payload": json.loads(row[3]), "status": row[4],
             "attempts": int(row[5]), "last_error": row[6],
+            "next_attempt_at": None if row[7] is None else datetime.fromisoformat(row[7]),
         } for row in rows)
 
     def record_evidence_delivery_failure(
-        self, *, outbox_id: str, error: str,
+        self, *, outbox_id: str, error: str, retry_delay_seconds: int = 1,
+        max_attempts: int = 8,
     ) -> bool:
         outbox_id = _required(outbox_id, "outbox_id", 128)
         error = _required(error, "error", 2000)
-        now = datetime.now(timezone.utc).isoformat()
+        if isinstance(retry_delay_seconds, bool) or not isinstance(retry_delay_seconds, int) or not 0 <= retry_delay_seconds <= 86400:
+            raise ValueError("retry_delay_seconds must be between 0 and 86400")
+        if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or not 1 <= max_attempts <= 100:
+            raise ValueError("max_attempts must be between 1 and 100")
+        now_dt = datetime.now(timezone.utc)
+        now = now_dt.isoformat()
         with self._lock:
             self._ensure_open()
-            cursor = self._db.execute(
-                "UPDATE soc_evidence_outbox SET attempts=attempts+1,last_error=?,updated_at=? "
-                "WHERE outbox_id=? AND status='pending'",
-                (error, now, outbox_id),
-            )
-            return cursor.rowcount == 1
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._db.execute(
+                    "SELECT attempts FROM soc_evidence_outbox WHERE outbox_id=? AND status='pending' AND dead_letter=0",
+                    (outbox_id,),
+                ).fetchone()
+                if row is None:
+                    self._db.execute("ROLLBACK")
+                    return False
+                attempts = int(row[0]) + 1
+                dead = attempts >= max_attempts
+                next_attempt = now_dt.timestamp() + retry_delay_seconds
+                next_text = datetime.fromtimestamp(next_attempt, timezone.utc).isoformat()
+                cursor = self._db.execute(
+                    "UPDATE soc_evidence_outbox SET attempts=?,last_error=?,next_attempt_at=?,dead_letter=?,updated_at=? "
+                    "WHERE outbox_id=? AND status='pending' AND dead_letter=0",
+                    (attempts, error, next_text, int(dead), now, outbox_id),
+                )
+                self._db.execute("COMMIT")
+                return cursor.rowcount == 1
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+
+    def evidence_outbox_metrics(self, *, principal_id: str) -> dict[str, int | float | None]:
+        principal_id = _required(principal_id, "principal_id", 256)
+        now = datetime.now(timezone.utc)
+        with self._lock:
+            self._ensure_open()
+            rows = self._db.execute(
+                "SELECT status,dead_letter,created_at,next_attempt_at FROM soc_evidence_outbox WHERE principal_id=?",
+                (principal_id,),
+            ).fetchall()
+        pending = sum(1 for row in rows if row[0] == "pending" and not row[1])
+        dead = sum(1 for row in rows if row[1])
+        delivered = sum(1 for row in rows if row[0] == "delivered")
+        due = sum(1 for row in rows if row[0] == "pending" and not row[1] and (row[3] is None or datetime.fromisoformat(row[3]) <= now))
+        oldest = [datetime.fromisoformat(row[2]) for row in rows if row[0] == "pending" and not row[1]]
+        age = None if not oldest else max(0.0, (now - min(oldest)).total_seconds())
+        return {"pending": pending, "due": due, "delivered": delivered, "dead_letter": dead, "oldest_pending_age_seconds": age}
 
     def mark_evidence_delivered(self, *, outbox_id: str) -> bool:
         outbox_id = _required(outbox_id, "outbox_id", 128)
