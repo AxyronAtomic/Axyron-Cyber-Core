@@ -16,6 +16,7 @@ import hashlib
 import hmac
 import math
 import os
+import re
 import signal
 import stat
 import sys
@@ -485,8 +486,12 @@ class RestrictedProcessRunner:
                             os.close(attest_read)
                         except OSError:
                             pass
-                    if attestation != b"AXYRON-ISOLATION-V1\n":
-                        raise PermissionError("namespace launcher did not provide the required isolation attestation")
+                    attestation_text = attestation.decode("ascii", errors="strict").strip()
+                    if not re.fullmatch(
+                        r"AXYRON-ISOLATION-V1 seccomp=2 netns=[1-9][0-9]* mntns=[1-9][0-9]* pidns=[1-9][0-9]*",
+                        attestation_text,
+                    ):
+                        raise PermissionError("namespace launcher did not provide the required kernel-state attestation")
                     from core.agent_runtime.linux_isolation import LinuxIsolationBackendEvidence
                     self._last_backend_evidence = LinuxIsolationBackendEvidence(
                         namespace_helper_sha256=self._namespace_helper_sha256,
