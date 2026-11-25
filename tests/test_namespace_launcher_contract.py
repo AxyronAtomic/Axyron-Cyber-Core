@@ -230,6 +230,18 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("filesystem-wide event monitoring", source)
         self.assertIn("fanotify mount/filesystem watches", source)
 
+    def test_seccomp_blocks_process_abi_personality_and_legacy_ldt_surface(self):
+        source = self._source()
+        for syscall_name in ("__NR_personality", "__NR_modify_ldt"):
+            with self.subTest(syscall=syscall_name):
+                self.assertIn(f"#ifdef {syscall_name}", source)
+                self.assertIn(
+                    f"BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, {syscall_name}, 0, 1)",
+                    source,
+                )
+        self.assertIn("disable ASLR", source)
+        self.assertIn("Legacy x86 LDT manipulation", source)
+
     def test_deny_all_network_policy_blocks_socket_syscall_surface(self):
         source = self._source()
         self.assertIn("The production profile is deny-all networking", source)
