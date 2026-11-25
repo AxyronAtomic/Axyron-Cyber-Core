@@ -166,6 +166,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Vulnerability assessment agent (orchestrator intake, immutable report store and authorized scanner-tool bridge are implemented; concrete scanner registration, production tool-permission provisioning and report-loader/auth-context runtime composition remain pending)
 - [x] Principal-scoped immutable SQLite report intake store with canonical SHA-256 integrity checks, idempotent writes and tamper-detection tests (tests authored; local execution pending)
 - [x] Bounded vulnerability scanner bridge through AuthorizedToolExecutor with exact asset allowlists, Security Kernel tool authorization and strict finding/evidence schema validation (scanner implementation and production permission provisioning remain pending)
+- [x] Real Security Kernel regression for the scanner bridge: version/digest-pinned exact-asset permission allows only the granted resource, denies an adjacent asset before dispatch and verifies the denial audit chain (tests authored; local execution pending)
 - [ ] Incident-response agent
 - [ ] Malware-analysis agent (safe, isolated analysis)
 - [ ] Authorized red-team agent (strictly scoped engagements)
@@ -233,7 +234,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 84 / 173 deliverables complete = 48.55%.**
+**Overall: 85 / 174 deliverables complete = 48.85%.**
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
@@ -244,7 +245,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 | Phase 4 — Intelligence and memory | 4 | 10 | 40.0% |
 | Phase 5 — Data curation / model improvement | 0 | 15 | 0.0% |
 | Phase 6 — Tool and execution gateway | 7 | 13 | 53.8% |
-| Phase 7 — Specialist agents | 3 | 12 | 25.0% |
+| Phase 7 — Specialist agents | 4 | 13 | 30.8% |
 | Phase 8 — External integrations | 0 | 9 | 0.0% |
 | Phase 9 — Verification and resilience | 1 | 14 | 7.1% |
 | Local UX — service, GUI and CLI | 4 | 9 | 44.4% |
