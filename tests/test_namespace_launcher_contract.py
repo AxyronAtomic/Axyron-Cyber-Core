@@ -27,14 +27,18 @@ class NamespaceLauncherContractTests(unittest.TestCase):
     def test_seccomp_architecture_gate_allows_supported_architectures(self):
         source = self._source()
         self.assertIn(
-            "AUDIT_ARCH_X86_64, 1, 0",
+            "AUDIT_ARCH_X86_64, 2, 0",
             source,
         )
         self.assertIn(
-            "AUDIT_ARCH_AARCH64, 0, 1",
+            "AUDIT_ARCH_AARCH64, 1, 0",
             source,
         )
         self.assertIn("SECCOMP_RET_KILL_PROCESS", source)
+        # The supported-architecture branches must jump past the kill rule.
+        gate = source[source.index("AUDIT_ARCH_X86_64"):source.index("BPF_STMT(BPF_LD | BPF_W | BPF_ABS,\n                  (unsigned int)offsetof(struct seccomp_data, nr))")]
+        self.assertIn("AUDIT_ARCH_X86_64, 2, 0", gate)
+        self.assertIn("AUDIT_ARCH_AARCH64, 1, 0", gate)
 
     def test_launcher_has_no_implicit_network_mode(self):
         source = self._source()
