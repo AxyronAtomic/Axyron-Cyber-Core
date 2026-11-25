@@ -576,14 +576,33 @@ class RestrictedProcessRunner:
                         [spawn_error, *cleanup_errors],
                     )
                 raise
-            os.close(gate_read)
-            os.close(attest_write)
-            if helper_fd is not None:
-                os.close(helper_fd)
-                helper_fd = None
-            if rootfs_fd is not None:
-                os.close(rootfs_fd)
-                rootfs_fd = None
+            parent_fd_errors = _close_fds_collect(
+                gate_read, attest_write, helper_fd, rootfs_fd,
+            )
+            helper_fd = None
+            rootfs_fd = None
+            if parent_fd_errors:
+                cleanup_errors = list(parent_fd_errors)
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                except BaseException as exc:
+                    cleanup_errors.append(exc)
+                cleanup_errors.extend(_close_fds_collect(gate_write, attest_read))
+                try:
+                    await process.wait()
+                except BaseException as exc:
+                    cleanup_errors.append(exc)
+                if lease is not None:
+                    try:
+                        await _terminate_and_close_cgroup_safely(lease)
+                    except BaseException as exc:
+                        cleanup_errors.append(exc)
+                raise BaseExceptionGroup(
+                    "workload parent descriptor closure failed; child was terminated",
+                    cleanup_errors,
+                )
             attach_task = None
             try:
                 if lease is not None:
@@ -618,21 +637,34 @@ class RestrictedProcessRunner:
                         private_network_namespace=True,
                         network_policy="deny-all",
                     )
-            except BaseException:
+            except BaseException as setup_error:
+                cleanup_errors = []
                 if attach_task is not None:
-                    await asyncio.gather(attach_task, return_exceptions=True)
-                os.close(gate_write)
-                try:
-                    os.close(attest_read)
-                except OSError:
-                    pass
+                    outcomes = await asyncio.gather(attach_task, return_exceptions=True)
+                    cleanup_errors.extend(
+                        item for item in outcomes if isinstance(item, BaseException)
+                    )
+                cleanup_errors.extend(_close_fds_collect(gate_write, attest_read))
                 try:
                     os.killpg(process.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
-                await process.wait()
+                except BaseException as exc:
+                    cleanup_errors.append(exc)
+                try:
+                    await process.wait()
+                except BaseException as exc:
+                    cleanup_errors.append(exc)
                 if lease is not None:
-                    await _terminate_and_close_cgroup_safely(lease)
+                    try:
+                        await _terminate_and_close_cgroup_safely(lease)
+                    except BaseException as exc:
+                        cleanup_errors.append(exc)
+                if cleanup_errors:
+                    raise BaseExceptionGroup(
+                        "workload setup failed and child/resource cleanup was incomplete",
+                        [setup_error, *cleanup_errors],
+                    )
                 raise
             finally:
                 try:
