@@ -42,6 +42,27 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("AUDIT_ARCH_X86_64, 2, 0", gate)
         self.assertIn("AUDIT_ARCH_AARCH64, 1, 0", gate)
 
+    def test_seccomp_blocks_io_uring_bypass_interface(self):
+        source = self._source()
+        for syscall_name in (
+            "__NR_io_uring_setup",
+            "__NR_io_uring_enter",
+            "__NR_io_uring_register",
+        ):
+            self.assertIn(f"#ifdef {syscall_name}", source)
+            self.assertIn(
+                f"BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, {syscall_name}, 0, 1)",
+                source,
+            )
+        self.assertIn(
+            "io_uring operations are submitted through shared rings",
+            source,
+        )
+        self.assertLess(
+            source.index("__NR_io_uring_setup"),
+            source.index("BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW)"),
+        )
+
     def test_launcher_has_no_implicit_network_mode(self):
         source = self._source()
         self.assertEqual(
