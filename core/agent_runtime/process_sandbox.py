@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Awaitable, Callable, Mapping, Sequence
 
 from core.agent_runtime.base import TaskCancellationRequested
+from core.agent_runtime.sandbox_policy import SandboxPolicy, SandboxPolicyError, SandboxRequirement
 
 
 async def _await_task_shielded(task: asyncio.Task[None]) -> None:
@@ -203,11 +204,21 @@ class RestrictedProcessRunner:
                  cgroup_root: str | Path | None = None,
                  workload_identity: ProcessIdentity | None = None,
                  namespace_helper: str | Path | None = None,
-                 trusted_rootfs: str | Path | None = None) -> None:
+                 trusted_rootfs: str | Path | None = None,
+                 sandbox_policy: SandboxPolicy | None = None) -> None:
         if sys.platform != "linux":
             raise NotImplementedError(
                 "resource-limited process execution is currently supported only on Linux"
             )
+        if sandbox_policy is not None:
+            required = sandbox_policy.requirements
+            complete = frozenset({SandboxRequirement.CGROUP_V2, SandboxRequirement.SECCOMP, SandboxRequirement.PRIVATE_FILESYSTEM, SandboxRequirement.NETWORK_POLICY})
+            if not complete.issubset(required):
+                raise SandboxPolicyError("production sandbox policy must require cgroup-v2, seccomp, private-filesystem and network-policy")
+            if namespace_helper is None or trusted_rootfs is None:
+                raise SandboxPolicyError("production sandbox policy requires the native namespace launcher and trusted rootfs")
+            if cgroup_root is None or workload_identity is None:
+                raise SandboxPolicyError("production sandbox policy requires delegated cgroup enforcement and a non-root workload identity")
         if not allowed_commands:
             raise ValueError("at least one exact command must be explicitly allowlisted")
         if (namespace_helper is None) != (trusted_rootfs is None):
@@ -223,6 +234,7 @@ class RestrictedProcessRunner:
                 )
             if os.geteuid() != 0:
                 raise PermissionError("namespace isolation requires a root supervisor")
+        self._sandbox_policy = sandbox_policy
         self._trusted_rootfs = None
         if trusted_rootfs is not None:
             from core.agent_runtime.trusted_rootfs import validate_trusted_rootfs
