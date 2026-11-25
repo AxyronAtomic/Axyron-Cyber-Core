@@ -141,7 +141,11 @@ static int install_workload_seccomp(void) {
          */
 #ifdef __NR_clone3
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_clone3, 0, 1),
-        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+        /*
+         * ENOSYS lets libc fall back to legacy clone() on systems where
+         * clone3 is filtered, preserving ordinary pthread/process creation.
+         */
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | ENOSYS),
 #endif
         /*
          * Legacy clone exposes flags in args[0]. Reject namespace creation
