@@ -66,7 +66,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Initial concurrency limit
 - [x] Initial interrupted-task recovery that fails closed and requires human review (no automatic replay)
 - [x] Automatic retries disabled by default; retry requires both an agent idempotency declaration and an exact agent-ID allowlist in trusted orchestrator configuration
-- [ ] Retry backoff, forced process cancellation, and complete failure recovery
+- [x] Retry backoff, forced process cancellation, and complete failure recovery
 - [x] Linux restricted subprocess runner MVP: executable allowlist, CPU/address-space/file-size/file-descriptor/output/wall-clock limits (not a complete sandbox)
 - [x] Initial fixed-command process-agent adapter registered through the orchestrator, with deny-by-default authorization and cooperative cancellation
 - [x] Read-only Linux namespace/cgroup-v2/seccomp capability preflight, including required controllers, seccomp actions, mountinfo verification, traversal/symlink rejection and read-only filesystem checks (does not claim enforcement)
@@ -212,12 +212,12 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 61 / 152 deliverables complete = 40.13%.** Each checklist item has equal weight. This is implementation/documentation accounting, not a quality score, test pass rate, or production-readiness claim.
+**Overall: 62 / 152 deliverables complete = 40.79%.** Each checklist item has equal weight. This is implementation/documentation accounting, not a quality score, test pass rate, or production-readiness claim.
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
 | Phase 0 — Product foundation | 13 | 13 | 100.0% |
-| Phase 1 — Core runtime | 19 | 25 | 76.0% |
+| Phase 1 — Core runtime | 20 | 25 | 80.0% |
 | Phase 2 — Security Kernel | 7 | 9 | 77.8% |
 | Phase 3 — Platform model API | 5 | 11 | 45.5% |
 | Phase 4 — Intelligence and memory | 4 | 10 | 40.0% |
@@ -229,7 +229,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 | Local UX — service, GUI and CLI | 4 | 9 | 44.4% |
 | Phase 10 — Installation and production readiness | 0 | 14 | 0.0% |
 
-The SOC triage writer now wraps case creation, finding inserts, append-only event-chain writes and principal/task-scoped deduplication claims in one SQLite transaction. A database uniqueness constraint plus BEGIN IMMEDIATE protects deduplication across concurrent store instances and process restarts. The source monitor adds durable principal-scoped cursors with replay-safe at-least-once semantics. A provider-neutral HTTPS/JSON connector boundary now adds HTTPS-only transport, redirect refusal, bounded response bytes, explicit timeouts, injected bearer credentials, authenticated health checks and strict alert-envelope validation. The polling controller now persists principal/source runtime state, bounded backoff and Retry-After scheduling metadata in the same SOC SQLite store, while the controlled runner adds durable cross-process source leases with expiry and renewal; vendor-specific integrations and OS-level continuous service scheduling remain open. Regression tests are authored; local execution is still pending. No tests are claimed as passing until they are executed.
+The core runtime now adds bounded exponential retry backoff for explicitly trusted idempotent agents, forced orchestrator-task cancellation that reaches cancellation-safe process cleanup, and fail-closed durable recovery orchestration that marks interrupted work for human review without automatic replay. The SOC triage writer now wraps case creation, finding inserts, append-only event-chain writes and principal/task-scoped deduplication claims in one SQLite transaction. A database uniqueness constraint plus BEGIN IMMEDIATE protects deduplication across concurrent store instances and process restarts. The source monitor adds durable principal-scoped cursors with replay-safe at-least-once semantics. A provider-neutral HTTPS/JSON connector boundary now adds HTTPS-only transport, redirect refusal, bounded response bytes, explicit timeouts, injected bearer credentials, authenticated health checks and strict alert-envelope validation. The polling controller now persists principal/source runtime state, bounded backoff and Retry-After scheduling metadata in the same SOC SQLite store, while the controlled runner adds durable cross-process source leases with expiry and renewal; vendor-specific integrations and OS-level continuous service scheduling remain open. Regression tests are authored; local execution is still pending. No tests are claimed as passing until they are executed.
 
 ## Definition of done
 
