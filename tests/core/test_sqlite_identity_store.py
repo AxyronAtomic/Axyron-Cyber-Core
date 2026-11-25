@@ -1,0 +1,86 @@
+"""Regression tests for durable principal and credential lifecycle."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from core.identity.models import AuthContext, PrincipalType, SecurityPrincipal
+from core.identity.sqlite_store import SQLiteIdentityStore
+
+
+class SQLiteIdentityStoreTests(unittest.TestCase):
+    def test_credentials_survive_restart_without_storing_bearer_token(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "identity.db"
+            store = SQLiteIdentityStore(path)
+            store.register(SecurityPrincipal("analyst-1", PrincipalType.LOCAL_USER))
+            credential = store.issue_credential("analyst-1")
+            context = store.authenticate(credential)
+            self.assertIsNotNone(context)
+            self.assertTrue(store.validate_context(context))
+            stored = store._connection.execute(
+                "SELECT credential_id FROM identity_credentials"
+            ).fetchone()[0]
+            self.assertNotEqual(stored, credential)
+            self.assertEqual(len(stored), 64)
+            store.close()
+
+            reopened = SQLiteIdentityStore(path)
+            restored = reopened.authenticate(credential)
+            self.assertIsNotNone(restored)
+            self.assertEqual(restored.principal.principal_id, "analyst-1")
+            self.assertTrue(reopened.validate_context(restored))
+            self.assertTrue(reopened.integrity_check())
+            reopened.close()
+
+    def test_revocation_invalidates_existing_context_and_token_after_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "identity.db"
+            store = SQLiteIdentityStore(path)
+            store.register(SecurityPrincipal("analyst-2", PrincipalType.LOCAL_USER))
+            credential = store.issue_credential("analyst-2")
+            context = store.authenticate(credential)
+            store.revoke_credential(credential)
+            self.assertFalse(store.validate_context(context))
+            self.assertIsNone(store.authenticate(credential))
+            store.close()
+            reopened = SQLiteIdentityStore(path)
+            self.assertIsNone(reopened.authenticate(credential))
+            reopened.close()
+
+    def test_disabled_principal_cannot_authenticate_or_receive_credentials(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteIdentityStore(Path(directory) / "identity.db")
+            store.register(SecurityPrincipal("service-1", PrincipalType.LOCAL_SERVICE))
+            credential = store.issue_credential("service-1")
+            self.assertTrue(store.set_enabled("service-1", False))
+            self.assertIsNone(store.authenticate(credential))
+            self.assertIsNone(store.get("service-1"))
+            with self.assertRaises(ValueError):
+                store.issue_credential("service-1")
+            self.assertFalse(store.validate_context(AuthContext.now(
+                SecurityPrincipal("service-1", PrincipalType.LOCAL_SERVICE), "0" * 64
+            )))
+            store.close()
+
+    def test_unknown_principal_and_duplicate_registration_fail_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteIdentityStore(Path(directory) / "identity.db")
+            with self.assertRaises(ValueError):
+                store.issue_credential("missing")
+            principal = SecurityPrincipal("agent-1", PrincipalType.AGENT)
+            store.register(principal)
+            with self.assertRaises(Exception):
+                store.register(principal)
+            self.assertIsNone(store.authenticate("not-a-token"))
+            store.close()
+
+    def test_closed_store_rejects_access(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteIdentityStore(Path(directory) / "identity.db")
+            store.close()
+            with self.assertRaises(RuntimeError):
+                store.get("anything")
+
+
+if __name__ == "__main__":
+    unittest.main()
