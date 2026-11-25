@@ -193,10 +193,21 @@ async def _create_cgroup_lease_safely(root: Path, identity: ProcessIdentity, lim
     ))
     try:
         return await asyncio.shield(creation)
-    except asyncio.CancelledError:
+    except asyncio.CancelledError as cancellation_error:
         result = await asyncio.gather(creation, return_exceptions=True)
-        if result and not isinstance(result[0], BaseException):
-            await asyncio.to_thread(result[0].close)
+        if result and isinstance(result[0], BaseException):
+            raise BaseExceptionGroup(
+                "cgroup creation failed while caller cancellation was pending",
+                [cancellation_error, result[0]],
+            )
+        if result:
+            try:
+                await _terminate_and_close_cgroup_safely(result[0])
+            except BaseException as cleanup_error:
+                raise BaseExceptionGroup(
+                    "cgroup cleanup failed while caller cancellation was pending",
+                    [cancellation_error, cleanup_error],
+                )
         raise
 
 
