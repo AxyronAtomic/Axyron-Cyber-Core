@@ -310,3 +310,5 @@ A feature is complete only when implementation, tests, security controls, audita
 
 
 > Cgroup recursive-empty close guard (2026-11-25): `close()` now checks the kernel's recursive `cgroup.events: populated` state in addition to the immediate `cgroup.procs` list before removing the lease. Descendant cgroups containing processes are rejected explicitly; malformed or missing population state fails closed. The same strict parser is shared by termination and close to keep their interpretation consistent. Checklist counts unchanged.
+
+> Cgroup pre-exec failure cleanup (2026-11-25): all failure paths after lease creation now use the cancellation-shielded terminate-and-close helper, including pipe setup failure, launcher creation failure and post-spawn/pre-exec failure. The helper requests recursive cgroup termination, waits for the subtree to become empty, and aggregates termination/close failures rather than attempting a bare directory close. Checklist counts unchanged.
