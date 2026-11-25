@@ -2,9 +2,12 @@
 from __future__ import annotations
 import argparse
 import json
+import os
 from urllib.error import URLError
 from urllib.request import urlopen
+from core.contracts import AgentManifest, TaskRequest
 from core.service.local_api import serve
+from core.service.local_client import LocalAuthorizationClient
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="axyron-core", description="Local cybersecurity engine control")
@@ -16,7 +19,54 @@ def main() -> int:
     start.add_argument("--audit-db", default=None, help="override the per-user SQLite security audit database path")
     status = commands.add_parser("status", help="query the local service health endpoint")
     status.add_argument("--port", type=int, default=8765)
+    authorize = commands.add_parser("authorize", help="request local authorization; never executes a task")
+    authorize.add_argument("--port", type=int, default=8765)
+    authorize.add_argument("--token", default=None, help="bearer token; prefer AXYRON_LOCAL_TOKEN")
+    authorize.add_argument("--task-type", required=True)
+    authorize.add_argument("--target", required=True)
+    authorize.add_argument("--requested-by", required=True)
+    authorize.add_argument("--parameters", default="{}", help="JSON object for task parameters")
+    authorize.add_argument("--agent-id", required=True)
+    authorize.add_argument("--agent-name", required=True)
+    authorize.add_argument("--supported-task-types", required=True, help="comma-separated task types")
+    authorize.add_argument("--agent-version", default="0.1.0")
+    authorize.add_argument("--retry-safe", action="store_true")
     args = parser.parse_args()
+    if args.command == "authorize":
+        token = args.token or os.environ.get("AXYRON_LOCAL_TOKEN")
+        if not token:
+            print("Axyron-Core authorization requires --token or AXYRON_LOCAL_TOKEN")
+            return 2
+        try:
+            parameters = json.loads(args.parameters)
+            if not isinstance(parameters, dict):
+                raise ValueError("parameters must decode to a JSON object")
+            task = TaskRequest(
+                task_type=args.task_type,
+                target=args.target,
+                requested_by=args.requested_by,
+                parameters=parameters,
+            )
+            manifest = AgentManifest(
+                agent_id=args.agent_id,
+                name=args.agent_name,
+                supported_task_types=frozenset(
+                    item.strip() for item in args.supported_task_types.split(",") if item.strip()
+                ),
+                version=args.agent_version,
+                retry_safe=args.retry_safe,
+            )
+            result = LocalAuthorizationClient(port=args.port).authorize(
+                bearer_token=token, task=task, agent_manifest=manifest
+            )
+        except (TypeError, ValueError, PermissionError) as exc:
+            print(f"Axyron-Core invalid authorization request: {exc}")
+            return 2
+        except RuntimeError as exc:
+            print(f"Axyron-Core authorization unavailable: {exc}")
+            return 1
+        print(json.dumps({"allowed": result.allowed, "reason": result.reason}, indent=2))
+        return 0 if result.allowed else 3
     if args.command == "serve":
         serve(port=args.port, state_db=args.state_db, identity_db=args.identity_db, audit_db=args.audit_db)
         return 0
