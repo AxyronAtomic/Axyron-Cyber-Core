@@ -104,8 +104,12 @@ class CgroupV2Tests(unittest.TestCase):
     def test_read_usage_fails_closed_when_required_counters_are_missing(self):
         lease = CgroupV2Lease(10, 11, "job")
         values = {"cpu.stat": "usage_usec 12", "memory.current": "1024"}
-        with patch("core.agent_runtime.cgroup_v2._read", side_effect=lambda fd, name: values[name]):
-            with self.assertRaises(KeyError):
+        def read_counter(fd, name):
+            if name not in values:
+                raise FileNotFoundError(name)
+            return values[name]
+        with patch("core.agent_runtime.cgroup_v2._read", side_effect=read_counter):
+            with self.assertRaises(PermissionError):
                 lease.read_usage()
 
     def test_terminate_and_wait_empty_uses_recursive_kernel_kill(self):
