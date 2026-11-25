@@ -87,11 +87,13 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Vulnerability-assessment-to-SOC persistence documentation added
 - [x] SOC case/finding workflow documentation updated for evidence-linked assessment ingestion
 - [ ] Execute durable evidence and assessment/SOC persistence tests in the target environment
-- [x] Durable SOC evidence-delivery outbox primitives: immutable idempotency key, pending queue, persisted retry/error metadata and restart-safe completion (assessment adapter now stages and drains findings; automatic background worker remains pending)
+- [x] Durable SOC evidence-delivery outbox primitives: immutable idempotency key, pending queue, persisted retry/error metadata and restart-safe completion (assessment adapter stages and drains findings; worker recovery is separately tracked)
 - [x] Stable caller-supplied evidence IDs with idempotent immutable-payload checks in in-memory and SQLite evidence stores (wired into deterministic assessment retries)
 - [x] Recover evidence and SOC writes across separate databases with a durable at-least-once outbox and explicit drain_pending() recovery (not a distributed transaction or exactly-once guarantee)
-- [x] Add an explicit principal-scoped assessment outbox worker tick guarded by a durable SQLite lease, including competing-worker exclusion and expired-lease recovery (service scheduler wiring remains pending)
-- [ ] Wire periodic service scheduling, bounded retry backoff/dead-letter policy and operational alerting for assessment outbox delivery
+- [x] Add an explicit principal-scoped assessment outbox worker tick guarded by a durable SQLite lease, including competing-worker exclusion and expired-lease recovery
+- [x] Persist outbox retry deadlines with additive SQLite migration, capped exponential backoff, maximum-attempt dead-lettering and due-only retrieval
+- [x] Expose principal-scoped outbox operational counters and oldest-pending age without returning payload data
+- [ ] Wire periodic service scheduling, alert routing and operator-controlled dead-letter replay
 - [ ] Wire the production Security Kernel authorizer and authenticated identity provider into assessment persistence
 - [x] Risk classification and durable, expiring, single-use human approvals for high/critical actions
 - [ ] Isolation boundaries and safe execution defaults
@@ -224,13 +226,13 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 75 / 164 deliverables complete = 45.73%.**
+**Overall: 77 / 167 deliverables complete = 46.11%.**
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
 | Phase 0 — Product foundation | 13 | 13 | 100.0% |
 | Phase 1 — Core runtime | 24 | 25 | 96.0% |
-| Phase 2 — Security Kernel | 16 | 21 | 76.2% |
+| Phase 2 — Security Kernel | 18 | 24 | 75.0% |
 | Phase 3 — Platform model API | 5 | 11 | 45.5% |
 | Phase 4 — Intelligence and memory | 4 | 10 | 40.0% |
 | Phase 5 — Data curation / model improvement | 0 | 15 | 0.0% |
