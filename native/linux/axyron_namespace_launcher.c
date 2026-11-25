@@ -28,6 +28,7 @@
 #include <linux/capability.h>
 #include <asm/unistd.h>
 #include <stddef.h>
+#include <limits.h>
 
 static int write_all(int fd, const char *buf, size_t len) {
     size_t off = 0;
@@ -455,11 +456,14 @@ static int run_namespaced(const char *rootfs, int attest_fd, char *const command
 }
 
 int main(int argc, char **argv) {
-    if (argc < 11 ||
+    if (argc < 13 ||
         strcmp(argv[1], "--rootfs") != 0 ||
         strcmp(argv[3], "--uid") != 0 ||
         strcmp(argv[5], "--gid") != 0 ||
-        strcmp(argv[7], "--network") != 0 ||\n        strcmp(argv[8], "deny-all") != 0 ||\n        strcmp(argv[9], "--") != 0) {
+        strcmp(argv[7], "--network") != 0 ||
+        strcmp(argv[8], "deny-all") != 0 ||
+        strcmp(argv[9], "--attest-fd") != 0 ||
+        strcmp(argv[11], "--") != 0) {
         fprintf(stderr,
                 "usage: %s --rootfs DIR --uid UID --gid GID --network deny-all --attest-fd FD -- COMMAND [ARGS...]\n",
                 argv[0]);
@@ -470,17 +474,19 @@ int main(int argc, char **argv) {
     char *attest_end = NULL;
     errno = 0;
     long attest_fd_long = strtol(argv[10], &attest_end, 10);
-    if (errno != 0 || attest_end == argv[10] || *attest_end != '\0' || attest_fd_long < 0 || attest_fd_long > INT_MAX)
+    if (errno != 0 || attest_end == argv[10] || *attest_end != '\\0' ||
+        attest_fd_long < 0 || attest_fd_long > INT_MAX)
         return 64;
     int attest_fd = (int)attest_fd_long;
+
     char *uid_end = NULL;
     char *gid_end = NULL;
     errno = 0;
     unsigned long uid = strtoul(argv[4], &uid_end, 10);
     unsigned long gid = strtoul(argv[6], &gid_end, 10);
     if (errno != 0 || uid == 0 || gid == 0 ||
-        uid_end == argv[4] || *uid_end != '\0' ||
-        gid_end == argv[6] || *gid_end != '\0')
+        uid_end == argv[4] || *uid_end != '\\0' ||
+        gid_end == argv[6] || *gid_end != '\\0')
         return 64;
 
     struct stat root_meta;
@@ -488,7 +494,7 @@ int main(int argc, char **argv) {
         !S_ISDIR(root_meta.st_mode) ||
         root_meta.st_uid != 0 ||
         (root_meta.st_mode & 0022) != 0) {
-        fprintf(stderr, "axyron-ns: rootfs must be an existing private directory\n");
+        fprintf(stderr, "axyron-ns: rootfs must be an existing private directory\\n");
         return 64;
     }
 
