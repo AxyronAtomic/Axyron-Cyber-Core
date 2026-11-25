@@ -301,6 +301,16 @@ static int install_workload_seccomp(void) {
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_lookup_dcookie, 0, 1),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
 #endif
+#ifdef __NR_fanotify_init
+        /* Prevent privileged filesystem-wide event monitoring from the workload. */
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_fanotify_init, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+#endif
+#ifdef __NR_fanotify_mark
+        /* Keep fanotify mount/filesystem watches outside the workload boundary. */
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_fanotify_mark, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+#endif
 #ifdef __NR_init_module
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_init_module, 0, 1),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
