@@ -170,6 +170,19 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("run_namespaced", source)
 
 
+    def test_seccomp_blocks_quota_and_xattr_mutation_surface(self):
+        source = self._source()
+        for syscall_name in (
+            "__NR_quotactl", "__NR_setxattr", "__NR_lsetxattr", "__NR_fsetxattr",
+            "__NR_removexattr", "__NR_lremovexattr", "__NR_fremovexattr",
+        ):
+            with self.subTest(syscall=syscall_name):
+                self.assertIn(f"#ifdef {syscall_name}", source)
+                self.assertIn(
+                    f"BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, {syscall_name}, 0, 1)",
+                    source,
+                )
+
     def test_seccomp_blocks_host_control_and_kernel_introspection_surface(self):
         source = self._source()
         for syscall_name in (
