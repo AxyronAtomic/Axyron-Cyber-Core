@@ -5,8 +5,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from core.contracts import TaskRequest
-from core.permissions.capability import CapabilitySet
+from core.contracts import AgentManifest, TaskRequest
+from core.permissions.capability import Capability, CapabilitySet
+from core.permissions.sqlite_store import SQLiteCapabilityStore
+from core.identity.models import PrincipalType, SecurityPrincipal
 from core.service.local_api import initialize_local_security_runtime
 from core.audit.sqlite_trail import SQLiteAuditTrail
 
@@ -48,9 +50,70 @@ class LocalSecurityRuntimeLifecycleTests(unittest.TestCase):
             finally:
                 reopened.close()
 
+
+    def test_runtime_uses_durable_capabilities_and_rechecks_revocation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            identity_path = Path(directory) / "identity.sqlite3"
+            audit_path = Path(directory) / "audit.sqlite3"
+            capability_path = Path(directory) / "capabilities.sqlite3"
+            handle = initialize_local_security_runtime(
+                capability_db=capability_path,
+                identity_db=identity_path,
+                audit_db=audit_path,
+            )
+            try:
+                handle.identities.register(
+                    SecurityPrincipal("operator", PrincipalType.LOCAL_USER)
+                )
+                token = handle.identities.issue_credential("operator")
+                context = handle.runtime.authenticate(token)
+                manifest = AgentManifest(
+                    agent_id="status-agent",
+                    name="Status Agent",
+                    supported_task_types=frozenset({"maintenance.status"}),
+                )
+                handle.runtime.authorizer.register_agent(manifest)
+                resource = "task:maintenance.status:local"
+                handle.capabilities.grant(Capability(
+                    "status-grant", "operator", "task.execute", resource,
+                    agent_id="status-agent",
+                ))
+                task = TaskRequest(
+                    task_type="maintenance.status",
+                    target="local",
+                    requested_by="operator",
+                )
+                allowed = asyncio.run(handle.runtime.authorize(
+                    task, "status-agent", auth_context=context,
+                    agent_manifest=manifest,
+                ))
+                self.assertTrue(allowed.allowed)
+                handle.capabilities.revoke("status-grant")
+                denied = asyncio.run(handle.runtime.revalidate(
+                    task, "status-agent", auth_context=context,
+                    agent_manifest=manifest,
+                ))
+                self.assertFalse(denied.allowed)
+                self.assertEqual(
+                    denied.reason,
+                    "capability-revoked-or-expired-before-dispatch",
+                )
+            finally:
+                handle.close()
+
+            reopened = SQLiteCapabilityStore(capability_path)
+            try:
+                self.assertTrue(reopened.integrity_check())
+                self.assertFalse(reopened.allows(
+                    "operator", "task.execute", "task:maintenance.status:local",
+                    agent_id="status-agent",
+                ))
+            finally:
+                reopened.close()
+
     def test_runtime_requires_explicit_capability_set(self):
         with self.assertRaises(TypeError):
-            initialize_local_security_runtime(capabilities=None)  # type: ignore[arg-type]
+            initialize_local_security_runtime()
 
     def test_handle_close_is_idempotent_and_context_manager_closes(self):
         with tempfile.TemporaryDirectory() as directory:
