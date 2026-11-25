@@ -11,6 +11,8 @@ from typing import Any, Callable
 
 from core.audit.sqlite_trail import SQLiteAuditTrail
 from core.identity.sqlite_store import SQLiteIdentityStore
+from core.permissions.capability import CapabilitySet
+from core.service.security_runtime import LocalSecurityRuntime
 from core.state.paths import (
     default_audit_db_path, default_identity_db_path, default_state_db_path, prepare_state_directory,
 )
@@ -77,6 +79,70 @@ def initialize_local_audit_trail(database_path: str | Path | None = None) -> SQL
         return trail
     except Exception:
         trail.close()
+        raise
+
+
+class LocalSecurityRuntimeHandle:
+    """Own the durable stores backing one explicitly provisioned security runtime."""
+
+    def __init__(
+        self,
+        identities: SQLiteIdentityStore,
+        audit: SQLiteAuditTrail,
+        runtime: LocalSecurityRuntime,
+    ) -> None:
+        self.identities = identities
+        self.audit = audit
+        self.runtime = runtime
+        self._closed = False
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            self.audit.close()
+        finally:
+            self.identities.close()
+
+    def __enter__(self) -> "LocalSecurityRuntimeHandle":
+        if self._closed:
+            raise RuntimeError("local security runtime handle is closed")
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        self.close()
+
+
+def initialize_local_security_runtime(
+    *,
+    capabilities: CapabilitySet,
+    identity_db: str | Path | None = None,
+    audit_db: str | Path | None = None,
+) -> LocalSecurityRuntimeHandle:
+    """Compose a durable local runtime; caller must provision every capability.
+
+    No principal, credential, capability or approval is created automatically.
+    The caller owns grants and must keep them narrowly scoped and current.
+    """
+    if not isinstance(capabilities, CapabilitySet):
+        raise TypeError("an explicitly provisioned CapabilitySet is required")
+    identities = initialize_local_identity_store(identity_db)
+    try:
+        audit = initialize_local_audit_trail(audit_db)
+    except Exception:
+        identities.close()
+        raise
+    try:
+        runtime = LocalSecurityRuntime(
+            identities=identities,
+            capabilities=capabilities,
+            audit=audit,
+        )
+        return LocalSecurityRuntimeHandle(identities, audit, runtime)
+    except Exception:
+        audit.close()
+        identities.close()
         raise
 
 
