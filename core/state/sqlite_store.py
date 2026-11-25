@@ -12,7 +12,7 @@ from core.contracts import CheckpointRecord, TaskRequest, TaskResult, TaskStatus
 from core.state.store import CancellationPendingError, _validate_transition
 from core.policy_engine.approval import ApprovalDecision, ApprovalRequest
 
-_SCHEMA_VERSION = 5
+_SCHEMA_VERSION = 6
 _MAX_CHECKPOINT_BYTES = 1_048_576
 
 class SQLiteStateStore:
@@ -54,7 +54,7 @@ class SQLiteStateStore:
                 "SELECT value FROM metadata WHERE key='schema_version'"
             ).fetchone()
             version = int(row[0]) if row else 0
-            if version not in (0, 1, 2, 3, 4, _SCHEMA_VERSION):
+            if version not in (0, 1, 2, 3, 4, 5, _SCHEMA_VERSION):
                 raise RuntimeError("unsupported SQLite state schema version")
             self._connection.execute("""CREATE TABLE IF NOT EXISTS tasks (
                 task_id TEXT PRIMARY KEY,
@@ -108,6 +108,22 @@ class SQLiteStateStore:
             self._connection.execute(
                 "CREATE INDEX IF NOT EXISTS idx_approvals_scope "
                 "ON approvals(task_id,principal_id,action,resource)"
+            )
+            self._connection.execute("""CREATE TABLE IF NOT EXISTS approval_audit_outbox (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_id TEXT NOT NULL UNIQUE,
+                event_type TEXT NOT NULL,
+                principal_id TEXT,
+                action TEXT NOT NULL,
+                resource TEXT NOT NULL,
+                allowed INTEGER NOT NULL CHECK(allowed IN (0,1)),
+                reason TEXT NOT NULL,
+                occurred_at TEXT NOT NULL,
+                dispatched INTEGER NOT NULL DEFAULT 0 CHECK(dispatched IN (0,1))
+            )""")
+            self._connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_approval_audit_outbox_pending "
+                "ON approval_audit_outbox(dispatched,sequence)"
             )
             self._connection.execute(
                 "INSERT INTO metadata(key,value) VALUES('schema_version',?) "
@@ -532,9 +548,23 @@ class SQLiteStateApprovalStore:
         self._state._ensure_open()
         return self._state._connection
 
+    @staticmethod
+    def _queue_audit_event(db, audit_event) -> None:
+        if audit_event is None:
+            return
+        db.execute(
+            """INSERT INTO approval_audit_outbox
+            (event_id,event_type,principal_id,action,resource,allowed,reason,occurred_at,dispatched)
+            VALUES(?,?,?,?,?,?,?,?,0)""",
+            (audit_event.event_id, audit_event.event_type, audit_event.principal_id,
+             audit_event.action, audit_event.resource, int(audit_event.allowed),
+             audit_event.reason, audit_event.occurred_at.isoformat()),
+        )
+
     def put_request(self, request, audit_event=None) -> None:
         with self._state._lock:
             db = self._db()
+            db.execute("BEGIN IMMEDIATE")
             try:
                 db.execute(
                     """INSERT INTO approvals
@@ -545,9 +575,14 @@ class SQLiteStateApprovalStore:
                      request.action,request.resource,request.risk_level,
                      request.requested_at.isoformat(),request.expires_at.isoformat(),
                      None,None,None,None))
-                db.commit()
+                self._queue_audit_event(db, audit_event)
+                db.execute("COMMIT")
             except sqlite3.IntegrityError as exc:
+                db.execute("ROLLBACK")
                 raise ValueError("approval already exists") from exc
+            except Exception:
+                db.execute("ROLLBACK")
+                raise
 
     def put_decision(self, decision, audit_event=None) -> None:
         with self._state._lock:
@@ -561,6 +596,7 @@ class SQLiteStateApprovalStore:
                      decision.reason,decision.approval_id))
                 if cur.rowcount != 1:
                     raise ValueError("approval request missing or already decided")
+                self._queue_audit_event(db, audit_event)
                 db.execute("COMMIT")
             except Exception:
                 db.execute("ROLLBACK")
@@ -593,7 +629,7 @@ class SQLiteStateApprovalStore:
         with self._state._lock:
             return tuple(r[0] for r in self._db().execute(query,tuple(scope[k] for k in keys)).fetchall())
 
-    def consume(self, approval_id, **scope):
+    def consume(self, approval_id, audit_event=None, **scope):
         with self._state._lock:
             db=self._db()
             db.execute("BEGIN IMMEDIATE")
@@ -613,11 +649,48 @@ class SQLiteStateApprovalStore:
                     (approval_id,))
                 if cur.rowcount != 1:
                     db.execute("ROLLBACK"); return None
+                self._queue_audit_event(db, audit_event)
                 db.execute("COMMIT")
                 return d
             except Exception:
                 db.execute("ROLLBACK")
                 raise
+
+    def pending_audit_events(self):
+        from core.audit.trail import AuditEvent
+        with self._state._lock:
+            rows=self._db().execute(
+                """SELECT event_id,event_type,principal_id,action,resource,allowed,reason,occurred_at
+                   FROM approval_audit_outbox WHERE dispatched=0 ORDER BY sequence"""
+            ).fetchall()
+        return tuple(AuditEvent(
+            event_id=row[0], event_type=row[1], principal_id=row[2], action=row[3],
+            resource=row[4], allowed=bool(row[5]), reason=row[6],
+            occurred_at=datetime.fromisoformat(row[7]),
+        ) for row in rows)
+
+    def drain_audit_outbox(self, audit) -> int:
+        if audit is None or not callable(getattr(audit, "append", None)):
+            raise TypeError("audit trail with append() is required")
+        pending=self.pending_audit_events()
+        dispatched=0
+        existing_events=getattr(audit, "events", None)
+        existing_ids=set()
+        if callable(existing_events):
+            existing_ids={event.event_id for event in existing_events()}
+        for event in pending:
+            if event.event_id not in existing_ids:
+                audit.append(event)
+            with self._state._lock:
+                db=self._db()
+                db.execute(
+                    "UPDATE approval_audit_outbox SET dispatched=1 WHERE event_id=? AND dispatched=0",
+                    (event.event_id,),
+                )
+                db.commit()
+            existing_ids.add(event.event_id)
+            dispatched += 1
+        return dispatched
 
     def recover(self):
         with self._state._lock:
