@@ -306,6 +306,36 @@ class RestrictedProcessRunner:
         finally:
             os.close(fd)
 
+    @staticmethod
+    def _open_verified_file_sha256(path: str, expected: str, *, executable: bool) -> int:
+        """Open and hash one stable inode; the returned FD is the object to execute."""
+        if not isinstance(expected, str) or len(expected) != 64 or any(
+            c not in "0123456789abcdef" for c in expected
+        ):
+            raise ValueError("expected SHA-256 must be lowercase hexadecimal")
+        flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(path, flags)
+        try:
+            before = os.fstat(fd)
+            if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+                raise PermissionError("pinned artifact must be a regular file with one hard link")
+            if before.st_uid != os.geteuid() or before.st_mode & 0o022:
+                raise PermissionError("pinned artifact must be supervisor-owned and non-writable by group/other")
+            if executable and not before.st_mode & 0o111:
+                raise PermissionError("pinned helper must be executable")
+            digest = hashlib.sha256()
+            while chunk := os.read(fd, 1024 * 1024):
+                digest.update(chunk)
+            after = os.fstat(fd)
+            if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+                raise PermissionError("pinned artifact changed during descriptor verification")
+            if not hmac.compare_digest(digest.hexdigest(), expected):
+                raise PermissionError("pinned artifact SHA-256 does not match trusted digest")
+            os.set_inheritable(fd, True)
+            return fd
+        except BaseException:
+            os.close(fd)
+            raise
     @property
     def limits(self) -> ProcessLimits:
         return self._limits
@@ -387,6 +417,7 @@ class RestrictedProcessRunner:
         child_env.update(env or {})
         limits = self._limits
         lease = None
+        helper_fd = None
         started = time.monotonic()
         stdout_data = bytearray()
         stderr_data = bytearray()
@@ -443,12 +474,16 @@ class RestrictedProcessRunner:
                     await asyncio.to_thread(lease.close)
                 raise
             try:
+                if self._namespace_helper is not None:
+                    helper_fd = self._open_verified_file_sha256(
+                        self._namespace_helper, self._namespace_helper_sha256, executable=True
+                    )
                 process = await asyncio.create_subprocess_exec(
                     sys.executable, "-I", "-c",
                     self._wrapper(limits, None if self._namespace_helper is not None else self._workload_identity),
                     "--", str(gate_read),
                     *([
-                        self._namespace_helper, "--rootfs", self._trusted_rootfs,
+                        f"/proc/self/fd/{helper_fd}", "--rootfs", self._trusted_rootfs,
                         "--uid", str(self._workload_identity.uid),
                         "--gid", str(self._workload_identity.gid),
                         "--network", "deny-all", "--attest-fd", str(attest_write), "--",
@@ -456,7 +491,8 @@ class RestrictedProcessRunner:
                     ] if self._namespace_helper is not None else [executable, *argv[1:]]),
                     cwd=workdir, env=child_env, stdin=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                    start_new_session=True, pass_fds=(gate_read, attest_write),
+                    start_new_session=True,
+                    pass_fds=tuple(fd for fd in (gate_read, attest_write, helper_fd) if fd is not None),
                 )
             except BaseException:
                 os.close(gate_read)
@@ -468,6 +504,9 @@ class RestrictedProcessRunner:
                 raise
             os.close(gate_read)
             os.close(attest_write)
+            if helper_fd is not None:
+                os.close(helper_fd)
+                helper_fd = None
             attach_task = None
             try:
                 if lease is not None:
