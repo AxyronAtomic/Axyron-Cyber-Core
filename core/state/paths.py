@@ -4,16 +4,21 @@ import os
 import sys
 from pathlib import Path
 
-def default_state_db_path() -> Path:
-    """Return the OS-native per-user database path without adding dependencies."""
+def _state_root() -> Path:
     home = Path.home()
     if sys.platform == "win32":
-        root = Path(os.environ.get("LOCALAPPDATA", home / "AppData" / "Local"))
-        return root / "Axyron-Core" / "state" / "axyron.sqlite3"
+        return Path(os.environ.get("LOCALAPPDATA", home / "AppData" / "Local")) / "Axyron-Core" / "state"
     if sys.platform == "darwin":
-        return home / "Library" / "Application Support" / "Axyron-Core" / "state" / "axyron.sqlite3"
-    root = Path(os.environ.get("XDG_STATE_HOME", home / ".local" / "state"))
-    return root / "axyron-core" / "state" / "axyron.sqlite3"
+        return home / "Library" / "Application Support" / "Axyron-Core" / "state"
+    return Path(os.environ.get("XDG_STATE_HOME", home / ".local" / "state")) / "axyron-core" / "state"
+
+def default_state_db_path() -> Path:
+    """Return the OS-native per-user task-state database path."""
+    return _state_root() / "axyron.sqlite3"
+
+def default_identity_db_path() -> Path:
+    """Return the separate OS-native per-user identity database path."""
+    return _state_root() / "identity.sqlite3"
 
 def prepare_state_directory(database_path: str | Path) -> Path:
     """Create the parent directory and restrict POSIX access to the current user."""
