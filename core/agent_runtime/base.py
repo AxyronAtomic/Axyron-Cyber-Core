@@ -19,6 +19,7 @@ class AgentExecutionContext:
     _write_checkpoint: CheckpointWriter
     _check_cancellation: CancellationChecker
     memory: MemoryContext | None = None
+    resume_checkpoint: CheckpointRecord | None = None
 
     async def cancellation_requested(self) -> bool:
         """Return whether cancellation has been durably requested for this task."""
