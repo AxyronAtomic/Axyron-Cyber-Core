@@ -24,6 +24,8 @@ class IdentityAdministrationService:
             raise TypeError("a live authenticated context is required")
         if not isinstance(manifest, AgentManifest):
             raise TypeError("a trusted agent manifest is required")
+        if task_type not in manifest.supported_task_types:
+            raise PermissionError("identity administration agent does not declare this task type")
         task = TaskRequest(task_type=task_type, target=target, requested_by=context.principal.principal_id)
         decision = await self._runtime.authorize(task, manifest.agent_id, auth_context=context, agent_manifest=manifest)
         if not decision.allowed:
@@ -34,6 +36,8 @@ class IdentityAdministrationService:
         self._audit.append(AuditEvent("", "identity.administration", task.requested_by, action, resource, allowed, reason))
 
     async def create_principal(self, *, context: AuthContext, manifest: AgentManifest, principal_id: str, principal_type: PrincipalType) -> SecurityPrincipal:
+        if not isinstance(principal_type, PrincipalType):
+            raise TypeError("principal_type must be a PrincipalType")
         principal = SecurityPrincipal(principal_id, principal_type)
         target = f"principal:{principal.principal_id}"
         task = await self._authorize(context=context, manifest=manifest, task_type="identity.principal.create", target=target)
