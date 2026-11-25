@@ -193,6 +193,9 @@ class PlatformAPIClient:
             raise PlatformAPIError("Axyron Platform rejected the request", status_code=exc.code) from None
         except (urllib.error.URLError, TimeoutError, OSError):
             raise PlatformAPIError("Axyron Platform request failed") from None
+        except Exception:
+            # Do not leak implementation details from custom openers or response streams.
+            raise PlatformAPIError("Axyron Platform request failed") from None
         if not 200 <= status < 300:
             raise PlatformAPIError("Axyron Platform returned an unsuccessful status", status_code=status)
         if len(raw) > self._max_response_bytes:

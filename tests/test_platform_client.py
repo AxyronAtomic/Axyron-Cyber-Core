@@ -24,6 +24,11 @@ class _Response:
         self._stream.close()
 
 
+class _BrokenResponse(_Response):
+    def read(self, size: int = -1) -> bytes:
+        raise RuntimeError("private response stream detail")
+
+
 class PlatformAPIClientTests(unittest.TestCase):
     def test_https_post_sends_bearer_and_returns_json_object(self):
         response = _Response(b'{"request_id":"r1","output":{"text":"hello"}}')
@@ -173,6 +178,24 @@ class PlatformAPIClientTests(unittest.TestCase):
                     asyncio.run(client.post_json("v1/inference", {}, bearer_token="token",
                                                   request_id=request_id))
         opened.assert_not_called()
+
+    def test_unexpected_opener_and_response_stream_errors_are_sanitized(self):
+        client = PlatformAPIClient("https://platform.example")
+        failures = (
+            RuntimeError("private opener implementation detail"),
+            None,
+        )
+        for index, failure in enumerate(failures):
+            with self.subTest(stage="open" if index == 0 else "read"):
+                side_effect = failure if failure is not None else _BrokenResponse(b"")
+                with patch.object(client._opener, "open", side_effect=side_effect):
+                    with self.assertRaisesRegex(PlatformAPIError, "request failed") as caught:
+                        asyncio.run(client.post_json(
+                            "v1/inference", {}, bearer_token="secret-token"
+                        ))
+                self.assertNotIn("private opener", str(caught.exception))
+                self.assertNotIn("private response stream", str(caught.exception))
+                self.assertNotIn("secret-token", str(caught.exception))
 
     def test_rate_limit_is_reported_without_retry_or_body_leak(self):
         import urllib.error
