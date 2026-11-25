@@ -218,6 +218,18 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("exposes host kernel/device metadata", source)
         self.assertIn("host filesystem event cookies", source)
 
+    def test_seccomp_blocks_fanotify_filesystem_monitoring_surface(self):
+        source = self._source()
+        for syscall_name in ("__NR_fanotify_init", "__NR_fanotify_mark"):
+            with self.subTest(syscall=syscall_name):
+                self.assertIn(f"#ifdef {syscall_name}", source)
+                self.assertIn(
+                    f"BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, {syscall_name}, 0, 1)",
+                    source,
+                )
+        self.assertIn("filesystem-wide event monitoring", source)
+        self.assertIn("fanotify mount/filesystem watches", source)
+
     def test_deny_all_network_policy_blocks_socket_syscall_surface(self):
         source = self._source()
         self.assertIn("The production profile is deny-all networking", source)
