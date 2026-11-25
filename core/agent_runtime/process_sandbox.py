@@ -160,10 +160,12 @@ async def _terminate_and_close_cgroup_safely(lease) -> None:
         raise
 
 
-async def _create_cgroup_lease_safely(root: Path, identity: ProcessIdentity):
-    from core.agent_runtime.cgroup_v2 import CgroupV2Lease
+async def _create_cgroup_lease_safely(root: Path, identity: ProcessIdentity, limits):
+    from core.agent_runtime.cgroup_v2 import CgroupV2Lease, CgroupV2Limits
+    if not isinstance(limits, CgroupV2Limits):
+        raise TypeError("cgroup limits must be a CgroupV2Limits instance")
     creation = asyncio.create_task(asyncio.to_thread(
-        CgroupV2Lease.create, str(root), uuid.uuid4().hex,
+        CgroupV2Lease.create, str(root), uuid.uuid4().hex, limits,
         workload_uid=identity.uid, workload_gid=identity.gid,
     ))
     try:
@@ -186,6 +188,7 @@ class RestrictedProcessRunner:
                  max_concurrent_processes: int = 2,
                  cgroup_root: str | Path | None = None,
                  workload_identity: ProcessIdentity | None = None,
+                 cgroup_limits=None,
                  namespace_helper: str | Path | None = None,
                  trusted_rootfs: str | Path | None = None,
                  sandbox_policy: SandboxPolicy | None = None,
@@ -268,6 +271,12 @@ class RestrictedProcessRunner:
         self._allowed = frozenset(resolved)
         self._limits = limits
         self._cgroup_root = Path(cgroup_root) if cgroup_root is not None else None
+        from core.agent_runtime.cgroup_v2 import CgroupV2Limits
+        if cgroup_limits is not None and not isinstance(cgroup_limits, CgroupV2Limits):
+            raise TypeError("cgroup_limits must be a CgroupV2Limits instance")
+        self._cgroup_limits = cgroup_limits or CgroupV2Limits(
+            memory_max_bytes=limits.memory_bytes
+        )
         self._workload_identity = workload_identity
         if self._cgroup_root is not None:
             if workload_identity is None:
@@ -466,7 +475,9 @@ class RestrictedProcessRunner:
                 os.chown(workdir, self._workload_identity.uid, self._workload_identity.gid)
                 os.chmod(workdir, 0o700)
             if self._cgroup_root is not None:
-                lease = await _create_cgroup_lease_safely(self._cgroup_root, self._workload_identity)
+                lease = await _create_cgroup_lease_safely(
+                    self._cgroup_root, self._workload_identity, self._cgroup_limits
+                )
             try:
                 gate_read, gate_write = os.pipe()
                 attest_read, attest_write = os.pipe()
