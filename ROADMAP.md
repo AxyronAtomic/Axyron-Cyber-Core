@@ -301,3 +301,6 @@ A feature is complete only when implementation, tests, security controls, audita
 
 
 > Linux seccomp cross-process boundary (2026-11-25): the workload deny profile now also blocks `pidfd_getfd` and `process_madvise` where the running architecture exposes them. These close additional pidfd-based descriptor-import and cross-process memory-advice interfaces alongside the existing ptrace and `process_vm_*` restrictions. The policy remains default-allow/denylist, not a complete syscall allowlist; checklist counts unchanged.
+
+
+> Cgroup PID-reuse protection (2026-11-25): attachment now requires `pidfd_open` and holds the pidfd across parent/start-time inspection, cgroup migration and membership confirmation. The pinned kernel process identity prevents the numeric PID from being recycled to another process during that sequence; runtimes without pidfd support fail closed. Checklist counts remain unchanged.
