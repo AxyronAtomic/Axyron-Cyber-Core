@@ -289,3 +289,41 @@ def test_sqlite_approval_decision_audit_is_atomic_with_state(tmp_path: Path):
             audit.close()
     finally:
         store.close()
+
+
+def test_sqlite_approval_audit_outbox_replays_after_state_restart(tmp_path: Path):
+    from core.audit.sqlite_trail import SQLiteAuditTrail
+
+    db = tmp_path / "state.db"
+    audit_db = tmp_path / "audit.db"
+
+    first = SQLiteStateStore(db)
+    try:
+        gate = ApprovalGate(first.approval_store(), audit=_FailingAudit())
+        request = gate.request(
+            "task-9", "alice", "task.execute", "task:status:local", "high",
+        )
+        with pytest.raises(RuntimeError, match="audit unavailable"):
+            gate.decide(request.approval_id, "bob", True, "reviewed")
+        assert [event.event_type for event in first.approval_store().pending_audit_events()] == [
+            "approval.requested", "approval.approved",
+        ]
+    finally:
+        first.close()
+
+    reopened = SQLiteStateStore(db)
+    audit = SQLiteAuditTrail(audit_db)
+    try:
+        recovered = ApprovalGate(reopened.approval_store()).decision(request.approval_id)
+        assert recovered is not None
+        assert recovered.approved is True
+
+        assert reopened.approval_store().drain_audit_outbox(audit) == 2
+        assert [event.event_type for event in audit.events()] == [
+            "approval.requested", "approval.approved",
+        ]
+        assert audit.verify() is True
+        assert reopened.approval_store().pending_audit_events() == ()
+    finally:
+        audit.close()
+        reopened.close()
