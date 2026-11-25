@@ -170,6 +170,26 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("run_namespaced", source)
 
 
+    def test_seccomp_blocks_host_control_and_kernel_introspection_surface(self):
+        source = self._source()
+        for syscall_name in (
+            "__NR_sethostname", "__NR_setdomainname", "__NR_syslog", "__NR_acct",
+            "__NR_adjtimex", "__NR_clock_settime", "__NR_settimeofday",
+            "__NR_stime", "__NR_vhangup", "__NR_uselib", "__NR_kcmp",
+            "__NR_process_mrelease", "__NR_memfd_create",
+        ):
+            with self.subTest(syscall=syscall_name):
+                self.assertIn(f"#ifdef {syscall_name}", source)
+                self.assertIn(
+                    f"BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, {syscall_name}, 0, 1)",
+                    source,
+                )
+        control_block = source[source.index("#ifdef __NR_reboot"):source.index("#ifdef __NR_swapon")]
+        self.assertIn("__NR_sethostname", control_block)
+        self.assertIn("__NR_setdomainname", control_block)
+        self.assertIn("__NR_memfd_create", control_block)
+        self.assertIn("alternate in-memory code/data loading surface", source)
+
     def test_deny_all_network_policy_blocks_socket_syscall_surface(self):
         source = self._source()
         self.assertIn("The production profile is deny-all networking", source)
