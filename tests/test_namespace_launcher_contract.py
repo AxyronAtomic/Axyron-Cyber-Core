@@ -53,6 +53,11 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("LANDLOCK_ACCESS_FS_REFER", source)
         self.assertIn("LANDLOCK_ACCESS_FS_TRUNCATE", source)
         self.assertIn("LANDLOCK_ACCESS_FS_IOCTL_DEV", source)
+        writable_start = source.index("const unsigned long long writable_access")
+        writable_block = source[writable_start:source.index("for (size_t i =", writable_start)]
+        self.assertNotIn("LANDLOCK_ACCESS_FS_MAKE_CHAR", writable_block)
+        self.assertNotIn("LANDLOCK_ACCESS_FS_MAKE_BLOCK", writable_block)
+        self.assertNotIn("LANDLOCK_ACCESS_FS_IOCTL_DEV", writable_block)
         self.assertIn('const char *writable[] = {"/tmp", "/run", "/work"};', source)
         self.assertIn("MS_BIND | MS_REMOUNT | MS_RDONLY | MS_NOSUID | MS_NODEV", source)
         self.assertIn('mount("proc", "/proc", "proc"', source)
