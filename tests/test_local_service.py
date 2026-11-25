@@ -101,6 +101,34 @@ class LocalServiceSafetyTests(unittest.TestCase):
             finally:
                 identities.close()
 
+
+    def test_service_opens_and_closes_durable_audit_database(self):
+        from core.service.local_api import initialize_local_audit_trail
+
+        with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "state.sqlite3"
+            identity_path = Path(directory) / "identity.sqlite3"
+            audit_path = Path(directory) / "audit.sqlite3"
+
+            class FakeServer:
+                def __init__(self, *args, **kwargs):
+                    pass
+                def serve_forever(self):
+                    return
+                def server_close(self):
+                    pass
+
+            with patch("core.service.local_api.ThreadingHTTPServer", FakeServer):
+                serve(port=0, state_db=state_path, identity_db=identity_path, audit_db=audit_path)
+
+            self.assertTrue(audit_path.exists())
+            audit = initialize_local_audit_trail(audit_path)
+            try:
+                self.assertTrue(audit.integrity_check())
+                self.assertEqual(audit.events(), ())
+            finally:
+                audit.close()
+
     def test_corrupt_identity_database_fails_startup(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "identity.sqlite3"
