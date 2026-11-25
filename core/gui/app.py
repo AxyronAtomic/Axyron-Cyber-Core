@@ -31,6 +31,7 @@ class AxyronCoreApp:
         self.root.title("Axyron-Core Control")
         self.root.minsize(520, 360)
         self._agent_manifest = agent_manifest
+        self._requested_by = requested_by
         self._view_model = AuthorizationViewModel(
             client=client or LocalAuthorizationClient(),
             bearer_token_provider=token_provider,
