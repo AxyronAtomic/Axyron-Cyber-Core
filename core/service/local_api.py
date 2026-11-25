@@ -191,6 +191,7 @@ def serve(
     state_db: str | Path | None = None,
     *,
     identity_db: str | Path | None = None,
+    audit_db: str | Path | None = None,
     assessment_outbox_service: AssessmentOutboxService | None = None,
 ) -> None:
     if host != "127.0.0.1":
@@ -204,8 +205,15 @@ def serve(
         store.close()
         raise
     try:
+        audit = initialize_local_audit_trail(audit_db)
+    except Exception:
+        identities.close()
+        store.close()
+        raise
+    try:
         server = ThreadingHTTPServer((host, port), _Handler)
     except Exception:
+        audit.close()
         identities.close()
         store.close()
         raise
@@ -219,5 +227,6 @@ def serve(
                 assessment_outbox_service.stop()
         finally:
             server.server_close()
+            audit.close()
             identities.close()
             store.close()
