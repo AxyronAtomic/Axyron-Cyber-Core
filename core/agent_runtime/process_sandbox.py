@@ -506,7 +506,7 @@ class RestrictedProcessRunner:
                 except OSError:
                     pass
                 try:
-                    os.killpg(process.pid, signal.SIGKILL
+                    os.killpg(process.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
                 await process.wait()
