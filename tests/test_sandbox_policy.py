@@ -4,7 +4,7 @@ import unittest
 
 from core.agent_runtime.sandbox_policy import (
     SandboxCapabilities,
-    SandboxPlatform,
+    SandboxNetworkMode,\n    SandboxPlatform,
     SandboxPolicy,
     SandboxPolicyError,
     SandboxRequirement,
@@ -33,7 +33,14 @@ class SandboxPolicyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             SandboxPolicy(
                 requirements=frozenset({SandboxRequirement.CGROUP_V2}),
-                allow_network=True,
+                network_mode=SandboxNetworkMode.DENY_ALL,
+            )
+
+    def test_network_policy_is_required_for_deny_all_mode(self):
+        with self.assertRaises(ValueError):
+            SandboxPolicy(
+                requirements=frozenset({SandboxRequirement.CGROUP_V2}),
+                network_mode=SandboxNetworkMode.DENY_ALL,
             )
 
     def test_unsupported_platform_fails_closed(self):
