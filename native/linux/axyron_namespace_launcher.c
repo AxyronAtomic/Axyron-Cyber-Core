@@ -350,6 +350,11 @@ static int install_workload_seccomp(void) {
          * becoming an alternate IPC path. Workloads needing networking must
          * use a separately reviewed policy rather than weakening this one.
          */
+#ifdef __NR_socketcall
+        /* Legacy multiplexed socket API used by 32-bit Linux ABIs. */
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_socketcall, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+#endif
 #ifdef __NR_socket
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_socket, 0, 1),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
