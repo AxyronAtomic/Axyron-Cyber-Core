@@ -37,7 +37,7 @@ finally:
 
 - SQLite persistence is not encryption. Mode 0600 is best-effort and does not replace OS-protected key management.
 - Evidence bytes are not automatically sanitized, uploaded, retrieved or submitted for model training.
-- The evidence and SOC case stores are separate SQLite databases. Their writes are not one distributed transaction; a failed SOC write may leave evidence without a corresponding finding.
+- The evidence and SOC case stores are separate SQLite databases and do not share a distributed transaction. Assessment findings are now staged in the SOC outbox before evidence append; deterministic evidence IDs and the SOC fingerprint claim allow drain_pending() to recover interrupted deliveries without duplicating evidence or findings. A failed SOC write can leave evidence present while its outbox intent remains pending until recovery is invoked. This is durable at-least-once recovery, not cross-database atomicity or exactly-once delivery.
 - Orphan reconciliation, coordinated backup/restore, retention/deletion controls and external tamper anchoring are not implemented.
 - Tests have been authored but not executed in the target environment.
 
