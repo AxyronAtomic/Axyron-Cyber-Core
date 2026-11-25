@@ -371,12 +371,21 @@ static int install_workload_landlock(void) {
     return 1;
 }
 
-static int setup_rootfs(const char *rootfs) {
+static int setup_rootfs(int rootfs_fd) {
     if (!mkdir_existing_ok("/tmp", 01777)) return fail("create /tmp");
     if (!mkdir_existing_ok("/tmp/axyron-root", 0700)) return fail("create staging root");
 
-    if (mount(rootfs, "/tmp/axyron-root", NULL, MS_BIND | MS_REC, NULL) != 0)
-        return fail("bind trusted rootfs");
+    char rootfs_path[64];
+    int rootfs_len = snprintf(rootfs_path, sizeof(rootfs_path), "/proc/self/fd/%d", rootfs_fd);
+    if (rootfs_len <= 0 || (size_t)rootfs_len >= sizeof(rootfs_path))
+        return fail("format trusted rootfs descriptor path");
+    struct stat root_meta;
+    if (fstat(rootfs_fd, &root_meta) != 0 ||
+        !S_ISDIR(root_meta.st_mode) || root_meta.st_uid != 0 ||
+        (root_meta.st_mode & 0022) != 0)
+        return fail("validate trusted rootfs descriptor");
+    if (mount(rootfs_path, "/tmp/axyron-root", NULL, MS_BIND | MS_REC, NULL) != 0)
+        return fail("bind trusted rootfs descriptor");
     if (mount(NULL, "/tmp/axyron-root", NULL,
               MS_BIND | MS_REMOUNT | MS_RDONLY | MS_NOSUID | MS_NODEV, NULL) != 0)
         return fail("make trusted rootfs read-only");
@@ -423,7 +432,7 @@ static int setup_rootfs(const char *rootfs) {
     return 1;
 }
 
-static int run_namespaced(const char *rootfs, int attest_fd, char *const command[]) {
+static int run_namespaced(int rootfs_fd, int attest_fd, char *const command[]) {
     if (unshare(CLONE_NEWNS | CLONE_NEWNET | CLONE_NEWPID | CLONE_NEWCGROUP) != 0)
         return fail("create mount/network/PID namespaces");
     if (mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL) != 0)
@@ -433,7 +442,7 @@ static int run_namespaced(const char *rootfs, int attest_fd, char *const command
     if (init < 0) return fail("create PID namespace init");
     if (init == 0) {
         if (getpid() != 1) _exit(70);
-        if (!setup_rootfs(rootfs)) _exit(70);
+        if (!setup_rootfs(rootfs_fd)) _exit(70);
         if (!install_workload_seccomp()) _exit(70);
         if (prctl(PR_GET_SECCOMP, 0, 0, 0, 0) != 2) _exit(70);
         if (!drop_workload_capabilities()) _exit(70);
@@ -473,7 +482,7 @@ static int run_namespaced(const char *rootfs, int attest_fd, char *const command
 
 int main(int argc, char **argv) {
     if (argc < 13 ||
-        strcmp(argv[1], "--rootfs") != 0 ||
+        strcmp(argv[1], "--rootfs-fd") != 0 ||
         strcmp(argv[3], "--uid") != 0 ||
         strcmp(argv[5], "--gid") != 0 ||
         strcmp(argv[7], "--network") != 0 ||
@@ -481,12 +490,19 @@ int main(int argc, char **argv) {
         strcmp(argv[9], "--attest-fd") != 0 ||
         strcmp(argv[11], "--") != 0) {
         fprintf(stderr,
-                "usage: %s --rootfs DIR --uid UID --gid GID --network deny-all --attest-fd FD -- COMMAND [ARGS...]\n",
+                "usage: %s --rootfs-fd FD --uid UID --gid GID --network deny-all --attest-fd FD -- COMMAND [ARGS...]\n",
                 argv[0]);
         return 64;
     }
 
-    const char *rootfs = argv[2];
+    char *rootfs_end = NULL;
+    errno = 0;
+    long rootfs_fd_long = strtol(argv[2], &rootfs_end, 10);
+    if (errno != 0 || rootfs_end == argv[2] || *rootfs_end != '\\0' ||
+        rootfs_fd_long < 0 || rootfs_fd_long > INT_MAX)
+        return 64;
+    int rootfs_fd = (int)rootfs_fd_long;
+
     char *attest_end = NULL;
     errno = 0;
     long attest_fd_long = strtol(argv[10], &attest_end, 10);
@@ -537,7 +553,7 @@ int main(int argc, char **argv) {
 
         if (setresgid(0, 0, 0) != 0 || setresuid(0, 0, 0) != 0)
             _exit(70);
-        _exit(run_namespaced(rootfs, attest_fd, &argv[12]));
+        _exit(run_namespaced(rootfs_fd, attest_fd, &argv[12]));
     }
 
     close(ready[1]);
