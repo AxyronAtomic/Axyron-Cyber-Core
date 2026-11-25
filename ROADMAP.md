@@ -136,7 +136,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Initial local append-only SQLite operational memory with bounded records and hash-chain verification
 - [x] Principal-scoped case/task retrieval, bounded substring search and deterministic lexical relevance ranking with principal/case/task filters and pre-window current-task exclusion (authenticated caller identity must be supplied; semantic/vector retrieval, sanitization, retention and external tamper anchoring remain pending)
 - [x] Initial bounded, principal-scoped operational-memory context builder exposed to context-aware agents through the orchestrator (deterministic lexical ranking with current-task exclusion before candidate limiting; strips metadata; v2 projection includes a retrieval-snapshot SHA-256 digest and explicitly unverified source claim with no authority; authentic source attestation, chain-head anchoring, semantic/vector retrieval and tokenizer-aware budgeting pending)
-- [ ] Context assembly and relevance filtering for model requests
+- [x] Context assembly and relevance filtering for model requests (principal-checked operational memory is serialized as bounded untrusted USER data; never promoted to system instructions or authorization; local regression execution pending)
 - [ ] Plan → validate → execute → observe → revise workflow
 - [ ] Multi-agent collaboration with explicit roles and bounded delegation
 - [ ] Findings confidence, evidence links and uncertainty reporting
@@ -218,7 +218,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] End-to-end cybersecurity workflow tests
 - [ ] CI quality and security gates
 
-> Verification update (2026-11-25): SQLite approval lifecycle regression coverage includes injected audit-outbox insert failures for request creation, decision, and consumption, asserting atomic rollback. Phase 9 unit coverage now spans runtime resource budgets and revocation, Security Kernel exact-scope/manifest integrity, SQLite identity schema/corruption handling, and Platform API malformed responses, redirects, transport failures and bounded payloads. Platform transport hardening additionally rejects non-finite timeouts, unsafe base-URL paths/hosts, duplicate JSON keys and non-standard NaN/Infinity response constants. These tests are authored but have not been executed locally; no passing status is claimed.
+> Verification update (2026-11-25): Operational-memory context now has an explicit inference adapter: authenticated-principal equality is checked for the context and each entry, serialized memory is bounded, appended only as untrusted USER data, and empty context leaves requests unchanged. Adapter regression tests are authored; local execution pending.  SQLite approval lifecycle regression coverage includes injected audit-outbox insert failures for request creation, decision, and consumption, asserting atomic rollback. Phase 9 unit coverage now spans runtime resource budgets and revocation, Security Kernel exact-scope/manifest integrity, SQLite identity schema/corruption handling, and Platform API malformed responses, redirects, transport failures and bounded payloads. Platform transport hardening additionally rejects non-finite timeouts, unsafe base-URL paths/hosts, duplicate JSON keys and non-standard NaN/Infinity response constants. These tests are authored but have not been executed locally; no passing status is claimed.
 
 ## Local user experience — service, GUI and CLI
 
@@ -261,22 +261,23 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 105 / 199 deliverables complete = 52.76%.**
+**Overall: 109 / 199 deliverables complete = 54.77%.**
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
 | Phase 0 — Product foundation | 13 | 13 | 100.0% |
 | Phase 1 — Core runtime | 24 | 25 | 96.0% |
 | Phase 2 — Security Kernel | 32 | 43 | 74.4% |
-| Phase 3 — Platform model API | 5 | 11 | 45.5% |
-| Phase 4 — Intelligence and memory | 4 | 10 | 40.0% |
+| Phase 3 — Platform model API | 7 | 11 | 63.6% |
+| Phase 4 — Intelligence and memory | 5 | 10 | 50.0% |
 | Phase 5 — Data curation / model improvement | 0 | 15 | 0.0% |
 | Phase 6 — Tool and execution gateway | 7 | 13 | 53.8% |
 | Phase 7 — Specialist agents | 4 | 13 | 30.8% |
 | Phase 8 — External integrations | 0 | 9 | 0.0% |
-| Phase 9 — Verification and resilience | 2 | 15 | 13.3% |
+| Phase 9 — Verification and resilience | 3 | 15 | 20.0% |
 | Local UX — service, GUI and CLI | 14 | 18 | 77.8% |
 | Phase 10 — Installation and production readiness | 0 | 14 | 0.0% |
+
 Agent runtime lifecycle is now explicit (registered/starting/running/stopping/stopped/failed/revoked) with per-agent concurrency/execution/runtime budgets and monotonic accounting integrated into the orchestrator; the existing restricted process runner remains the isolation boundary, while production enforcement is tracked separately. The runtime now includes a durable SQLite job scheduler with leased claims, bounded async execution, retry-safe backoff, expired-lease recovery and fail-closed human-review transitions for unsafe/exhausted jobs. The core runtime now adds bounded exponential retry backoff for explicitly trusted idempotent agents, forced orchestrator-task cancellation that reaches cancellation-safe process cleanup, and fail-closed durable recovery orchestration that marks interrupted work for human review without automatic replay. The SOC triage writer now wraps case creation, finding inserts, append-only event-chain writes and principal/task-scoped deduplication claims in one SQLite transaction. A database uniqueness constraint plus BEGIN IMMEDIATE protects deduplication across concurrent store instances and process restarts. The source monitor adds durable principal-scoped cursors with replay-safe at-least-once semantics. A provider-neutral HTTPS/JSON connector boundary now adds HTTPS-only transport, redirect refusal, bounded response bytes, explicit timeouts, injected bearer credentials, authenticated health checks and strict alert-envelope validation. The polling controller now persists principal/source runtime state, bounded backoff and Retry-After scheduling metadata in the same SOC SQLite store, while the controlled runner adds durable cross-process source leases with expiry and renewal; vendor-specific integrations and OS-level continuous service scheduling remain open. Regression tests are authored; local execution is still pending. No tests are claimed as passing until they are executed.
 
 ## Definition of done
