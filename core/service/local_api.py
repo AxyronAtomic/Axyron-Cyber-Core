@@ -1,14 +1,23 @@
-"""Read-only loopback health endpoint with local state recovery at startup."""
+"""Read-only loopback health endpoint and lifecycle-managed local workers."""
 from __future__ import annotations
+
 import asyncio
 import json
+import logging
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any, Callable
+
 from core.state.paths import default_state_db_path, prepare_state_directory
 from core.state.sqlite_store import SQLiteStateStore
 
+_LOG = logging.getLogger(__name__)
+
+
 class _Handler(BaseHTTPRequestHandler):
     server_version = "AxyronCoreLocal/0.1"
+
     def do_GET(self) -> None:
         if self.path != "/health":
             self.send_error(404)
@@ -20,8 +29,10 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
+
     def log_message(self, fmt: str, *args: object) -> None:
         return
+
 
 def initialize_local_state(database_path: str | Path | None = None) -> SQLiteStateStore:
     """Open and validate local state; fail startup rather than serving corrupt state."""
@@ -36,9 +47,86 @@ def initialize_local_state(database_path: str | Path | None = None) -> SQLiteSta
         store.close()
         raise
 
-def serve(host: str = "127.0.0.1", port: int = 8765, state_db: str | Path | None = None) -> None:
+
+class AssessmentOutboxService:
+    """Lifecycle-managed periodic runner for an already-authorized worker.
+
+    Construction requires an explicitly configured worker. This service never
+    creates identities, authorizers or evidence stores and therefore cannot
+    silently bypass the application's Security Kernel boundary.
+    """
+
+    def __init__(
+        self,
+        worker: Any,
+        *,
+        interval_seconds: float = 15.0,
+        on_alert: Callable[[dict[str, Any]], None] | None = None,
+        alert_oldest_pending_seconds: float = 300.0,
+    ) -> None:
+        if worker is None or not callable(getattr(worker, "run_once", None)):
+            raise TypeError("worker with async run_once() is required")
+        if isinstance(interval_seconds, bool) or not isinstance(interval_seconds, (int, float)) or not 1 <= interval_seconds <= 3600:
+            raise ValueError("interval_seconds must be between 1 and 3600")
+        if isinstance(alert_oldest_pending_seconds, bool) or not isinstance(alert_oldest_pending_seconds, (int, float)) or alert_oldest_pending_seconds < 1:
+            raise ValueError("alert_oldest_pending_seconds must be at least 1")
+        self._worker = worker
+        self._interval = float(interval_seconds)
+        self._on_alert = on_alert
+        self._alert_age = float(alert_oldest_pending_seconds)
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(
+            target=self._run, name="axyron-assessment-outbox", daemon=True,
+        )
+        self._thread.start()
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                result = asyncio.run(self._worker.run_once())
+                metrics = result.get("outbox_metrics", {})
+                if self._on_alert is not None and (
+                    int(metrics.get("dead_letter", 0)) > 0
+                    or (
+                        metrics.get("oldest_pending_age_seconds") is not None
+                        and float(metrics["oldest_pending_age_seconds"]) >= self._alert_age
+                    )
+                ):
+                    # Deliberately send counters only; never send evidence payloads.
+                    self._on_alert(dict(metrics))
+            except Exception:
+                _LOG.exception("assessment outbox service tick failed")
+            self._stop.wait(self._interval)
+
+    def stop(self, *, timeout: float = 10.0) -> None:
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 <= timeout <= 60:
+            raise ValueError("timeout must be between 0 and 60 seconds")
+        self._stop.set()
+        thread = self._thread
+        if thread is not None:
+            thread.join(timeout=timeout)
+            if thread.is_alive():
+                raise TimeoutError("assessment outbox worker did not stop within timeout")
+            self._thread = None
+
+
+def serve(
+    host: str = "127.0.0.1",
+    port: int = 8765,
+    state_db: str | Path | None = None,
+    *,
+    assessment_outbox_service: AssessmentOutboxService | None = None,
+) -> None:
     if host != "127.0.0.1":
         raise ValueError("The control service may bind only to loopback by default.")
+    if assessment_outbox_service is not None and not isinstance(assessment_outbox_service, AssessmentOutboxService):
+        raise TypeError("assessment_outbox_service must be an AssessmentOutboxService")
     store = initialize_local_state(state_db)
     try:
         server = ThreadingHTTPServer((host, port), _Handler)
@@ -46,7 +134,11 @@ def serve(host: str = "127.0.0.1", port: int = 8765, state_db: str | Path | None
         store.close()
         raise
     try:
+        if assessment_outbox_service is not None:
+            assessment_outbox_service.start()
         server.serve_forever()
     finally:
+        if assessment_outbox_service is not None:
+            assessment_outbox_service.stop()
         server.server_close()
         store.close()
