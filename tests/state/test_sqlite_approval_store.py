@@ -502,7 +502,16 @@ def test_sqlite_approval_audit_outbox_supports_concurrent_drainers(tmp_path: Pat
     first = SQLiteStateStore(db)
     try:
         gate = ApprovalGate(first.approval_store())
-        gate.request("task-12", "alice", "task.execute", "task:status:local", "high")
+        request = gate.request("task-12", "alice", "task.execute", "task:status:local", "high")
+        gate.decide(request.approval_id, "bob", True, "reviewed")
+        gate.consume(
+            request.approval_id,
+            task_id=request.task_id,
+            principal_id=request.principal_id,
+            action=request.action,
+            resource=request.resource,
+            approver_id="bob",
+        )
     finally:
         first.close()
 
@@ -521,9 +530,12 @@ def test_sqlite_approval_audit_outbox_supports_concurrent_drainers(tmp_path: Pat
     audit = SQLiteAuditTrail(audit_db)
     try:
         events = audit.events()
-        assert sorted(results) == [1, 1]
-        assert len(events) == 1
-        assert events[0].event_id.endswith(":requested")
+        assert sorted(results) == [3, 3]
+        assert len(events) == 3
+        assert [event.event_type for event in events] == [
+            "approval.requested", "approval.approved", "approval.consumed",
+        ]
+        assert len({event.event_id for event in events}) == 3
         assert audit.verify() is True
 
         state = SQLiteStateStore(db)
