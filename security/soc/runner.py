@@ -1,10 +1,10 @@
 """Controlled continuous SOC polling runner.
 
 This layer turns the bounded SOCPollController into a stoppable loop without
-adding implicit retries or unbounded sleeps. Single-flight protection is
-process-local: one runner at a time may poll a given (principal, source) pair
-within this Python process. Cross-process leader election remains a deployment
-responsibility until a durable lease is added.
+adding implicit retries or unbounded sleeps. Single-flight protection is process-local and backed by a durable SQLite lease,
+so a given (principal, source) pair is protected across cooperating processes.
+Lease expiry, renewal and owner-checked release prevent stale ownership from
+blocking recovery indefinitely.
 """
 from __future__ import annotations
 
