@@ -205,7 +205,9 @@ class RestrictedProcessRunner:
                  workload_identity: ProcessIdentity | None = None,
                  namespace_helper: str | Path | None = None,
                  trusted_rootfs: str | Path | None = None,
-                 sandbox_policy: SandboxPolicy | None = None) -> None:
+                 sandbox_policy: SandboxPolicy | None = None,
+                 namespace_helper_sha256: str | None = None,
+                 trusted_rootfs_sha256: str | None = None) -> None:
         if sys.platform != "linux":
             raise NotImplementedError(
                 "resource-limited process execution is currently supported only on Linux"
