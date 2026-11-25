@@ -287,3 +287,43 @@ def test_dead_letter_replay_denial_keeps_item_quarantined(tmp_path):
     finally:
         cases.close()
         evidence.close()
+
+
+def test_dead_letter_replay_revalidates_identity_after_policy_decision(tmp_path):
+    import asyncio
+    import pytest
+
+    evidence = SQLiteEvidenceStore(tmp_path / "evidence.db")
+    cases = SQLiteSOCCaseStore(tmp_path / "soc.db", evidence_store=evidence)
+    try:
+        report = make_report()
+        outbox_id, payload = AssessmentPersistenceAdapter._outbox_payload(
+            report, report.findings[0],
+        )
+        cases.enqueue_evidence_delivery(
+            outbox_id=outbox_id, task_id=report.assessment_id,
+            principal_id=report.principal_id, payload=payload,
+        )
+        cases.record_evidence_delivery_failure(
+            outbox_id=outbox_id, error="retry budget exhausted",
+            retry_delay_seconds=0, max_attempts=1,
+        )
+        class RevokesDuringAuthorization(AllowAssessmentAuthorizer):
+            def __init__(self):
+                self.validations = 0
+            def validate_auth_context(self, context, principal_id):
+                self.validations += 1
+                return self.validations == 1 and super().validate_auth_context(context, principal_id)
+
+        context = make_adapter(evidence, cases)._auth_context
+        adapter = AssessmentPersistenceAdapter(
+            authorizer=RevokesDuringAuthorization(), agent_id="assessment-agent",
+            evidence_store=evidence, case_store=cases, auth_context=context,
+        )
+        with pytest.raises(PermissionError, match="revoked during authorization"):
+            asyncio.run(adapter.replay_dead_letter(outbox_id=outbox_id))
+        assert cases.evidence_outbox_metrics(principal_id="principal-1")["dead_letter"] == 1
+    finally:
+        cases.close()
+        evidence.close()
+
