@@ -72,6 +72,8 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn('mount("tmpfs", "/run", "tmpfs"', source)
         self.assertIn('mount("tmpfs", "/work", "tmpfs"', source)
         self.assertIn("SYS_pivot_root", source)
+        self.assertIn("fstat(rootfs_fd, &root_meta)", source)
+        self.assertNotIn("lstat(rootfs, &root_meta)", source)
         self.assertIn('umount2("/.oldroot", MNT_DETACH)', source)
 
     def test_launcher_creates_private_network_namespace(self):
