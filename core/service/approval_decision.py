@@ -37,6 +37,10 @@ class LocalApprovalDecisionService:
         )
         if request is None:
             raise ValueError("approval unknown, expired, or already decided")
+        if self._approvals.decision(approval_id) is not None:
+            raise ValueError("approval unknown, expired, or already decided")
+        if request.expires_at <= __import__("datetime").datetime.now(request.expires_at.tzinfo):
+            raise ValueError("approval unknown, expired, or already decided")
         if request.principal_id == principal_id:
             self._audit_denial(principal_id, approval_id, "self-approval-denied")
             raise PermissionError("the task principal cannot approve its own request")
