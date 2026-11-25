@@ -84,6 +84,30 @@ class CgroupV2Tests(unittest.TestCase):
                 __import__("os").close(fd)
 
 
+    def test_read_usage_returns_kernel_resource_counters(self):
+        lease = CgroupV2Lease(10, 11, "job")
+        values = {
+            "cpu.stat": "usage_usec 12345\nuser_usec 8000\nsystem_usec 4345",
+            "memory.current": "4096",
+            "memory.peak": "8192",
+            "pids.current": "3",
+            "pids.peak": "7",
+        }
+        with patch("core.agent_runtime.cgroup_v2._read", side_effect=lambda fd, name: values[name]):
+            usage = lease.read_usage()
+        self.assertEqual(usage.cpu_usage_usec, 12345)
+        self.assertEqual(usage.memory_current_bytes, 4096)
+        self.assertEqual(usage.memory_peak_bytes, 8192)
+        self.assertEqual(usage.pids_current, 3)
+        self.assertEqual(usage.pids_peak, 7)
+
+    def test_read_usage_fails_closed_when_required_counters_are_missing(self):
+        lease = CgroupV2Lease(10, 11, "job")
+        values = {"cpu.stat": "usage_usec 12", "memory.current": "1024"}
+        with patch("core.agent_runtime.cgroup_v2._read", side_effect=lambda fd, name: values[name]):
+            with self.assertRaises(KeyError):
+                lease.read_usage()
+
     def test_terminate_and_wait_empty_uses_recursive_kernel_kill(self):
         lease = CgroupV2Lease(10, 11, "job")
         with patch("core.agent_runtime.cgroup_v2._write") as write, \
