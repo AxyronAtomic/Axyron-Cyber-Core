@@ -314,6 +314,52 @@ class SQLiteStateStore:
                 self._connection.execute("ROLLBACK")
                 raise
 
+    def _resume_from_checkpoint_sync(self, task_id: str, checkpoint_id: str) -> TaskResult:
+        """Resume only a failed task from an intact checkpoint after external approval."""
+        with self._lock:
+            self._ensure_open()
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._connection.execute(
+                    "SELECT status,payload FROM tasks WHERE task_id=?", (task_id,)
+                ).fetchone()
+                if row is None:
+                    raise KeyError("task does not exist")
+                if row[0] != TaskStatus.FAILED.value:
+                    raise ValueError("only failed tasks can be resumed")
+                checkpoint = self._connection.execute(
+                    "SELECT checkpoint_id,task_id,sequence,payload,digest,created_at "
+                    "FROM checkpoints WHERE checkpoint_id=? AND task_id=?",
+                    (checkpoint_id, task_id),
+                ).fetchone()
+                if checkpoint is None:
+                    raise ValueError("checkpoint does not belong to task")
+                record = self._checkpoint_from_row(checkpoint)
+                encoded = self._canonical_payload(record.payload)
+                if self._checkpoint_digest(task_id, record.sequence, encoded) != record.digest:
+                    raise ValueError("checkpoint integrity verification failed")
+                old = self._decode(row[1])
+                now = datetime.now(timezone.utc)
+                resumed = TaskResult(
+                    task_id=task_id,
+                    status=TaskStatus.RUNNING,
+                    output={},
+                    error=None,
+                    started_at=old.started_at or now,
+                    finished_at=now,
+                )
+                self._connection.execute(
+                    "UPDATE tasks SET status='running',payload=?,updated_at=? "
+                    "WHERE task_id=? AND status='failed'",
+                    (self._encode(resumed), now.isoformat(), task_id),
+                )
+                self._connection.execute("DELETE FROM cancellation_requests WHERE task_id=?", (task_id,))
+                self._connection.execute("COMMIT")
+                return resumed
+            except Exception:
+                self._connection.execute("ROLLBACK")
+                raise
+
     def _integrity_check_sync(self) -> bool:
         with self._lock:
             self._ensure_open()
@@ -396,6 +442,9 @@ class SQLiteStateStore:
 
     async def verify_checkpoint(self, checkpoint: CheckpointRecord) -> bool:
         return await asyncio.to_thread(self._verify_checkpoint_sync, checkpoint)
+
+    async def resume_from_checkpoint(self, task_id: str, checkpoint_id: str) -> TaskResult:
+        return await asyncio.to_thread(self._resume_from_checkpoint_sync, task_id, checkpoint_id)
 
     async def recover_interrupted_tasks(self) -> int:
         return await asyncio.to_thread(self._recover_interrupted_tasks_sync)
