@@ -144,7 +144,15 @@ class SQLiteEvidenceStore:
                 ).fetchone()
                 if existing is not None:
                     stored = self._decode(existing)
-                    if stored != record:
+                    if (
+                        stored.task_id != record.task_id
+                        or stored.principal_id != record.principal_id
+                        or stored.kind != record.kind
+                        or stored.content != record.content
+                        or stored.source_label_unverified != record.source_label_unverified
+                        or stored.classification != record.classification
+                        or stored.media_type != record.media_type
+                    ):
                         raise ValueError(
                             "evidence_id already exists with different immutable content"
                         )
