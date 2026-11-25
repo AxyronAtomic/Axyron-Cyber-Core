@@ -129,17 +129,23 @@ def initialize_local_security_runtime(
     identity_db: str | Path | None = None,
     audit_db: str | Path | None = None,
     capability_db: str | Path | None = None,
+    use_default_capability_db: bool = False,
 ) -> LocalSecurityRuntimeHandle:
     """Compose a durable local runtime; caller must provision every capability.
 
     No principal, credential, capability or approval is created automatically.
     The caller owns grants and must keep them narrowly scoped and current.
     """
-    if (capabilities is None) == (capability_db is None):
-        raise ValueError("provide exactly one of capabilities or capability_db")
+    if not isinstance(use_default_capability_db, bool):
+        raise TypeError("use_default_capability_db must be a boolean")
+    durable_requested = capability_db is not None or use_default_capability_db
+    if (capabilities is None) == (not durable_requested):
+        raise ValueError("provide exactly one of capabilities or a durable capability database")
+    if capability_db is not None and use_default_capability_db:
+        raise ValueError("choose a custom capability_db or use_default_capability_db, not both")
     if capabilities is not None and not isinstance(capabilities, CapabilitySet):
         raise TypeError("capabilities must be an explicit CapabilitySet")
-    durable_capabilities = capability_db is not None
+    durable_capabilities = durable_requested
     if durable_capabilities:
         path = prepare_state_directory(capability_db or default_capability_db_path())
         active_capabilities = SQLiteCapabilityStore(path)
