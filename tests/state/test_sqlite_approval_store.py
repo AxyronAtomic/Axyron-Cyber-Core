@@ -449,3 +449,87 @@ def test_sqlite_approval_audit_outbox_is_idempotent_after_consume_audit_accepts_
     finally:
         reopened_audit.close()
         reopened.close()
+
+
+def test_sqlite_audit_append_is_idempotent_for_same_event_id(tmp_path: Path):
+    from datetime import datetime, timezone
+    from core.audit.sqlite_trail import SQLiteAuditTrail
+    from core.audit.trail import AuditEvent
+
+    audit = SQLiteAuditTrail(tmp_path / "audit.db")
+    try:
+        event = AuditEvent(
+            event_id="approval-1:approved",
+            event_type="approval.approved",
+            principal_id="alice",
+            action="task.execute",
+            resource="task:status:local",
+            allowed=True,
+            reason="reviewed",
+            occurred_at=datetime.now(timezone.utc),
+        )
+        first = audit.append(event)
+        second = audit.append(event)
+        assert second == first
+        assert len(audit.events()) == 1
+        assert audit.verify() is True
+
+        conflicting = AuditEvent(
+            event_id=event.event_id,
+            event_type=event.event_type,
+            principal_id=event.principal_id,
+            action=event.action,
+            resource="task:other",
+            allowed=event.allowed,
+            reason=event.reason,
+            occurred_at=event.occurred_at,
+        )
+        with pytest.raises(ValueError, match="different payload"):
+            audit.append(conflicting)
+        assert len(audit.events()) == 1
+        assert audit.verify() is True
+    finally:
+        audit.close()
+
+
+def test_sqlite_approval_audit_outbox_supports_concurrent_drainers(tmp_path: Path):
+    from concurrent.futures import ThreadPoolExecutor
+    from core.audit.sqlite_trail import SQLiteAuditTrail
+
+    db = tmp_path / "state.db"
+    audit_db = tmp_path / "audit.db"
+
+    first = SQLiteStateStore(db)
+    try:
+        gate = ApprovalGate(first.approval_store())
+        gate.request("task-12", "alice", "task.execute", "task:status:local", "high")
+    finally:
+        first.close()
+
+    def drain():
+        state = SQLiteStateStore(db)
+        audit = SQLiteAuditTrail(audit_db)
+        try:
+            return state.approval_store().drain_audit_outbox(audit)
+        finally:
+            audit.close()
+            state.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: drain(), (0, 1)))
+
+    audit = SQLiteAuditTrail(audit_db)
+    try:
+        events = audit.events()
+        assert sorted(results) == [1, 1]
+        assert len(events) == 1
+        assert events[0].event_id.endswith(":requested")
+        assert audit.verify() is True
+
+        state = SQLiteStateStore(db)
+        try:
+            assert state.approval_store().pending_audit_events() == ()
+        finally:
+            state.close()
+    finally:
+        audit.close()
