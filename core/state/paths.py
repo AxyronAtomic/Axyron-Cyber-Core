@@ -31,3 +31,8 @@ def prepare_state_directory(database_path: str | Path) -> Path:
     if os.name == "posix":
         path.parent.chmod(0o700)
     return path
+
+
+def default_capability_db_path() -> Path:
+    """Return the separate OS-native per-user capability database path."""
+    return _state_root() / "capabilities.sqlite3"
