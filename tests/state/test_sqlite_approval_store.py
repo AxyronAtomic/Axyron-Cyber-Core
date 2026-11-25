@@ -605,6 +605,102 @@ def test_sqlite_approval_audit_outbox_retries_after_partial_multi_event_dispatch
         recovered_state.close()
 
 
+
+def test_sqlite_approval_audit_outbox_recovers_concurrent_drain_after_partial_crash(tmp_path: Path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from core.audit.sqlite_trail import SQLiteAuditTrail
+
+    db = tmp_path / "state.db"
+    audit_db = tmp_path / "audit.db"
+
+    first = SQLiteStateStore(db)
+    try:
+        gate = ApprovalGate(first.approval_store())
+        request = gate.request("task-15", "alice", "task.execute", "task:status:local", "high")
+        gate.decide(request.approval_id, "bob", True, "reviewed")
+        gate.consume(
+            request.approval_id,
+            task_id=request.task_id,
+            principal_id=request.principal_id,
+            action=request.action,
+            resource=request.resource,
+            approver_id="bob",
+        )
+    finally:
+        first.close()
+
+    first_appended = Event()
+    second_started = Event()
+
+    class _CrashAndCoordinateAudit:
+        def __init__(self, audit):
+            self.audit = audit
+            self.calls = 0
+
+        def append(self, event):
+            result = self.audit.append(event)
+            self.calls += 1
+            if self.calls == 1:
+                first_appended.set()
+                assert second_started.wait(timeout=5)
+                raise RuntimeError("simulated concurrent dispatcher crash")
+            return result
+
+    class _StartBeforeAppendAudit:
+        def __init__(self, audit):
+            self.audit = audit
+            self.calls = 0
+
+        def append(self, event):
+            self.calls += 1
+            if self.calls == 1:
+                second_started.set()
+                assert first_appended.wait(timeout=5)
+            return self.audit.append(event)
+
+    def crash_drain():
+        state = SQLiteStateStore(db)
+        audit = SQLiteAuditTrail(audit_db)
+        try:
+            with pytest.raises(RuntimeError, match="simulated concurrent dispatcher crash"):
+                state.approval_store().drain_audit_outbox(_CrashAndCoordinateAudit(audit))
+            return "crashed"
+        finally:
+            audit.close()
+            state.close()
+
+    def concurrent_drain():
+        state = SQLiteStateStore(db)
+        audit = SQLiteAuditTrail(audit_db)
+        try:
+            return state.approval_store().drain_audit_outbox(_StartBeforeAppendAudit(audit))
+        finally:
+            audit.close()
+            state.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first_result = pool.submit(crash_drain)
+        assert first_appended.wait(timeout=5)
+        second_result = pool.submit(concurrent_drain)
+        assert second_started.wait(timeout=5)
+        assert first_result.result(timeout=5) == "crashed"
+        assert second_result.result(timeout=5) == 3
+
+    audit = SQLiteAuditTrail(audit_db)
+    state = SQLiteStateStore(db)
+    try:
+        events = audit.events()
+        assert [event.event_type for event in events] == [
+            "approval.requested", "approval.approved", "approval.consumed",
+        ]
+        assert len({event.event_id for event in events}) == 3
+        assert audit.verify() is True
+        assert state.approval_store().pending_audit_events() == ()
+    finally:
+        audit.close()
+        state.close()
+
 def test_sqlite_approval_audit_outbox_supports_concurrent_drainers(tmp_path: Path):
     from concurrent.futures import ThreadPoolExecutor
     from core.audit.sqlite_trail import SQLiteAuditTrail
