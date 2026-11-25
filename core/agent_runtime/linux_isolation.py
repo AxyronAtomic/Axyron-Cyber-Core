@@ -1,4 +1,6 @@
-"""Read-only, fail-closed host preflight for future Linux isolation enforcement."""
+"""Read-only, fail-closed host preflight for Linux isolation enforcement.
+Host capability inspection is deliberately separate from backend evidence.
+"""
 from __future__ import annotations
 
 import os
@@ -9,6 +11,37 @@ from pathlib import Path, PurePosixPath
 
 REQUIRED_CGROUP_CONTROLLERS = frozenset({"cpu", "memory", "pids"})
 REQUIRED_SECCOMP_ACTIONS = frozenset({"kill_process", "errno"})
+
+
+@dataclass(frozen=True, slots=True)
+class LinuxIsolationBackendEvidence:
+    """Evidence supplied by the isolation backend integration, not a config flag."""
+
+    namespace_helper_sha256: str
+    trusted_rootfs_sha256: str
+    cgroup_v2_attached: bool
+    seccomp_filter_installed: bool
+    private_mount_namespace: bool
+    private_network_namespace: bool
+    network_policy: str = "deny-all"
+
+    @property
+    def verified(self) -> bool:
+        return (
+            _is_sha256(self.namespace_helper_sha256)
+            and _is_sha256(self.trusted_rootfs_sha256)
+            and self.cgroup_v2_attached
+            and self.seccomp_filter_installed
+            and self.private_mount_namespace
+            and self.private_network_namespace
+            and self.network_policy == "deny-all"
+        )
+
+
+def _is_sha256(value: str) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(
+        char in "0123456789abcdef" for char in value
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,7 +57,7 @@ class LinuxIsolationReadiness:
     cgroup_delegation_writable: bool
     seccomp_interface: bool
     seccomp_required_actions: bool
-    backend_enforced: bool = False
+    backend_evidence: LinuxIsolationBackendEvidence | None = None
 
     @property
     def blockers(self) -> tuple[str, ...]:
@@ -44,8 +77,8 @@ class LinuxIsolationReadiness:
         ):
             if not getattr(self, field):
                 reasons.append(label)
-        if not self.backend_enforced:
-            reasons.append("no reviewed isolation enforcement backend is installed")
+        if self.backend_evidence is None or not self.backend_evidence.verified:
+            reasons.append("no verified isolation-backend evidence is available")
         return tuple(reasons)
 
     @property
@@ -54,18 +87,9 @@ class LinuxIsolationReadiness:
 
 
 class LinuxIsolationProbe:
-    """Inspect procfs/sysfs and a pre-provisioned cgroup directory without mutation.
+    """Inspect procfs/sysfs and a pre-provisioned cgroup directory without mutation."""
 
-    A positive result is necessary but insufficient: it does not prove that
-    namespace creation, mount operations, cgroup writes or seccomp installation
-    will work under the service's actual credentials.
-    """
-    def __init__(
-        self,
-        root: str | Path = "/",
-        *,
-        cgroup_path: str = "/sys/fs/cgroup",
-    ) -> None:
+    def __init__(self, root: str | Path = "/", *, cgroup_path: str = "/sys/fs/cgroup") -> None:
         requested = PurePosixPath(cgroup_path)
         if not requested.is_absolute() or ".." in requested.parts:
             raise ValueError("cgroup_path must be an absolute path without traversal")
@@ -88,8 +112,7 @@ class LinuxIsolationProbe:
 
     @staticmethod
     def _unescape_mount_field(value: str) -> str:
-        return (value.replace("\\040", " ").replace("\\011", "\t")
-                .replace("\\012", "\n").replace("\\134", "\\"))
+        return value.replace("\\040", " ").replace("\\011", "\t").replace("\\012", "\n").replace("\\134", "\\")
 
     def _is_cgroup2_mount(self) -> bool:
         requested = PurePosixPath(self._cgroup_path)
@@ -130,25 +153,16 @@ class LinuxIsolationProbe:
     def inspect(self, *, is_linux: bool | None = None) -> LinuxIsolationReadiness:
         linux = sys.platform == "linux" if is_linux is None else is_linux
         if not linux:
-            return LinuxIsolationReadiness(
-                False, False, False, False, False, False, (), False,
-                False, False, False
-            )
-
+            return LinuxIsolationReadiness(False, False, False, False, False, False, (), False, False, False, None)
         ns = "/proc/self/ns"
-        controllers = tuple(sorted(
-            self._read(f"{self._cgroup_path}/cgroup.controllers").split()
-        ))
-        seccomp_actions = frozenset(
-            self._read("/proc/sys/kernel/seccomp/actions_avail").split()
-        )
+        controllers = tuple(sorted(self._read(f"{self._cgroup_path}/cgroup.controllers").split()))
+        seccomp_actions = frozenset(self._read("/proc/sys/kernel/seccomp/actions_avail").split())
         try:
             userns = int(self._read("/proc/sys/user/max_user_namespaces")) > 0
         except ValueError:
             userns = False
         if self._read("/proc/sys/kernel/unprivileged_userns_clone") == "0":
             userns = False
-
         return LinuxIsolationReadiness(
             is_linux=True,
             user_namespace_interface=userns and self._exists(f"{ns}/user"),
@@ -165,11 +179,9 @@ class LinuxIsolationProbe:
 
 
 def require_linux_isolation(readiness: LinuxIsolationReadiness) -> None:
-    """Reject isolated execution until prerequisites and real enforcement exist."""
+    """Reject isolated execution until prerequisites and backend evidence exist."""
     if not readiness.ready:
-        raise RuntimeError(
-            "Linux isolated execution is unavailable: " + "; ".join(readiness.blockers)
-        )
+        raise RuntimeError("Linux isolated execution is unavailable: " + "; ".join(readiness.blockers))
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,49 +195,24 @@ class LinuxHelperArtifact:
     size: int
 
 
-def verify_linux_helper_artifact(
-    path: str | Path,
-    *,
-    expected_sha256: str,
-    expected_uid: int = 0,
-) -> LinuxHelperArtifact:
-    """Verify a staged helper binary without executing it.
-
-    The file is opened with O_NOFOLLOW and inspected through the descriptor.
-    Callers must not treat this pathname-based result as an execution token:
-    a production launcher must re-open, verify and execute the same file
-    descriptor (for example with execveat) to avoid a verify/use race.
-    """
+def verify_linux_helper_artifact(path: str | Path, *, expected_sha256: str, expected_uid: int = 0) -> LinuxHelperArtifact:
+    """Verify a staged helper without executing it; the result is not an execution token."""
     import hashlib
     import hmac
-
-    if (not isinstance(expected_sha256, str)
-            or len(expected_sha256) != 64
-            or any(char not in "0123456789abcdef" for char in expected_sha256)):
+    if not isinstance(expected_sha256, str) or len(expected_sha256) != 64 or any(c not in "0123456789abcdef" for c in expected_sha256):
         raise ValueError("expected_sha256 must be a lowercase 64-character SHA-256 digest")
     if isinstance(expected_uid, bool) or not isinstance(expected_uid, int) or expected_uid < 0:
         raise ValueError("expected_uid must be a non-negative integer")
-
     candidate = Path(path)
     flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
         descriptor = os.open(candidate, flags)
     except OSError as exc:
         raise PermissionError("helper artifact cannot be opened without following symlinks") from exc
-
     try:
         before = os.fstat(descriptor)
-        if not stat.S_ISREG(before.st_mode):
-            raise PermissionError("helper artifact must be a regular file")
-        if before.st_uid != expected_uid:
-            raise PermissionError("helper artifact owner does not match trusted uid")
-        if before.st_mode & 0o022:
-            raise PermissionError("helper artifact must not be group- or world-writable")
-        if not before.st_mode & 0o111:
-            raise PermissionError("helper artifact must have an executable bit")
-        if before.st_nlink != 1:
-            raise PermissionError("helper artifact must not have additional hard links")
-
+        if not stat.S_ISREG(before.st_mode) or before.st_uid != expected_uid or before.st_mode & 0o022 or not before.st_mode & 0o111 or before.st_nlink != 1:
+            raise PermissionError("helper artifact failed ownership, mode, type or link checks")
         digest = hashlib.sha256()
         while True:
             chunk = os.read(descriptor, 1024 * 1024)
@@ -233,21 +220,11 @@ def verify_linux_helper_artifact(
                 break
             digest.update(chunk)
         after = os.fstat(descriptor)
-        stable_before = (before.st_dev, before.st_ino, before.st_size,
-                         before.st_mtime_ns, before.st_ctime_ns)
-        stable_after = (after.st_dev, after.st_ino, after.st_size,
-                        after.st_mtime_ns, after.st_ctime_ns)
-        if stable_before != stable_after:
+        if (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns):
             raise PermissionError("helper artifact changed while being verified")
         actual = digest.hexdigest()
         if not hmac.compare_digest(actual, expected_sha256):
             raise PermissionError("helper artifact SHA-256 does not match trusted digest")
-        return LinuxHelperArtifact(
-            path=candidate,
-            sha256=actual,
-            owner_uid=after.st_uid,
-            mode=stat.S_IMODE(after.st_mode),
-            size=after.st_size,
-        )
+        return LinuxHelperArtifact(candidate, actual, after.st_uid, stat.S_IMODE(after.st_mode), after.st_size)
     finally:
         os.close(descriptor)
