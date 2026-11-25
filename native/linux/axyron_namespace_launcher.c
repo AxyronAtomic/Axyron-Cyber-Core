@@ -124,6 +124,15 @@ static int install_workload_seccomp(void) {
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
                   (unsigned int)offsetof(struct seccomp_data, nr)),
+#ifdef __X32_SYSCALL_BIT
+        /*
+         * x32 shares AUDIT_ARCH_X86_64 but encodes syscall numbers with
+         * __X32_SYSCALL_BIT. Reject that ABI explicitly so it cannot bypass
+         * the native x86_64 syscall-number deny rules below.
+         */
+        BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, __X32_SYSCALL_BIT, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
+#endif
 
 #ifdef __NR_mount
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_mount, 0, 1),
