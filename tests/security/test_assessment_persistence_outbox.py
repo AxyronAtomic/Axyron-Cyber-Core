@@ -173,7 +173,7 @@ def test_outbox_worker_respects_and_recovers_expired_principal_lease(tmp_path):
         assert skipped["reason"] == "lease-held"
 
         assert cases.acquire_source_lease(
-            principal_id=principal_id, source_id=source_id, owner_id="expired-worker",
+            principal_id=principal_id, source_id=source_id, owner_id="other-worker",
             lease_until=datetime.now(timezone.utc) - timedelta(seconds=1),
         )
         completed = asyncio.run(worker.run_once())
