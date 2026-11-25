@@ -30,8 +30,13 @@ class ApprovalGate:
             r.approval_id, task_id, principal_id, action, resource,
             "requested", principal_id, "human approval required",
         ).to_audit_event()
-        self._store.put_request(r, audit_event=event)
-        self._flush_audit()
+        if callable(getattr(self._store, "drain_audit_outbox", None)):
+            self._store.put_request(r, audit_event=event)
+            self._flush_audit()
+        else:
+            self._store.put_request(r)
+            if self._audit is not None:
+                self._audit.append(event)
         return r
 
     def decide(self, approval_id, decided_by, approved, reason):
@@ -47,8 +52,13 @@ class ApprovalGate:
             approval_id, r.task_id, r.principal_id, r.action, r.resource,
             "approved" if effective else "expired", decided_by, d.reason,
         ).to_audit_event()
-        self._store.put_decision(d, audit_event=event)
-        self._flush_audit()
+        if callable(getattr(self._store, "drain_audit_outbox", None)):
+            self._store.put_decision(d, audit_event=event)
+            self._flush_audit()
+        else:
+            self._store.put_decision(d)
+            if self._audit is not None:
+                self._audit.append(event)
         return d
 
     def consume(self, approval_id, *, task_id, principal_id, action, resource, approver_id):
@@ -56,7 +66,7 @@ class ApprovalGate:
             approval_id, task_id, principal_id, action, resource,
             "consumed", approver_id, "single-use authorization consumed",
         ).to_audit_event()
-        if hasattr(self._store, "drain_audit_outbox"):
+        if callable(getattr(self._store, "drain_audit_outbox", None)):
             d=self._store.consume(
                 approval_id, task_id=task_id, principal_id=principal_id,
                 action=action, resource=resource, approver_id=approver_id,
@@ -69,7 +79,10 @@ class ApprovalGate:
             )
         if d is None:
             raise ValueError("approval denied, expired, out of scope, self-approved, or replayed")
-        self._flush_audit()
+        if callable(getattr(self._store, "drain_audit_outbox", None)):
+            self._flush_audit()
+        elif self._audit is not None:
+            self._audit.append(event)
         return d
 
     def decision(self, approval_id): return self._store.get_decision(approval_id)
@@ -98,8 +111,6 @@ class ApprovalGate:
         drain = getattr(self._store, "drain_audit_outbox", None)
         if callable(drain):
             drain(self._audit)
-            return
-        raise RuntimeError("approval store cannot safely flush a staged audit event")
 
     def _emit(self,approval_id,task_id,principal_id,action,resource,event,actor,reason):
         if self._audit is not None:
