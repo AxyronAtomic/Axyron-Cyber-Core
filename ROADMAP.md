@@ -336,6 +336,8 @@ A feature is complete only when implementation, tests, security controls, audita
 > Cgroup ACL descriptor error preservation (2026-11-25): protected-control ACL inspection now uses the shared managed-descriptor guard. If ACL/mode evaluation fails and closing the opened control descriptor also fails, both causes are retained instead of allowing close failure to mask the permission-boundary error. Checklist counts unchanged.
 
 
+> Linux seccomp filesystem-metadata hardening (2026-11-25): the deny profile now also blocks quota control and xattr mutation syscalls (setxattr/lsetxattr/fsetxattr and removal variants). This keeps the workload from changing filesystem metadata through a syscall surface not represented by the Landlock filesystem access bits. Checklist counts remain unchanged.
+
 > Linux seccomp host-control surface hardening (2026-11-25): the deny profile now additionally blocks hostname/domain changes, kernel time/accounting control, virtual-terminal hangup, legacy userspace-library loading, cross-process comparison/release interfaces, and memfd creation. This narrows host-control and in-memory loading surfaces without changing the existing deny-all network posture. Checklist counts remain unchanged.
 
 > Cgroup supplementary-group permission hardening (2026-11-25): workload write checks now fail closed when a protected cgroup control has group-write permission and the workload is not its owner. The runner does not prove the complete supplementary-group set at this boundary, so a differing primary GID alone cannot establish that the workload lacks the file owner's group. Added regression cases for this condition and POSIX owner-bit precedence. Tests were authored but not executed, per operator instruction; checklist counts unchanged.
