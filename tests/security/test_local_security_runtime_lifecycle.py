@@ -112,7 +112,7 @@ class LocalSecurityRuntimeLifecycleTests(unittest.TestCase):
                 reopened.close()
 
     def test_runtime_requires_explicit_capability_set(self):
-        with self.assertRaises(TypeError):
+        with self.assertRaises(ValueError):
             initialize_local_security_runtime()
 
     def test_handle_close_is_idempotent_and_context_manager_closes(self):
