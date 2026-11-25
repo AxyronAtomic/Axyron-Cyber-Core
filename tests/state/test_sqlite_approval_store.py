@@ -754,3 +754,67 @@ def test_sqlite_approval_audit_outbox_supports_concurrent_drainers(tmp_path: Pat
             state.close()
     finally:
         audit.close()
+
+
+def test_sqlite_approval_audit_outbox_insert_failure_rolls_back_lifecycle_mutation(tmp_path: Path):
+    db = tmp_path / "state.db"
+    store = SQLiteStateStore(db)
+    try:
+        gate = ApprovalGate(store.approval_store())
+        request = gate.request(
+            "task-16", "alice", "task.execute", "task:status:local", "high",
+        )
+        connection = store._connection
+        connection.execute(
+            """CREATE TRIGGER reject_approval_audit_insert
+               BEFORE INSERT ON approval_audit_outbox
+               WHEN NEW.event_type IN ('approval.approved', 'approval.consumed')
+               BEGIN SELECT RAISE(ABORT, 'injected outbox write failure'); END"""
+        )
+
+        with pytest.raises(Exception, match="injected outbox write failure"):
+            gate.decide(request.approval_id, "bob", True, "reviewed")
+        assert gate.decision(request.approval_id) is None
+        assert [event.event_type for event in gate._store.pending_audit_events()] == [
+            "approval.requested",
+        ]
+
+        connection.execute("DROP TRIGGER reject_approval_audit_insert")
+        gate.decide(request.approval_id, "bob", True, "reviewed")
+        connection.execute(
+            """CREATE TRIGGER reject_approval_audit_insert
+               BEFORE INSERT ON approval_audit_outbox
+               WHEN NEW.event_type = 'approval.consumed'
+               BEGIN SELECT RAISE(ABORT, 'injected outbox write failure'); END"""
+        )
+
+        with pytest.raises(Exception, match="injected outbox write failure"):
+            gate.consume(
+                request.approval_id,
+                task_id=request.task_id,
+                principal_id=request.principal_id,
+                action=request.action,
+                resource=request.resource,
+                approver_id="bob",
+            )
+        recovered = gate.decision(request.approval_id)
+        assert recovered is not None and recovered.approved is True
+        assert [event.event_type for event in gate._store.pending_audit_events()] == [
+            "approval.requested", "approval.approved",
+        ]
+
+        connection.execute("DROP TRIGGER reject_approval_audit_insert")
+        consumed = gate.consume(
+            request.approval_id,
+            task_id=request.task_id,
+            principal_id=request.principal_id,
+            action=request.action,
+            resource=request.resource,
+            approver_id="bob",
+        )
+        assert consumed.approval_id == request.approval_id
+        assert [event.event_type for event in gate._store.pending_audit_events()] == [
+            "approval.requested", "approval.approved", "approval.consumed",
+        ]
+    finally:
+        store.close()
