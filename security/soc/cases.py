@@ -234,6 +234,19 @@ class SQLiteSOCCaseStore:
     def claim_fingerprint(self, *, task_id: str, principal_id: str,
                           fingerprint: str) -> bool:
         """Atomically claim a scoped deduplication key inside a write transaction."""
+        task_id = _required(task_id, "task_id", 256)
+        principal_id = _required(principal_id, "principal_id", 256)
+        fingerprint = _required(fingerprint, "fingerprint", 64)
+        with self._lock:
+            self._ensure_open()
+            if not self._db.in_transaction:
+                raise RuntimeError("fingerprint claims require an active SOC transaction")
+            cursor = self._db.execute(
+                "INSERT OR IGNORE INTO soc_finding_fingerprints(principal_id,task_id,fingerprint) "
+                "VALUES(?,?,?)", (principal_id, task_id, fingerprint),
+            )
+            return cursor.rowcount == 1
+
     def get_source_runtime(self, *, principal_id: str, source_id: str) -> dict[str, Any] | None:
         principal_id = _required(principal_id, "principal_id", 256)
         source_id = _required(source_id, "source_id", 128)
@@ -405,19 +418,6 @@ class SQLiteSOCCaseStore:
                 if self._db.in_transaction:
                     self._db.execute("ROLLBACK")
                 raise
-
-        task_id = _required(task_id, "task_id", 256)
-        principal_id = _required(principal_id, "principal_id", 256)
-        fingerprint = _required(fingerprint, "fingerprint", 64)
-        with self._lock:
-            self._ensure_open()
-            if not self._db.in_transaction:
-                raise RuntimeError("fingerprint claims require an active SOC transaction")
-            cursor = self._db.execute(
-                "INSERT OR IGNORE INTO soc_finding_fingerprints(principal_id,task_id,fingerprint) "
-                "VALUES(?,?,?)", (principal_id, task_id, fingerprint),
-            )
-            return cursor.rowcount == 1
 
     @staticmethod
     def _case_payload(case: SOCCase) -> dict[str, Any]:
