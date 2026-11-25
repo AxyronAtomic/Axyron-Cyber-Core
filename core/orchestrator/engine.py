@@ -13,6 +13,7 @@ from core.policy_engine.decision import Authorizer
 from core.state.store import CancellationPendingError, StateStore
 from core.memory.context import OperationalMemoryContextBuilder
 from core.memory.store import SQLiteOperationalMemoryStore
+from core.agent_runtime.lifecycle import AgentLifecycle, AgentLifecycleManager, AgentResourceBudget, AgentResourceSnapshot
 from security.soc.triage import SOCTriageEngine
 
 @dataclass(frozen=True, slots=True)
@@ -29,7 +30,7 @@ class _AgentRegistration:
     manifest: AgentManifest
 
 class Orchestrator:
-    def __init__(self, *, authorizer: Authorizer, state: StateStore, events: EventBus, max_concurrency: int = 4, timeout_seconds: float = 60.0, max_attempts: int = 1, trusted_retry_agent_ids: frozenset[str] = frozenset(), retry_backoff_seconds: float = 0.25, retry_backoff_multiplier: float = 2.0, max_retry_backoff_seconds: float = 5.0, retry_sleeper: Callable[[float], Awaitable[None]] | None = None, memory_store: SQLiteOperationalMemoryStore | None = None, soc_triage: SOCTriageEngine | None = None) -> None:
+    def __init__(self, *, authorizer: Authorizer, state: StateStore, events: EventBus, lifecycle: AgentLifecycleManager | None = None, agent_resource_budget: AgentResourceBudget | None = None, max_concurrency: int = 4, timeout_seconds: float = 60.0, max_attempts: int = 1, trusted_retry_agent_ids: frozenset[str] = frozenset(), retry_backoff_seconds: float = 0.25, retry_backoff_multiplier: float = 2.0, max_retry_backoff_seconds: float = 5.0, retry_sleeper: Callable[[float], Awaitable[None]] | None = None, memory_store: SQLiteOperationalMemoryStore | None = None, soc_triage: SOCTriageEngine | None = None) -> None:
         if max_concurrency < 1 or timeout_seconds <= 0 or max_attempts < 1: raise ValueError("concurrency, timeout and attempts must be positive")
         for name, value in (("retry_backoff_seconds", retry_backoff_seconds), ("retry_backoff_multiplier", retry_backoff_multiplier), ("max_retry_backoff_seconds", max_retry_backoff_seconds)):
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
@@ -47,6 +48,8 @@ class Orchestrator:
         self._memory_builder=OperationalMemoryContextBuilder(memory_store) if memory_store is not None else None
         if soc_triage is not None and not isinstance(soc_triage, SOCTriageEngine): raise TypeError("soc_triage must be an SOCTriageEngine")
         self._soc_triage=soc_triage
+        self._lifecycle=lifecycle or AgentLifecycleManager()
+        self._agent_resource_budget=agent_resource_budget or AgentResourceBudget(max_concurrent=max_concurrency)
 
     def unregister(self, agent_id: str) -> bool:
         """Remove an agent from the trusted registry; future dispatches fail closed."""
@@ -54,6 +57,7 @@ class Orchestrator:
             raise ValueError("agent_id must be a non-empty string")
         removed=self._agents.pop(agent_id, None) is not None
         if removed:
+            self._lifecycle.revoke(agent_id)
             revoke_agent=getattr(self._authorizer,"revoke_agent",None)
             if callable(revoke_agent): revoke_agent(agent_id)
         return removed
@@ -84,10 +88,16 @@ class Orchestrator:
         }))
         return RecoverySummary(interrupted_tasks=count)
 
+    def agent_resource_snapshot(self, agent_id: str) -> AgentResourceSnapshot:
+        return self._lifecycle.snapshot(agent_id)
+
     def register(self, agent: Agent) -> None:
         manifest=agent.manifest
         if manifest.agent_id in self._agents: raise ValueError(f"duplicate agent id: {manifest.agent_id}")
         self._agents[manifest.agent_id]=_AgentRegistration(agent=agent, manifest=manifest)
+        self._lifecycle.register(manifest.agent_id, self._agent_resource_budget)
+        self._lifecycle.transition(manifest.agent_id, AgentLifecycle.STARTING)
+        self._lifecycle.transition(manifest.agent_id, AgentLifecycle.RUNNING)
         register_agent=getattr(self._authorizer,"register_agent",None)
         if callable(register_agent): register_agent(manifest)
 
@@ -184,11 +194,15 @@ class Orchestrator:
                             started_at=started,
                         ))
                 context=AgentExecutionContext(task.task_id,write_checkpoint,check_cancellation,memory_context)
+                resource_started=self._lifecycle.begin_execution(manifest.agent_id)
                 try:
                     contextual=getattr(agent,"execute_with_context",None); operation=contextual(task,context) if callable(contextual) else agent.execute(task)
                     output=await asyncio.wait_for(operation,timeout=self._timeout)
-                    if not isinstance(output,dict): raise TypeError("agent output must be a dictionary")
+                    if not isinstance(output,dict):
+                        self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=True)
+                        raise TypeError("agent output must be a dictionary")
                     if await self._state.is_cancel_requested(task.task_id):
+                        self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=False)
                         revoke_checkpoint(); return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="Cancellation became pending before success; external side effects require human review.",started_at=started))
                     if self._soc_triage is not None and "findings" in output:
                         validator=getattr(self._authorizer,"validate_auth_context",None)
@@ -211,14 +225,19 @@ class Orchestrator:
                             "findings_created":summary.findings_created,
                             "duplicates_suppressed":summary.duplicates_suppressed,
                         }))
+                    self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=False)
                     revoke_checkpoint(); return await self._finish(TaskResult(task.task_id,TaskStatus.SUCCEEDED,output=output,started_at=started))
                 except TaskCancellationRequested:
+                    self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=False)
                     revoke_checkpoint(); return await self._finish(TaskResult(task.task_id,TaskStatus.CANCELLED,error="Agent acknowledged cooperative cancellation.",started_at=started))
                 except CancellationPendingError:
+                    self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=False)
                     revoke_checkpoint(); return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="Cancellation was requested but the agent did not acknowledge it; external side effects require human review.",started_at=started))
                 except asyncio.CancelledError:
+                    self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=False)
                     revoke_checkpoint(); await self._finish(TaskResult(task.task_id,TaskStatus.CANCELLED,error="Orchestrator coroutine cancelled; external side effects may require review.",started_at=started)); raise
                 except Exception as exc:
+                    self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=True)
                     revoke_checkpoint()
                     if attempt==attempt_limit:
                         error="Agent execution timed out." if isinstance(exc,asyncio.TimeoutError) else f"{type(exc).__name__}: agent execution failed"
