@@ -60,6 +60,9 @@ def test_assessment_outbox_completes_and_links_durable_evidence(tmp_path):
         persisted = asyncio.run(make_adapter(evidence, cases).persist(make_report()))
         assert persisted["persisted_findings"] == 1
         assert persisted["pending_deliveries"] == 0
+        repeated = asyncio.run(make_adapter(evidence, cases).persist(make_report()))
+        assert repeated["persisted_findings"] == 0
+        assert repeated["duplicates"] == 1
         stored_cases = cases.list_cases(principal_id="principal-1")
         assert len(stored_cases) == 1
         findings = cases.list_findings(
