@@ -46,6 +46,23 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertNotIn('"default"', source)
         self.assertIn("AXYRON-ISOLATION-V1", source)
 
+    def test_filesystem_boundary_requires_private_mounts_and_landlock(self):
+        source = self._source()
+        self.assertIn("mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL)", source)
+        self.assertIn("LANDLOCK_ABI_REQUIRED = 5", source)
+        self.assertIn("LANDLOCK_ACCESS_FS_REFER", source)
+        self.assertIn("LANDLOCK_ACCESS_FS_TRUNCATE", source)
+        self.assertIn("LANDLOCK_ACCESS_FS_IOCTL_DEV", source)
+        self.assertIn('const char *writable[] = {"/tmp", "/run", "/work"};', source)
+        self.assertIn("MS_BIND | MS_REMOUNT | MS_RDONLY | MS_NOSUID | MS_NODEV", source)
+        self.assertIn('mount("proc", "/proc", "proc"', source)
+        self.assertIn('mount("tmpfs", "/dev", "tmpfs"', source)
+        self.assertIn('mount("tmpfs", "/tmp", "tmpfs"', source)
+        self.assertIn('mount("tmpfs", "/run", "tmpfs"', source)
+        self.assertIn('mount("tmpfs", "/work", "tmpfs"', source)
+        self.assertIn("SYS_pivot_root", source)
+        self.assertIn('umount2("/.oldroot", MNT_DETACH)', source)
+
     def test_launcher_creates_private_network_namespace(self):
         source = self._source()
         self.assertIn("CLONE_NEWNET", source)
