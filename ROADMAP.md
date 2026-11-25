@@ -336,6 +336,8 @@ A feature is complete only when implementation, tests, security controls, audita
 > Cgroup ACL descriptor error preservation (2026-11-25): protected-control ACL inspection now uses the shared managed-descriptor guard. If ACL/mode evaluation fails and closing the opened control descriptor also fails, both causes are retained instead of allowing close failure to mask the permission-boundary error. Checklist counts unchanged.
 
 
+> Linux seccomp filesystem-monitoring hardening (2026-11-25): the workload deny profile now also blocks fanotify_init/fanotify_mark, keeping privileged filesystem-wide event monitoring and fanotify mount/filesystem watches outside the isolated workload boundary. Regression coverage was authored; tests were not executed per operator instruction. Checklist counts remain unchanged.
+
 > Linux seccomp kernel-introspection hardening (2026-11-25): the workload deny profile now also blocks kexec_load/kexec_file_load plus legacy sysfs() and lookup_dcookie() interfaces. These add explicit barriers against kernel-image loading and host kernel/filesystem metadata exposure that are unnecessary for the isolated workload. Regression coverage was authored for the new syscall boundary; tests were not executed per operator instruction. Checklist counts remain unchanged.
 
 > Linux seccomp filesystem-metadata hardening (2026-11-25): the deny profile now also blocks quota control and xattr mutation syscalls (setxattr/lsetxattr/fsetxattr and removal variants). This keeps the workload from changing filesystem metadata through a syscall surface not represented by the Landlock filesystem access bits. Checklist counts remain unchanged.
