@@ -1,8 +1,9 @@
 """Explicit sandbox capability policy and pre-execution validation.
 
-This module does not pretend to implement kernel security from Python policy
-objects alone. It provides a small, deterministic contract that a real native
-sandbox helper must satisfy before a workload is launched.
+Policy objects describe required kernel enforcement; they do not implement it.
+A runner must provide a concrete capability proof before accepting a workload.
+The only supported network posture is deny-all until an allowlist backend has
+been implemented and independently validated.
 """
 from __future__ import annotations
 
@@ -19,7 +20,13 @@ class SandboxPlatform(StrEnum):
     UNSUPPORTED = "unsupported"
 
 
-class SandboxNetworkMode(StrEnum):\n    """Network semantics supported by the reviewed Linux launcher."""\n\n    DENY_ALL = "deny-all"\n\n\nclass SandboxRequirement(StrEnum):
+class SandboxNetworkMode(StrEnum):
+    """Network semantics supported by the reviewed Linux launcher."""
+
+    DENY_ALL = "deny-all"
+
+
+class SandboxRequirement(StrEnum):
     CGROUP_V2 = "cgroup-v2"
     SECCOMP = "seccomp"
     PRIVATE_FILESYSTEM = "private-filesystem"
@@ -32,8 +39,17 @@ class SandboxCapabilities:
     enforced: frozenset[SandboxRequirement]
     helper_identity: str | None = None
 
-    def satisfies(self, requirements: frozenset[SandboxRequirement]) -> bool:
-        return requirements.issubset(self.enforced)
+    def __post_init__(self) -> None:
+        if not isinstance(self.platform, SandboxPlatform):
+            raise TypeError("platform must be a SandboxPlatform")
+        if not isinstance(self.enforced, frozenset):
+            raise TypeError("enforced capabilities must be a frozenset")
+        if any(not isinstance(item, SandboxRequirement) for item in self.enforced):
+            raise TypeError("enforced contains an unknown sandbox requirement")
+        if self.helper_identity is not None and (
+            not isinstance(self.helper_identity, str) or not self.helper_identity.strip()
+        ):
+            raise ValueError("helper_identity must be non-empty when supplied")
 
 
 def detect_platform() -> SandboxPlatform:
@@ -48,7 +64,7 @@ def detect_platform() -> SandboxPlatform:
 
 
 class SandboxPolicyError(RuntimeError):
-    pass
+    """Raised when requested isolation cannot be proven before execution."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,10 +75,18 @@ class SandboxPolicy:
     network_mode: SandboxNetworkMode = SandboxNetworkMode.DENY_ALL
 
     def __post_init__(self) -> None:
-        if not self.requirements:
+        if not isinstance(self.requirements, frozenset) or not self.requirements:
             raise ValueError("sandbox policy must require at least one enforcement")
-        if self.allow_network and SandboxRequirement.NETWORK_POLICY not in self.requirements:
-            raise ValueError("network access requires an explicit network-policy requirement")
+        if any(not isinstance(item, SandboxRequirement) for item in self.requirements):
+            raise TypeError("requirements contains an unknown sandbox requirement")
+        if self.network_mode is not SandboxNetworkMode.DENY_ALL:
+            raise ValueError("only deny-all network mode is currently supported")
+        if SandboxRequirement.NETWORK_POLICY not in self.requirements:
+            raise ValueError("deny-all network mode requires an explicit network-policy requirement")
+        if self.read_only_root is not None and not isinstance(self.read_only_root, Path):
+            raise TypeError("read_only_root must be a pathlib.Path or None")
+        if not isinstance(self.writable_tmpfs, bool):
+            raise TypeError("writable_tmpfs must be a boolean")
 
 
 def validate_capabilities(policy: SandboxPolicy, capabilities: SandboxCapabilities) -> None:
@@ -73,8 +97,10 @@ def validate_capabilities(policy: SandboxPolicy, capabilities: SandboxCapabiliti
         raise SandboxPolicyError(
             "sandbox capability proof is incomplete: " + ", ".join(str(item) for item in missing)
         )
-    if policy.allow_network and SandboxRequirement.NETWORK_POLICY not in capabilities.enforced:
-        raise SandboxPolicyError("network policy is not enforced")
+    if capabilities.platform is not SandboxPlatform.LINUX:
+        raise SandboxPolicyError("native sandbox enforcement is not implemented for this platform")
+    if not capabilities.helper_identity:
+        raise SandboxPolicyError("sandbox capability proof lacks a pinned helper identity")
 
 
 def linux_required_capabilities(policy: SandboxPolicy) -> frozenset[SandboxRequirement]:
