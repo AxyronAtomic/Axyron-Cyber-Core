@@ -9,7 +9,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 
-from core.state.paths import default_state_db_path, prepare_state_directory
+from core.identity.sqlite_store import SQLiteIdentityStore
+from core.state.paths import (
+    default_identity_db_path, default_state_db_path, prepare_state_directory,
+)
 from core.state.sqlite_store import SQLiteStateStore
 
 _LOG = logging.getLogger(__name__)
@@ -42,6 +45,21 @@ def initialize_local_state(database_path: str | Path | None = None) -> SQLiteSta
         if not asyncio.run(store.integrity_check()):
             raise RuntimeError("local state database integrity check failed")
         asyncio.run(store.recover_interrupted_tasks())
+        return store
+    except Exception:
+        store.close()
+        raise
+
+
+def initialize_local_identity_store(
+    database_path: str | Path | None = None,
+) -> SQLiteIdentityStore:
+    """Open and integrity-check the durable identity registry before serving."""
+    path = prepare_state_directory(database_path or default_identity_db_path())
+    store = SQLiteIdentityStore(path)
+    try:
+        if not store.integrity_check():
+            raise RuntimeError("local identity database integrity check failed")
         return store
     except Exception:
         store.close()
@@ -158,6 +176,7 @@ def serve(
     port: int = 8765,
     state_db: str | Path | None = None,
     *,
+    identity_db: str | Path | None = None,
     assessment_outbox_service: AssessmentOutboxService | None = None,
 ) -> None:
     if host != "127.0.0.1":
@@ -166,8 +185,14 @@ def serve(
         raise TypeError("assessment_outbox_service must be an AssessmentOutboxService")
     store = initialize_local_state(state_db)
     try:
+        identities = initialize_local_identity_store(identity_db)
+    except Exception:
+        store.close()
+        raise
+    try:
         server = ThreadingHTTPServer((host, port), _Handler)
     except Exception:
+        identities.close()
         store.close()
         raise
     try:
@@ -180,4 +205,5 @@ def serve(
                 assessment_outbox_service.stop()
         finally:
             server.server_close()
+            identities.close()
             store.close()
