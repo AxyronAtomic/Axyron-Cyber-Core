@@ -57,11 +57,22 @@ class AxyronCoreApp:
         self.requested_by.configure(state="readonly")
         self.requested_by.grid(row=3, column=1, sticky="ew", pady=4)
 
+        self.status_button = ttk.Button(frame, text="Refresh service status", command=self._refresh_status)
+        self.status_button.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(14, 4))
         self.authorize_button = ttk.Button(frame, text="Authorize", command=self._authorize)
-        self.authorize_button.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(14, 8))
-        self.status = ttk.Label(frame, text="Ready", anchor="w")
-        self.status.grid(row=5, column=0, columnspan=2, sticky="ew")
-        self.authorize_button.focus_set()
+        self.authorize_button.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(4, 8))
+        self.status = ttk.Label(frame, text="Service status: unknown", anchor="w")
+        self.status.grid(row=6, column=0, columnspan=2, sticky="ew")
+        self.status_button.focus_set()
+        self._refresh_status()
+
+    def _refresh_status(self) -> None:
+        try:
+            health = self._view_model.health()
+        except RuntimeError as exc:
+            self.status.configure(text=f"Service status: unavailable ({exc})")
+            return
+        self.status.configure(text=f"Service status: {health.status} · API {health.api}")
 
     def _authorize(self) -> None:
         form = AuthorizationForm(
