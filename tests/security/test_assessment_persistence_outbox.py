@@ -8,7 +8,9 @@ from security.soc.cases import SQLiteSOCCaseStore
 from security.vulnerability_assessment.assessment import (
     AssessmentReport, Evidence, VulnerabilityFinding,
 )
-from security.vulnerability_assessment.persistence import AssessmentPersistenceAdapter
+from security.vulnerability_assessment.persistence import (
+    AssessmentOutboxWorker, AssessmentPersistenceAdapter,
+)
 
 
 class AllowAssessmentAuthorizer:
@@ -146,6 +148,38 @@ def test_outbox_retry_after_soc_commit_does_not_duplicate_finding(tmp_path):
         assert len(cases.list_findings(
             case_id=case.case_id, principal_id="principal-1",
         )) == 1
+    finally:
+        cases.close()
+        evidence.close()
+
+
+def test_outbox_worker_respects_and_recovers_expired_principal_lease(tmp_path):
+    from datetime import datetime, timedelta, timezone
+    import asyncio
+
+    evidence = SQLiteEvidenceStore(tmp_path / "evidence.db")
+    cases = SQLiteSOCCaseStore(tmp_path / "soc.db", evidence_store=evidence)
+    try:
+        adapter = make_adapter(evidence, cases)
+        worker = AssessmentOutboxWorker(adapter, lease_seconds=30)
+        principal_id = "principal-1"
+        source_id = "assessment-evidence-outbox"
+        assert cases.acquire_source_lease(
+            principal_id=principal_id, source_id=source_id, owner_id="other-worker",
+            lease_until=datetime.now(timezone.utc) + timedelta(minutes=2),
+        )
+        skipped = asyncio.run(worker.run_once())
+        assert skipped["skipped"] is True
+        assert skipped["reason"] == "lease-held"
+
+        assert cases.acquire_source_lease(
+            principal_id=principal_id, source_id=source_id, owner_id="expired-worker",
+            lease_until=datetime.now(timezone.utc) - timedelta(seconds=1),
+        )
+        completed = asyncio.run(worker.run_once())
+        assert completed["skipped"] is False
+        assert completed["principal_id"] == principal_id
+        assert completed["pending"] == 0
     finally:
         cases.close()
         evidence.close()
