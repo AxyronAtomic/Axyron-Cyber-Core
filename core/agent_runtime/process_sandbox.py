@@ -436,6 +436,7 @@ class RestrictedProcessRunner:
                 lease = await _create_cgroup_lease_safely(self._cgroup_root, self._workload_identity)
             try:
                 gate_read, gate_write = os.pipe()
+                attest_read, attest_write = os.pipe()
             except BaseException:
                 if lease is not None:
                     await asyncio.to_thread(lease.close)
@@ -449,20 +450,23 @@ class RestrictedProcessRunner:
                         self._namespace_helper, "--rootfs", self._trusted_rootfs,
                         "--uid", str(self._workload_identity.uid),
                         "--gid", str(self._workload_identity.gid),
-                        "--network", "deny-all", "--",
+                        "--network", "deny-all", "--attest-fd", str(attest_write), "--",
                         executable, *argv[1:],
                     ] if self._namespace_helper is not None else [executable, *argv[1:]]),
                     cwd=workdir, env=child_env, stdin=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                    start_new_session=True, pass_fds=(gate_read,),
+                    start_new_session=True, pass_fds=(gate_read, attest_write),
                 )
             except BaseException:
                 os.close(gate_read)
                 os.close(gate_write)
+                os.close(attest_read)
+                os.close(attest_write)
                 if lease is not None:
                     await asyncio.to_thread(lease.close)
                 raise
             os.close(gate_read)
+            os.close(attest_write)
             attach_task = None
             try:
                 if lease is not None:
@@ -471,6 +475,18 @@ class RestrictedProcessRunner:
                 if os.write(gate_write, b"G") != 1:
                     raise OSError("failed to release the pre-exec child gate")
                 if self._namespace_helper is not None:
+                    try:
+                        attestation = await asyncio.wait_for(
+                            asyncio.to_thread(os.read, attest_read, 64),
+                            timeout=min(5.0, limits.wall_time_seconds),
+                        )
+                    finally:
+                        try:
+                            os.close(attest_read)
+                        except OSError:
+                            pass
+                    if attestation != b"AXYRON-ISOLATION-V1\\n":
+                        raise PermissionError("namespace launcher did not provide the required isolation attestation")
                     from core.agent_runtime.linux_isolation import LinuxIsolationBackendEvidence
                     self._last_backend_evidence = LinuxIsolationBackendEvidence(
                         namespace_helper_sha256=self._namespace_helper_sha256,
@@ -486,7 +502,11 @@ class RestrictedProcessRunner:
                     await asyncio.gather(attach_task, return_exceptions=True)
                 os.close(gate_write)
                 try:
-                    os.killpg(process.pid, signal.SIGKILL)
+                    os.close(attest_read)
+                except OSError:
+                    pass
+                try:
+                    os.killpg(process.pid, signal.SIGKILL
                 except ProcessLookupError:
                     pass
                 await process.wait()
