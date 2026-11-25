@@ -203,7 +203,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Phase 9 — Verification, resilience and security validation
 - [x] Initial regression coverage for subprocess limits, private work directories, durable cancellation, cancellation/success races and process-group descendant cleanup (tests authored; local execution pending)
-- [ ] Unit tests for runtime, policy, identity and API clients
+- [x] Unit tests for runtime, policy, identity and API clients (expanded lifecycle budget/revocation, exact-scope Security Kernel, SQLite identity corruption/schema and Platform API malformed-response/redirect/transport regressions; authored, local execution pending)
 - [ ] Execute local identity database startup, corruption and shutdown lifecycle regressions in the target environment
 - [ ] Integration tests with mocked Axyron Platform APIs
 - [ ] Contract tests against real platform APIs when available
@@ -218,7 +218,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] End-to-end cybersecurity workflow tests
 - [ ] CI quality and security gates
 
-> Verification update (2026-11-25): SQLite approval lifecycle regression coverage now includes injected audit-outbox insert failures for request creation, decision, and consumption, asserting that each failed state mutation rolls back atomically. These tests are authored but have not been executed locally; no passing status is claimed.
+> Verification update (2026-11-25): SQLite approval lifecycle regression coverage includes injected audit-outbox insert failures for request creation, decision, and consumption, asserting atomic rollback. Phase 9 unit coverage now spans runtime resource budgets and revocation, Security Kernel exact-scope/manifest integrity, SQLite identity schema/corruption handling, and Platform API malformed responses, redirects, transport failures and bounded payloads. These tests are authored but have not been executed locally; no passing status is claimed.
 
 ## Local user experience — service, GUI and CLI
 
@@ -261,7 +261,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 104 / 199 deliverables complete = 52.26%.**
+**Overall: 105 / 199 deliverables complete = 52.76%.**
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
@@ -274,7 +274,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 | Phase 6 — Tool and execution gateway | 7 | 13 | 53.8% |
 | Phase 7 — Specialist agents | 4 | 13 | 30.8% |
 | Phase 8 — External integrations | 0 | 9 | 0.0% |
-| Phase 9 — Verification and resilience | 1 | 15 | 6.7% |
+| Phase 9 — Verification and resilience | 2 | 15 | 13.3% |
 | Local UX — service, GUI and CLI | 14 | 18 | 77.8% |
 | Phase 10 — Installation and production readiness | 0 | 14 | 0.0% |
 Agent runtime lifecycle is now explicit (registered/starting/running/stopping/stopped/failed/revoked) with per-agent concurrency/execution/runtime budgets and monotonic accounting integrated into the orchestrator; the existing restricted process runner remains the isolation boundary, while production enforcement is tracked separately. The runtime now includes a durable SQLite job scheduler with leased claims, bounded async execution, retry-safe backoff, expired-lease recovery and fail-closed human-review transitions for unsafe/exhausted jobs. The core runtime now adds bounded exponential retry backoff for explicitly trusted idempotent agents, forced orchestrator-task cancellation that reaches cancellation-safe process cleanup, and fail-closed durable recovery orchestration that marks interrupted work for human review without automatic replay. The SOC triage writer now wraps case creation, finding inserts, append-only event-chain writes and principal/task-scoped deduplication claims in one SQLite transaction. A database uniqueness constraint plus BEGIN IMMEDIATE protects deduplication across concurrent store instances and process restarts. The source monitor adds durable principal-scoped cursors with replay-safe at-least-once semantics. A provider-neutral HTTPS/JSON connector boundary now adds HTTPS-only transport, redirect refusal, bounded response bytes, explicit timeouts, injected bearer credentials, authenticated health checks and strict alert-envelope validation. The polling controller now persists principal/source runtime state, bounded backoff and Retry-After scheduling metadata in the same SOC SQLite store, while the controlled runner adds durable cross-process source leases with expiry and renewal; vendor-specific integrations and OS-level continuous service scheduling remain open. Regression tests are authored; local execution is still pending. No tests are claimed as passing until they are executed.

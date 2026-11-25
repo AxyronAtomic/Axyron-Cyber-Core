@@ -85,5 +85,43 @@ class PlatformAPIClientTests(unittest.TestCase):
         self.assertNotIn("secret-token", str(caught.exception))
 
 
+    def test_rejects_malformed_json_and_transport_errors_without_leaking_details(self):
+        import urllib.error
+        client = PlatformAPIClient("https://platform.example")
+        malformed = _Response(b"{not-json")
+        with patch.object(client._opener, "open", return_value=malformed):
+            with self.assertRaisesRegex(PlatformAPIError, "invalid JSON"):
+                asyncio.run(client.post_json("v1/inference", {}, bearer_token="secret"))
+
+        failure = urllib.error.URLError("secret-token and private-host detail")
+        with patch.object(client._opener, "open", side_effect=failure):
+            with self.assertRaises(PlatformAPIError) as caught:
+                asyncio.run(client.post_json("v1/inference", {}, bearer_token="secret-token"))
+        self.assertNotIn("secret-token", str(caught.exception))
+        self.assertNotIn("private-host", str(caught.exception))
+
+    def test_redirect_is_not_followed_and_status_is_reported(self):
+        import urllib.error
+        client = PlatformAPIClient("https://platform.example")
+        redirect = urllib.error.HTTPError(
+            "https://platform.example/v1/inference", 307, "redirect",
+            {"Location": "https://attacker.example/collect"}, io.BytesIO(b""),
+        )
+        with patch.object(client._opener, "open", side_effect=redirect) as opened:
+            with self.assertRaises(PlatformAPIError) as caught:
+                asyncio.run(client.post_json("v1/inference", {}, bearer_token="secret"))
+        self.assertEqual(caught.exception.status_code, 307)
+        opened.assert_called_once()
+
+    def test_rejects_non_finite_json_payload_before_network_access(self):
+        client = PlatformAPIClient("https://platform.example")
+        with patch.object(client._opener, "open") as opened:
+            with self.assertRaisesRegex(ValueError, "finite JSON"):
+                asyncio.run(client.post_json(
+                    "v1/inference", {"confidence": float("nan")}, bearer_token="token"
+                ))
+        opened.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

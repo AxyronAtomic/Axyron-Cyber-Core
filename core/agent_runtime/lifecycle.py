@@ -6,6 +6,7 @@ Process isolation remains delegated to the process sandbox for untrusted workloa
 """
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass
 from enum import StrEnum
@@ -29,12 +30,17 @@ class AgentResourceBudget:
     max_runtime_seconds: float = 3600.0
 
     def __post_init__(self) -> None:
-        if isinstance(self.max_concurrent, bool) or self.max_concurrent < 1:
-            raise ValueError("max_concurrent must be positive")
-        if isinstance(self.max_executions, bool) or self.max_executions < 1:
-            raise ValueError("max_executions must be positive")
-        if self.max_runtime_seconds <= 0:
-            raise ValueError("max_runtime_seconds must be positive")
+        if (not isinstance(self.max_concurrent, int) or isinstance(self.max_concurrent, bool)
+                or self.max_concurrent < 1):
+            raise ValueError("max_concurrent must be a positive integer")
+        if (not isinstance(self.max_executions, int) or isinstance(self.max_executions, bool)
+                or self.max_executions < 1):
+            raise ValueError("max_executions must be a positive integer")
+        if (not isinstance(self.max_runtime_seconds, (int, float))
+                or isinstance(self.max_runtime_seconds, bool)
+                or not math.isfinite(self.max_runtime_seconds)
+                or self.max_runtime_seconds <= 0):
+            raise ValueError("max_runtime_seconds must be finite and positive")
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,11 +69,13 @@ class AgentLifecycleManager:
     def register(self, agent_id: str, budget: AgentResourceBudget | None = None) -> None:
         if not isinstance(agent_id, str) or not agent_id.strip():
             raise ValueError("agent_id must be a non-empty string")
+        if budget is not None and not isinstance(budget, AgentResourceBudget):
+            raise TypeError("budget must be an AgentResourceBudget")
         with self._lock:
             if agent_id in self._states:
                 raise ValueError("agent is already registered")
             self._states[agent_id] = AgentLifecycle.REGISTERED
-            self._budgets[agent_id] = budget or AgentResourceBudget()
+            self._budgets[agent_id] = budget if budget is not None else AgentResourceBudget()
             self._active[agent_id] = self._completed[agent_id] = self._failed[agent_id] = 0
             self._runtime[agent_id] = 0.0
 
@@ -96,19 +104,26 @@ class AgentLifecycleManager:
             budget = self._budgets[agent_id]
             if self._active[agent_id] >= budget.max_concurrent:
                 raise RuntimeError("agent concurrency budget exhausted")
-            if self._completed[agent_id] + self._active[agent_id] >= budget.max_executions:
+            if (self._completed[agent_id] + self._failed[agent_id] + self._active[agent_id]
+                    >= budget.max_executions):
                 raise RuntimeError("agent execution budget exhausted")
             self._active[agent_id] += 1
             return time.monotonic()
 
     def finish_execution(self, agent_id: str, started: float, *, failed: bool) -> None:
+        if (not isinstance(started, (int, float)) or isinstance(started, bool)
+                or not math.isfinite(started)):
+            raise ValueError("started must be a finite monotonic timestamp")
+        if not isinstance(failed, bool):
+            raise TypeError("failed must be a boolean")
         elapsed = max(0.0, time.monotonic() - started)
         with self._lock:
             if self._active.get(agent_id, 0) <= 0:
                 raise RuntimeError("agent execution accounting underflow")
             self._active[agent_id] -= 1
             self._runtime[agent_id] += elapsed
-            if self._runtime[agent_id] > self._budgets[agent_id].max_runtime_seconds:
+            if (self._runtime[agent_id] > self._budgets[agent_id].max_runtime_seconds
+                    and self._states[agent_id] is not AgentLifecycle.REVOKED):
                 self._states[agent_id] = AgentLifecycle.FAILED
             if failed:
                 self._failed[agent_id] += 1

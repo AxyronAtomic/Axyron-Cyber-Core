@@ -74,5 +74,69 @@ class AgentLifecycleTests(unittest.TestCase):
             manager.begin_execution("agent")
 
 
+    def test_failed_execution_consumes_total_execution_budget(self):
+        manager = AgentLifecycleManager()
+        manager.register("agent", AgentResourceBudget(max_executions=1))
+        manager.transition("agent", AgentLifecycle.STARTING)
+        manager.transition("agent", AgentLifecycle.RUNNING)
+        started = manager.begin_execution("agent")
+        manager.finish_execution("agent", started, failed=True)
+        snapshot = manager.snapshot("agent")
+        self.assertEqual(snapshot.failed_executions, 1)
+        with self.assertRaisesRegex(RuntimeError, "execution budget exhausted"):
+            manager.begin_execution("agent")
+
+    def test_runtime_budget_exhaustion_fails_agent(self):
+        from unittest.mock import patch
+        manager = AgentLifecycleManager()
+        manager.register("agent", AgentResourceBudget(max_runtime_seconds=1.0))
+        manager.transition("agent", AgentLifecycle.STARTING)
+        manager.transition("agent", AgentLifecycle.RUNNING)
+        with patch("core.agent_runtime.lifecycle.time.monotonic", side_effect=[10.0, 12.0]):
+            started = manager.begin_execution("agent")
+            manager.finish_execution("agent", started, failed=False)
+        self.assertEqual(manager.snapshot("agent").lifecycle, AgentLifecycle.FAILED)
+
+    def test_revocation_remains_terminal_after_active_execution_finishes(self):
+        from unittest.mock import patch
+        manager = AgentLifecycleManager()
+        manager.register("agent", AgentResourceBudget(max_runtime_seconds=0.5))
+        manager.transition("agent", AgentLifecycle.STARTING)
+        manager.transition("agent", AgentLifecycle.RUNNING)
+        with patch("core.agent_runtime.lifecycle.time.monotonic", side_effect=[10.0, 12.0]):
+            started = manager.begin_execution("agent")
+            manager.revoke("agent")
+            manager.finish_execution("agent", started, failed=False)
+        self.assertEqual(manager.snapshot("agent").lifecycle, AgentLifecycle.REVOKED)
+        with self.assertRaises(RuntimeError):
+            manager.begin_execution("agent")
+
+    def test_resource_budgets_reject_non_finite_or_wrong_types(self):
+        for kwargs in (
+            {"max_concurrent": True},
+            {"max_concurrent": 1.5},
+            {"max_executions": False},
+            {"max_executions": 1.5},
+            {"max_runtime_seconds": float("nan")},
+            {"max_runtime_seconds": float("inf")},
+            {"max_runtime_seconds": True},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                AgentResourceBudget(**kwargs)
+
+    def test_finish_execution_rejects_invalid_accounting_inputs(self):
+        manager = AgentLifecycleManager()
+        manager.register("agent")
+        manager.transition("agent", AgentLifecycle.STARTING)
+        manager.transition("agent", AgentLifecycle.RUNNING)
+        started = manager.begin_execution("agent")
+        with self.assertRaises(ValueError):
+            manager.finish_execution("agent", float("nan"), failed=False)
+        with self.assertRaises(TypeError):
+            manager.finish_execution("agent", started, failed=1)
+        manager.finish_execution("agent", started, failed=False)
+        self.assertEqual(manager.snapshot("agent").active_executions, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

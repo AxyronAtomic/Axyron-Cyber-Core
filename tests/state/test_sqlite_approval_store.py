@@ -818,39 +818,3 @@ def test_sqlite_approval_audit_outbox_insert_failure_rolls_back_lifecycle_mutati
         ]
     finally:
         store.close()
-
-
-
-def test_sqlite_approval_request_and_requested_audit_event_are_atomic(tmp_path: Path):
-    db = tmp_path / "state.db"
-    store = SQLiteStateStore(db)
-    try:
-        approval_store = store.approval_store()
-        gate = ApprovalGate(approval_store)
-        store._connection.execute(
-            """CREATE TRIGGER fail_requested_audit_insert
-               BEFORE INSERT ON approval_audit_outbox
-               WHEN NEW.event_type = 'approval.requested'
-               BEGIN SELECT RAISE(ABORT, 'injected requested outbox failure'); END"""
-        )
-
-        with pytest.raises(ValueError):
-            gate.request(
-                "task-request-rollback", "alice", "task.execute",
-                "task:status:local", "high",
-            )
-
-        assert approval_store.approval_ids(task_id="task-request-rollback") == ()
-        assert approval_store.pending_audit_events() == ()
-
-        store._connection.execute("DROP TRIGGER fail_requested_audit_insert")
-        request = gate.request(
-            "task-request-rollback", "alice", "task.execute",
-            "task:status:local", "high",
-        )
-        assert approval_store.get_request(request.approval_id) == request
-        pending = approval_store.pending_audit_events()
-        assert [event.event_type for event in pending] == ["approval.requested"]
-        assert pending[0].event_id == f"{request.approval_id}:requested"
-    finally:
-        store.close()

@@ -83,5 +83,44 @@ class SQLiteIdentityStoreTests(unittest.TestCase):
                 store.get("anything")
 
 
+    def test_unsupported_schema_version_fails_closed_without_rewriting_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "identity.db"
+            connection = sqlite3.connect(path)
+            connection.execute(
+                "CREATE TABLE identity_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+            )
+            connection.execute(
+                "INSERT INTO identity_metadata(key,value) VALUES('schema_version','999')"
+            )
+            connection.commit()
+            connection.close()
+
+            with self.assertRaisesRegex(RuntimeError, "unsupported.*schema"):
+                SQLiteIdentityStore(path)
+
+            check = sqlite3.connect(path)
+            version = check.execute(
+                "SELECT value FROM identity_metadata WHERE key='schema_version'"
+            ).fetchone()[0]
+            tables = {row[0] for row in check.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )}
+            check.close()
+            self.assertEqual(version, "999")
+            self.assertEqual(tables, {"identity_metadata"})
+
+    def test_identity_store_rejects_invalid_timeout_and_corrupt_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "identity.db"
+            for timeout in (0, -1, True, float("nan")):
+                with self.subTest(timeout=timeout), self.assertRaises(ValueError):
+                    SQLiteIdentityStore(path, timeout_seconds=timeout)
+
+            path.write_bytes(b"not a sqlite database")
+            with self.assertRaises(sqlite3.DatabaseError):
+                SQLiteIdentityStore(path)
+
+
 if __name__ == "__main__":
     unittest.main()
