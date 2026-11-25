@@ -342,8 +342,14 @@ class CgroupV2Lease:
                         [creation_error, *cleanup_errors],
                     )
                 raise
-        except Exception:
-            os.close(parent)
+        except BaseException as creation_error:
+            try:
+                os.close(parent)
+            except BaseException as close_error:
+                raise BaseExceptionGroup(
+                    "cgroup creation failed and parent descriptor close failed",
+                    [creation_error, close_error],
+                )
             raise
 
     def attach_pre_exec_child(self, pid: int) -> None:
