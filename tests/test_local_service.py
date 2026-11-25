@@ -3,8 +3,9 @@ import asyncio
 import tempfile
 import unittest
 from pathlib import Path
+import threading
 from unittest.mock import patch
-from core.service.local_api import initialize_local_state, serve
+from core.service.local_api import AssessmentOutboxService, initialize_local_state, serve
 from core.state.sqlite_store import SQLiteStateStore
 from core.contracts import TaskResult, TaskStatus
 
@@ -30,5 +31,34 @@ class LocalServiceSafetyTests(unittest.TestCase):
                 def server_close(self): self.closed=True
             with patch("core.service.local_api.ThreadingHTTPServer",FakeServer): serve(port=0,state_db=path)
             self.assertTrue(path.exists())
+
+    def test_assessment_outbox_service_runs_periodically_and_stops(self):
+        ticked = threading.Event()
+        alerts = []
+        class FakeWorker:
+            async def run_once(self):
+                ticked.set()
+                return {"outbox_metrics": {
+                    "pending": 2, "due": 1, "delivered": 4,
+                    "dead_letter": 1, "oldest_pending_age_seconds": 420.0,
+                }}
+        service = AssessmentOutboxService(
+            FakeWorker(), interval_seconds=1, on_alert=alerts.append,
+            alert_oldest_pending_seconds=300,
+        )
+        service.start()
+        self.assertTrue(ticked.wait(2))
+        service.stop(timeout=2)
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0]["dead_letter"], 1)
+        self.assertNotIn("payload", alerts[0])
+
+    def test_assessment_outbox_service_rejects_invalid_worker_and_interval(self):
+        with self.assertRaises(TypeError):
+            AssessmentOutboxService(object())
+        class FakeWorker:
+            async def run_once(self): return {}
+        with self.assertRaises(ValueError):
+            AssessmentOutboxService(FakeWorker(), interval_seconds=0)
 
 if __name__ == "__main__": unittest.main()
