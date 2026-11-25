@@ -157,8 +157,14 @@ async def _terminate_and_close_cgroup_safely(lease) -> None:
     cleanup = asyncio.create_task(dispose())
     try:
         await asyncio.shield(cleanup)
-    except asyncio.CancelledError:
-        await asyncio.gather(cleanup, return_exceptions=True)
+    except asyncio.CancelledError as cancellation_error:
+        outcome = await asyncio.gather(cleanup, return_exceptions=True)
+        cleanup_error = outcome[0] if outcome else None
+        if isinstance(cleanup_error, BaseException):
+            raise BaseExceptionGroup(
+                "cgroup cleanup failed while task cancellation was pending",
+                [cancellation_error, cleanup_error],
+            )
         raise
 
 
