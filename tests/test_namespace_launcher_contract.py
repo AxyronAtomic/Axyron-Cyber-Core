@@ -49,6 +49,12 @@ class NamespaceLauncherContractTests(unittest.TestCase):
             "BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_clone3, 0, 1)",
             source,
         )
+        clone3_start = source.index("#ifdef __NR_clone3")
+        clone3_end = source.index("#endif", clone3_start)
+        clone3_rule = source[clone3_start:clone3_end]
+        self.assertIn("SECCOMP_RET_ERRNO | ENOSYS", clone3_rule)
+        self.assertNotIn("SECCOMP_RET_ERRNO | EPERM", clone3_rule)
+        self.assertIn("libc fall back to legacy clone()", clone3_rule)
         self.assertIn("#ifdef __NR_clone", source)
         self.assertIn(
             "offsetof(struct seccomp_data, args[0])",
