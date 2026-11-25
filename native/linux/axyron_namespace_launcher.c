@@ -323,6 +323,12 @@ static int install_workload_landlock(void) {
     close(root_rule.parent_fd);
 
     const char *writable[] = {"/tmp", "/run", "/work"};
+    /*
+     * Writable scratch space does not need device-node creation or device
+     * ioctl access. Keep those rights out even if the workload later gains
+     * an unexpected filesystem capability; /dev is separately mounted as
+     * a private read-only-to-Landlock filesystem.
+     */
     const unsigned long long writable_access =
         LANDLOCK_ACCESS_FS_EXECUTE |
         LANDLOCK_ACCESS_FS_WRITE_FILE |
@@ -330,16 +336,13 @@ static int install_workload_landlock(void) {
         LANDLOCK_ACCESS_FS_READ_DIR |
         LANDLOCK_ACCESS_FS_REMOVE_DIR |
         LANDLOCK_ACCESS_FS_REMOVE_FILE |
-        LANDLOCK_ACCESS_FS_MAKE_CHAR |
         LANDLOCK_ACCESS_FS_MAKE_DIR |
         LANDLOCK_ACCESS_FS_MAKE_REG |
         LANDLOCK_ACCESS_FS_MAKE_SOCK |
         LANDLOCK_ACCESS_FS_MAKE_FIFO |
-        LANDLOCK_ACCESS_FS_MAKE_BLOCK |
         LANDLOCK_ACCESS_FS_MAKE_SYM |
         LANDLOCK_ACCESS_FS_REFER |
-        LANDLOCK_ACCESS_FS_TRUNCATE |
-        LANDLOCK_ACCESS_FS_IOCTL_DEV;
+        LANDLOCK_ACCESS_FS_TRUNCATE;
 
     for (size_t i = 0; i < sizeof(writable) / sizeof(writable[0]); ++i) {
         struct landlock_path_beneath_attr rule = {
