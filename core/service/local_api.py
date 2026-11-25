@@ -6,14 +6,17 @@ import json
 import logging
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
 from pathlib import Path
 from typing import Any, Callable
+from uuid import uuid4
 
 from core.audit.sqlite_trail import SQLiteAuditTrail
 from core.identity.sqlite_store import SQLiteIdentityStore
 from core.permissions.capability import CapabilitySet
 from core.permissions.sqlite_store import SQLiteCapabilityStore
 from core.service.security_runtime import LocalSecurityRuntime
+from core.service.client_auth import LocalClientAuthenticator
 from core.service.identity_admin import IdentityAdministrationService
 from core.state.paths import (
     default_audit_db_path, default_capability_db_path, default_identity_db_path, default_state_db_path, prepare_state_directory,
@@ -25,6 +28,73 @@ _LOG = logging.getLogger(__name__)
 
 class _Handler(BaseHTTPRequestHandler):
     server_version = "AxyronCoreLocal/0.1"
+    runtime: LocalSecurityRuntime | None = None
+
+
+    def _json(self, status: int, payload: dict[str, Any]) -> None:
+        body = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _bearer(self) -> str | None:
+        value = self.headers.get("Authorization", "")
+        if not value.startswith("Bearer "):
+            return None
+        token = value[7:].strip()
+        return token if token else None
+
+    def do_POST(self) -> None:
+        if urlsplit(self.path).path != "/v1/authorize":
+            self.send_error(404)
+            return
+        runtime = self.runtime
+        if runtime is None:
+            self._json(503, {"error": "security-runtime-unavailable"})
+            return
+        token = self._bearer()
+        if token is None:
+            self._json(401, {"error": "bearer-authentication-required"})
+            return
+        length = self.headers.get("Content-Length")
+        try:
+            size = int(length) if length is not None else -1
+        except ValueError:
+            size = -1
+        if size < 0 or size > 64 * 1024:
+            self._json(413, {"error": "request-body-too-large"})
+            return
+        try:
+            payload = json.loads(self.rfile.read(size))
+            if not isinstance(payload, dict):
+                raise ValueError("request must be an object")
+            task_data = payload["task"]
+            manifest_data = payload["agent_manifest"]
+            if not isinstance(task_data, dict) or not isinstance(manifest_data, dict):
+                raise ValueError("task and agent_manifest must be objects")
+            task = TaskRequest(
+                task_type=task_data["task_type"], target=task_data["target"],
+                requested_by=task_data["requested_by"], parameters=task_data.get("parameters", {}),
+                task_id=task_data.get("task_id", str(uuid4())),
+            )
+            manifest = AgentManifest(
+                agent_id=manifest_data["agent_id"], name=manifest_data["name"],
+                supported_task_types=frozenset(manifest_data["supported_task_types"]),
+                version=manifest_data.get("version", "0.1.0"),
+                retry_safe=manifest_data.get("retry_safe", False),
+            )
+            session = LocalClientAuthenticator(runtime).authenticate(token)
+            decision = asyncio.run(session.authorize(task, manifest))
+            self._json(200 if decision.allowed else 403, {
+                "allowed": decision.allowed, "reason": decision.reason,
+            })
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            self._json(400, {"error": f"invalid-authorize-request:{exc}"})
+        except PermissionError as exc:
+            self._json(401, {"error": str(exc)})
 
     def do_GET(self) -> None:
         if self.path != "/health":
@@ -321,6 +391,7 @@ def serve(
         store.close()
         raise
     try:
+        _Handler.runtime = runtime
         server = ThreadingHTTPServer((host, port), _Handler)
     except Exception:
         audit.close()
