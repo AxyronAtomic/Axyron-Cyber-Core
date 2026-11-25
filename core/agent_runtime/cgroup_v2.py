@@ -189,12 +189,16 @@ def _read(fd: int, name: str) -> str:
 
 def _mode_allows_write(mode: int, owner_uid: int, owner_gid: int,
                       workload_uid: int, workload_gid: int) -> bool:
-    """Conservatively determine whether POSIX permissions grant workload write access."""
+    """Conservatively determine whether POSIX permissions may grant workload write access.
+
+    The runner does not establish the workload's complete supplementary-group
+    list at this boundary. If the workload is not the file owner, any group-write
+    bit is therefore treated as writable: an unobserved supplementary group could
+    match owner_gid even when workload_gid does not.
+    """
     if workload_uid == owner_uid:
         return bool(mode & stat.S_IWUSR)
-    if workload_gid == owner_gid:
-        return bool(mode & stat.S_IWGRP)
-    return bool(mode & stat.S_IWOTH)
+    return bool(mode & (stat.S_IWGRP | stat.S_IWOTH))
 
 
 def _assert_workload_cannot_write(fd: int, name: str,
