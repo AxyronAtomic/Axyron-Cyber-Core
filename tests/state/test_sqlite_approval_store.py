@@ -1,0 +1,100 @@
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+
+from core.policy_engine.approval import ApprovalGate
+from core.state.sqlite_store import SQLiteStateStore
+
+
+def test_sqlite_approval_consume_is_single_use_across_connections(tmp_path: Path):
+    db = tmp_path / "state.db"
+    first = SQLiteStateStore(db)
+    second = SQLiteStateStore(db)
+    try:
+        gate1 = ApprovalGate(first.approval_store())
+        gate2 = ApprovalGate(second.approval_store())
+        request = gate1.request(
+            "task-1", "alice", "task.execute", "task:status:local", "high",
+        )
+        gate1.decide(request.approval_id, "bob", True, "reviewed")
+
+        def consume(gate: ApprovalGate):
+            try:
+                return ("ok", gate.consume(
+                    request.approval_id,
+                    task_id="task-1",
+                    principal_id="alice",
+                    action="task.execute",
+                    resource="task:status:local",
+                    approver_id="bob",
+                ).approval_id)
+            except ValueError as exc:
+                return ("denied", str(exc))
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(consume, (gate1, gate2)))
+
+        assert sorted(kind for kind, _ in results) == ["denied", "ok"]
+        assert sum(kind == "ok" for kind, _ in results) == 1
+        assert gate1.decision(request.approval_id) is not None
+        assert gate2.consume(
+            request.approval_id,
+            task_id="task-1",
+            principal_id="alice",
+            action="task.execute",
+            resource="task:status:local",
+            approver_id="bob",
+        ) is None
+    finally:
+        second.close()
+        first.close()
+
+
+def test_sqlite_approval_decision_is_durable_after_restart(tmp_path: Path):
+    db = tmp_path / "state.db"
+    store = SQLiteStateStore(db)
+    gate = ApprovalGate(store.approval_store())
+    request = gate.request(
+        "task-2", "alice", "task.execute", "task:status:local", "medium",
+    )
+    decision = gate.decide(request.approval_id, "bob", True, "reviewed")
+    store.close()
+
+    reopened = SQLiteStateStore(db)
+    try:
+        recovered = ApprovalGate(reopened.approval_store()).decision(request.approval_id)
+        assert recovered is not None
+        assert recovered.approved is True
+        assert recovered.decided_by == "bob"
+        assert recovered.reason == "reviewed"
+        assert recovered.approval_id == decision.approval_id
+    finally:
+        reopened.close()
+
+
+def test_sqlite_approval_consume_rejects_wrong_scope(tmp_path: Path):
+    db = tmp_path / "state.db"
+    store = SQLiteStateStore(db)
+    try:
+        gate = ApprovalGate(store.approval_store())
+        request = gate.request(
+            "task-3", "alice", "task.execute", "task:status:local", "high",
+        )
+        gate.decide(request.approval_id, "bob", True, "reviewed")
+
+        with pytest.raises(ValueError, match="approval denied"):
+            gate.consume(
+                request.approval_id,
+                task_id="task-3",
+                principal_id="alice",
+                action="task.execute",
+                resource="task:other",
+                approver_id="bob",
+            )
+
+        assert gate.decision(request.approval_id) is not None
+    finally:
+        store.close()
