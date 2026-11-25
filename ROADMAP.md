@@ -78,11 +78,12 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Durable SQLite identity registry with hashed bearer credentials, restart-safe authentication, explicit revocation and principal disablement (five regression tests authored; local execution pending)
 - [x] Local service startup opens and integrity-checks the separate per-user identity database before binding; shutdown closes it and corrupt identity state fails startup (lifecycle regressions authored; local execution pending)
 - [x] Add opt-in LocalSecurityRuntime composition binding SQLite-compatible identity, explicit capabilities and audit to SecurityKernelAuthorizer; require live principal-bound context on every task authorization and dispatch revalidation (three regressions authored; not wired to HTTP/CLI handlers)
+- [x] Compose durable SQLite identity and hash-chained audit stores into an owned LocalSecurityRuntime handle; require caller-provisioned CapabilitySet, close stores on failure/shutdown, and persist identity-denial audit events (lifecycle regressions authored; not wired to privileged HTTP/CLI handlers)
 - [x] Add durable SQLite hash-chained security audit storage with serialized append, restart verification, integrity checks and a per-user audit database initializer (four regressions authored; not yet wired into service runtime lifecycle)
 - [x] Open and integrity-check the durable audit database before the local service binds, close it on shutdown, and expose an explicit CLI database-path override (service lifecycle regression authored; local execution pending)
 - [ ] Execute local service audit startup, corrupt-database fail-closed and shutdown lifecycle regressions
 - [ ] Execute durable SQLite audit persistence, tamper-detection and concurrent-writer regressions locally
-- [ ] Execute LocalSecurityRuntime identity, capability-denial, audit-chain and revocation regressions locally
+- [ ] Execute LocalSecurityRuntime identity, capability-denial, durable composition lifecycle, audit-chain and revocation regressions locally
 - [ ] Execute SQLite identity-store restart, revocation and isolation regression tests in the target environment
 - [x] Require live principal-bound AuthContext for vulnerability scan/persist tasks and revalidate credential state immediately before agent dispatch (missing, mismatched and revoked-context regression tests authored; local execution pending)
 - [x] Vulnerability-assessment persistence requires a live authenticated principal context and passes it into per-asset Security Kernel authorization (test coverage authored; local execution pending)
