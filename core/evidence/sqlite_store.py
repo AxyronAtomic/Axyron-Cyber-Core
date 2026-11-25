@@ -101,7 +101,7 @@ class SQLiteEvidenceStore:
         self, task_id: str, principal_id: str, kind: str, content: bytes,
         *, source_label: str = "unspecified",
         classification: EvidenceClassification = EvidenceClassification.UNCLASSIFIED,
-        media_type: str = "application/octet-stream",
+        media_type: str = "application/octet-stream", evidence_id: str | None = None,
     ) -> EvidenceRecord:
         for name, value in (("task_id", task_id), ("principal_id", principal_id),
                             ("kind", kind), ("source_label", source_label),
@@ -114,9 +114,13 @@ class SQLiteEvidenceStore:
             raise ValueError("evidence content exceeds 1 MiB")
         if not isinstance(classification, EvidenceClassification):
             raise TypeError("classification must be an EvidenceClassification")
-        from uuid import uuid4
+        if evidence_id is None:
+            from uuid import uuid4
+            evidence_id = str(uuid4())
+        if not isinstance(evidence_id, str) or not evidence_id.strip():
+            raise ValueError("evidence_id must be a non-empty string when supplied")
         record = EvidenceRecord(
-            evidence_id=str(uuid4()), task_id=task_id, principal_id=principal_id,
+            evidence_id=evidence_id, task_id=task_id, principal_id=principal_id,
             kind=kind, content=content, digest="", source_label_unverified=source_label,
             classification=classification, media_type=media_type, origin_verified=False,
         )
@@ -133,6 +137,19 @@ class SQLiteEvidenceStore:
             self._ensure_open()
             self._db.execute("BEGIN IMMEDIATE")
             try:
+                existing = self._db.execute(
+                    "SELECT evidence_id,task_id,principal_id,kind,content,digest,created_at,"
+                    "source_label_unverified,classification,media_type,origin_verified "
+                    "FROM evidence_records WHERE evidence_id=?", (record.evidence_id,),
+                ).fetchone()
+                if existing is not None:
+                    stored = self._decode(existing)
+                    if stored != record:
+                        raise ValueError(
+                            "evidence_id already exists with different immutable content"
+                        )
+                    self._db.execute("COMMIT")
+                    return stored
                 self._db.execute(
                     "INSERT INTO evidence_records VALUES(?,?,?,?,?,?,?,?,?,?,?)", values
                 )
