@@ -53,7 +53,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Full agent lifecycle, isolation and resource accounting (lifecycle state machine, per-agent execution budgets/accounting, and isolated process-runner boundary; production cgroup/seccomp/filesystem/network enforcement remains a separate item)
 - [x] Durable scheduler, complete job model and automatic recovery orchestration (durable SQLite job model, leased claims, bounded async worker, retry-safe backoff/retry, expired-lease recovery, and fail-closed human review for non-retryable/exhausted jobs; execution remains delegated to the Security Kernel/orchestrator boundary; local regression execution pending)
 - [x] Initial agent registry and trust registry with frozen manifests, capability declarations and explicit trust/revocation (dynamic discovery pending)
-- [ ] Task planning, delegation and controlled hand-offs
+- [x] Task planning, delegation and controlled hand-offs (bounded immutable DAG plans with deterministic SHA-256 digests; scoped, expiring, single-use delegation hand-offs require plan/task/principal/destination binding and Security Kernel-style revalidation; planning remains data-only and never authorizes execution)
 - [x] Initial SQLite local task-state adapter with atomic task-ID reservation and guarded lifecycle transitions
 - [x] SQLite I/O dispatched to worker threads so synchronous database operations do not block the asyncio event loop (regression test added; execution pending)
 - [x] Initial durable task history lookup by status
@@ -212,12 +212,12 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 64 / 152 deliverables complete = 42.11%.** Each checklist item has equal weight. This is implementation/documentation accounting, not a quality score, test pass rate, or production-readiness claim.
+**Overall: 65 / 152 deliverables complete = 42.76%.** Each checklist item has equal weight. This is implementation/documentation accounting, not a quality score, test pass rate, or production-readiness claim.
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
 | Phase 0 — Product foundation | 13 | 13 | 100.0% |
-| Phase 1 — Core runtime | 22 | 25 | 88.0% |
+| Phase 1 — Core runtime | 23 | 25 | 92.0% |
 | Phase 2 — Security Kernel | 7 | 9 | 77.8% |
 | Phase 3 — Platform model API | 5 | 11 | 45.5% |
 | Phase 4 — Intelligence and memory | 4 | 10 | 40.0% |
