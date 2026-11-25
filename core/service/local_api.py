@@ -9,9 +9,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 
+from core.audit.sqlite_trail import SQLiteAuditTrail
 from core.identity.sqlite_store import SQLiteIdentityStore
 from core.state.paths import (
-    default_identity_db_path, default_state_db_path, prepare_state_directory,
+    default_audit_db_path, default_identity_db_path, default_state_db_path, prepare_state_directory,
 )
 from core.state.sqlite_store import SQLiteStateStore
 
@@ -63,6 +64,19 @@ def initialize_local_identity_store(
         return store
     except Exception:
         store.close()
+        raise
+
+
+def initialize_local_audit_trail(database_path: str | Path | None = None) -> SQLiteAuditTrail:
+    """Open and verify the durable local audit chain before enabling security decisions."""
+    path = prepare_state_directory(database_path or default_audit_db_path())
+    trail = SQLiteAuditTrail(path)
+    try:
+        if not trail.integrity_check():
+            raise RuntimeError("local security audit database integrity check failed")
+        return trail
+    except Exception:
+        trail.close()
         raise
 
 
