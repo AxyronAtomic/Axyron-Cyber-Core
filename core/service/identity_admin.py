@@ -30,6 +30,11 @@ class IdentityAdministrationService:
         decision = await self._runtime.authorize(task, manifest.agent_id, auth_context=context, agent_manifest=manifest)
         if not decision.allowed:
             raise PermissionError(f"identity administration denied: {decision.reason}")
+        dispatch = await self._runtime.revalidate(
+            task, manifest.agent_id, auth_context=context, agent_manifest=manifest,
+        )
+        if not dispatch.allowed:
+            raise PermissionError(f"identity administration dispatch denied: {dispatch.reason}")
         return task
 
     def _record(self, task: TaskRequest, action: str, resource: str, allowed: bool, reason: str) -> None:
@@ -41,6 +46,7 @@ class IdentityAdministrationService:
         principal = SecurityPrincipal(principal_id, principal_type)
         target = f"principal:{principal.principal_id}"
         task = await self._authorize(context=context, manifest=manifest, task_type="identity.principal.create", target=target)
+        self._record(task, "identity.principal.create", target, True, "mutation-started")
         try:
             self._identities.register(principal)
         except Exception as exc:
@@ -52,6 +58,7 @@ class IdentityAdministrationService:
     async def issue_credential(self, *, context: AuthContext, manifest: AgentManifest, principal_id: str) -> str:
         target = f"principal:{principal_id}"
         task = await self._authorize(context=context, manifest=manifest, task_type="identity.credential.issue", target=target)
+        self._record(task, "identity.credential.issue", target, True, "mutation-started")
         try:
             token = self._identities.issue_credential(principal_id)
         except Exception as exc:
@@ -65,6 +72,7 @@ class IdentityAdministrationService:
             raise ValueError("credential is required")
         target = f"credential:{sha256(credential.encode('utf-8')).hexdigest()}"
         task = await self._authorize(context=context, manifest=manifest, task_type="identity.credential.revoke", target=target)
+        self._record(task, "identity.credential.revoke", target, True, "mutation-started")
         try:
             self._identities.revoke_credential(credential)
         except Exception as exc:
@@ -78,6 +86,7 @@ class IdentityAdministrationService:
         target = f"principal:{principal_id}"
         action = "identity.principal.enable" if enabled else "identity.principal.disable"
         task = await self._authorize(context=context, manifest=manifest, task_type=action, target=target)
+        self._record(task, action, target, True, "mutation-started")
         try:
             changed = self._identities.set_enabled(principal_id, enabled)
         except Exception as exc:
