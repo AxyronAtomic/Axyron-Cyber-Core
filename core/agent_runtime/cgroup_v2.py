@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import errno
 import math
 import os
 import re
@@ -185,6 +186,23 @@ def _assert_workload_cannot_write(fd: int, name: str,
     handle = os.open(name, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=fd)
     try:
         metadata = os.fstat(handle)
+        try:
+            acl = os.getxattr(handle, "system.posix_acl_access")
+        except OSError as exc:
+            if exc.errno not in {
+                errno.ENODATA,
+                errno.ENOTSUP,
+                getattr(errno, "EOPNOTSUPP", errno.ENOTSUP),
+            }:
+                raise PermissionError(
+                    f"cannot establish ACL state for protected cgroup control {name}"
+                ) from exc
+        else:
+            if acl:
+                raise PermissionError(
+                    f"protected cgroup control {name} has a POSIX access ACL; "
+                    "workload write permissions cannot be proven from mode bits alone"
+                )
         if _mode_allows_write(
             metadata.st_mode, metadata.st_uid, metadata.st_gid,
             workload_uid, workload_gid,
