@@ -31,6 +31,7 @@ from typing import Awaitable, Callable, Mapping, Sequence
 
 from core.agent_runtime.base import TaskCancellationRequested
 from core.agent_runtime.sandbox_policy import SandboxPolicy, SandboxPolicyError, SandboxRequirement
+from core.agent_runtime.cgroup_v2 import CgroupV2Usage
 
 
 async def _await_task_shielded(task: asyncio.Task[None]) -> None:
@@ -114,6 +115,7 @@ class ProcessResult:
     stdout: bytes
     stderr: bytes
     duration_seconds: float
+    cgroup_usage: CgroupV2Usage | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -653,6 +655,9 @@ class RestrictedProcessRunner:
             except BaseException:
                 await shielded_cleanup()
                 raise
+            cgroup_usage = (
+                await asyncio.to_thread(lease.read_usage) if lease is not None else None
+            )
             if lease is not None:
                 await _terminate_and_close_cgroup_safely(lease)
             if cancellation_observed.is_set():
@@ -664,4 +669,5 @@ class RestrictedProcessRunner:
                 stdout=bytes(stdout_data),
                 stderr=bytes(stderr_data),
                 duration_seconds=time.monotonic() - started,
+                cgroup_usage=cgroup_usage,
             )
