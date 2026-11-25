@@ -24,6 +24,18 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("attest_fd", source)
         self.assertIn("&argv[12]", source)
 
+    def test_seccomp_architecture_gate_allows_supported_architectures(self):
+        source = self._source()
+        self.assertIn(
+            "AUDIT_ARCH_X86_64, 1, 0",
+            source,
+        )
+        self.assertIn(
+            "AUDIT_ARCH_AARCH64, 0, 1",
+            source,
+        )
+        self.assertIn("SECCOMP_RET_KILL_PROCESS", source)
+
     def test_launcher_has_no_implicit_network_mode(self):
         source = self._source()
         self.assertEqual(
