@@ -1,7 +1,9 @@
 """Bounded async task orchestrator with mandatory Security Kernel authorization."""
 from __future__ import annotations
 import asyncio
+import math
 from dataclasses import dataclass
+from typing import Awaitable, Callable
 from datetime import datetime, timezone
 from core.agent_runtime.base import Agent, AgentExecutionContext, TaskCancellationRequested
 from core.contracts import AgentManifest, TaskRequest, TaskResult, TaskStatus
@@ -14,16 +16,33 @@ from core.memory.store import SQLiteOperationalMemoryStore
 from security.soc.triage import SOCTriageEngine
 
 @dataclass(frozen=True, slots=True)
+class RecoverySummary:
+    """Fail-closed recovery result; interrupted tasks are never replayed automatically."""
+    interrupted_tasks: int
+    replayed_tasks: int = 0
+    manual_review_required: bool = True
+
+
+@dataclass(frozen=True, slots=True)
 class _AgentRegistration:
     agent: Agent
     manifest: AgentManifest
 
 class Orchestrator:
-    def __init__(self, *, authorizer: Authorizer, state: StateStore, events: EventBus, max_concurrency: int = 4, timeout_seconds: float = 60.0, max_attempts: int = 1, trusted_retry_agent_ids: frozenset[str] = frozenset(), memory_store: SQLiteOperationalMemoryStore | None = None, soc_triage: SOCTriageEngine | None = None) -> None:
+    def __init__(self, *, authorizer: Authorizer, state: StateStore, events: EventBus, max_concurrency: int = 4, timeout_seconds: float = 60.0, max_attempts: int = 1, trusted_retry_agent_ids: frozenset[str] = frozenset(), retry_backoff_seconds: float = 0.25, retry_backoff_multiplier: float = 2.0, max_retry_backoff_seconds: float = 5.0, retry_sleeper: Callable[[float], Awaitable[None]] | None = None, memory_store: SQLiteOperationalMemoryStore | None = None, soc_triage: SOCTriageEngine | None = None) -> None:
         if max_concurrency < 1 or timeout_seconds <= 0 or max_attempts < 1: raise ValueError("concurrency, timeout and attempts must be positive")
+        for name, value in (("retry_backoff_seconds", retry_backoff_seconds), ("retry_backoff_multiplier", retry_backoff_multiplier), ("max_retry_backoff_seconds", max_retry_backoff_seconds)):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+                raise ValueError(f"{name} must be a finite non-negative number")
+        if retry_backoff_multiplier < 1:
+            raise ValueError("retry_backoff_multiplier must be at least 1")
+        if max_retry_backoff_seconds < retry_backoff_seconds:
+            raise ValueError("max_retry_backoff_seconds must be >= retry_backoff_seconds")
         if any(not isinstance(agent_id, str) or not agent_id.strip() for agent_id in trusted_retry_agent_ids): raise ValueError("trusted retry agent IDs must be non-empty strings")
         self._authorizer,self._state,self._events=authorizer,state,events
         self._semaphore=asyncio.Semaphore(max_concurrency); self._timeout,self._max_attempts=timeout_seconds,max_attempts
+        self._retry_backoff_seconds=retry_backoff_seconds; self._retry_backoff_multiplier=retry_backoff_multiplier; self._max_retry_backoff_seconds=max_retry_backoff_seconds
+        self._retry_sleeper=retry_sleeper or asyncio.sleep; self._active_tasks:dict[str,asyncio.Task[TaskResult]]={}
         self._trusted_retry_agent_ids=frozenset(trusted_retry_agent_ids); self._agents:dict[str,_AgentRegistration]={}
         self._memory_builder=OperationalMemoryContextBuilder(memory_store) if memory_store is not None else None
         if soc_triage is not None and not isinstance(soc_triage, SOCTriageEngine): raise TypeError("soc_triage must be an SOCTriageEngine")
@@ -39,10 +58,31 @@ class Orchestrator:
             if callable(revoke_agent): revoke_agent(agent_id)
         return removed
 
-    async def cancel_task(self, task_id: str) -> bool:
+    async def cancel_task(self, task_id: str, *, force: bool = False) -> bool:
+        """Request cancellation; force=True also cancels the orchestrator task.
+
+        Forced cancellation is safe for the built-in process runner because it
+        shields process-group/cgroup cleanup before propagating CancelledError.
+        """
         accepted=await self._state.request_cancel(task_id)
-        if accepted: self._events.publish(Event("task.cancel_requested",task_id,{"task_id":task_id,"mode":"cooperative"}))
+        if accepted:
+            active=self._active_tasks.get(task_id)
+            mode="forced" if force else "cooperative"
+            self._events.publish(Event("task.cancel_requested",task_id,{"task_id":task_id,"mode":mode}))
+            if force and active is not None and not active.done():
+                active.cancel()
         return accepted
+
+    async def recover_interrupted_tasks(self) -> RecoverySummary:
+        """Recover unfinished durable tasks without replaying side effects."""
+        recover=getattr(self._state,"recover_interrupted_tasks",None)
+        if not callable(recover):
+            raise RuntimeError("configured state store does not support durable recovery")
+        count=await recover()
+        self._events.publish(Event("task.recovery.completed","runtime",{
+            "interrupted_tasks":count,"replayed_tasks":0,"manual_review_required":True,
+        }))
+        return RecoverySummary(interrupted_tasks=count)
 
     def register(self, agent: Agent) -> None:
         manifest=agent.manifest
@@ -55,6 +95,10 @@ class Orchestrator:
                      approval_id: str | None = None) -> TaskResult:
         started=datetime.now(timezone.utc)
         if not await self._state.create_if_absent(TaskResult(task.task_id,TaskStatus.PENDING,started_at=started)): raise ValueError("task_id already exists")
+        current=asyncio.current_task()
+        if current is not None:
+            self._active_tasks[task.task_id]=current
+            current.add_done_callback(lambda _: self._active_tasks.pop(task.task_id,None))
         if self._soc_triage is not None:
             validator=getattr(self._authorizer,"validate_auth_context",None)
             if auth_context is None or not callable(validator) or not validator(auth_context, task.requested_by):
@@ -90,6 +134,17 @@ class Orchestrator:
             if await self._state.is_cancel_requested(task.task_id): return await self._finish(TaskResult(task.task_id,TaskStatus.CANCELLED,error="Task cancelled before agent execution.",started_at=started))
             retry_is_trusted=manifest.retry_safe and manifest.agent_id in self._trusted_retry_agent_ids; attempt_limit=self._max_attempts if retry_is_trusted else 1
             for attempt in range(1,attempt_limit+1):
+                if attempt > 1:
+                    delay=min(self._max_retry_backoff_seconds, self._retry_backoff_seconds * (self._retry_backoff_multiplier ** (attempt - 2)))
+                    try:
+                        if await self._state.is_cancel_requested(task.task_id):
+                            return await self._finish(TaskResult(task.task_id,TaskStatus.CANCELLED,error="Task cancelled during retry backoff.",started_at=started))
+                        if delay:
+                            self._events.publish(Event("task.retry_backoff",task.task_id,{"attempt":attempt,"delay_seconds":delay}))
+                            await self._retry_sleeper(delay)
+                    except asyncio.CancelledError:
+                        await self._finish(TaskResult(task.task_id,TaskStatus.CANCELLED,error="Task forcibly cancelled during retry backoff.",started_at=started))
+                        raise
                 try:
                     dispatch_check=await self._authorizer.revalidate(task,manifest.agent_id, agent_manifest=manifest)
                 except Exception:
@@ -167,5 +222,6 @@ class Orchestrator:
                     revoke_checkpoint()
                     if attempt==attempt_limit:
                         error="Agent execution timed out." if isinstance(exc,asyncio.TimeoutError) else f"{type(exc).__name__}: agent execution failed"
+                        self._events.publish(Event("task.failed",task.task_id,{"attempts":attempt,"recovery":"manual_review_required"}))
                         return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error=error,started_at=started))
         raise RuntimeError("unreachable orchestration state")
