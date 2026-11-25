@@ -51,6 +51,9 @@ class SandboxCapabilities:
         ):
             raise ValueError("helper_identity must be non-empty when supplied")
 
+    def satisfies(self, requirements: frozenset[SandboxRequirement]) -> bool:
+        return requirements.issubset(self.enforced)
+
 
 def detect_platform() -> SandboxPlatform:
     value = platform.system().lower()
