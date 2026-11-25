@@ -334,3 +334,6 @@ A feature is complete only when implementation, tests, security controls, audita
 > Cgroup descriptor error preservation (2026-11-25): cgroup control reads/writes, procfs process-identity reads and pidfd lifetime management now preserve the primary operation error if closing the owned descriptor also fails. Both failures are surfaced together instead of allowing a `finally` close exception to mask the original failure. Checklist counts unchanged.
 
 > Cgroup ACL descriptor error preservation (2026-11-25): protected-control ACL inspection now uses the shared managed-descriptor guard. If ACL/mode evaluation fails and closing the opened control descriptor also fails, both causes are retained instead of allowing close failure to mask the permission-boundary error. Checklist counts unchanged.
+
+
+> Cgroup supplementary-group permission hardening (2026-11-25): workload write checks now fail closed when a protected cgroup control has group-write permission and the workload is not its owner. The runner does not prove the complete supplementary-group set at this boundary, so a differing primary GID alone cannot establish that the workload lacks the file owner's group. Added regression cases for this condition and POSIX owner-bit precedence. Tests were authored but not executed, per operator instruction; checklist counts unchanged.
