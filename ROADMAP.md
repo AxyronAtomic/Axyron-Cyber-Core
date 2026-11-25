@@ -42,9 +42,9 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Example deny-by-default policy added
 - [x] Bootstrap script and Makefile added
 - [x] Initial product threat model and Linux isolation security invariants documented (independent review pending)
-- [ ] Coding standards and contribution rules
+- [x] Coding standards and contribution rules
 - [x] Progressive operating-system compatibility strategy defined
-- [ ] Supported operating systems, versions, architectures and minimum hardware defined
+- [x] Supported operating systems, versions, architectures and minimum hardware defined
 
 ## Phase 1 — Core Runtime and agent operating system
 - [x] Initial typed task and agent contracts
@@ -212,11 +212,11 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 59 / 152 deliverables complete = 38.82%.** Each checklist item has equal weight. This is implementation/documentation accounting, not a quality score, test pass rate, or production-readiness claim.
+**Overall: 61 / 152 deliverables complete = 40.13%.** Each checklist item has equal weight. This is implementation/documentation accounting, not a quality score, test pass rate, or production-readiness claim.
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
-| Phase 0 — Product foundation | 11 | 13 | 84.6% |
+| Phase 0 — Product foundation | 13 | 13 | 100.0% |
 | Phase 1 — Core runtime | 19 | 25 | 76.0% |
 | Phase 2 — Security Kernel | 7 | 9 | 77.8% |
 | Phase 3 — Platform model API | 5 | 11 | 45.5% |
