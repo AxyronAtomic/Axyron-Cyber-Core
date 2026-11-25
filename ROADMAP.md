@@ -259,7 +259,9 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ---
 
-> Security update (2026-11-25): operational-memory projections include heuristic prompt-injection indicators for instruction override, role spoofing, tool directives, secret exfiltration and policy override. Evidence remains unchanged and untrusted; indicators never authorize or block tools. False positives/negatives are expected. Regression tests are authored; local execution pending.\n\n## Progress snapshot (checklist count)
+> Security update (2026-11-25): operational-memory projections include heuristic prompt-injection indicators for instruction override, role spoofing, tool directives, secret exfiltration and policy override. Evidence remains unchanged and untrusted; indicators never authorize or block tools. False positives/negatives are expected. Regression tests are authored; local execution pending.\n\n> Isolation-policy update (2026-11-25): repaired malformed sandbox-policy/runtime-export source and regression syntax, restored capability-proof evaluation, and made the policy contract fail closed: deny-all network enforcement must be explicit, unknown capability types are rejected, and Windows/macOS cannot claim the Linux backend proof. Expanded sandbox-policy regressions cover missing layers, unsupported platforms, missing pinned-helper identity and complete Linux proof. These regressions are authored but have not been executed locally. The broader production cgroup/seccomp/filesystem/network integration remains incomplete; no isolation checklist item is marked complete from this repair.
+
+## Progress snapshot (checklist count)
 
 **Overall: 109 / 199 deliverables complete = 54.77%.**
 
