@@ -435,9 +435,9 @@ static int run_namespaced(const char *rootfs, int attest_fd, char *const command
         if (!setup_rootfs(rootfs)) _exit(70);
         if (!install_workload_seccomp()) _exit(70);
         if (!drop_workload_capabilities()) _exit(70);
-        if (!close_inherited_fds()) _exit(70);
         if (!write_all(attest_fd, "AXYRON-ISOLATION-V1\\n", 20)) _exit(70);
         close(attest_fd);
+        if (!close_inherited_fds()) _exit(70);
         if (command[0][0] != '/' || strchr(command[0], '\0') == NULL)
             return fail("workload executable must be an absolute path");
         execv(command[0], command);
