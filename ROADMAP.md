@@ -304,3 +304,6 @@ A feature is complete only when implementation, tests, security controls, audita
 
 
 > Cgroup PID-reuse protection (2026-11-25): attachment now requires `pidfd_open` and holds the pidfd across parent/start-time inspection, cgroup migration and membership confirmation. The pinned kernel process identity prevents the numeric PID from being recycled to another process during that sequence; runtimes without pidfd support fail closed. Checklist counts remain unchanged.
+
+
+> Cgroup creation rollback reporting (2026-11-25): failed lease initialization no longer suppresses errors while closing the child descriptor or removing the partially-created cgroup. The original creation failure and every rollback failure are surfaced together as a `BaseExceptionGroup`, making orphaned resource state explicit instead of silently reporting only the initial error. Checklist counts unchanged.
