@@ -177,6 +177,14 @@ class SQLiteSOCCaseStore:
                     updated_at TEXT NOT NULL,
                     PRIMARY KEY(principal_id, source_id)
                 );
+                CREATE TABLE IF NOT EXISTS soc_source_leases (
+                    principal_id TEXT NOT NULL,
+                    source_id TEXT NOT NULL,
+                    owner_id TEXT NOT NULL,
+                    lease_until TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY(principal_id, source_id)
+                );
                 CREATE TRIGGER IF NOT EXISTS soc_findings_no_update
                     BEFORE UPDATE ON soc_findings BEGIN
                     SELECT RAISE(ABORT, 'SOC findings are append-only');
@@ -291,6 +299,76 @@ class SQLiteSOCCaseStore:
                 if self._db.in_transaction:
                     self._db.execute("ROLLBACK")
                 raise
+
+    def acquire_source_lease(
+        self, *, principal_id: str, source_id: str, owner_id: str,
+        lease_until: datetime,
+    ) -> bool:
+        principal_id = _required(principal_id, "principal_id", 256)
+        source_id = _required(source_id, "source_id", 128)
+        owner_id = _required(owner_id, "owner_id", 128)
+        if lease_until.tzinfo is None:
+            raise ValueError("lease_until must be timezone-aware")
+        now = datetime.now(timezone.utc)
+        with self._lock:
+            self._ensure_open()
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._db.execute(
+                    "SELECT owner_id,lease_until FROM soc_source_leases "
+                    "WHERE principal_id=? AND source_id=?",
+                    (principal_id, source_id),
+                ).fetchone()
+                if row is not None:
+                    current_until = datetime.fromisoformat(row[1])
+                    if current_until > now and row[0] != owner_id:
+                        self._db.execute("ROLLBACK")
+                        return False
+                self._db.execute(
+                    "INSERT INTO soc_source_leases(principal_id,source_id,owner_id,lease_until,updated_at) "
+                    "VALUES(?,?,?,?,?) ON CONFLICT(principal_id,source_id) DO UPDATE SET "
+                    "owner_id=excluded.owner_id,lease_until=excluded.lease_until,updated_at=excluded.updated_at",
+                    (principal_id, source_id, owner_id, lease_until.isoformat(), now.isoformat()),
+                )
+                self._db.execute("COMMIT")
+                return True
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
+
+    def renew_source_lease(
+        self, *, principal_id: str, source_id: str, owner_id: str,
+        lease_until: datetime,
+    ) -> bool:
+        principal_id = _required(principal_id, "principal_id", 256)
+        source_id = _required(source_id, "source_id", 128)
+        owner_id = _required(owner_id, "owner_id", 128)
+        if lease_until.tzinfo is None:
+            raise ValueError("lease_until must be timezone-aware")
+        with self._lock:
+            self._ensure_open()
+            cursor = self._db.execute(
+                "UPDATE soc_source_leases SET lease_until=?,updated_at=? "
+                "WHERE principal_id=? AND source_id=? AND owner_id=?",
+                (lease_until.isoformat(), datetime.now(timezone.utc).isoformat(),
+                 principal_id, source_id, owner_id),
+            )
+            return cursor.rowcount == 1
+
+    def release_source_lease(
+        self, *, principal_id: str, source_id: str, owner_id: str,
+    ) -> bool:
+        principal_id = _required(principal_id, "principal_id", 256)
+        source_id = _required(source_id, "source_id", 128)
+        owner_id = _required(owner_id, "owner_id", 128)
+        with self._lock:
+            self._ensure_open()
+            cursor = self._db.execute(
+                "DELETE FROM soc_source_leases WHERE principal_id=? AND source_id=? AND owner_id=?",
+                (principal_id, source_id, owner_id),
+            )
+            return cursor.rowcount == 1
 
     def get_source_cursor(self, *, principal_id: str, source_id: str | None) -> str | None:
         principal_id = _required(principal_id, "principal_id", 256)
