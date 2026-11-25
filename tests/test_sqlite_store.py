@@ -93,7 +93,7 @@ class SQLiteStateStoreTests(unittest.TestCase):
             store.close()
         with tempfile.TemporaryDirectory() as d: asyncio.run(run(Path(d)/"state.db"))
 
-    def test_schema_v1_migrates_to_cancellation_schema_v3(self):
+    def test_schema_v1_migrates_to_current_schema_v5(self):
         import sqlite3
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/"state.db"; con=sqlite3.connect(path)
@@ -102,7 +102,7 @@ class SQLiteStateStoreTests(unittest.TestCase):
             con.commit(); con.close()
             store=SQLiteStateStore(path)
             version=store._connection.execute("SELECT value FROM metadata WHERE key='schema_version'").fetchone()[0]
-            self.assertEqual(version,"3")
+            self.assertEqual(version,"5")
             self.assertTrue(store._connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='checkpoints'").fetchone())
             self.assertTrue(store._connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='cancellation_requests'").fetchone())
             store.close()
