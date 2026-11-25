@@ -12,6 +12,7 @@ from .source import (
     SOCSourceMonitor,
 )
 from .scheduler import SOCSourceRuntimeState, SOCSourceSchedule, SOCPollController, SOCPollOutcome
+from .runner import SOCSourceRunSummary, SOCSourceRunner, SOCSourceRunnerConfig
 from .http_source import (
     BearerTokenCredentials, JSONSOCAlertConnector, SOCConnectorCredentials,
     SOCConnectorError, SOCConnectorProtocolError, SOCConnectorTransportError,
@@ -29,4 +30,5 @@ __all__ = [
     "SOCConnectorCredentials", "SOCConnectorError",
     "SOCConnectorProtocolError", "SOCConnectorTransportError", "SOCHTTPSClient",
     "SOCSourceSchedule", "SOCSourceRuntimeState", "SOCPollController", "SOCPollOutcome",
+    "SOCSourceRunSummary", "SOCSourceRunner", "SOCSourceRunnerConfig",
 ]
