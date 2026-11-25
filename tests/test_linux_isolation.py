@@ -46,7 +46,7 @@ class LinuxIsolationProbeTests(unittest.TestCase):
             self.assertTrue(result.cgroup_delegation_writable)
             self.assertTrue(result.seccomp_interface)
             self.assertTrue(result.seccomp_required_actions)
-            self.assertFalse(result.backend_enforced)
+            self.assertIsNone(result.backend_evidence)
             self.assertFalse(result.ready)
 
     def test_missing_interfaces_fail_closed(self):
