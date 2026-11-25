@@ -525,7 +525,7 @@ int main(int argc, char **argv) {
         return 64;
 
     struct stat root_meta;
-    if (lstat(rootfs, &root_meta) != 0 ||
+    if (fstat(rootfs_fd, &root_meta) != 0 ||
         !S_ISDIR(root_meta.st_mode) ||
         root_meta.st_uid != 0 ||
         (root_meta.st_mode & 0022) != 0) {
