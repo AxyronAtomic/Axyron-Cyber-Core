@@ -164,6 +164,21 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         fork_pos = source.index("pid_t init = fork();")
         self.assertLess(private_pos, fork_pos)
 
+    def test_workload_privilege_invariants_are_verified_before_exec(self):
+        source = self._source()
+        self.assertIn("static int verify_no_new_privs(void)", source)
+        self.assertIn("PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0", source)
+        self.assertIn("static int verify_workload_capabilities_dropped(void)", source)
+        self.assertIn("SYS_capget", source)
+        self.assertIn("data[i].effective != 0", source)
+        self.assertIn("data[i].permitted != 0", source)
+        self.assertIn("data[i].inheritable != 0", source)
+        verify_caps_pos = source.index("verify_workload_capabilities_dropped();")
+        verify_nnp_pos = source.index("verify_no_new_privs();")
+        exec_pos = source.index("execv(command[0], command);")
+        self.assertLess(verify_caps_pos, exec_pos)
+        self.assertLess(verify_nnp_pos, exec_pos)
+
     def test_workload_disables_core_dumps_before_exec(self):
         source = self._source()
         self.assertIn("static int disable_workload_core_dumps(void)", source)
