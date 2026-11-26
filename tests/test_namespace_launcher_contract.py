@@ -189,6 +189,25 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         allow_pos = source.index("SECCOMP_RET_ALLOW", dumpable_pos)
         self.assertLess(dumpable_pos, allow_pos)
 
+    def test_workload_securebits_are_locked_before_exec(self):
+        source = self._source()
+        self.assertIn("#include <linux/securebits.h>", source)
+        for bit in (
+            "SECBIT_NOROOT",
+            "SECBIT_NOROOT_LOCKED",
+            "SECBIT_NO_SETUID_FIXUP",
+            "SECBIT_NO_SETUID_FIXUP_LOCKED",
+            "SECBIT_NO_CAP_AMBIENT_RAISE",
+            "SECBIT_NO_CAP_AMBIENT_RAISE_LOCKED",
+        ):
+            self.assertIn(bit, source)
+        self.assertIn("PR_SET_SECUREBITS", source)
+        self.assertIn("lock_workload_securebits", source)
+        self.assertLess(
+            source.index("lock_workload_securebits"),
+            source.index("execve"),
+        )
+
     def test_workload_capability_bounding_set_is_cleared_before_exec(self):
         source = self._source()
         self.assertIn("PR_CAPBSET_DROP", source)
