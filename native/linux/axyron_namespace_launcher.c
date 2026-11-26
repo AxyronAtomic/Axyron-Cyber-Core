@@ -99,6 +99,31 @@ static int mkdir_existing_ok(const char *path, mode_t mode) {
     return errno == EEXIST;
 }
 
+static int neutralize_inherited_tty_fds(void) {
+    /*
+     * Landlock's device-ioctl restriction is attached at open time, so
+     * pre-existing stdin/stdout/stderr descriptors are not covered. A TTY can
+     * expose process-control ioctls that are outside the private /dev policy.
+     * Production execution uses pipes, but fail closed for direct invocations
+     * that inherit a controlling terminal.
+     */
+    int null_fd = -1;
+    for (int fd = 0; fd <= 2; ++fd) {
+        if (isatty(fd) != 1)
+            continue;
+        if (null_fd < 0) {
+            null_fd = open("/dev/null", O_RDWR | O_CLOEXEC | O_NOFOLLOW);
+            if (null_fd < 0)
+                return fail("open /dev/null for TTY neutralization");
+        }
+        if (dup2(null_fd, fd) < 0)
+            return fail("neutralize inherited TTY descriptor");
+    }
+    if (null_fd >= 0 && close(null_fd) != 0)
+        return fail("close TTY neutralization descriptor");
+    return 1;
+}
+
 static int close_inherited_fds(void) {
 #ifdef SYS_close_range
     if (syscall(SYS_close_range, 3u, ~0u, 0u) == 0)
@@ -874,6 +899,7 @@ static int setup_rootfs(int rootfs_fd) {
 
     if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0)
         return fail("set no_new_privs");
+    if (!neutralize_inherited_tty_fds()) return 70;
     if (!install_workload_landlock()) return 70;
     if (chdir("/work") != 0) return fail("enter work directory");
     return 1;
