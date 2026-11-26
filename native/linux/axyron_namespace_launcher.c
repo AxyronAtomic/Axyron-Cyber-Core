@@ -177,6 +177,26 @@ static int lock_workload_securebits(void) {
     return 1;
 }
 
+static int lock_workload_securebits(void) {
+    /*
+     * Lock root/UID capability fixups and ambient-capability raises before
+     * the active and bounding capability sets are cleared. These securebits
+     * are inherited across execve() and their lock bits are irreversible.
+     */
+    const unsigned int securebits =
+        SECBIT_NOROOT |
+        SECBIT_NOROOT_LOCKED |
+        SECBIT_NO_SETUID_FIXUP |
+        SECBIT_NO_SETUID_FIXUP_LOCKED |
+        SECBIT_NO_CAP_AMBIENT_RAISE |
+        SECBIT_NO_CAP_AMBIENT_RAISE_LOCKED;
+    if (prctl(PR_SET_SECUREBITS, securebits, 0, 0, 0) != 0)
+        return fail("lock workload securebits");
+    if (prctl(PR_GET_SECUREBITS, 0, 0, 0, 0) != (int)securebits)
+        return fail("verify workload securebits");
+    return 1;
+}
+
 static int drop_workload_capabilities(void) {
     /*
      * Clear the capability bounding set before dropping the active sets.
@@ -1058,6 +1078,7 @@ static int run_namespaced(int rootfs_fd, int attest_fd, char *const command[]) {
         if (!setup_rootfs(rootfs_fd)) _exit(70);
         if (!install_workload_seccomp()) _exit(70);
         if (prctl(PR_GET_SECCOMP, 0, 0, 0, 0) != 2) _exit(70);
+        if (!lock_workload_securebits()) _exit(70);
         if (!drop_workload_capabilities()) _exit(70);
         if (!lock_workload_securebits()) _exit(70);
         if (!verify_workload_capabilities_dropped()) _exit(70);
