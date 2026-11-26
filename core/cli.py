@@ -17,6 +17,7 @@ def main() -> int:
     start.add_argument("--state-db", default=None, help="override the per-user SQLite state database path")
     start.add_argument("--identity-db", default=None, help="override the per-user SQLite identity database path")
     start.add_argument("--audit-db", default=None, help="override the per-user SQLite security audit database path")
+    start.add_argument("--capability-db", default=None, help="override the per-user SQLite capability database path")
     start.add_argument(
         "--assessment-outbox-alert-path",
         default=None,
@@ -80,7 +81,13 @@ def main() -> int:
                 "assessment outbox service; pass it through programmatic serve(...) composition."
             )
             return 2
-        serve(port=args.port, state_db=args.state_db, identity_db=args.identity_db, audit_db=args.audit_db)
+        serve(
+            port=args.port,
+            state_db=args.state_db,
+            identity_db=args.identity_db,
+            audit_db=args.audit_db,
+            capability_db=args.capability_db,
+        )
         return 0
     try:
         with urlopen(f"http://127.0.0.1:{args.port}/health", timeout=2) as response:
