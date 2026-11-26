@@ -272,6 +272,21 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("CLONE_NEWNET", source)
 
 
+    def test_seccomp_blocks_complete_modern_mount_api_surface(self):
+        source = self._source()
+        for syscall_name in (
+            "__NR_open_tree", "__NR_move_mount", "__NR_fsopen",
+            "__NR_fsconfig", "__NR_fsmount", "__NR_fspick",
+            "__NR_mount_setattr",
+        ):
+            with self.subTest(syscall=syscall_name):
+                self.assertIn(f"#ifdef {syscall_name}", source)
+                self.assertIn(
+                    f"BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, {syscall_name}, 0, 1)",
+                    source,
+                )
+        self.assertIn("complete modern mount API", source)
+
     def test_seccomp_blocks_post_boundary_identity_mutation_surface(self):
         source = self._source()
         for syscall_name in (
