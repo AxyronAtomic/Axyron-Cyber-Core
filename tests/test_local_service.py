@@ -241,4 +241,38 @@ class LocalServiceSafetyTests(unittest.TestCase):
             finally:
                 cases.close()
 
+    def test_serve_accepts_explicit_security_runtime_and_closes_owned_stores(self):
+        from core.permissions.capability import CapabilitySet
+        with tempfile.TemporaryDirectory() as directory:
+            handle = initialize_local_security_runtime(
+                capabilities=CapabilitySet(),
+                identity_db=Path(directory) / "identity.sqlite3",
+                audit_db=Path(directory) / "audit.sqlite3",
+            )
+            state_path = Path(directory) / "state.sqlite3"
+            class FakeServer:
+                def __init__(self, *args, **kwargs): self.closed = False
+                def serve_forever(self): return
+                def server_close(self): self.closed = True
+            with patch("core.service.local_api.ThreadingHTTPServer", FakeServer):
+                serve(port=0, state_db=state_path, security_runtime=handle)
+            # Caller-owned runtime must remain usable; serve must not close it.
+            self.assertTrue(handle.audit.integrity_check())
+            handle.close()
+
+    def test_serve_rejects_security_runtime_with_db_overrides(self):
+        from core.permissions.capability import CapabilitySet
+        with tempfile.TemporaryDirectory() as directory:
+            handle = initialize_local_security_runtime(
+                capabilities=CapabilitySet(),
+                identity_db=Path(directory) / "identity.sqlite3",
+                audit_db=Path(directory) / "audit.sqlite3",
+            )
+            try:
+                with self.assertRaises(ValueError):
+                    serve(port=0, state_db=Path(directory)/"s.db", security_runtime=handle, identity_db="x")
+            finally:
+                handle.close()
+
+
 if __name__ == "__main__": unittest.main()

@@ -19,6 +19,7 @@ from core.identity.sqlite_store import SQLiteIdentityStore
 from core.permissions.capability import CapabilitySet
 from core.permissions.sqlite_store import SQLiteCapabilityStore
 from core.service.security_runtime import LocalSecurityRuntime
+from core.service.assessment_outbox import build_assessment_outbox_runtime
 from core.service.client_auth import LocalClientAuthenticator
 from core.service.identity_admin import IdentityAdministrationService
 from core.state.paths import (
@@ -425,6 +426,8 @@ def serve(
     *,
     identity_db: str | Path | None = None,
     audit_db: str | Path | None = None,
+    capability_db: str | Path | None = None,
+    security_runtime: LocalSecurityRuntimeHandle | None = None,
     assessment_outbox_service: AssessmentOutboxService | None = None,
     assessment_outbox_alert_path: str | Path | None = None,
 ) -> None:
@@ -432,6 +435,10 @@ def serve(
         raise ValueError("The control service may bind only to loopback by default.")
     if assessment_outbox_service is not None and not isinstance(assessment_outbox_service, AssessmentOutboxService):
         raise TypeError("assessment_outbox_service must be an AssessmentOutboxService")
+    if security_runtime is not None and not isinstance(security_runtime, LocalSecurityRuntimeHandle):
+        raise TypeError("security_runtime must be a LocalSecurityRuntimeHandle")
+    if security_runtime is not None and any(v is not None for v in (identity_db, audit_db, capability_db)):
+        raise ValueError("security_runtime is mutually exclusive with identity_db/audit_db/capability_db")
     if assessment_outbox_alert_path is not None and assessment_outbox_service is None:
         raise ValueError("assessment_outbox_alert_path requires an explicit assessment_outbox_service")
     if assessment_outbox_alert_path is not None:
@@ -450,11 +457,13 @@ def serve(
 
         assessment_outbox_service._on_alert = _combined
     store = initialize_local_state(state_db)
+    owns_security = security_runtime is None
     try:
-        security = initialize_local_security_runtime(
+        security = security_runtime or initialize_local_security_runtime(
             identity_db=identity_db,
             audit_db=audit_db,
-            use_default_capability_db=True,
+            capability_db=capability_db,
+            use_default_capability_db=capability_db is None,
         )
     except Exception:
         store.close()
@@ -463,7 +472,8 @@ def serve(
     try:
         server = ThreadingHTTPServer((host, port), _Handler)
     except Exception:
-        security.close()
+        if owns_security:
+            security.close()
         store.close()
         raise
     try:
@@ -476,6 +486,7 @@ def serve(
                 assessment_outbox_service.stop()
         finally:
             server.server_close()
-            security.close()
+            if owns_security:
+                security.close()
             store.close()
             _Handler.runtime = None
