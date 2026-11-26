@@ -43,6 +43,23 @@ async def _await_task_shielded(task: asyncio.Task[None]) -> None:
     await task
 
 
+def _read_attestation_line(fd: int, *, max_bytes: int = 192) -> bytes:
+    """Read one bounded newline-terminated launcher attestation without truncation."""
+    chunks = bytearray()
+    while len(chunks) < max_bytes:
+        chunk = os.read(fd, min(64, max_bytes - len(chunks)))
+        if not chunk:
+            raise PermissionError("namespace launcher closed the attestation channel early")
+        newline = chunk.find(b"\\n")
+        if newline >= 0:
+            chunks.extend(chunk[:newline + 1])
+            if newline + 1 != len(chunk):
+                raise PermissionError("namespace launcher sent trailing attestation data")
+            return bytes(chunks)
+        chunks.extend(chunk)
+    raise PermissionError("namespace launcher attestation exceeds the size limit")
+
+
 class _CrossLoopSemaphore:
     def __init__(self, value: int) -> None:
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
@@ -624,7 +641,7 @@ class RestrictedProcessRunner:
                 if self._namespace_helper is not None:
                     try:
                         attestation = await asyncio.wait_for(
-                            asyncio.to_thread(os.read, attest_read, 64),
+                            asyncio.to_thread(_read_attestation_line, attest_read),
                             timeout=min(5.0, limits.wall_time_seconds),
                         )
                     finally:
