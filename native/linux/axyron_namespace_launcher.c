@@ -1126,7 +1126,7 @@ static int setup_rootfs(int rootfs_fd) {
     return 1;
 }
 
-static int run_namespaced(int rootfs_fd, int attest_fd, char *const command[]) {
+static int run_namespaced(int rootfs_fd, int attest_fd, int release_fd, char *const command[]) {
     if (unshare(CLONE_NEWNS | CLONE_NEWNET | CLONE_NEWPID | CLONE_NEWCGROUP) != 0)
         return fail("create mount/network/PID namespaces");
     if (mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL) != 0)
@@ -1167,6 +1167,13 @@ static int run_namespaced(int rootfs_fd, int attest_fd, char *const command[]) {
         if (attestation_len <= 0 || (size_t)attestation_len >= sizeof(attestation) ||
             !write_all(attest_fd, attestation, (size_t)attestation_len)) _exit(70);
         close(attest_fd);
+        char release_token;
+        ssize_t release_read;
+        do {
+            release_read = read(release_fd, &release_token, 1);
+        } while (release_read < 0 && errno == EINTR);
+        close(release_fd);
+        if (release_read != 1 || release_token != 'G') _exit(70);
         if (!close_inherited_fds()) _exit(70);
         if (command[0][0] != '/' || strchr(command[0], '\0') == NULL)
             return fail("workload executable must be an absolute path");
@@ -1185,16 +1192,17 @@ static int run_namespaced(int rootfs_fd, int attest_fd, char *const command[]) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 13 ||
+    if (argc < 15 ||
         strcmp(argv[1], "--rootfs-fd") != 0 ||
         strcmp(argv[3], "--uid") != 0 ||
         strcmp(argv[5], "--gid") != 0 ||
         strcmp(argv[7], "--network") != 0 ||
         strcmp(argv[8], "deny-all") != 0 ||
         strcmp(argv[9], "--attest-fd") != 0 ||
-        strcmp(argv[11], "--") != 0) {
+        strcmp(argv[11], "--release-fd") != 0 ||
+        strcmp(argv[13], "--") != 0) {
         fprintf(stderr,
-                "usage: %s --rootfs-fd FD --uid UID --gid GID --network deny-all --attest-fd FD -- COMMAND [ARGS...]\n",
+                "usage: %s --rootfs-fd FD --uid UID --gid GID --network deny-all --attest-fd FD --release-fd FD -- COMMAND [ARGS...]\n",
                 argv[0]);
         return 64;
     }
@@ -1214,6 +1222,14 @@ int main(int argc, char **argv) {
         attest_fd_long < 0 || attest_fd_long > INT_MAX)
         return 64;
     int attest_fd = (int)attest_fd_long;
+
+    char *release_end = NULL;
+    errno = 0;
+    long release_fd_long = strtol(argv[12], &release_end, 10);
+    if (errno != 0 || release_end == argv[12] || *release_end != '\\0' ||
+        release_fd_long < 0 || release_fd_long > INT_MAX)
+        return 64;
+    int release_fd = (int)release_fd_long;
 
     char *uid_end = NULL;
     char *gid_end = NULL;
@@ -1257,7 +1273,7 @@ int main(int argc, char **argv) {
 
         if (setresgid(0, 0, 0) != 0 || setresuid(0, 0, 0) != 0)
             _exit(70);
-        _exit(run_namespaced(rootfs_fd, attest_fd, &argv[12]));
+        _exit(run_namespaced(rootfs_fd, attest_fd, release_fd, &argv[14]));
     }
 
     close(ready[1]);
