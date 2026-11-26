@@ -272,6 +272,21 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("CLONE_NEWNET", source)
 
 
+    def test_private_dev_exposes_only_supervisor_created_standard_devices(self):
+        source = self._source()
+        self.assertIn('mount("tmpfs", "/dev", "tmpfs"', source)
+        self.assertIn("mknod(safe_devices[i].path, S_IFCHR | safe_devices[i].mode", source)
+        for device in ("/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom"):
+            self.assertIn(f'{{"{device}"', source)
+        dev_start = source.index("struct landlock_path_beneath_attr dev_rule")
+        dev_block = source[dev_start:source.index("const char *writable[]", dev_start)]
+        self.assertIn("LANDLOCK_ACCESS_FS_WRITE_FILE", dev_block)
+        self.assertNotIn("LANDLOCK_ACCESS_FS_MAKE_CHAR", dev_block)
+        self.assertNotIn("LANDLOCK_ACCESS_FS_MAKE_BLOCK", dev_block)
+        self.assertNotIn("LANDLOCK_ACCESS_FS_REMOVE_FILE", dev_block)
+        self.assertNotIn("LANDLOCK_ACCESS_FS_REFER", dev_block)
+
+
     def test_seccomp_blocks_complete_modern_mount_api_surface(self):
         source = self._source()
         for syscall_name in (
