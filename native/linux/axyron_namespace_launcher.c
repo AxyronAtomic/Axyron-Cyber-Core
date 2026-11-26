@@ -197,6 +197,17 @@ static int lock_workload_securebits(void) {
     return 1;
 }
 
+static int verify_workload_core_dump_boundary(void) {
+    struct rlimit core_limit;
+    if (getrlimit(RLIMIT_CORE, &core_limit) != 0)
+        return fail("verify workload core dump limit");
+    if (core_limit.rlim_cur != 0 || core_limit.rlim_max != 0)
+        return fail("workload core dump limit remains enabled");
+    if (prctl(PR_GET_DUMPABLE, 0, 0, 0, 0) != 0)
+        return fail("verify workload dumpability");
+    return 1;
+}
+
 static int drop_workload_capabilities(void) {
     /*
      * Clear the capability bounding set before dropping the active sets.
@@ -1110,6 +1121,7 @@ static int run_namespaced(int rootfs_fd, int attest_fd, char *const command[]) {
         if (!verify_workload_capability_bounding_set()) _exit(70);
         if (!verify_no_new_privs()) _exit(70);
         if (!disable_workload_core_dumps()) _exit(70);
+        if (!verify_workload_core_dump_boundary()) _exit(70);
 
         struct stat userns_meta, netns_meta, mntns_meta, pidns_meta, cgroupns_meta;
         if (stat("/proc/self/ns/user", &userns_meta) != 0 ||
