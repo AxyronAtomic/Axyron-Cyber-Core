@@ -634,7 +634,7 @@ class RestrictedProcessRunner:
                             pass
                     attestation_text = attestation.decode("ascii", errors="strict").strip()
                     if not re.fullmatch(
-                        r"AXYRON-ISOLATION-V1 seccomp=2 landlock=5 netns=[1-9][0-9]* mntns=[1-9][0-9]* pidns=[1-9][0-9]*",
+                        r"AXYRON-ISOLATION-V1 seccomp=2 landlock=5 userns=[1-9][0-9]* netns=[1-9][0-9]* mntns=[1-9][0-9]* pidns=[1-9][0-9]*",
                         attestation_text,
                     ):
                         raise PermissionError("namespace launcher did not provide the required kernel-state attestation")
