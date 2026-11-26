@@ -144,6 +144,8 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("MS_BIND | MS_REMOUNT | MS_RDONLY | MS_NOSUID | MS_NODEV", source)
         self.assertIn('mount("proc", "/proc", "proc"', source)
         self.assertIn('mount("tmpfs", "/dev", "tmpfs"', source)
+        dev_mount = source[source.index('mount("tmpfs", "/dev", "tmpfs"'):source.index('mount("tmpfs", "/tmp", "tmpfs"')]
+        self.assertNotIn("MS_NODEV", dev_mount)
         self.assertIn('mount("tmpfs", "/tmp", "tmpfs"', source)
         self.assertIn('mount("tmpfs", "/run", "tmpfs"', source)
         self.assertIn('mount("tmpfs", "/work", "tmpfs"', source)
