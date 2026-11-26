@@ -60,3 +60,11 @@ class ProductionSandboxContractTests(unittest.TestCase):
             "namespace isolation requires an explicit SandboxPolicy; implicit production sandbox defaults are forbidden",
             source,
         )
+
+    def test_runner_validates_capability_proof_against_pinned_helper(self):
+        source = (Path(__file__).parents[1] / "core/agent_runtime/process_sandbox.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("validate_capabilities(", source)
+        self.assertIn("SandboxCapabilities(", source)
+        self.assertIn("helper_identity=namespace_helper_sha256", source)
