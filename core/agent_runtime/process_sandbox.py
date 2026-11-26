@@ -37,7 +37,9 @@ from core.agent_runtime.sandbox_policy import (
     SandboxPolicy,
     SandboxPolicyError,
     SandboxRequirement,
+    SandboxNetworkMode,
     validate_capabilities,
+    validate_runtime_contract,
 )
 from core.agent_runtime.cgroup_v2 import CgroupV2Usage
 
@@ -706,7 +708,7 @@ class RestrictedProcessRunner:
                                 f"workload {namespace_name} namespace attestation does not match the child"
                             )
                     from core.agent_runtime.linux_isolation import LinuxIsolationBackendEvidence
-                    self._last_backend_evidence = LinuxIsolationBackendEvidence(
+                    backend_evidence = LinuxIsolationBackendEvidence(
                         namespace_helper_sha256=self._namespace_helper_sha256,
                         trusted_rootfs_sha256=self._trusted_rootfs_sha256,
                         cgroup_v2_attached=lease is not None,
@@ -715,6 +717,18 @@ class RestrictedProcessRunner:
                         private_network_namespace=True,
                         network_policy="deny-all",
                     )
+                    validate_runtime_contract(
+                        self._sandbox_policy,
+                        helper_identity=backend_evidence.namespace_helper_sha256,
+                        trusted_rootfs_identity=backend_evidence.trusted_rootfs_sha256,
+                        cgroup_v2_attached=backend_evidence.cgroup_v2_attached,
+                        seccomp_filter_installed=backend_evidence.seccomp_filter_installed,
+                        private_mount_namespace=backend_evidence.private_mount_namespace,
+                        private_network_namespace=backend_evidence.private_network_namespace,
+                        network_policy=SandboxNetworkMode(backend_evidence.network_policy),
+                        landlock_abi=backend_evidence.landlock_abi,
+                    )
+                    self._last_backend_evidence = backend_evidence
             except BaseException as setup_error:
                 cleanup_errors = []
                 if attach_task is not None:
