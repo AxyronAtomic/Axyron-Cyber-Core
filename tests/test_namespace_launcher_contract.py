@@ -164,6 +164,17 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         fork_pos = source.index("pid_t init = fork();")
         self.assertLess(private_pos, fork_pos)
 
+    def test_seccomp_locks_workload_dumpability_after_initial_disable(self):
+        source = self._source()
+        self.assertIn("#ifdef __NR_prctl", source)
+        self.assertIn("offsetof(struct seccomp_data, args[0])", source)
+        self.assertIn("PR_SET_DUMPABLE", source)
+        self.assertIn("SECCOMP_RET_ERRNO | EPERM", source)
+        prctl_pos = source.index("__NR_prctl")
+        dumpable_pos = source.index("PR_SET_DUMPABLE", prctl_pos)
+        allow_pos = source.index("SECCOMP_RET_ALLOW", dumpable_pos)
+        self.assertLess(dumpable_pos, allow_pos)
+
     def test_workload_privilege_invariants_are_verified_before_exec(self):
         source = self._source()
         self.assertIn("static int verify_no_new_privs(void)", source)
