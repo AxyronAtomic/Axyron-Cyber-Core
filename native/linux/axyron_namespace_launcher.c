@@ -594,6 +594,23 @@ static int install_workload_seccomp(void) {
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_process_mrelease, 0, 1),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
 #endif
+#ifdef __NR_pidfd_open
+        /*
+         * Workloads do not need pidfd process handles. Keep this process-control
+         * surface outside the sandbox even though the private PID namespace
+         * already limits which processes are visible.
+         */
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_pidfd_open, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+#endif
+#ifdef __NR_pidfd_send_signal
+        /*
+         * Do not allow stable PID-fd based signal delivery from the workload.
+         * Supervisor-owned process lifecycle remains outside the workload API.
+         */
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_pidfd_send_signal, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+#endif
 #ifdef __NR_memfd_create
         /*
          * Prevent creation of sealed/executable anonymous file descriptors
