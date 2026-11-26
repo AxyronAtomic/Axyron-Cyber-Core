@@ -272,6 +272,24 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("CLONE_NEWNET", source)
 
 
+    def test_seccomp_blocks_post_boundary_identity_mutation_surface(self):
+        source = self._source()
+        for syscall_name in (
+            "__NR_setuid", "__NR_setgid", "__NR_setgroups",
+            "__NR_setresuid", "__NR_setresgid", "__NR_setreuid",
+            "__NR_setregid", "__NR_setfsuid", "__NR_setfsgid",
+        ):
+            with self.subTest(syscall=syscall_name):
+                self.assertIn(f"#ifdef {syscall_name}", source)
+                self.assertIn(
+                    f"BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, {syscall_name}, 0, 1)",
+                    source,
+                )
+        identity_block = source[source.index("#ifdef __NR_setuid"):source.index("#ifdef __NR_reboot")]
+        self.assertEqual(identity_block.count("SECCOMP_RET_ERRNO | EPERM"), 9)
+        self.assertIn("Keep workload identity fixed", identity_block)
+
+
 
 if __name__ == "__main__":
     unittest.main()
