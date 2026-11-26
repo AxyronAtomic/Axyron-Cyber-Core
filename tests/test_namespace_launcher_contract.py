@@ -122,6 +122,10 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertNotIn('"default"', source)
         self.assertIn("AXYRON-ISOLATION-V1", source)
 
+    def test_landlock_setup_failure_is_fail_closed(self):
+        source = self._source()
+        self.assertIn("if (!install_workload_landlock()) return 70;", source)
+
     def test_filesystem_boundary_requires_private_mounts_and_landlock(self):
         source = self._source()
         self.assertIn("mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL)", source)
