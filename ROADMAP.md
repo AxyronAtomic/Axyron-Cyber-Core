@@ -369,3 +369,5 @@ A feature is complete only when implementation, tests, security controls, audita
 > Linux seccomp filesystem-flush hardening (2026-11-26): the workload deny profile now blocks `sync()` and `syncfs()`, preventing filesystem-wide flush requests from crossing the workload boundary. Contract coverage was authored; tests were not executed per operator instruction. Checklist counts remain unchanged.
 
 > Linux cgroup namespace attestation hardening (2026-11-26): native isolation evidence now records the cgroup namespace inode, and the Python runtime requires a non-zero `cgroupns` field in the attestation. Contract coverage was authored; tests were not executed per operator instruction. Checklist counts remain unchanged.
+
+> Linux Landlock fail-closed correction (2026-11-26): corrected a launcher error path where failure to install the required Landlock policy could return success from the namespace child. Landlock setup failure now terminates the workload path with a non-zero status. Contract coverage was authored; tests were not executed per operator instruction. Checklist counts remain unchanged.
