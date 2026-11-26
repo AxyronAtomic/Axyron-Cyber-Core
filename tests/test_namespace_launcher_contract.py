@@ -242,6 +242,15 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("disable ASLR", source)
         self.assertIn("Legacy x86 LDT manipulation", source)
 
+    def test_seccomp_blocks_legacy_sysctl_surface(self):
+        source = self._source()
+        self.assertIn("#ifdef __NR_sysctl", source)
+        self.assertIn(
+            "BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_sysctl, 0, 1)",
+            source,
+        )
+        self.assertIn("Legacy sysctl() is a host-kernel configuration/metadata interface", source)
+
     def test_deny_all_network_policy_blocks_socket_syscall_surface(self):
         source = self._source()
         self.assertIn("The production profile is deny-all networking", source)
