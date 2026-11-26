@@ -141,12 +141,18 @@ static int close_inherited_fds(void) {
 
 static int disable_workload_core_dumps(void) {
     /*
-     * Do not leave a sandboxed workload dumpable. This reduces the impact of
-     * accidental core dumps and the same-UID ptrace/dumpability relationship
-     * even though ptrace itself is separately denied by seccomp.
+     * PR_SET_DUMPABLE is defense in depth for the pre-exec supervisor state,
+     * but Linux normally resets dumpability to 1 across execve(). The
+     * RLIMIT_CORE=0 invariant is therefore the persistent core-dump boundary.
      */
     if (prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0)
         return fail("disable workload core dumps");
+    const struct rlimit core_limit = {
+        .rlim_cur = 0,
+        .rlim_max = 0,
+    };
+    if (setrlimit(RLIMIT_CORE, &core_limit) != 0)
+        return fail("disable workload core dump limit");
     return 1;
 }
 
