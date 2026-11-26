@@ -115,6 +115,12 @@ def validate_capabilities(policy: SandboxPolicy, capabilities: SandboxCapabiliti
         raise SandboxPolicyError("sandbox capability proof lacks a pinned helper identity")
 
 
+def _is_sha256(value: str) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(
+        char in "0123456789abcdef" for char in value
+    )
+
+
 def validate_runtime_contract(
     policy: SandboxPolicy,
     *,
@@ -128,18 +134,26 @@ def validate_runtime_contract(
     landlock_abi: int,
 ) -> None:
     """Validate concrete runtime evidence against the policy before release."""
-    if not isinstance(helper_identity, str) or not helper_identity:
-        raise SandboxPolicyError("runtime proof lacks the pinned helper identity")
-    if not isinstance(trusted_rootfs_identity, str) or not trusted_rootfs_identity:
-        raise SandboxPolicyError("runtime proof lacks the trusted rootfs identity")
-    if not cgroup_v2_attached:
+    if not _is_sha256(helper_identity):
+        raise SandboxPolicyError("runtime proof lacks a valid pinned helper identity")
+    if not _is_sha256(trusted_rootfs_identity):
+        raise SandboxPolicyError("runtime proof lacks a valid trusted rootfs identity")
+    if not isinstance(cgroup_v2_attached, bool) or not cgroup_v2_attached:
         raise SandboxPolicyError("runtime proof does not establish cgroup-v2 enforcement")
-    if SandboxRequirement.SECCOMP in policy.requirements and not seccomp_filter_installed:
+    if SandboxRequirement.SECCOMP in policy.requirements and (
+        not isinstance(seccomp_filter_installed, bool) or not seccomp_filter_installed
+    ):
         raise SandboxPolicyError("runtime proof does not establish seccomp enforcement")
-    if SandboxRequirement.PRIVATE_FILESYSTEM in policy.requirements and not private_mount_namespace:
+    if SandboxRequirement.PRIVATE_FILESYSTEM in policy.requirements and (
+        not isinstance(private_mount_namespace, bool) or not private_mount_namespace
+    ):
         raise SandboxPolicyError("runtime proof does not establish a private filesystem namespace")
-    if SandboxRequirement.NETWORK_POLICY in policy.requirements and not private_network_namespace:
+    if SandboxRequirement.NETWORK_POLICY in policy.requirements and (
+        not isinstance(private_network_namespace, bool) or not private_network_namespace
+    ):
         raise SandboxPolicyError("runtime proof does not establish a private network namespace")
+    if not isinstance(network_policy, SandboxNetworkMode):
+        raise SandboxPolicyError("runtime network evidence must be a SandboxNetworkMode")
     if policy.network_mode is not network_policy:
         raise SandboxPolicyError("runtime network evidence does not match the configured sandbox policy")
     if policy.network_mode is SandboxNetworkMode.DENY_ALL and network_policy is not SandboxNetworkMode.DENY_ALL:

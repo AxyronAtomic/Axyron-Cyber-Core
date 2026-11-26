@@ -10,6 +10,7 @@ from core.agent_runtime.sandbox_policy import (
     SandboxPolicyError,
     SandboxRequirement,
     validate_capabilities,
+    validate_runtime_contract,
 )
 
 
@@ -84,6 +85,51 @@ class SandboxPolicyTests(unittest.TestCase):
     def test_unknown_requirement_types_are_rejected(self):
         with self.assertRaises(TypeError):
             SandboxPolicy(requirements=frozenset({"seccomp"}))
+
+    def test_runtime_contract_rejects_non_sha256_identities(self):
+        policy = SandboxPolicy(requirements=self.requirements)
+        with self.assertRaisesRegex(SandboxPolicyError, "pinned helper identity"):
+            validate_runtime_contract(
+                policy,
+                helper_identity="not-a-digest",
+                trusted_rootfs_identity="b" * 64,
+                cgroup_v2_attached=True,
+                seccomp_filter_installed=True,
+                private_mount_namespace=True,
+                private_network_namespace=True,
+                network_policy=SandboxNetworkMode.DENY_ALL,
+                landlock_abi=5,
+            )
+
+    def test_runtime_contract_rejects_non_boolean_attestation_flags(self):
+        policy = SandboxPolicy(requirements=self.requirements)
+        with self.assertRaisesRegex(SandboxPolicyError, "cgroup-v2 enforcement"):
+            validate_runtime_contract(
+                policy,
+                helper_identity="a" * 64,
+                trusted_rootfs_identity="b" * 64,
+                cgroup_v2_attached=1,  # type: ignore[arg-type]
+                seccomp_filter_installed=True,
+                private_mount_namespace=True,
+                private_network_namespace=True,
+                network_policy=SandboxNetworkMode.DENY_ALL,
+                landlock_abi=5,
+            )
+
+    def test_runtime_contract_rejects_non_enum_network_mode(self):
+        policy = SandboxPolicy(requirements=self.requirements)
+        with self.assertRaisesRegex(SandboxPolicyError, "SandboxNetworkMode"):
+            validate_runtime_contract(
+                policy,
+                helper_identity="a" * 64,
+                trusted_rootfs_identity="b" * 64,
+                cgroup_v2_attached=True,
+                seccomp_filter_installed=True,
+                private_mount_namespace=True,
+                private_network_namespace=True,
+                network_policy="deny-all",  # type: ignore[arg-type]
+                landlock_abi=5,
+            )
 
 
 if __name__ == "__main__":
