@@ -490,6 +490,14 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("userns=", source)
         self.assertIn("/proc/self/ns/user", source)
 
+    def test_runtime_attestation_is_bound_to_child_and_supervisor_namespace_identity(self):
+        source = self._source()
+        self.assertIn("attestation_match = re.fullmatch(", source)
+        self.assertIn('"/proc/self/ns/{namespace_name}"', source)
+        self.assertIn('f"/proc/{process.pid}/ns/{namespace_name}"', source)
+        self.assertIn("workload {namespace_name} namespace is shared with the supervisor", source)
+        self.assertIn("workload {namespace_name} namespace attestation does not match the child", source)
+
     def test_isolation_attestation_requires_private_cgroup_namespace(self):
         source = self._source()
         self.assertIn('stat("/proc/self/ns/cgroup"', source)
