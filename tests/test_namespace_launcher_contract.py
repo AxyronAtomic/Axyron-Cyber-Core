@@ -224,6 +224,18 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         allow_pos = source.index("SECCOMP_RET_ALLOW", dumpable_pos)
         self.assertLess(dumpable_pos, allow_pos)
 
+    def test_seccomp_denies_workload_pidfd_process_control(self):
+        source = self._source()
+        for syscall_name in ("__NR_pidfd_open", "__NR_pidfd_send_signal"):
+            self.assertIn(f"#ifdef {syscall_name}", source)
+            self.assertIn(
+                f"BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, {syscall_name}, 0, 1)",
+                source,
+            )
+        pidfd_pos = source.index("#ifdef __NR_pidfd_open")
+        allow_pos = source.index("SECCOMP_RET_ALLOW", pidfd_pos)
+        self.assertLess(pidfd_pos, allow_pos)
+
     def test_workload_securebits_are_locked_before_exec(self):
         source = self._source()
         self.assertIn("#include <linux/securebits.h>", source)
