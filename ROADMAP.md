@@ -365,3 +365,5 @@ A feature is complete only when implementation, tests, security controls, audita
 > Linux isolation evidence hardening (2026-11-26): the native launcher attestation now explicitly reports Landlock ABI 5, and the Python runtime accepts the isolation backend only when that Landlock evidence is present. This strengthens the production containment proof without changing checklist counts. Contract coverage was authored; tests were not executed per operator instruction.
 
 > Linux namespace attestation hardening (2026-11-26): isolation evidence now includes the user-namespace inode in addition to network, mount and PID namespace identities. The runtime requires the expanded attestation before accepting the backend proof. Contract coverage was authored; tests were not executed per operator instruction. Checklist counts remain unchanged.
+
+> Linux seccomp filesystem-flush hardening (2026-11-26): the workload deny profile now blocks `sync()` and `syncfs()`, preventing filesystem-wide flush requests from crossing the workload boundary. Contract coverage was authored; tests were not executed per operator instruction. Checklist counts remain unchanged.
