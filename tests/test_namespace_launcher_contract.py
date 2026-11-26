@@ -495,6 +495,7 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("def _read_attestation_line(fd: int, *, max_bytes: int = 192)", source)
         self.assertIn("namespace launcher closed the attestation channel early", source)
         self.assertIn("namespace launcher attestation exceeds the size limit", source)
+        self.assertIn('newline = chunk.find(b"\\\\n")', source)
         self.assertIn("asyncio.to_thread(_read_attestation_line, attest_read)", source)
         self.assertNotIn("asyncio.to_thread(os.read, attest_read, 64)", source)
 
