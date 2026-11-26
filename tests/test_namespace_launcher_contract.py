@@ -289,6 +289,10 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertNotIn("LANDLOCK_ACCESS_FS_REFER", dev_block)
 
 
+    def test_seccomp_blocks_clock_adjustment_interface(self):
+        source = self._source()
+        self.assertIn("__NR_clock_adjtime", source)
+
     def test_seccomp_blocks_numa_memory_control_interfaces(self):
         source = self._source()
         for syscall in ("__NR_set_mempolicy", "__NR_mbind", "__NR_move_pages"):
