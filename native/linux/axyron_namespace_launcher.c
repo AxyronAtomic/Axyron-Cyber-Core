@@ -645,6 +645,22 @@ static int install_workload_seccomp(void) {
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_move_pages, 0, 1),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
 #endif
+#ifdef __NR_get_mempolicy
+        /*
+         * NUMA policy/topology queries are unnecessary for the isolated
+         * workload and can disclose host memory-node layout.
+         */
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_get_mempolicy, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+#endif
+#ifdef __NR_set_mempolicy_home_node
+        /*
+         * Keep the newer NUMA home-node control API outside the workload
+         * boundary alongside set_mempolicy/mbind/move_pages.
+         */
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_set_mempolicy_home_node, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+#endif
 #ifdef __NR_sync
         /* Prevent workload-triggered global filesystem flushes. */
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_sync, 0, 1),
