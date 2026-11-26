@@ -409,3 +409,6 @@ A feature is complete only when implementation, tests, security controls, audita
 
 
 > Linux namespace attestation binding hardening (2026-11-26): the Python supervisor now binds the launcher attestation to the actual child process namespace state instead of accepting only a syntactically valid non-zero namespace inode report. For user, network, mount, PID and cgroup namespaces it compares supervisor/child namespace device+inode identities and verifies the child's inode matches the attested value; a shared namespace or mismatched attestation now fails closed before workload execution. Contract coverage was authored; tests were not executed per operator instruction. Checklist counts remain unchanged.
+
+
+> Linux namespace attestation transport correction (2026-11-26): the supervisor previously performed a single 64-byte read even though the launcher emits a bounded attestation line containing five namespace inode values. The runtime now reads the complete newline-terminated record with a 192-byte cap, rejects early EOF, oversized records and trailing data, then performs the existing syntax and child/supervisor namespace identity checks. Contract coverage was authored; tests were not executed per operator instruction. Checklist counts remain unchanged.
