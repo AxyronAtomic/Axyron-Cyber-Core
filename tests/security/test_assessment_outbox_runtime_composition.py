@@ -59,6 +59,25 @@ class AssessmentOutboxRuntimeCompositionTests(unittest.TestCase):
             finally:
                 security.close()
 
+    def test_build_assessment_outbox_service_rejects_missing_auth_context_type(self):
+        from core.service.local_api import build_assessment_outbox_service
+
+        class FakeAuthorizer:
+            def validate_auth_context(self, context, principal_id):
+                return True
+
+            async def authorize(self, task, agent_id, **kwargs):
+                raise AssertionError("not used")
+
+        with self.assertRaises(TypeError):
+            build_assessment_outbox_service(
+                authorizer=FakeAuthorizer(),
+                agent_id="assessment-agent",
+                evidence_store=object(),
+                case_store=object(),
+                auth_context="not-an-auth-context",  # type: ignore[arg-type]
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

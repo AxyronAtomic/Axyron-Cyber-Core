@@ -403,9 +403,19 @@ def build_assessment_outbox_service(
     capability grants, store lifetimes and credential refresh/revocation.
     No service principal or permissive fallback is created here.
     """
+    from core.identity.models import AuthContext
     from security.vulnerability_assessment.persistence import (
         AssessmentOutboxWorker, AssessmentPersistenceAdapter,
     )
+
+    if not isinstance(agent_id, str) or not agent_id.strip():
+        raise ValueError("agent_id must be a non-empty string")
+    if not isinstance(auth_context, AuthContext):
+        raise TypeError("auth_context must be an authenticated AuthContext")
+    if not hasattr(authorizer, "validate_auth_context") or not hasattr(authorizer, "authorize"):
+        raise TypeError("authorizer must implement validate_auth_context and authorize")
+    if evidence_store is None or case_store is None:
+        raise TypeError("evidence_store and case_store are required")
 
     adapter = AssessmentPersistenceAdapter(
         authorizer=authorizer, agent_id=agent_id,
