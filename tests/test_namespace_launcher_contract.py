@@ -187,6 +187,22 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("RLIMIT_CORE", source)
         self.assertIn("Deny only attempts to change that resource", source)
 
+    def test_seccomp_locks_workload_securebits_after_initial_lock(self):
+        source = self._source()
+        self.assertIn("PR_SET_SECUREBITS", source)
+        self.assertIn(
+            "BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_prctl, 0, 4)",
+            source,
+        )
+        securebits_pos = source.index("PR_SET_SECUREBITS", source.index("install_workload_seccomp"))
+        deny_pos = source.index(
+            "SECCOMP_RET_ERRNO | EPERM",
+            securebits_pos,
+        )
+        allow_pos = source.rfind("BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW)")
+        self.assertLess(securebits_pos, allow_pos)
+        self.assertLess(deny_pos, allow_pos)
+
     def test_seccomp_locks_workload_dumpability_after_initial_disable(self):
         source = self._source()
         self.assertIn("#ifdef __NR_prctl", source)
