@@ -289,6 +289,11 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertNotIn("LANDLOCK_ACCESS_FS_REFER", dev_block)
 
 
+    def test_isolation_attestation_includes_user_namespace(self):
+        source = self._source()
+        self.assertIn("userns=", source)
+        self.assertIn("/proc/self/ns/user", source)
+
     def test_isolation_attestation_requires_landlock(self):
         source = self._source()
         self.assertIn("landlock=5", source)
