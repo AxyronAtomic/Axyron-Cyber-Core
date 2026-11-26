@@ -278,7 +278,7 @@ class RestrictedProcessRunner:
                 SandboxCapabilities(
                     platform=SandboxPlatform.LINUX,
                     enforced=PRODUCTION_SANDBOX_REQUIREMENTS,
-                    helper_identity="configured-namespace-launcher",
+                    helper_identity=namespace_helper_sha256,
                 ),
             )
         if self._namespace_helper is not None and sandbox_policy is None:
