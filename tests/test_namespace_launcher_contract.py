@@ -208,6 +208,18 @@ class NamespaceLauncherContractTests(unittest.TestCase):
             source.index("execve"),
         )
 
+    def test_workload_securebits_are_locked_before_capability_drop(self):
+        source = self._source()
+        self.assertIn("#include <linux/securebits.h>", source)
+        self.assertIn("SECBIT_NOROOT_LOCKED", source)
+        self.assertIn("SECBIT_NO_SETUID_FIXUP_LOCKED", source)
+        self.assertIn("SECBIT_NO_CAP_AMBIENT_RAISE_LOCKED", source)
+        self.assertIn("PR_SET_SECUREBITS", source)
+        self.assertIn("PR_GET_SECUREBITS", source)
+        lock_pos = source.index("PR_SET_SECUREBITS")
+        drop_pos = source.index("PR_CAPBSET_DROP")
+        self.assertLess(lock_pos, drop_pos)
+
     def test_workload_capability_bounding_set_is_cleared_before_exec(self):
         source = self._source()
         self.assertIn("PR_CAPBSET_DROP", source)
