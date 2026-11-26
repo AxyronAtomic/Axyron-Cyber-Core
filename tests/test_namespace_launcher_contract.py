@@ -299,6 +299,11 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("landlock=5", source)
         self.assertIn("seccomp=2 landlock=5", source)
 
+    def test_seccomp_blocks_filesystem_wide_flush_interfaces(self):
+        source = self._source()
+        for syscall in ("__NR_sync", "__NR_syncfs"):
+            self.assertIn(syscall, source)
+
     def test_seccomp_blocks_clock_adjustment_interface(self):
         source = self._source()
         self.assertIn("__NR_clock_adjtime", source)
