@@ -236,6 +236,17 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         allow_pos = source.index("SECCOMP_RET_ALLOW", pidfd_pos)
         self.assertLess(pidfd_pos, allow_pos)
 
+    def test_seccomp_denies_workload_capset_mutation(self):
+        source = self._source()
+        self.assertIn("#ifdef __NR_capset", source)
+        self.assertIn(
+            "BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_capset, 0, 1)",
+            source,
+        )
+        capset_pos = source.index("#ifdef __NR_capset")
+        allow_pos = source.index("BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW)", capset_pos)
+        self.assertLess(capset_pos, allow_pos)
+
     def test_workload_securebits_are_locked_before_exec(self):
         source = self._source()
         self.assertIn("#include <linux/securebits.h>", source)
