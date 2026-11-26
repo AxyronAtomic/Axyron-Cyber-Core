@@ -16,6 +16,7 @@
 #include <string.h>
 #include <sys/mount.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
@@ -728,6 +729,33 @@ static int install_workload_seccomp(void) {
                   (unsigned int)offsetof(struct seccomp_data, args[0])),
 BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, PR_SET_DUMPABLE, 0, 1),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+#ifdef __NR_setrlimit
+        /*
+         * RLIMIT_CORE=0 is part of the persistent dump boundary. Deny only
+         * attempts to change that resource so ordinary resource-limit use
+         * remains compatible with workloads.
+         */
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_setrlimit, 0, 5),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
+                  (unsigned int)offsetof(struct seccomp_data, args[0])),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, RLIMIT_CORE, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
+                  (unsigned int)offsetof(struct seccomp_data, nr)),
+#endif
+#ifdef __NR_prlimit64
+        /*
+         * glibc may implement setrlimit() through prlimit64(). Apply the
+         * same resource-specific restriction to the kernel ABI directly.
+         */
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_prlimit64, 0, 5),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
+                  (unsigned int)offsetof(struct seccomp_data, args[1])),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, RLIMIT_CORE, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
+                  (unsigned int)offsetof(struct seccomp_data, nr)),
+#endif
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
     };
     struct sock_fprog program = {
