@@ -68,3 +68,16 @@ class ProductionSandboxContractTests(unittest.TestCase):
         self.assertIn("validate_capabilities(", source)
         self.assertIn("SandboxCapabilities(", source)
         self.assertIn("helper_identity=namespace_helper_sha256", source)
+
+    def test_runtime_evidence_is_bound_to_declared_policy(self):
+        source = (Path(__file__).parents[1] / "core/agent_runtime/sandbox_policy.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("def validate_runtime_contract(", source)
+        self.assertIn("runtime network evidence does not match the configured sandbox policy", source)
+        runner_source = (Path(__file__).parents[1] / "core/agent_runtime/process_sandbox.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("validate_runtime_contract(", runner_source)
+        self.assertIn("helper_identity=backend_evidence.namespace_helper_sha256", runner_source)
+        self.assertIn("trusted_rootfs_identity=backend_evidence.trusted_rootfs_sha256", runner_source)
