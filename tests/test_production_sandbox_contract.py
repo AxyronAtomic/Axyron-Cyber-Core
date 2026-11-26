@@ -55,9 +55,13 @@ class ProductionSandboxContractTests(unittest.TestCase):
         source = (Path(__file__).parents[1] / "core/agent_runtime/process_sandbox.py").read_text(
             encoding="utf-8"
         )
-        self.assertIn("if self._namespace_helper is not None and sandbox_policy is None:", source)
+        self.assertIn("if namespace_helper is not None and sandbox_policy is None:", source)
         self.assertIn(
             "namespace isolation requires an explicit SandboxPolicy; implicit production sandbox defaults are forbidden",
+            source,
+        )
+        self.assertNotIn(
+            "if self._namespace_helper is not None and sandbox_policy is None:",
             source,
         )
 

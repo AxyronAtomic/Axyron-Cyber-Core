@@ -15,6 +15,15 @@ from core.agent_runtime.sandbox_policy import (
 
 
 class ProductionSandboxRunnerBoundaryTests(unittest.TestCase):
+    def test_namespace_helper_requires_explicit_policy(self):
+        with self.assertRaisesRegex(SandboxPolicyError, "explicit SandboxPolicy"):
+            RestrictedProcessRunner(
+                allowed_commands=frozenset({(sys.executable, "-c", "pass")}),
+                namespace_helper=Path("/missing-helper"),
+                trusted_rootfs=Path("/missing-rootfs"),
+                namespace_helper_sha256="0" * 64,
+                trusted_rootfs_sha256="0" * 64,
+            )
     def test_production_policy_requires_all_kernel_layers(self):
         policy = SandboxPolicy(requirements=frozenset({
             SandboxRequirement.CGROUP_V2,

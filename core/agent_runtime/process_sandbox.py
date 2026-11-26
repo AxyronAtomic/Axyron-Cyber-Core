@@ -283,7 +283,7 @@ class RestrictedProcessRunner:
                     helper_identity=namespace_helper_sha256,
                 ),
             )
-        if self._namespace_helper is not None and sandbox_policy is None:
+        if namespace_helper is not None and sandbox_policy is None:
             raise SandboxPolicyError(
                 "namespace isolation requires an explicit SandboxPolicy; implicit production sandbox defaults are forbidden"
             )
