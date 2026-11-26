@@ -208,6 +208,15 @@ class NamespaceLauncherContractTests(unittest.TestCase):
             source.index("execve"),
         )
 
+    def test_seccomp_denies_workload_cpu_affinity_changes(self):
+        source = self._source()
+        self.assertIn("#ifdef __NR_sched_setaffinity", source)
+        self.assertIn(
+            "BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_sched_setaffinity, 0, 1)",
+            source,
+        )
+        self.assertIn("Keep CPU placement under the supervisor/cgroup boundary", source)
+
     def test_seccomp_denies_workload_realtime_scheduler_controls(self):
         source = self._source()
         for syscall_name in (
