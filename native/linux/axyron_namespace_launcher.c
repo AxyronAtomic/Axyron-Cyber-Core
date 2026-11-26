@@ -874,7 +874,7 @@ static int setup_rootfs(int rootfs_fd) {
 
     if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0)
         return fail("set no_new_privs");
-    if (!install_workload_landlock()) return 0;
+    if (!install_workload_landlock()) return 70;
     if (chdir("/work") != 0) return fail("enter work directory");
     return 1;
 }
