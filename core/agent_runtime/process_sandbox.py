@@ -30,7 +30,12 @@ from pathlib import Path
 from typing import Awaitable, Callable, Mapping, Sequence
 
 from core.agent_runtime.base import TaskCancellationRequested
-from core.agent_runtime.sandbox_policy import SandboxPolicy, SandboxPolicyError, SandboxRequirement
+from core.agent_runtime.sandbox_policy import (
+    PRODUCTION_SANDBOX_REQUIREMENTS,
+    SandboxPolicy,
+    SandboxPolicyError,
+    SandboxRequirement,
+)
 from core.agent_runtime.cgroup_v2 import CgroupV2Usage
 
 
@@ -251,8 +256,7 @@ class RestrictedProcessRunner:
             )
         if sandbox_policy is not None:
             required = sandbox_policy.requirements
-            complete = frozenset({SandboxRequirement.CGROUP_V2, SandboxRequirement.SECCOMP, SandboxRequirement.PRIVATE_FILESYSTEM, SandboxRequirement.NETWORK_POLICY})
-            if not complete.issubset(required):
+            if not PRODUCTION_SANDBOX_REQUIREMENTS.issubset(required):
                 raise SandboxPolicyError("production sandbox policy must require cgroup-v2, seccomp, private-filesystem and network-policy")
             if namespace_helper is None or trusted_rootfs is None:
                 raise SandboxPolicyError("production sandbox policy requires the native namespace launcher and trusted rootfs")
