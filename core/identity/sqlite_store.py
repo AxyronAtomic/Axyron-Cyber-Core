@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,7 +23,7 @@ class SQLiteIdentityStore:
     """
 
     def __init__(self, path: str | Path, *, timeout_seconds: float = 5.0) -> None:
-        if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)) or timeout_seconds <= 0:
+        if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)) or not math.isfinite(float(timeout_seconds)) or timeout_seconds <= 0:
             raise ValueError("timeout_seconds must be positive")
         self.path = Path(path).expanduser()
         self.path.parent.mkdir(parents=True, exist_ok=True)

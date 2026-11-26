@@ -193,10 +193,6 @@ class LocalServiceSafetyTests(unittest.TestCase):
             path.write_text("not a sqlite database", encoding="utf-8")
             with self.assertRaises(Exception):
                 initialize_local_identity_store(path)
-
-if __name__ == "__main__": unittest.main()
-
-
     def test_outbox_service_composition_requires_explicit_authenticated_dependencies(self):
         from core.evidence.store import InMemoryEvidenceStore
         from core.identity.models import AuthContext, PrincipalType, SecurityPrincipal
@@ -227,3 +223,4 @@ if __name__ == "__main__": unittest.main()
             finally:
                 cases.close()
 
+if __name__ == "__main__": unittest.main()

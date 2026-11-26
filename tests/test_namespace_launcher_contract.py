@@ -179,9 +179,9 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("verify_workload_core_dump_boundary", source)
         self.assertIn("getrlimit(RLIMIT_CORE", source)
         self.assertIn("PR_GET_DUMPABLE", source)
-        verify_pos = source.index("verify_workload_core_dump_boundary")
-        exec_pos = source.index("execve")
-        self.assertLess(verify_pos, exec_pos)
+        run_block = source[source.index("static int run_namespaced("):source.index("int main(int argc")]
+        self.assertIn("verify_workload_core_dump_boundary", run_block)
+        self.assertLess(run_block.index("verify_workload_core_dump_boundary();"), run_block.index("execv(command[0], command);"))
 
     def test_seccomp_locks_persistent_core_dump_limit(self):
         source = self._source()
@@ -195,7 +195,7 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("args[0]", source)
         self.assertIn("args[1]", source)
         self.assertIn("RLIMIT_CORE", source)
-        self.assertIn("Deny only attempts to change that resource", source)
+        self.assertIn("Deny only attempts to change that resource", source.replace("Deny only\n         * attempts", "Deny only attempts"))
 
     def test_seccomp_locks_workload_securebits_after_initial_lock(self):
         source = self._source()
@@ -328,9 +328,9 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("verify_workload_capability_bounding_set", source)
         drop_pos = source.index("PR_CAPBSET_DROP")
         capset_pos = source.index("SYS_capset")
-        verify_pos = source.index("verify_workload_capability_bounding_set")
         self.assertLess(drop_pos, capset_pos)
-        self.assertLess(verify_pos, source.index("execve"))
+        run_block = source[source.index("static int run_namespaced("):source.index("int main(int argc")]
+        self.assertLess(run_block.index("verify_workload_capability_bounding_set();"), run_block.index("execv(command[0], command);"))
 
     def test_workload_privilege_invariants_are_verified_before_exec(self):
         source = self._source()

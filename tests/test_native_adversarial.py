@@ -28,7 +28,7 @@ class NativeIsolationAdversarialLayoutTests(unittest.TestCase):
         self.assertIn("setresuid(0, 0, 0)", self.source)
 
     def test_rootfs_is_restricted_before_bind_mount(self):
-        self.assertIn("lstat(rootfs, &root_meta)", self.source)
+        self.assertIn("fstat(rootfs_fd, &root_meta)", self.source)
         self.assertIn("S_ISDIR(root_meta.st_mode)", self.source)
         self.assertIn("root_meta.st_uid != 0", self.source)
         self.assertIn("(root_meta.st_mode & 0022) != 0", self.source)
