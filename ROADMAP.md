@@ -400,3 +400,6 @@ A feature is complete only when implementation, tests, security controls, audita
 
 
 > Linux launcher securebits path correction (2026-11-26): removed a duplicate `lock_workload_securebits()` definition and redundant second invocation in the native namespace launcher, eliminating a compile-time duplicate-symbol defect and keeping the pre-exec privilege-hardening sequence single and deterministic. Contract coverage was added to require one securebits initializer definition and one pre-exec application alongside the capability drop. Tests were not executed per operator instruction. Checklist counts remain unchanged.
+
+
+> Linux seccomp NUMA-information hardening (2026-11-26): the workload deny profile now also blocks `get_mempolicy()` and the newer `set_mempolicy_home_node()` interface, closing NUMA policy/topology disclosure and home-node control alongside the existing `set_mempolicy()`, `mbind()` and `move_pages()` restrictions. Contract coverage was authored; tests were not executed per operator instruction. Checklist counts remain unchanged.
