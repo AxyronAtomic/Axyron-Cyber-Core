@@ -189,6 +189,19 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         allow_pos = source.index("SECCOMP_RET_ALLOW", dumpable_pos)
         self.assertLess(dumpable_pos, allow_pos)
 
+    def test_workload_capability_bounding_set_is_cleared_before_exec(self):
+        source = self._source()
+        self.assertIn("PR_CAPBSET_DROP", source)
+        self.assertIn("PR_CAPBSET_READ", source)
+        self.assertIn("CAP_LAST_CAP", source)
+        self.assertIn("drop workload capability bounding set", source)
+        self.assertIn("verify_workload_capability_bounding_set", source)
+        drop_pos = source.index("PR_CAPBSET_DROP")
+        capset_pos = source.index("SYS_capset")
+        verify_pos = source.index("verify_workload_capability_bounding_set")
+        self.assertLess(drop_pos, capset_pos)
+        self.assertLess(verify_pos, source.index("execve"))
+
     def test_workload_privilege_invariants_are_verified_before_exec(self):
         source = self._source()
         self.assertIn("static int verify_no_new_privs(void)", source)
