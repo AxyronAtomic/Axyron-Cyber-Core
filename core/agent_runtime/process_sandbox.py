@@ -270,6 +270,11 @@ class RestrictedProcessRunner:
                 raise SandboxPolicyError("sandbox policy read_only_root does not match the configured trusted rootfs")
             if cgroup_root is None or workload_identity is None:
                 raise SandboxPolicyError("production sandbox policy requires delegated cgroup enforcement and a non-root workload identity")
+        if self._namespace_helper is not None and sandbox_policy is None:
+            raise SandboxPolicyError(
+                "namespace isolation requires an explicit SandboxPolicy; implicit production sandbox defaults are forbidden"
+            )
+
         if not allowed_commands:
             raise ValueError("at least one exact command must be explicitly allowlisted")
         if (namespace_helper is None) != (trusted_rootfs is None):
