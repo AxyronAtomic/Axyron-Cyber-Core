@@ -164,6 +164,20 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         fork_pos = source.index("pid_t init = fork();")
         self.assertLess(private_pos, fork_pos)
 
+    def test_seccomp_locks_persistent_core_dump_limit(self):
+        source = self._source()
+        self.assertIn("#include <sys/resource.h>", source)
+        for syscall_name in ("__NR_setrlimit", "__NR_prlimit64"):
+            self.assertIn(f"#ifdef {syscall_name}", source)
+            self.assertIn(
+                f"BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, {syscall_name}, 0, 5)",
+                source,
+            )
+        self.assertIn("args[0]", source)
+        self.assertIn("args[1]", source)
+        self.assertIn("RLIMIT_CORE", source)
+        self.assertIn("Deny only attempts to change that resource", source)
+
     def test_seccomp_locks_workload_dumpability_after_initial_disable(self):
         source = self._source()
         self.assertIn("#ifdef __NR_prctl", source)
