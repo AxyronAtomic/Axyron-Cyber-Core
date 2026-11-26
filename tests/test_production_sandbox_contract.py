@@ -50,3 +50,13 @@ class ProductionSandboxContractTests(unittest.TestCase):
             "production sandbox policy must allow only the launcher-managed writable tmpfs paths",
             source,
         )
+
+    def test_namespace_isolation_cannot_use_implicit_production_defaults(self):
+        source = (Path(__file__).parents[1] / "core/agent_runtime/process_sandbox.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("if self._namespace_helper is not None and sandbox_policy is None:", source)
+        self.assertIn(
+            "namespace isolation requires an explicit SandboxPolicy; implicit production sandbox defaults are forbidden",
+            source,
+        )
