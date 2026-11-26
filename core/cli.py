@@ -17,6 +17,11 @@ def main() -> int:
     start.add_argument("--state-db", default=None, help="override the per-user SQLite state database path")
     start.add_argument("--identity-db", default=None, help="override the per-user SQLite identity database path")
     start.add_argument("--audit-db", default=None, help="override the per-user SQLite security audit database path")
+    start.add_argument(
+        "--assessment-outbox-alert-path",
+        default=None,
+        help="optional JSONL sink for payload-free assessment outbox alerts; requires an externally composed assessment outbox service",
+    )
     status = commands.add_parser("status", help="query the local service health endpoint")
     status.add_argument("--port", type=int, default=8765)
     authorize = commands.add_parser("authorize", help="request local authorization; never executes a task")
@@ -68,6 +73,13 @@ def main() -> int:
         print(json.dumps({"allowed": result.allowed, "reason": result.reason}, indent=2))
         return 0 if result.allowed else 3
     if args.command == "serve":
+        alert_path = getattr(args, "assessment_outbox_alert_path", None)
+        if alert_path is not None:
+            print(
+                "Axyron-Core assessment outbox alert sink requires an explicitly composed "
+                "assessment outbox service; pass it through programmatic serve(...) composition."
+            )
+            return 2
         serve(port=args.port, state_db=args.state_db, identity_db=args.identity_db, audit_db=args.audit_db)
         return 0
     try:

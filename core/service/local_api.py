@@ -4,11 +4,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import threading
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from core.audit.sqlite_trail import SQLiteAuditTrail
@@ -261,6 +263,36 @@ def initialize_local_security_runtime(
         raise
 
 
+def build_jsonl_alert_sink(path: str | Path) -> Callable[[dict[str, Any]], None]:
+    """Create a payload-free JSONL alert sink for external/local collection.
+
+    The sink appends only operator-supplied metric dicts; callers must not pass
+    payloads, secrets or evidence content. Writes are best-effort per alert and
+    never raise into the service loop.
+    """
+    target = Path(path).expanduser()
+    prepare_state_directory(target)
+
+    def _sink(metrics: dict[str, Any]) -> None:
+        try:
+            record = {
+                "ts": datetime.now(timezone.utc).isoformat(),
+                "event": "assessment_outbox_alert",
+                "metrics": dict(metrics),
+            }
+            line = json.dumps(record, separators=(",", ":"), sort_keys=True, default=str)
+            with target.open("a", encoding="utf-8") as handle:
+                handle.write(line + "\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            if os.name == "posix":
+                os.chmod(target, 0o600)
+        except Exception:
+            _LOG.exception("assessment outbox alert sink failed")
+
+    return _sink
+
+
 class AssessmentOutboxService:
     """Lifecycle-managed periodic runner for an already-authorized worker.
 
@@ -276,6 +308,7 @@ class AssessmentOutboxService:
         interval_seconds: float = 15.0,
         on_alert: Callable[[dict[str, Any]], None] | None = None,
         alert_oldest_pending_seconds: float = 300.0,
+        alert_sink_path: str | Path | None = None,
     ) -> None:
         if worker is None or not callable(getattr(worker, "run_once", None)):
             raise TypeError("worker with async run_once() is required")
@@ -283,9 +316,23 @@ class AssessmentOutboxService:
             raise ValueError("interval_seconds must be between 1 and 3600")
         if isinstance(alert_oldest_pending_seconds, bool) or not isinstance(alert_oldest_pending_seconds, (int, float)) or alert_oldest_pending_seconds < 1:
             raise ValueError("alert_oldest_pending_seconds must be at least 1")
+        if on_alert is not None and not callable(on_alert):
+            raise TypeError("on_alert must be callable when provided")
+        if alert_sink_path is not None and (not isinstance(alert_sink_path, (str, Path)) or not str(alert_sink_path).strip()):
+            raise ValueError("alert_sink_path must be a non-empty path when provided")
         self._worker = worker
         self._interval = float(interval_seconds)
-        self._on_alert = on_alert
+        sink = build_jsonl_alert_sink(alert_sink_path) if alert_sink_path is not None else None
+        if on_alert is not None and sink is not None:
+            def _combined(metrics: dict[str, Any]) -> None:
+                sink(metrics)
+                try:
+                    on_alert(metrics)
+                except Exception:
+                    _LOG.exception("assessment outbox alert callback failed")
+            self._on_alert = _combined
+        else:
+            self._on_alert = on_alert or sink
         self._alert_age = float(alert_oldest_pending_seconds)
         self._last_alert_signature: tuple[int, bool] | None = None
         self._stop = threading.Event()
@@ -315,7 +362,10 @@ class AssessmentOutboxService:
                     self._last_alert_signature = None
                 elif self._on_alert is not None and signature != self._last_alert_signature:
                     # Edge-triggered and payload-free to avoid paging on every tick.
-                    self._on_alert(dict(metrics))
+                    try:
+                        self._on_alert(dict(metrics))
+                    except Exception:
+                        _LOG.exception("assessment outbox alert callback failed")
                     self._last_alert_signature = signature
             except Exception:
                 _LOG.exception("assessment outbox service tick failed")
@@ -344,6 +394,7 @@ def build_assessment_outbox_service(
     interval_seconds: float = 15.0,
     on_alert: Callable[[dict[str, Any]], None] | None = None,
     alert_oldest_pending_seconds: float = 300.0,
+    alert_sink_path: str | Path | None = None,
 ) -> AssessmentOutboxService:
     """Compose the worker only from caller-supplied, already-governed dependencies.
 
@@ -364,6 +415,7 @@ def build_assessment_outbox_service(
     return AssessmentOutboxService(
         worker, interval_seconds=interval_seconds, on_alert=on_alert,
         alert_oldest_pending_seconds=alert_oldest_pending_seconds,
+        alert_sink_path=alert_sink_path,
     )
 
 def serve(
@@ -374,11 +426,29 @@ def serve(
     identity_db: str | Path | None = None,
     audit_db: str | Path | None = None,
     assessment_outbox_service: AssessmentOutboxService | None = None,
+    assessment_outbox_alert_path: str | Path | None = None,
 ) -> None:
     if host != "127.0.0.1":
         raise ValueError("The control service may bind only to loopback by default.")
     if assessment_outbox_service is not None and not isinstance(assessment_outbox_service, AssessmentOutboxService):
         raise TypeError("assessment_outbox_service must be an AssessmentOutboxService")
+    if assessment_outbox_alert_path is not None and assessment_outbox_service is None:
+        raise ValueError("assessment_outbox_alert_path requires an explicit assessment_outbox_service")
+    if assessment_outbox_alert_path is not None:
+        if not isinstance(assessment_outbox_alert_path, (str, Path)) or not str(assessment_outbox_alert_path).strip():
+            raise ValueError("assessment_outbox_alert_path must be a non-empty path")
+        sink = build_jsonl_alert_sink(assessment_outbox_alert_path)
+        existing = assessment_outbox_service._on_alert
+
+        def _combined(metrics: dict[str, Any]) -> None:
+            sink(metrics)
+            if existing is not None:
+                try:
+                    existing(metrics)
+                except Exception:
+                    _LOG.exception("assessment outbox alert callback failed")
+
+        assessment_outbox_service._on_alert = _combined
     store = initialize_local_state(state_db)
     try:
         security = initialize_local_security_runtime(

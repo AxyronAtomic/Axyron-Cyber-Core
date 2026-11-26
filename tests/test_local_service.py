@@ -111,6 +111,24 @@ class LocalServiceSafetyTests(unittest.TestCase):
         self.assertEqual(alerts[0]["dead_letter"], 1)
         self.assertNotIn("payload", alerts[0])
 
+    def test_assessment_outbox_service_writes_payload_free_alert_sink(self):
+        ticked = threading.Event()
+        with tempfile.TemporaryDirectory() as directory:
+            alert_path = Path(directory) / "alerts" / "outbox.jsonl"
+            class FakeWorker:
+                async def run_once(self):
+                    ticked.set()
+                    return {"outbox_metrics": {"pending": 1, "dead_letter": 1, "oldest_pending_age_seconds": 999}}
+            service = AssessmentOutboxService(FakeWorker(), interval_seconds=1, alert_sink_path=alert_path)
+            service.start()
+            self.assertTrue(ticked.wait(2))
+            service.stop(timeout=2)
+            lines = [json.loads(line) for line in alert_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+            self.assertGreaterEqual(len(lines), 1)
+            self.assertEqual(lines[0]["event"], "assessment_outbox_alert")
+            self.assertEqual(lines[0]["metrics"]["dead_letter"], 1)
+            self.assertNotIn("payload", lines[0]["metrics"])
+
     def test_assessment_outbox_service_rejects_invalid_worker_and_interval(self):
         with self.assertRaises(TypeError):
             AssessmentOutboxService(object())
