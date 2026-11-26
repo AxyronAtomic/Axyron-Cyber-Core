@@ -165,6 +165,40 @@ static int drop_workload_capabilities(void) {
     return 1;
 }
 
+static int verify_no_new_privs(void) {
+    /*
+     * no_new_privs is irreversible once enabled and is required for the
+     * unprivileged seccomp/Landlock boundary. Verify the invariant before
+     * releasing the workload to the final exec path.
+     */
+    if (prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 1)
+        return fail("verify no_new_privs");
+    return 1;
+}
+
+static int verify_workload_capabilities_dropped(void) {
+    /*
+     * capset() is the authoritative drop operation, but fail closed if the
+     * kernel reports any residual effective, permitted, or inheritable
+     * capability bits after the drop.
+     */
+    struct __user_cap_header_struct header = {
+        .version = _LINUX_CAPABILITY_VERSION_3,
+        .pid = 0,
+    };
+    struct __user_cap_data_struct data[2] = {{0}, {0}};
+    if (syscall(SYS_capget, &header, data) != 0)
+        return fail("verify workload capabilities");
+
+    for (size_t i = 0; i < sizeof(data) / sizeof(data[0]); ++i) {
+        if (data[i].effective != 0 ||
+            data[i].permitted != 0 ||
+            data[i].inheritable != 0)
+            return fail("workload capabilities remain after drop");
+    }
+    return 1;
+}
+
 static int install_workload_seccomp(void) {
     /*
      * Default-allow with an explicit deny list for namespace, mount, kernel
@@ -930,6 +964,8 @@ static int run_namespaced(int rootfs_fd, int attest_fd, char *const command[]) {
         if (!install_workload_seccomp()) _exit(70);
         if (prctl(PR_GET_SECCOMP, 0, 0, 0, 0) != 2) _exit(70);
         if (!drop_workload_capabilities()) _exit(70);
+        if (!verify_workload_capabilities_dropped()) _exit(70);
+        if (!verify_no_new_privs()) _exit(70);
         if (!disable_workload_core_dumps()) _exit(70);
 
         struct stat userns_meta, netns_meta, mntns_meta, pidns_meta, cgroupns_meta;
