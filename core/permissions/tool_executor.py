@@ -7,6 +7,7 @@ from typing import Any
 from core.contracts import AgentManifest
 from core.policy_engine.decision import PolicyDecision
 from core.permissions.tool_registry import ToolRegistry
+from core.permissions.tool_schema import ToolSchemaError, sanitize_output, validate_schema
 from core.evidence.execution import ExecutionReceiptStore, build_execution_receipt
 
 @dataclass(frozen=True, slots=True)
@@ -18,6 +19,7 @@ class ToolInvocation:
     resource: str = "*"
     task_id: str | None = None
     principal_id: str | None = None
+    arguments: dict[str, Any] | None = None
 
 class AuthorizedToolExecutor:
     def __init__(self, *, authorizer: Any, registry: ToolRegistry | None = None,
@@ -41,6 +43,11 @@ class AuthorizedToolExecutor:
         )
 
     def execute(self, invocation: ToolInvocation, *args: Any, **kwargs: Any) -> Any:
+        if invocation.arguments is not None and not isinstance(invocation.arguments, dict):
+            raise TypeError("invocation.arguments must be a dict when provided")
+        if invocation.arguments is not None and (args or kwargs):
+            raise ValueError("provide either invocation.arguments or positional/keyword args, not both")
+
         def authorize_and_dispatch(registered) -> Any:
             decision = self._authorizer.authorize_tool(
                 agent_id=invocation.agent_id, agent_manifest=invocation.agent_manifest,
@@ -50,8 +57,26 @@ class AuthorizedToolExecutor:
             )
             if not decision.allowed:
                 raise PermissionError(f"Tool invocation denied: {decision.reason}")
+            call_args = args
+            call_kwargs = kwargs
+            if registered.manifest.input_schema is not None:
+                payload = invocation.arguments if invocation.arguments is not None else kwargs
+                if args:
+                    raise ToolSchemaError("positional args are not allowed for schema-validated tools")
+                try:
+                    validate_schema(payload, registered.manifest.input_schema)
+                except ToolSchemaError as exc:
+                    raise ValueError(f"tool input schema validation failed: {exc}") from exc
+                call_args = ()
+                call_kwargs = payload
             started_at = datetime.now(timezone.utc)
-            result = registered.handler(*args, **kwargs)
+            result = registered.handler(*call_args, **call_kwargs)
+            if registered.manifest.output_schema is not None:
+                try:
+                    validate_schema(result, registered.manifest.output_schema)
+                except ToolSchemaError as exc:
+                    raise ValueError(f"tool output schema validation failed: {exc}") from exc
+                result = sanitize_output(result)
             if self._receipt_store is not None:
                 receipt = build_execution_receipt(
                     invocation=invocation, registered_tool=registered, result=result,

@@ -18,11 +18,17 @@ class ToolManifest:
     provenance: str
     handler_digest: str
     enabled: bool = True
+    input_schema: dict | None = None
+    output_schema: dict | None = None
 
     def __post_init__(self) -> None:
         for field in ("tool_id", "name", "version", "provenance", "handler_digest"):
             if not isinstance(getattr(self, field), str) or not getattr(self, field).strip():
                 raise ValueError(f"{field} must be a non-empty string")
+        for field in ("input_schema", "output_schema"):
+            value = getattr(self, field)
+            if value is not None and not isinstance(value, dict):
+                raise TypeError(f"{field} must be a dict or None")
 
 def handler_digest(handler: Callable[..., Any]) -> str:
     """Fingerprint Python code metadata; signed build provenance is still required."""
