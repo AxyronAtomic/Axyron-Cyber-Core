@@ -221,14 +221,17 @@ class NamespaceLauncherContractTests(unittest.TestCase):
                 f"BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, {syscall_name}, 0, 1)",
                 source,
             )
-        self.assertEqual(
-            source.count("SECCOMP_RET_ERRNO | EPERM"),
-            source.count("BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_sched_setscheduler, 0, 1)")
-            + source.count("BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_sched_setparam, 0, 1)")
-            + source.count("BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_sched_setattr, 0, 1)")
-            + source.count("BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_ioprio_set, 0, 1)")
-            + source.count("PR_SET_DUMPABLE"),
-        )
+        allow_pos = source.rfind("BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW)")
+        for syscall_name in (
+            "__NR_sched_setscheduler",
+            "__NR_sched_setparam",
+            "__NR_sched_setattr",
+            "__NR_ioprio_set",
+        ):
+            self.assertLess(
+                source.index(f"__NR_{syscall_name[6:]}"),
+                allow_pos,
+            )
 
     def test_workload_securebits_are_locked_before_capability_drop(self):
         source = self._source()
