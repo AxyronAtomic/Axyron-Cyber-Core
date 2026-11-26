@@ -116,7 +116,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Wire production identity/authorizer dependencies into the installed service and configure an external alert sink
 - [ ] Wire the production Security Kernel authorizer and authenticated identity provider into assessment persistence
 - [x] Risk classification and durable, expiring, single-use human approvals for high/critical actions
-- [ ] Isolation boundaries and safe execution defaults (2026-11-26: centralized the production sandbox requirement set (cgroup-v2 + seccomp + private-filesystem + deny-all network-policy) and made the process runner consume that single contract; native launcher/cgroup runtime attestation and fail-closed rejection remain required, so this checklist item is not marked complete.)
+- [ ] Isolation boundaries and safe execution defaults (2026-11-26: centralized the production sandbox requirement set (cgroup-v2 + seccomp + private-filesystem + deny-all network-policy), made the process runner consume that single contract, and added contract coverage; native launcher/cgroup runtime attestation and fail-closed rejection remain required, so this checklist item is not marked complete.)
 
 ## Phase 3 — Axyron Platform model API
 - [x] Implement provider-neutral authenticated HTTPS transport with bounded JSON, timeouts, redirect refusal and no implicit retries (approved Platform routes/contracts still pending)
