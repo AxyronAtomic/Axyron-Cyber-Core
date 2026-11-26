@@ -33,6 +33,15 @@ class SandboxRequirement(StrEnum):
     NETWORK_POLICY = "network-policy"
 
 
+# Production execution must prove every layer before a workload is released.
+PRODUCTION_SANDBOX_REQUIREMENTS = frozenset({
+    SandboxRequirement.CGROUP_V2,
+    SandboxRequirement.SECCOMP,
+    SandboxRequirement.PRIVATE_FILESYSTEM,
+    SandboxRequirement.NETWORK_POLICY,
+})
+
+
 @dataclass(frozen=True, slots=True)
 class SandboxCapabilities:
     platform: SandboxPlatform
