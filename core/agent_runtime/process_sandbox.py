@@ -633,11 +633,33 @@ class RestrictedProcessRunner:
                         except OSError:
                             pass
                     attestation_text = attestation.decode("ascii", errors="strict").strip()
-                    if not re.fullmatch(
-                        r"AXYRON-ISOLATION-V1 seccomp=2 landlock=5 userns=[1-9][0-9]* netns=[1-9][0-9]* mntns=[1-9][0-9]* pidns=[1-9][0-9]* cgroupns=[1-9][0-9]*",
+                    attestation_match = re.fullmatch(
+                        r"AXYRON-ISOLATION-V1 seccomp=2 landlock=5 userns=([1-9][0-9]*) netns=([1-9][0-9]*) mntns=([1-9][0-9]*) pidns=([1-9][0-9]*) cgroupns=([1-9][0-9]*)",
                         attestation_text,
-                    ):
+                    )
+                    if attestation_match is None:
                         raise PermissionError("namespace launcher did not provide the required kernel-state attestation")
+                    # The helper is pinned, but the attestation must still prove that
+                    # the child is actually in distinct namespaces from this supervisor.
+                    # Linux exposes namespace identity through /proc/<pid>/ns/*; matching
+                    # device/inode pairs mean two processes share that namespace.
+                    namespace_names = ("user", "net", "mnt", "pid", "cgroup")
+                    for namespace_name, reported_ino in zip(namespace_names, attestation_match.groups()):
+                        try:
+                            supervisor_ns = os.stat(f"/proc/self/ns/{namespace_name}")
+                            child_ns = os.stat(f"/proc/{process.pid}/ns/{namespace_name}")
+                        except OSError as exc:
+                            raise PermissionError(
+                                f"unable to verify {namespace_name} namespace isolation"
+                            ) from exc
+                        if (supervisor_ns.st_dev, supervisor_ns.st_ino) == (child_ns.st_dev, child_ns.st_ino):
+                            raise PermissionError(
+                                f"workload {namespace_name} namespace is shared with the supervisor"
+                            )
+                        if child_ns.st_ino != int(reported_ino):
+                            raise PermissionError(
+                                f"workload {namespace_name} namespace attestation does not match the child"
+                            )
                     from core.agent_runtime.linux_isolation import LinuxIsolationBackendEvidence
                     self._last_backend_evidence = LinuxIsolationBackendEvidence(
                         namespace_helper_sha256=self._namespace_helper_sha256,
