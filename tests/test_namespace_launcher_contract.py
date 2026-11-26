@@ -267,6 +267,13 @@ class NamespaceLauncherContractTests(unittest.TestCase):
                 allow_pos,
             )
 
+    def test_securebits_initializer_has_single_definition_and_single_pre_exec_application(self):
+        source = self._source()
+        self.assertEqual(source.count("static int lock_workload_securebits(void)"), 1)
+        run_block = source[source.index("if (init == 0)"):source.index("struct stat userns_meta")]
+        self.assertEqual(run_block.count("lock_workload_securebits()"), 1)
+        self.assertEqual(run_block.count("drop_workload_capabilities()"), 1)
+
     def test_workload_securebits_are_locked_before_capability_drop(self):
         source = self._source()
         self.assertIn("#include <linux/securebits.h>", source)
