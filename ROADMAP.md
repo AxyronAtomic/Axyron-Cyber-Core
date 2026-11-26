@@ -412,3 +412,6 @@ A feature is complete only when implementation, tests, security controls, audita
 
 
 > Linux namespace attestation transport correction (2026-11-26): the supervisor previously performed a single 64-byte read even though the launcher emits a bounded attestation line containing five namespace inode values. The runtime now reads the complete newline-terminated record with a 192-byte cap, rejects early EOF, oversized records and trailing data, then performs the existing syntax and child/supervisor namespace identity checks. Contract coverage was authored; tests were not executed per operator instruction. Checklist counts remain unchanged.
+
+
+> Linux attestation delimiter correction (2026-11-26): follow-up source review caught an escaping defect in the bounded reader's newline delimiter: it was searching for the two-byte literal backslash+n rather than the line-feed byte emitted by the native launcher. Corrected the delimiter to the actual newline byte and tightened the source-contract assertion to preserve that exact behavior. Tests were not executed per operator instruction. Checklist counts remain unchanged.
