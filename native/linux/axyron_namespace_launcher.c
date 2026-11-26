@@ -893,7 +893,7 @@ static int run_namespaced(int rootfs_fd, int attest_fd, char *const command[]) {
         char attestation[192];
         int attestation_len = snprintf(
             attestation, sizeof(attestation),
-            "AXYRON-ISOLATION-V1 seccomp=2 netns=%llu mntns=%llu pidns=%llu\n",
+            "AXYRON-ISOLATION-V1 seccomp=2 landlock=5 netns=%llu mntns=%llu pidns=%llu\n",
             (unsigned long long)netns_meta.st_ino,
             (unsigned long long)mntns_meta.st_ino,
             (unsigned long long)pidns_meta.st_ino);
