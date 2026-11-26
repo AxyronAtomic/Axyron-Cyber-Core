@@ -164,6 +164,16 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         fork_pos = source.index("pid_t init = fork();")
         self.assertLess(private_pos, fork_pos)
 
+    def test_inherited_tty_descriptors_are_neutralized_before_landlock(self):
+        source = self._source()
+        self.assertIn("static int neutralize_inherited_tty_fds(void)", source)
+        self.assertIn("isatty(fd) != 1", source)
+        self.assertIn('open("/dev/null", O_RDWR | O_CLOEXEC | O_NOFOLLOW)', source)
+        self.assertIn("dup2(null_fd, fd)", source)
+        neutralize_pos = source.index("neutralize_inherited_tty_fds();")
+        landlock_pos = source.index("install_workload_landlock();")
+        self.assertLess(neutralize_pos, landlock_pos)
+
     def test_inherited_descriptors_are_closed_before_workload_exec(self):
         source = self._source()
         close_pos = source.index("close_inherited_fds();")
