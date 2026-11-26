@@ -289,6 +289,11 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertNotIn("LANDLOCK_ACCESS_FS_REFER", dev_block)
 
 
+    def test_isolation_attestation_requires_landlock(self):
+        source = self._source()
+        self.assertIn("landlock=5", source)
+        self.assertIn("seccomp=2 landlock=5", source)
+
     def test_seccomp_blocks_clock_adjustment_interface(self):
         source = self._source()
         self.assertIn("__NR_clock_adjtime", source)
