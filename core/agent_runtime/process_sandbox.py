@@ -559,13 +559,14 @@ class RestrictedProcessRunner:
                 lease = await _create_cgroup_lease_safely(
                     self._cgroup_root, self._workload_identity, self._cgroup_limits
                 )
-            gate_read = gate_write = attest_read = attest_write = None
+            gate_read = gate_write = attest_read = attest_write = release_read = release_write = None
             try:
                 gate_read, gate_write = os.pipe()
                 attest_read, attest_write = os.pipe()
+                release_read, release_write = os.pipe()
             except BaseException as creation_error:
                 cleanup_errors = _close_fds_collect(
-                    gate_read, gate_write, attest_read, attest_write
+                    gate_read, gate_write, attest_read, attest_write, release_read, release_write
                 )
                 if lease is not None:
                     try:
@@ -608,18 +609,22 @@ class RestrictedProcessRunner:
                         f"/proc/self/fd/{helper_fd}", "--rootfs-fd", str(rootfs_fd),
                         "--uid", str(self._workload_identity.uid),
                         "--gid", str(self._workload_identity.gid),
-                        "--network", "deny-all", "--attest-fd", str(attest_write), "--",
+                        "--network", "deny-all", "--attest-fd", str(attest_write),
+                        "--release-fd", str(release_read), "--",
                         executable, *argv[1:],
                     ] if self._namespace_helper is not None else [executable, *argv[1:]]),
                     cwd=workdir, env=child_env, stdin=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                     start_new_session=True,
-                    pass_fds=tuple(fd for fd in (gate_read, attest_write, helper_fd, rootfs_fd) if fd is not None),
+                    pass_fds=tuple(
+                        fd for fd in (gate_read, attest_write, release_read, helper_fd, rootfs_fd)
+                        if fd is not None
+                    ),
                 )
             except BaseException as spawn_error:
                 cleanup_errors = _close_fds_collect(
                     gate_read, gate_write, attest_read, attest_write,
-                    helper_fd, rootfs_fd,
+                    release_read, release_write, helper_fd, rootfs_fd,
                 )
                 helper_fd = None
                 rootfs_fd = None
@@ -635,7 +640,7 @@ class RestrictedProcessRunner:
                     )
                 raise
             parent_fd_errors = _close_fds_collect(
-                gate_read, attest_write, helper_fd, rootfs_fd,
+                gate_read, attest_write, release_read, helper_fd, rootfs_fd,
             )
             helper_fd = None
             rootfs_fd = None
@@ -647,7 +652,7 @@ class RestrictedProcessRunner:
                     pass
                 except BaseException as exc:
                     cleanup_errors.append(exc)
-                cleanup_errors.extend(_close_fds_collect(gate_write, attest_read))
+                cleanup_errors.extend(_close_fds_collect(gate_write, attest_read, release_write))
                 try:
                     await process.wait()
                 except BaseException as exc:
@@ -728,6 +733,13 @@ class RestrictedProcessRunner:
                         network_policy=SandboxNetworkMode(backend_evidence.network_policy),
                         landlock_abi=backend_evidence.landlock_abi,
                     )
+                    if os.write(release_write, b"G") != 1:
+                        raise OSError("failed to release the attested namespace launcher")
+                    try:
+                        os.close(release_write)
+                    except OSError:
+                        pass
+                    release_write = None
                     self._last_backend_evidence = backend_evidence
             except BaseException as setup_error:
                 cleanup_errors = []
@@ -763,6 +775,11 @@ class RestrictedProcessRunner:
                     os.close(gate_write)
                 except OSError:
                     pass
+                try:
+                    os.close(release_write)
+                except OSError:
+                    pass
+                release_write = None
             assert process.stdout is not None and process.stderr is not None
             readers = [asyncio.create_task(drain(process.stdout, stdout_data)), asyncio.create_task(drain(process.stderr, stderr_data))]
 
