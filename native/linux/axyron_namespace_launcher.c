@@ -158,6 +158,20 @@ static int disable_workload_core_dumps(void) {
 }
 
 static int drop_workload_capabilities(void) {
+    /*
+     * Clear the capability bounding set before dropping the active sets.
+     * The bounding set survives execve() and otherwise can allow a
+     * capability-bearing executable to regain permitted capabilities.
+     */
+#ifdef CAP_LAST_CAP
+    for (int cap = 0; cap <= CAP_LAST_CAP; ++cap) {
+        if (prctl(PR_CAPBSET_DROP, cap, 0, 0, 0) != 0) {
+            if (errno == EINVAL)
+                break;
+            return fail("drop workload capability bounding set");
+        }
+    }
+#endif
     struct __user_cap_header_struct header = {
         .version = _LINUX_CAPABILITY_VERSION_3,
         .pid = 0,
@@ -168,6 +182,22 @@ static int drop_workload_capabilities(void) {
 #ifdef PR_CAP_AMBIENT_CLEAR_ALL
     if (prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0) != 0)
         return fail("clear ambient capabilities");
+#endif
+    return 1;
+}
+
+static int verify_workload_capability_bounding_set(void) {
+#ifdef CAP_LAST_CAP
+    for (int cap = 0; cap <= CAP_LAST_CAP; ++cap) {
+        const int in_bounding = prctl(PR_CAPBSET_READ, cap, 0, 0, 0);
+        if (in_bounding < 0) {
+            if (errno == EINVAL)
+                break;
+            return fail("verify workload capability bounding set");
+        }
+        if (in_bounding != 0)
+            return fail("workload capability bounding set remains");
+    }
 #endif
     return 1;
 }
@@ -1010,6 +1040,7 @@ static int run_namespaced(int rootfs_fd, int attest_fd, char *const command[]) {
         if (prctl(PR_GET_SECCOMP, 0, 0, 0, 0) != 2) _exit(70);
         if (!drop_workload_capabilities()) _exit(70);
         if (!verify_workload_capabilities_dropped()) _exit(70);
+        if (!verify_workload_capability_bounding_set()) _exit(70);
         if (!verify_no_new_privs()) _exit(70);
         if (!disable_workload_core_dumps()) _exit(70);
 
