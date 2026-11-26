@@ -284,6 +284,8 @@ Agent runtime lifecycle is now explicit (registered/starting/running/stopping/st
 
 > Linux seccomp workload-identity hardening (2026-11-26): the deny profile now blocks post-boundary UID/GID mutation interfaces (setuid/setgid/setgroups/setresuid/setresgid/setreuid/setregid/setfsuid/setfsgid), keeping the mapped workload identity fixed after namespace setup. Contract coverage was authored; tests were not executed per operator instruction. Checklist counts remain unchanged.
 
+> Linux seccomp modern-mount API hardening (2026-11-26): the workload deny profile now also blocks fsconfig(), completing the explicit deny coverage for the modern filesystem-context/mount API alongside open_tree/move_mount/fsopen/fsmount/fspick/mount_setattr. Contract coverage was authored; tests were not executed per operator instruction. Checklist counts remain unchanged.
+
 ## Definition of done
 
 A feature is complete only when implementation, tests, security controls, auditability, documentation and recovery behavior are validated. A directory or placeholder does not count as implementation. No model response may authorize or execute a tool action. No operational data may be sent for training without classification, sanitization, provenance, authorization and approval. Axyron-Core must install and run on the user's computer with secure local storage and outbound-only platform connectivity by default. The installed product provides a GUI and CLI over a local background service; local control endpoints must remain loopback-only and authenticated for privileged operations. Dataset submission is not the same as model training; training and model promotion remain controlled by Axyron Platform.
