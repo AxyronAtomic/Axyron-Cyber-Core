@@ -805,10 +805,12 @@ static int install_workload_seccomp(void) {
          * workload. PR_SET_DUMPABLE is argument-sensitive, so filter the
          * prctl option rather than denying the entire prctl interface.
          */
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_prctl, 0, 3),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_prctl, 0, 4),
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS,
                   (unsigned int)offsetof(struct seccomp_data, args[0])),
 BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, PR_SET_DUMPABLE, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, PR_SET_SECUREBITS, 0, 1),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
 #ifdef __NR_setrlimit
         /*
