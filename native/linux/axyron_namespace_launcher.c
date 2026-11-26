@@ -496,6 +496,15 @@ static int install_workload_seccomp(void) {
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_delete_module, 0, 1),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
 #endif
+#ifdef __NR_capset
+        /*
+         * Capabilities are already cleared and the bounding set is empty.
+         * Deny capset explicitly as a defense-in-depth invariant so a
+         * workload cannot attempt capability-state mutation after launch.
+         */
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_capset, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+#endif
 #ifdef __NR_setuid
         /*
          * Keep workload identity fixed after the supervisor establishes the
