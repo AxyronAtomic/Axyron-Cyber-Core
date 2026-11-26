@@ -294,6 +294,11 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("userns=", source)
         self.assertIn("/proc/self/ns/user", source)
 
+    def test_isolation_attestation_requires_private_cgroup_namespace(self):
+        source = self._source()
+        self.assertIn('stat("/proc/self/ns/cgroup"', source)
+        self.assertIn("cgroupns=", source)
+
     def test_isolation_attestation_requires_landlock(self):
         source = self._source()
         self.assertIn("landlock=5", source)
