@@ -31,3 +31,22 @@ class ProductionSandboxContractTests(unittest.TestCase):
             "complete = frozenset({SandboxRequirement.CGROUP_V2",
             source,
         )
+
+    def test_process_runner_binds_policy_rootfs_to_configured_trusted_rootfs(self):
+        source = (Path(__file__).parents[1] / "core/agent_runtime/process_sandbox.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("sandbox_policy.read_only_root is None", source)
+        self.assertIn("sandbox policy read_only_root does not match the configured trusted rootfs", source)
+        self.assertIn("policy_root = sandbox_policy.read_only_root.expanduser().resolve(strict=True)", source)
+        self.assertIn("configured_root = Path(trusted_rootfs).expanduser().resolve(strict=True)", source)
+
+    def test_production_policy_requires_launcher_managed_writable_tmpfs(self):
+        source = (Path(__file__).parents[1] / "core/agent_runtime/process_sandbox.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("if not sandbox_policy.writable_tmpfs:", source)
+        self.assertIn(
+            "production sandbox policy must allow only the launcher-managed writable tmpfs paths",
+            source,
+        )
