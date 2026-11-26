@@ -685,6 +685,31 @@ static int install_workload_landlock(void) {
     }
     close(root_rule.parent_fd);
 
+    /*
+     * /dev is a supervisor-created tmpfs containing only inert standard
+     * character devices. Allow ordinary device reads/writes, but never allow
+     * the workload to create, remove, rename or reconfigure device nodes.
+     */
+    struct landlock_path_beneath_attr dev_rule = {
+        .allowed_access =
+            LANDLOCK_ACCESS_FS_EXECUTE |
+            LANDLOCK_ACCESS_FS_WRITE_FILE |
+            LANDLOCK_ACCESS_FS_READ_FILE |
+            LANDLOCK_ACCESS_FS_READ_DIR,
+        .parent_fd = open("/dev", O_PATH | O_CLOEXEC | O_DIRECTORY),
+    };
+    if (dev_rule.parent_fd < 0) {
+        close(ruleset_fd);
+        return fail("open Landlock device directory");
+    }
+    if (syscall(SYS_landlock_add_rule, ruleset_fd,
+                LANDLOCK_RULE_PATH_BENEATH, &dev_rule, 0) < 0) {
+        close(dev_rule.parent_fd);
+        close(ruleset_fd);
+        return fail("allow Landlock controlled device directory");
+    }
+    close(dev_rule.parent_fd);
+
     const char *writable[] = {"/tmp", "/run", "/work"};
     /*
      * Writable scratch space does not need device-node creation or device
@@ -781,6 +806,30 @@ static int setup_rootfs(int rootfs_fd) {
     if (mount("tmpfs", "/dev", "tmpfs",
               MS_NOSUID | MS_NODEV | MS_NOEXEC, "size=8m,mode=0755") != 0)
         return fail("mount private dev");
+
+    /*
+     * The private /dev starts empty so no host device node crosses the mount
+     * boundary. Provide only the inert character devices commonly required by
+     * normal runtimes; they are created by the namespace supervisor before the
+     * workload loses its setup capabilities and before Landlock is enforced.
+     */
+    struct {
+        const char *path;
+        mode_t mode;
+        dev_t device;
+    } safe_devices[] = {
+        {"/dev/null", 0666, makedev(1, 3)},
+        {"/dev/zero", 0666, makedev(1, 5)},
+        {"/dev/full", 0666, makedev(1, 7)},
+        {"/dev/random", 0666, makedev(1, 8)},
+        {"/dev/urandom", 0666, makedev(1, 9)},
+    };
+    for (size_t i = 0; i < sizeof(safe_devices) / sizeof(safe_devices[0]); ++i) {
+        if (mknod(safe_devices[i].path, S_IFCHR | safe_devices[i].mode,
+                  safe_devices[i].device) != 0)
+            return fail("create controlled /dev device");
+    }
+
     if (mount("tmpfs", "/tmp", "tmpfs",
               MS_NOSUID | MS_NODEV | MS_NOEXEC, "size=16m,mode=1777") != 0)
         return fail("mount private tmp");
