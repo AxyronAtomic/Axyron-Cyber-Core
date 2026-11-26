@@ -50,7 +50,7 @@ def _read_attestation_line(fd: int, *, max_bytes: int = 192) -> bytes:
         chunk = os.read(fd, min(64, max_bytes - len(chunks)))
         if not chunk:
             raise PermissionError("namespace launcher closed the attestation channel early")
-        newline = chunk.find(b"\\n")
+        newline = chunk.find(b"\n")
         if newline >= 0:
             chunks.extend(chunk[:newline + 1])
             if newline + 1 != len(chunk):
