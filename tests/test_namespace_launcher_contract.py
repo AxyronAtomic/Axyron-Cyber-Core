@@ -194,6 +194,8 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         source = self._source()
         self.assertIn("static int disable_workload_core_dumps(void)", source)
         self.assertIn("PR_SET_DUMPABLE, 0", source)
+        self.assertIn("RLIMIT_CORE", source)
+        self.assertIn("setrlimit(RLIMIT_CORE", source)
         disable_pos = source.index("disable_workload_core_dumps();")
         exec_pos = source.index("execv(command[0], command);")
         self.assertLess(disable_pos, exec_pos)
