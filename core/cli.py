@@ -6,6 +6,7 @@ import os
 from urllib.error import URLError
 from urllib.request import urlopen
 from core.contracts import AgentManifest, TaskRequest
+from core.service.bootstrap import bootstrap_local_admin
 from core.service.config import load_local_service_config
 from core.service.local_api import serve
 from core.service.local_client import LocalAuthorizationClient
@@ -27,6 +28,14 @@ def main() -> int:
     )
     status = commands.add_parser("status", help="query the local service health endpoint")
     status.add_argument("--port", type=int, default=8765)
+    bootstrap = commands.add_parser("bootstrap-admin", help="explicitly create a local principal and issue one credential")
+    bootstrap.add_argument("--principal-id", required=True)
+    bootstrap.add_argument("--identity-db", default=None)
+    bootstrap.add_argument("--audit-db", default=None)
+    bootstrap.add_argument("--capability-db", default=None)
+    bootstrap.add_argument("--agent-id", default=None, help="optional agent id for bootstrap task.execute grants")
+    bootstrap.add_argument("--agent-name", default="Bootstrap Agent")
+    bootstrap.add_argument("--supported-task-types", default="", help="comma-separated task types to grant as task:<type>:*")
     authorize = commands.add_parser("authorize", help="request local authorization; never executes a task")
     authorize.add_argument("--port", type=int, default=8765)
     authorize.add_argument("--token", default=None, help="bearer token; prefer AXYRON_LOCAL_TOKEN")
@@ -40,6 +49,35 @@ def main() -> int:
     authorize.add_argument("--agent-version", default="0.1.0")
     authorize.add_argument("--retry-safe", action="store_true")
     args = parser.parse_args()
+    if args.command == "bootstrap-admin":
+        try:
+            manifest = None
+            task_types = tuple(t.strip() for t in args.supported_task_types.split(",") if t.strip())
+            if args.agent_id or task_types:
+                if not args.agent_id or not task_types:
+                    raise ValueError("--agent-id and --supported-task-types must be provided together")
+                manifest = AgentManifest(
+                    agent_id=args.agent_id,
+                    name=args.agent_name,
+                    supported_task_types=frozenset(task_types),
+                )
+            result = bootstrap_local_admin(
+                principal_id=args.principal_id,
+                identity_db=args.identity_db,
+                audit_db=args.audit_db,
+                capability_db=args.capability_db,
+                agent_manifest=manifest,
+            )
+        except (TypeError, ValueError, RuntimeError) as exc:
+            print(f"Axyron-Core bootstrap failed: {exc}")
+            return 2
+        print(json.dumps({
+            "principal_id": result.principal_id,
+            "credential": result.credential,
+            "capability_ids": list(result.capability_ids),
+            "warning": "Credential displayed once; store it in an OS-protected secret manager.",
+        }, indent=2))
+        return 0
     if args.command == "authorize":
         token = args.token or os.environ.get("AXYRON_LOCAL_TOKEN")
         if not token:
