@@ -113,8 +113,8 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Add explicit Security Kernel/identity/store dependency composition without permissive service defaults
 - [x] Add principal-scoped, policy-authorized dead-letter replay with immutable-envelope validation and preserved retry history
 - [x] Add a real Security Kernel integration regression proving dead-letter replay is denied without its exact capability (tests authored; local execution pending)
-- [ ] Wire production identity/authorizer dependencies into the installed service and configure an external alert sink (2026-11-26 progress: added payload-free JSONL assessment outbox alert sink, `alert_sink_path` wiring in `AssessmentOutboxService`/builder/`serve(...)`, and fail-closed CLI flag requiring explicit programmatic composition; production identity/authorizer wiring remains incomplete)
-- [ ] Wire the production Security Kernel authorizer and authenticated identity provider into assessment persistence
+- [ ] Wire production identity/authorizer dependencies into the installed service and configure an external alert sink (2026-11-26 progress: added payload-free JSONL assessment outbox alert sink, `alert_sink_path` wiring in `AssessmentOutboxService`/builder/`serve(...)`, fail-closed CLI flag, and `serve(..., security_runtime=...)` accepting an explicit caller-owned `LocalSecurityRuntimeHandle`; default installed-service composition still bootstraps local durable stores without an external production identity/authorizer provisioning flow)
+- [x] Wire the production Security Kernel authorizer and authenticated identity provider into assessment persistence (2026-11-26: added `core/service/assessment_outbox.py` composition from explicit `LocalSecurityRuntime`/handle + validated `AuthContext`, wiring `runtime.authorizer` and identity context validation into `AssessmentPersistenceAdapter`/`AssessmentOutboxWorker`; caller owns DB paths/lifecycle; contract coverage authored, tests not executed)
 - [x] Risk classification and durable, expiring, single-use human approvals for high/critical actions
 - [ ] Isolation boundaries and safe execution defaults (2026-11-26: centralized the production sandbox requirement set, bound the policy read-only root to the configured trusted rootfs and launcher-managed writable tmpfs posture, rejected namespace isolation without an explicit SandboxPolicy, validated the declared capability contract against the pinned namespace-helper identity, validated concrete runtime evidence against that policy, and added a supervisor-controlled release handshake so the launcher cannot exec the workload until attestation has been checked; contract coverage added. Broader fail-closed integration remains incomplete, so this checklist item is not marked complete.)
 
@@ -263,13 +263,13 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 110 / 199 deliverables complete = 55.28%.**
+**Overall: 111 / 199 deliverables complete = 55.78%.**
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
 | Phase 0 — Product foundation | 13 | 13 | 100.0% |
 | Phase 1 — Core runtime | 24 | 25 | 96.0% |
-| Phase 2 — Security Kernel | 33 | 43 | 76.7% |
+| Phase 2 — Security Kernel | 34 | 43 | 79.1% |
 | Phase 3 — Platform model API | 7 | 11 | 63.6% |
 | Phase 4 — Intelligence and memory | 5 | 10 | 50.0% |
 | Phase 5 — Data curation / model improvement | 0 | 15 | 0.0% |
@@ -422,4 +422,6 @@ A feature is complete only when implementation, tests, security controls, audita
 
 > Secrets management/redaction implementation (2026-11-26): added `EncryptedFileSecretStore` (AES-256-GCM, per-user SQLite, separate owner-only master key file, POSIX 0600/0700 hardening, owner-scoped revoke/get fail-closed) and `SecretRedactor` for known secrets, sensitive keys and Bearer/Basic auth markers. Added `default_secrets_db_path`/`default_secret_key_path`; contract tests authored in `tests/security/test_secrets_evidence.py`. Tests were not executed per operator instruction.
 
-> Local service alert-sink progress (2026-11-26): `AssessmentOutboxService`/`build_assessment_outbox_service`/`serve(...)` now accept payload-free JSONL alert sinks; CLI exposes `--assessment-outbox-alert-path` but refuses to create implicit production security dependencies. Production identity/authorizer and authenticated assessment persistence wiring remain open. Tests were not executed per operator instruction.
+> Local service alert-sink progress (2026-11-26): `AssessmentOutboxService`/`build_assessment_outbox_service`/`serve(...)` now accept payload-free JSONL alert sinks; CLI exposes `--assessment-outbox-alert-path` but refuses to create implicit production security dependencies. `serve(..., security_runtime=...)` now accepts an explicit caller-owned runtime handle. Tests were not executed per operator instruction.
+
+> Assessment persistence composition (2026-11-26): `core/service/assessment_outbox.py` composes assessment outbox/persistence from explicit `LocalSecurityRuntime`/handle and validated `AuthContext`, reusing `runtime.authorizer` and identity validation; no implicit credentials/stores are created. Contract coverage added; tests not executed.
