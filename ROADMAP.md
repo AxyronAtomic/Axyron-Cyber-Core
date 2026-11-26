@@ -406,3 +406,6 @@ A feature is complete only when implementation, tests, security controls, audita
 
 
 > Linux pidfd process-control hardening (2026-11-26): the workload deny profile now blocks `pidfd_open()` and `pidfd_send_signal()`. The private PID namespace already limits process visibility, but these explicit denies keep stable process-handle creation and pidfd-based signal delivery outside the workload API, leaving lifecycle control with the supervisor. Contract coverage was authored; tests were not executed per operator instruction. Checklist counts remain unchanged.
+
+
+> Linux namespace attestation binding hardening (2026-11-26): the Python supervisor now binds the launcher attestation to the actual child process namespace state instead of accepting only a syntactically valid non-zero namespace inode report. For user, network, mount, PID and cgroup namespaces it compares supervisor/child namespace device+inode identities and verifies the child's inode matches the attested value; a shared namespace or mismatched attestation now fails closed before workload execution. Contract coverage was authored; tests were not executed per operator instruction. Checklist counts remain unchanged.
