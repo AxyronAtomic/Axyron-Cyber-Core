@@ -115,6 +115,38 @@ def validate_capabilities(policy: SandboxPolicy, capabilities: SandboxCapabiliti
         raise SandboxPolicyError("sandbox capability proof lacks a pinned helper identity")
 
 
+def validate_runtime_contract(
+    policy: SandboxPolicy,
+    *,
+    helper_identity: str,
+    trusted_rootfs_identity: str,
+    cgroup_v2_attached: bool,
+    seccomp_filter_installed: bool,
+    private_mount_namespace: bool,
+    private_network_namespace: bool,
+    network_policy: SandboxNetworkMode,
+    landlock_abi: int,
+) -> None:
+    """Validate concrete runtime evidence against the policy before release."""
+    if not isinstance(helper_identity, str) or not helper_identity:
+        raise SandboxPolicyError("runtime proof lacks the pinned helper identity")
+    if not isinstance(trusted_rootfs_identity, str) or not trusted_rootfs_identity:
+        raise SandboxPolicyError("runtime proof lacks the trusted rootfs identity")
+    if not cgroup_v2_attached:
+        raise SandboxPolicyError("runtime proof does not establish cgroup-v2 enforcement")
+    if SandboxRequirement.SECCOMP in policy.requirements and not seccomp_filter_installed:
+        raise SandboxPolicyError("runtime proof does not establish seccomp enforcement")
+    if SandboxRequirement.PRIVATE_FILESYSTEM in policy.requirements and not private_mount_namespace:
+        raise SandboxPolicyError("runtime proof does not establish a private filesystem namespace")
+    if SandboxRequirement.NETWORK_POLICY in policy.requirements and not private_network_namespace:
+        raise SandboxPolicyError("runtime proof does not establish a private network namespace")
+    if policy.network_mode is not network_policy:
+        raise SandboxPolicyError("runtime network evidence does not match the configured sandbox policy")
+    if policy.network_mode is SandboxNetworkMode.DENY_ALL and network_policy is not SandboxNetworkMode.DENY_ALL:
+        raise SandboxPolicyError("runtime network policy is not deny-all")
+    if isinstance(landlock_abi, bool) or not isinstance(landlock_abi, int) or landlock_abi < 5:
+        raise SandboxPolicyError("runtime proof does not establish the required Landlock ABI")
+
 def linux_required_capabilities(policy: SandboxPolicy) -> frozenset[SandboxRequirement]:
     if detect_platform() is not SandboxPlatform.LINUX:
         raise SandboxPolicyError("Linux capability query requested on non-Linux host")
