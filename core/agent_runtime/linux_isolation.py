@@ -24,6 +24,7 @@ class LinuxIsolationBackendEvidence:
     private_mount_namespace: bool
     private_network_namespace: bool
     network_policy: str = "deny-all"
+    landlock_abi: int = 5
 
     @property
     def verified(self) -> bool:
@@ -35,6 +36,9 @@ class LinuxIsolationBackendEvidence:
             and self.private_mount_namespace
             and self.private_network_namespace
             and self.network_policy == "deny-all"
+            and isinstance(self.landlock_abi, int)
+            and not isinstance(self.landlock_abi, bool)
+            and self.landlock_abi >= 5
         )
 
 
