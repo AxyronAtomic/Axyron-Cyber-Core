@@ -417,3 +417,5 @@ A feature is complete only when implementation, tests, security controls, audita
 
 
 > Linux attestation delimiter correction (2026-11-26): follow-up source review caught an escaping defect in the bounded reader's newline delimiter: it was searching for the two-byte literal backslash+n rather than the line-feed byte emitted by the native launcher. Corrected the delimiter to the actual newline byte and tightened the source-contract assertion to preserve that exact behavior. Tests were not executed per operator instruction. Checklist counts remain unchanged.
+
+> Sandbox policy fail-closed correction (2026-11-26): `RestrictedProcessRunner` now rejects namespace isolation when `namespace_helper`/`trusted_rootfs` are supplied without an explicit `SandboxPolicy`, closing an initialization-order gap where the implicit-policy guard referenced an unset instance attribute. Contract coverage was added; tests were not executed per operator instruction. Checklist counts remain unchanged.
