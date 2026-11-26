@@ -208,6 +208,28 @@ class NamespaceLauncherContractTests(unittest.TestCase):
             source.index("execve"),
         )
 
+    def test_seccomp_denies_workload_realtime_scheduler_controls(self):
+        source = self._source()
+        for syscall_name in (
+            "__NR_sched_setscheduler",
+            "__NR_sched_setparam",
+            "__NR_sched_setattr",
+            "__NR_ioprio_set",
+        ):
+            self.assertIn(f"#ifdef {syscall_name}", source)
+            self.assertIn(
+                f"BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, {syscall_name}, 0, 1)",
+                source,
+            )
+        self.assertEqual(
+            source.count("SECCOMP_RET_ERRNO | EPERM"),
+            source.count("BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_sched_setscheduler, 0, 1)")
+            + source.count("BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_sched_setparam, 0, 1)")
+            + source.count("BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_sched_setattr, 0, 1)")
+            + source.count("BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_ioprio_set, 0, 1)")
+            + source.count("PR_SET_DUMPABLE"),
+        )
+
     def test_workload_securebits_are_locked_before_capability_drop(self):
         source = self._source()
         self.assertIn("#include <linux/securebits.h>", source)
