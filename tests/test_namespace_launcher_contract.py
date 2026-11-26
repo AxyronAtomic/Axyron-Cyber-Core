@@ -578,3 +578,21 @@ class NamespaceLauncherContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_runtime_attestation_requires_supervisor_release_before_exec(self):
+        source = (Path(__file__).parents[1] / "native/linux/axyron_namespace_launcher.c").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("--release-fd", source)
+        self.assertIn("release_read = read(release_fd, &release_token, 1)", source)
+        self.assertIn("release_token != 'G'", source)
+        self.assertIn("run_namespaced(rootfs_fd, attest_fd, release_fd", source)
+
+    def test_runner_passes_release_pipe_and_releases_only_after_attestation(self):
+        source = (Path(__file__).parents[1] / "core/agent_runtime/process_sandbox.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("release_read = release_write = None", source)
+        self.assertIn('"--release-fd", str(release_read)', source)
+        self.assertIn("fd for fd in (gate_read, attest_write, release_read, helper_fd, rootfs_fd)", source)
+        self.assertIn('os.write(release_write, b"G")', source)
