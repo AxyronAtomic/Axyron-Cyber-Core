@@ -260,6 +260,14 @@ class RestrictedProcessRunner:
                 raise SandboxPolicyError("production sandbox policy must require cgroup-v2, seccomp, private-filesystem and network-policy")
             if namespace_helper is None or trusted_rootfs is None:
                 raise SandboxPolicyError("production sandbox policy requires the native namespace launcher and trusted rootfs")
+            if sandbox_policy.read_only_root is None:
+                raise SandboxPolicyError("production sandbox policy must identify the read-only trusted rootfs")
+            if not sandbox_policy.writable_tmpfs:
+                raise SandboxPolicyError("production sandbox policy must allow only the launcher-managed writable tmpfs paths")
+            policy_root = sandbox_policy.read_only_root.expanduser().resolve(strict=True)
+            configured_root = Path(trusted_rootfs).expanduser().resolve(strict=True)
+            if policy_root != configured_root:
+                raise SandboxPolicyError("sandbox policy read_only_root does not match the configured trusted rootfs")
             if cgroup_root is None or workload_identity is None:
                 raise SandboxPolicyError("production sandbox policy requires delegated cgroup enforcement and a non-root workload identity")
         if not allowed_commands:
