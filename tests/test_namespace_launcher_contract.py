@@ -164,6 +164,16 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         fork_pos = source.index("pid_t init = fork();")
         self.assertLess(private_pos, fork_pos)
 
+    def test_workload_numa_information_and_home_node_controls_are_denied(self):
+        source = self._source()
+        self.assertIn("#ifdef __NR_get_mempolicy", source)
+        self.assertIn("__NR_get_mempolicy", source)
+        self.assertIn("#ifdef __NR_set_mempolicy_home_node", source)
+        self.assertIn("__NR_set_mempolicy_home_node", source)
+        numa_pos = source.index("#ifdef __NR_get_mempolicy")
+        sync_pos = source.index("#ifdef __NR_sync", numa_pos)
+        self.assertLess(numa_pos, sync_pos)
+
     def test_workload_core_dump_boundary_is_verified_before_exec(self):
         source = self._source()
         self.assertIn("verify_workload_core_dump_boundary", source)
