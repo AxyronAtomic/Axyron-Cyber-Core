@@ -164,6 +164,15 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         fork_pos = source.index("pid_t init = fork();")
         self.assertLess(private_pos, fork_pos)
 
+    def test_workload_core_dump_boundary_is_verified_before_exec(self):
+        source = self._source()
+        self.assertIn("verify_workload_core_dump_boundary", source)
+        self.assertIn("getrlimit(RLIMIT_CORE", source)
+        self.assertIn("PR_GET_DUMPABLE", source)
+        verify_pos = source.index("verify_workload_core_dump_boundary")
+        exec_pos = source.index("execve")
+        self.assertLess(verify_pos, exec_pos)
+
     def test_seccomp_locks_persistent_core_dump_limit(self):
         source = self._source()
         self.assertIn("#include <sys/resource.h>", source)
