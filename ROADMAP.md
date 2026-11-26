@@ -164,7 +164,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Initial typed tool registry with handler identity digests, enable/revoke controls and manifest verification
 - [ ] MCP registry and server identity/trust validation (initial local identity-pin registry, digest verification and revocation implemented; authenticated enrollment, protocol handshake, remote peer binding, persistence and Security Kernel integration remain pending)
 - [x] Per-agent tool permissions with exact action/resource scopes and optional version/digest binding
-- [ ] Input/output schema validation and output sanitization
+- [x] Input/output schema validation and output sanitization (2026-11-26: `ToolManifest` supports optional input/output schemas; `AuthorizedToolExecutor` validates schema-bound inputs before handler dispatch, rejects positional args for schema-bound tools, validates schema-bound outputs, and sanitizes sensitive output keys/values; contract coverage added, tests not executed)
 - [x] Security Kernel authorization immediately before guarded tool dispatch
 - [ ] Complete sandboxed local execution and least-privilege credentials (Linux runner now verifies pinned helper/rootfs provenance, gates cgroup attachment before exec and requires a runtime kernel-state attestation (seccomp mode plus namespace inode evidence) from the pinned namespace launcher, executes the pinned launcher from the same verified file descriptor, fingerprints the pinned rootfs directory descriptor, and has contract coverage for private mount propagation, read-only rootfs, controlled tmpfs mounts, Landlock ABI/access requirements and old-root detachment; complete production containment, policy validation and cross-platform enforcement remain incomplete)
 - [x] Initial orchestrator-integrated fixed-command Linux process agent; command and arguments come only from trusted local configuration
@@ -263,7 +263,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 111 / 199 deliverables complete = 55.78%.**
+**Overall: 112 / 199 deliverables complete = 56.28%.**
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
@@ -273,7 +273,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 | Phase 3 — Platform model API | 7 | 11 | 63.6% |
 | Phase 4 — Intelligence and memory | 5 | 10 | 50.0% |
 | Phase 5 — Data curation / model improvement | 0 | 15 | 0.0% |
-| Phase 6 — Tool and execution gateway | 7 | 13 | 53.8% |
+| Phase 6 — Tool and execution gateway | 8 | 13 | 61.5% |
 | Phase 7 — Specialist agents | 4 | 13 | 30.8% |
 | Phase 8 — External integrations | 0 | 9 | 0.0% |
 | Phase 9 — Verification and resilience | 3 | 15 | 20.0% |
