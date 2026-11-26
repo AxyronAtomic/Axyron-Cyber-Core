@@ -94,7 +94,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Initial role/capability-based authorization with principal, action, resource and optional agent binding
 - [x] Deny-by-default Security Kernel authorization path for task and tool execution
 - [x] Capability permissions with exact principal/action/resource scopes and optional agent binding
-- [ ] Secrets management and redaction using OS-protected storage
+- [x] Secrets management and redaction using OS-protected storage (encrypted-at-rest AES-256-GCM per-user secret store with owner-only master key file/POSIX 0600/0700 hardening, owner-scoped put/get/revoke, redaction-safe references and SecretRedactor for known secrets/sensitive fields/auth headers; not a hardware-backed keystore/HSM; contract tests authored, local execution pending)
 - [x] Append-only SHA-256 chained audit trail with verification
 - [x] Initial local evidence store with content hashes, task/principal scoping and integrity verification
 - [x] Durable SQLite evidence journal with task/principal-scoped reads, WAL/FULL commits and canonical digest verification (test coverage authored; local execution pending)
@@ -263,13 +263,13 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 109 / 199 deliverables complete = 54.77%.**
+**Overall: 110 / 199 deliverables complete = 55.28%.**
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
 | Phase 0 — Product foundation | 13 | 13 | 100.0% |
 | Phase 1 — Core runtime | 24 | 25 | 96.0% |
-| Phase 2 — Security Kernel | 32 | 43 | 74.4% |
+| Phase 2 — Security Kernel | 33 | 43 | 76.7% |
 | Phase 3 — Platform model API | 7 | 11 | 63.6% |
 | Phase 4 — Intelligence and memory | 5 | 10 | 50.0% |
 | Phase 5 — Data curation / model improvement | 0 | 15 | 0.0% |
@@ -419,3 +419,5 @@ A feature is complete only when implementation, tests, security controls, audita
 > Linux attestation delimiter correction (2026-11-26): follow-up source review caught an escaping defect in the bounded reader's newline delimiter: it was searching for the two-byte literal backslash+n rather than the line-feed byte emitted by the native launcher. Corrected the delimiter to the actual newline byte and tightened the source-contract assertion to preserve that exact behavior. Tests were not executed per operator instruction. Checklist counts remain unchanged.
 
 > Sandbox policy fail-closed correction (2026-11-26): `RestrictedProcessRunner` now rejects namespace isolation when `namespace_helper`/`trusted_rootfs` are supplied without an explicit `SandboxPolicy`, closing an initialization-order gap where the implicit-policy guard referenced an unset instance attribute. Contract coverage was added; tests were not executed per operator instruction. Checklist counts remain unchanged.
+
+> Secrets management/redaction implementation (2026-11-26): added `EncryptedFileSecretStore` (AES-256-GCM, per-user SQLite, separate owner-only master key file, POSIX 0600/0700 hardening, owner-scoped revoke/get fail-closed) and `SecretRedactor` for known secrets, sensitive keys and Bearer/Basic auth markers. Added `default_secrets_db_path`/`default_secret_key_path`; contract tests authored in `tests/security/test_secrets_evidence.py`. Tests were not executed per operator instruction.

@@ -1,6 +1,10 @@
+import os
+import tempfile
 import unittest
+from pathlib import Path
+
 from core.evidence import EvidenceClassification, InMemoryEvidenceStore
-from core.secrets import InMemorySecretStore
+from core.secrets import EncryptedFileSecretStore, InMemorySecretStore, SecretRedactor
 
 
 class SecretEvidenceTests(unittest.TestCase):
@@ -12,6 +16,45 @@ class SecretEvidenceTests(unittest.TestCase):
         store.revoke("alice", sid)
         self.assertIsNone(store.get("alice", sid))
         self.assertNotEqual(store.reference(sid), "TOP-SECRET")
+
+    def test_encrypted_file_secret_store_is_owner_scoped_and_redacted_at_rest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "secrets.sqlite3"
+            key = Path(tmp) / "secrets.key"
+            store = EncryptedFileSecretStore(db, key_path=key)
+            sid = store.put("alice", "TOP-SECRET")
+            self.assertEqual(store.get("alice", sid), "TOP-SECRET")
+            self.assertIsNone(store.get("bob", sid))
+            store.revoke("alice", sid)
+            self.assertIsNone(store.get("alice", sid))
+            store.close()
+
+            raw_db = db.read_bytes()
+            raw_key = key.read_bytes()
+            self.assertNotIn(b"TOP-SECRET", raw_db)
+            self.assertNotIn(b"TOP-SECRET", raw_key)
+            if os.name == "posix":
+                self.assertEqual(os.stat(db).st_mode & 0o777, 0o600)
+                self.assertEqual(os.stat(key).st_mode & 0o777, 0o600)
+
+            reopened = EncryptedFileSecretStore(db, key_path=key)
+            self.assertIsNone(reopened.get("alice", sid))
+            reopened.close()
+
+    def test_secret_redactor_masks_known_secrets_and_sensitive_fields(self):
+        redactor = SecretRedactor(["TOP-SECRET"])
+        text = "Authorization: Bearer TOP-SECRET and token=TOP-SECRET"
+        redacted = redactor.redact_text(text)
+        self.assertNotIn("TOP-SECRET", redacted)
+        self.assertIn("[REDACTED]", redacted)
+        mapping = redactor.redact_mapping({
+            "password": "pw",
+            "nested": {"api_key": "abc", "safe": "ok", "note": "Bearer xyz"},
+        })
+        self.assertEqual(mapping["password"], "[REDACTED]")
+        self.assertEqual(mapping["nested"]["api_key"], "[REDACTED]")
+        self.assertEqual(mapping["nested"]["safe"], "ok")
+        self.assertNotIn("xyz", mapping["nested"]["note"])
 
     def test_evidence_digest_binds_task_principal_and_claimed_source(self):
         store = InMemoryEvidenceStore()
