@@ -139,6 +139,17 @@ static int close_inherited_fds(void) {
     return 1;
 }
 
+static int disable_workload_core_dumps(void) {
+    /*
+     * Do not leave a sandboxed workload dumpable. This reduces the impact of
+     * accidental core dumps and the same-UID ptrace/dumpability relationship
+     * even though ptrace itself is separately denied by seccomp.
+     */
+    if (prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) != 0)
+        return fail("disable workload core dumps");
+    return 1;
+}
+
 static int drop_workload_capabilities(void) {
     struct __user_cap_header_struct header = {
         .version = _LINUX_CAPABILITY_VERSION_3,
@@ -919,6 +930,7 @@ static int run_namespaced(int rootfs_fd, int attest_fd, char *const command[]) {
         if (!install_workload_seccomp()) _exit(70);
         if (prctl(PR_GET_SECCOMP, 0, 0, 0, 0) != 2) _exit(70);
         if (!drop_workload_capabilities()) _exit(70);
+        if (!disable_workload_core_dumps()) _exit(70);
 
         struct stat userns_meta, netns_meta, mntns_meta, pidns_meta, cgroupns_meta;
         if (stat("/proc/self/ns/user", &userns_meta) != 0 ||
