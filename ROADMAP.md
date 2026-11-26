@@ -403,3 +403,6 @@ A feature is complete only when implementation, tests, security controls, audita
 
 
 > Linux seccomp NUMA-information hardening (2026-11-26): the workload deny profile now also blocks `get_mempolicy()` and the newer `set_mempolicy_home_node()` interface, closing NUMA policy/topology disclosure and home-node control alongside the existing `set_mempolicy()`, `mbind()` and `move_pages()` restrictions. Contract coverage was authored; tests were not executed per operator instruction. Checklist counts remain unchanged.
+
+
+> Linux pidfd process-control hardening (2026-11-26): the workload deny profile now blocks `pidfd_open()` and `pidfd_send_signal()`. The private PID namespace already limits process visibility, but these explicit denies keep stable process-handle creation and pidfd-based signal delivery outside the workload API, leaving lifecycle control with the supervisor. Contract coverage was authored; tests were not executed per operator instruction. Checklist counts remain unchanged.
