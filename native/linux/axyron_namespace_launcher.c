@@ -328,6 +328,15 @@ static int install_workload_seccomp(void) {
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_modify_ldt, 0, 1),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
 #endif
+#ifdef __NR_sysctl
+        /*
+         * Legacy sysctl() is a host-kernel configuration/metadata interface.
+         * The isolated workload has no need for it; keep the interface outside
+         * the sandbox boundary rather than relying on procfs policy alone.
+         */
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_sysctl, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+#endif
 #ifdef __NR_init_module
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_init_module, 0, 1),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
