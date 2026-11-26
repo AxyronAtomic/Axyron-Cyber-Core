@@ -6,6 +6,7 @@ import os
 from urllib.error import URLError
 from urllib.request import urlopen
 from core.contracts import AgentManifest, TaskRequest
+from core.service.config import load_local_service_config
 from core.service.local_api import serve
 from core.service.local_client import LocalAuthorizationClient
 
@@ -13,6 +14,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="axyron-core", description="Local cybersecurity engine control")
     commands = parser.add_subparsers(dest="command", required=True)
     start = commands.add_parser("serve", help="start the loopback-only local control service")
+    start.add_argument("--config", default=None, help="optional JSON service config; CLI flags override config values")
     start.add_argument("--port", type=int, default=8765)
     start.add_argument("--state-db", default=None, help="override the per-user SQLite state database path")
     start.add_argument("--identity-db", default=None, help="override the per-user SQLite identity database path")
@@ -74,19 +76,25 @@ def main() -> int:
         print(json.dumps({"allowed": result.allowed, "reason": result.reason}, indent=2))
         return 0 if result.allowed else 3
     if args.command == "serve":
-        alert_path = getattr(args, "assessment_outbox_alert_path", None)
+        try:
+            cfg = load_local_service_config(args.config) if args.config else None
+        except ValueError as exc:
+            print(f"Axyron-Core invalid service config: {exc}")
+            return 2
+        alert_path = getattr(args, "assessment_outbox_alert_path", None) or (cfg.assessment_outbox_alert_path if cfg else None)
         if alert_path is not None:
             print(
                 "Axyron-Core assessment outbox alert sink requires an explicitly composed "
                 "assessment outbox service; pass it through programmatic serve(...) composition."
             )
             return 2
+        port = args.port if args.port != 8765 or cfg is None else cfg.port
         serve(
-            port=args.port,
-            state_db=args.state_db,
-            identity_db=args.identity_db,
-            audit_db=args.audit_db,
-            capability_db=args.capability_db,
+            port=port,
+            state_db=args.state_db or (cfg.state_db if cfg else None),
+            identity_db=args.identity_db or (cfg.identity_db if cfg else None),
+            audit_db=args.audit_db or (cfg.audit_db if cfg else None),
+            capability_db=args.capability_db or (cfg.capability_db if cfg else None),
         )
         return 0
     try:

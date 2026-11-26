@@ -1,0 +1,90 @@
+"""Fail-closed local service configuration loading.
+
+Configuration may only reference local paths and explicit operational knobs.
+It must never contain secrets, bearer tokens, credentials, or implicit grants.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+_ALLOWED_KEYS = {
+    "state_db",
+    "identity_db",
+    "audit_db",
+    "capability_db",
+    "assessment_outbox_alert_path",
+    "host",
+    "port",
+}
+_SECRET_LIKE_KEYS = {
+    "token", "bearer", "password", "secret", "api_key", "apikey",
+    "credential", "private_key", "authorization",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class LocalServiceConfig:
+    host: str = "127.0.0.1"
+    port: int = 8765
+    state_db: str | None = None
+    identity_db: str | None = None
+    audit_db: str | None = None
+    capability_db: str | None = None
+    assessment_outbox_alert_path: str | None = None
+
+
+def _reject_secret_like_keys(data: Any, *, path: str = "$") -> None:
+    if isinstance(data, dict):
+        for key, value in data.items():
+            if isinstance(key, str):
+                lowered = key.lower()
+                if lowered in _SECRET_LIKE_KEYS or any(s in lowered for s in ("token", "secret", "password", "credential")):
+                    raise ValueError(f"secret-like config key is not allowed: {path}.{key}")
+            _reject_secret_like_keys(value, path=f"{path}.{key}")
+    elif isinstance(data, list):
+        for idx, item in enumerate(data):
+            _reject_secret_like_keys(item, path=f"{path}[{idx}]")
+
+
+def _optional_path(value: Any, name: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{name} must be a non-empty string")
+    return value.strip()
+
+
+def load_local_service_config(path: str | Path) -> LocalServiceConfig:
+    config_path = Path(path).expanduser()
+    raw = config_path.read_text(encoding="utf-8")
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"invalid service config JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError("service config must be a JSON object")
+    _reject_secret_like_keys(data)
+    unknown = sorted(set(data.keys()) - _ALLOWED_KEYS)
+    if unknown:
+        raise ValueError(f"unknown service config keys: {', '.join(unknown)}")
+    host = data.get("host", "127.0.0.1")
+    if host != "127.0.0.1":
+        raise ValueError("service config host must be 127.0.0.1")
+    port = data.get("port", 8765)
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise ValueError("service config port must be an integer between 1 and 65535")
+    return LocalServiceConfig(
+        host=host,
+        port=port,
+        state_db=_optional_path(data.get("state_db"), "state_db"),
+        identity_db=_optional_path(data.get("identity_db"), "identity_db"),
+        audit_db=_optional_path(data.get("audit_db"), "audit_db"),
+        capability_db=_optional_path(data.get("capability_db"), "capability_db"),
+        assessment_outbox_alert_path=_optional_path(
+            data.get("assessment_outbox_alert_path"), "assessment_outbox_alert_path"
+        ),
+    )
