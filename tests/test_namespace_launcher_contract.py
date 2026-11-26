@@ -164,6 +164,14 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         fork_pos = source.index("pid_t init = fork();")
         self.assertLess(private_pos, fork_pos)
 
+    def test_workload_disables_core_dumps_before_exec(self):
+        source = self._source()
+        self.assertIn("static int disable_workload_core_dumps(void)", source)
+        self.assertIn("PR_SET_DUMPABLE, 0", source)
+        disable_pos = source.index("disable_workload_core_dumps();")
+        exec_pos = source.index("execv(command[0], command);")
+        self.assertLess(disable_pos, exec_pos)
+
     def test_inherited_tty_descriptors_are_neutralized_before_landlock(self):
         source = self._source()
         self.assertIn("static int neutralize_inherited_tty_fds(void)", source)
