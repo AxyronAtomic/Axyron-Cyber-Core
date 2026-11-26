@@ -32,9 +32,12 @@ from typing import Awaitable, Callable, Mapping, Sequence
 from core.agent_runtime.base import TaskCancellationRequested
 from core.agent_runtime.sandbox_policy import (
     PRODUCTION_SANDBOX_REQUIREMENTS,
+    SandboxCapabilities,
+    SandboxPlatform,
     SandboxPolicy,
     SandboxPolicyError,
     SandboxRequirement,
+    validate_capabilities,
 )
 from core.agent_runtime.cgroup_v2 import CgroupV2Usage
 
@@ -270,6 +273,14 @@ class RestrictedProcessRunner:
                 raise SandboxPolicyError("sandbox policy read_only_root does not match the configured trusted rootfs")
             if cgroup_root is None or workload_identity is None:
                 raise SandboxPolicyError("production sandbox policy requires delegated cgroup enforcement and a non-root workload identity")
+            validate_capabilities(
+                sandbox_policy,
+                SandboxCapabilities(
+                    platform=SandboxPlatform.LINUX,
+                    enforced=PRODUCTION_SANDBOX_REQUIREMENTS,
+                    helper_identity="configured-namespace-launcher",
+                ),
+            )
         if self._namespace_helper is not None and sandbox_policy is None:
             raise SandboxPolicyError(
                 "namespace isolation requires an explicit SandboxPolicy; implicit production sandbox defaults are forbidden"
