@@ -803,8 +803,10 @@ static int setup_rootfs(int rootfs_fd) {
     if (mount("proc", "/proc", "proc",
               MS_NOSUID | MS_NODEV | MS_NOEXEC, "hidepid=2") != 0)
         return fail("mount private procfs");
+    /* Keep device nodes usable; Landlock and dropped capabilities enforce
+     * creation/reconfiguration restrictions instead of MS_NODEV. */
     if (mount("tmpfs", "/dev", "tmpfs",
-              MS_NOSUID | MS_NODEV | MS_NOEXEC, "size=8m,mode=0755") != 0)
+              MS_NOSUID | MS_NOEXEC, "size=8m,mode=0755") != 0)
         return fail("mount private dev");
 
     /*
