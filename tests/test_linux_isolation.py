@@ -163,8 +163,8 @@ class LinuxIsolationProbeTests(unittest.TestCase):
             path = Path(directory) / "helper"
             payload = b"helper"
             path.write_bytes(payload)
-            path.chmod(0o700)
-            with self.assertRaisesRegex(PermissionError, "writable"):
+            path.chmod(0o722)
+            with self.assertRaisesRegex(PermissionError, "writable|group/other|ownership, mode, type or link checks"):
                 verify_linux_helper_artifact(
                     path, expected_sha256=hashlib.sha256(payload).hexdigest(),
                     expected_uid=os.getuid()

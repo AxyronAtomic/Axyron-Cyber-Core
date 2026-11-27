@@ -78,7 +78,12 @@ class LinuxCgroupV2Enforcer(IsolationEnforcer):
             raise ValueError("agent_id must be non-empty")
         if not self.root.is_dir():
             raise IsolationUnavailable(f"delegated cgroup root is unavailable: {self.root}")
-        if (self.root / "cgroup.controllers").read_text(encoding="ascii").strip() == "":
+        controllers = self.root / "cgroup.controllers"
+        try:
+            controllers_text = controllers.read_text(encoding="ascii").strip()
+        except OSError as exc:
+            raise IsolationUnavailable(f"required cgroup control is unavailable: {controllers}") from exc
+        if controllers_text == "":
             raise IsolationUnavailable("cgroup-v2 controllers are unavailable")
         for name in ("cpu.max", "memory.max", "pids.max", "cgroup.kill"):
             self._require(self.root / name)

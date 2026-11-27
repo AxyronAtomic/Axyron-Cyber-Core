@@ -34,7 +34,9 @@ class IsolationEnforcementTests(unittest.TestCase):
     def test_linux_enforcer_refuses_missing_delegation(self):
         with TemporaryDirectory() as directory:
             enforcer = LinuxCgroupV2Enforcer(directory)
-            with self.assertRaises(IsolationUnavailable):
+            with self.assertRaisesRegex(
+                IsolationUnavailable, "delegated cgroup root is unavailable|required cgroup control is unavailable"
+            ):
                 enforcer.prepare("agent-a", IsolationPolicy())
 
 

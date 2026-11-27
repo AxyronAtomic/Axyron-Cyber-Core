@@ -94,7 +94,8 @@ class ProductionSandboxRunnerBoundaryTests(unittest.TestCase):
         source = Path(__file__).parents[1] / "core/agent_runtime/process_sandbox.py"
         content = source.read_text(encoding="utf-8")
         self.assertIn("kernel-state attestation", content)
-        self.assertIn("seccomp=2 netns=", content)
+        self.assertIn("AXYRON-ISOLATION-V1 seccomp=2 landlock=5", content)
+        self.assertIn("netns=", content)
         self.assertIn('"--attest-fd"', content)
 
     def test_rootfs_is_fingerprinted_from_pinned_descriptor(self):
@@ -109,7 +110,8 @@ class ProductionSandboxRunnerBoundaryTests(unittest.TestCase):
         content = source.read_text(encoding="utf-8")
         self.assertIn("_open_verified_file_sha256", content)
         self.assertIn('f"/proc/self/fd/{helper_fd}"', content)
-        self.assertIn("pass_fds=tuple(fd for fd in (gate_read, attest_write, helper_fd)", content)
+        self.assertIn("pass_fds=tuple(", content)
+        self.assertIn("gate_read, attest_write, release_read, helper_fd, rootfs_fd", content)
     def test_production_policy_requires_non_root_workload_identity(self):
         policy = SandboxPolicy(requirements=frozenset({
             SandboxRequirement.CGROUP_V2,
