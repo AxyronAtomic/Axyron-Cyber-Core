@@ -26,6 +26,12 @@ def render_systemd_user_unit(
         "RestartSec=2",
         "NoNewPrivileges=true",
         "PrivateTmp=true",
+        "ProtectSystem=strict",
+        "ProtectHome=read-only",
+        "ProtectControlGroups=true",
+        "ProtectKernelTunables=true",
+        "ProtectKernelModules=true",
+        "RestrictSUIDSGID=true",
     ]
     if env_file:
         lines.append(f"EnvironmentFile={env_file}")
