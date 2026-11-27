@@ -1,6 +1,6 @@
 import hashlib, tempfile, unittest
 from pathlib import Path
-from core.service.update import ReleaseManifest, write_manifest, read_manifest
+from core.service.update import ReleaseManifest, ReleaseArtifact, write_manifest, read_manifest
 
 
 class UpdateTests(unittest.TestCase):
@@ -9,7 +9,7 @@ class UpdateTests(unittest.TestCase):
             art = Path(d)/"a.bin"
             art.write_bytes(b"abc")
             sha = hashlib.sha256(b"abc").hexdigest()
-            m = ReleaseManifest(version="1.0.0", artifact=str(art), sha256=sha)
+            m = ReleaseManifest(version="1.0.0", artifacts=(ReleaseArtifact(artifact=str(art), sha256=sha),))
             p = write_manifest(Path(d)/"m.json", m)
             m2 = read_manifest(p)
             self.assertEqual(m, m2)
