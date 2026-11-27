@@ -50,11 +50,12 @@ def bootstrap_local_admin(
                 if not capabilities.integrity_check():
                     raise RuntimeError("local capability database integrity check failed")
                 existing = identities.get(principal_id)
+                from core.audit.trail import AuditEvent
                 if existing is None:
                     identities.register(SecurityPrincipal(principal_id, PrincipalType.LOCAL_USER, enabled=True))
-                    audit.append(__import__('core.audit.trail', fromlist=['AuditEvent']).AuditEvent("", "identity.bootstrap", principal_id, "identity.register", f"principal:{principal_id}", True, "bootstrap-principal-created"))
+                    audit.append(AuditEvent.create(event_type="identity.bootstrap", principal_id=principal_id, action="identity.register", resource=f"principal:{principal_id}", allowed=True, reason="bootstrap-principal-created"))
                 credential = identities.issue_credential(principal_id)
-                audit.append(__import__('core.audit.trail', fromlist=['AuditEvent']).AuditEvent("", "identity.bootstrap", principal_id, "credential.issue", f"principal:{principal_id}", True, "bootstrap-credential-issued"))
+                audit.append(AuditEvent.create(event_type="identity.bootstrap", principal_id=principal_id, action="credential.issue", resource=f"principal:{principal_id}", allowed=True, reason="bootstrap-credential-issued"))
                 granted: list[str] = []
                 if agent_manifest is not None:
                     for task_type in sorted(agent_manifest.supported_task_types):
@@ -64,7 +65,7 @@ def bootstrap_local_admin(
                         try:
                             capabilities.grant(cap)
                             granted.append(cap_id)
-                            audit.append(__import__('core.audit.trail', fromlist=['AuditEvent']).AuditEvent("", "identity.bootstrap", principal_id, "capability.grant", resource, True, f"bootstrap-grant:{cap_id}"))
+                            audit.append(AuditEvent.create(event_type="identity.bootstrap", principal_id=principal_id, action="capability.grant", resource=resource, allowed=True, reason=f"bootstrap-grant:{cap_id}"))
                         except ValueError:
                             existing_cap = capabilities.get(cap_id) if hasattr(capabilities, "get") else None
                             if existing_cap is None:
