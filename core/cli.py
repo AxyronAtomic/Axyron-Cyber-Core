@@ -16,6 +16,9 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     start = commands.add_parser("serve", help="start the loopback-only local control service")
     diag = commands.add_parser("diagnostics", help="print local diagnostics (no secrets)")
+    manifest = commands.add_parser("verify-release", help="verify a release artifact against manifest sha256")
+    manifest.add_argument("--manifest", required=True)
+    manifest.add_argument("--artifact", required=True)
     start.add_argument("--config", default=None, help="optional JSON service config; CLI flags override config values")
     start.add_argument("--port", type=int, default=8765)
     start.add_argument("--state-db", default=None, help="override the per-user SQLite state database path")
@@ -54,6 +57,12 @@ def main() -> int:
         from core.service.diagnostics import render_diagnostics_json
         print(render_diagnostics_json())
         return 0
+    if args.command == "verify-release":
+        from core.service.update import read_manifest
+        m = read_manifest(args.manifest)
+        ok = m.verify_sha256(args.artifact)
+        print(json.dumps({"ok": ok, "version": m.version, "artifact": args.artifact}, indent=2))
+        return 0 if ok else 4
     if args.command == "bootstrap-admin":
         try:
             manifest = None
