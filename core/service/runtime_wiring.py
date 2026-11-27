@@ -1,7 +1,7 @@
 """Explicit, fail-closed wiring helpers for installed service composition."""
 from __future__ import annotations
 from pathlib import Path
-from core.service.local_security_runtime import LocalSecurityRuntime
+from core.service.security_runtime import LocalSecurityRuntime
 
 
 def load_runtime_from_paths(*, identity_db: str | Path, capability_db: str | Path, audit_db: str | Path):
