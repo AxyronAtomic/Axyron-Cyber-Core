@@ -209,6 +209,7 @@ class SQLiteApprovalStore:
                     decision is None
                     or not decision.approved
                     or not isinstance(approver_id, str)
+                    or approver_id == decision.principal_id
                     or decision.decided_by == approver_id
                     or any(
                         getattr(decision, key) != value

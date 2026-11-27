@@ -225,6 +225,8 @@ class SecurityKernelAuthorizer:
             )
 
         approver_id = auth_context.principal.principal_id
+        if approver_id == task.requested_by:
+            return self._deny(task, action, resource, "approver-must-differ-from-requester")
         approval_resource = f"approval:{approval_id}"
 
         if not self._capabilities.allows(

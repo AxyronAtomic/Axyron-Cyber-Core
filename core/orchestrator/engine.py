@@ -303,13 +303,15 @@ class Orchestrator:
                     output=await asyncio.wait_for(operation,timeout=self._timeout)
                     if not isinstance(output,dict):
                         self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=True)
-                        raise TypeError("agent output must be a dictionary")
+                        revoke_checkpoint()
+                        return await self._persist_final(TaskResult(task.task_id,TaskStatus.FAILED,error="Agent output must be a dictionary.",started_at=started))
                     if await self._state.is_cancel_requested(task.task_id):
                         self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=False)
                         revoke_checkpoint(); return await self._persist_final(TaskResult(task.task_id,TaskStatus.FAILED,error="Cancellation became pending before success; external side effects require human review.",started_at=started))
                     if self._soc_triage is not None and "findings" in output:
                         validator=getattr(self._authorizer,"validate_auth_context",None)
                         if auth_context is None or not callable(validator) or not validator(auth_context, task.requested_by):
+                            self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=True)
                             revoke_checkpoint()
                             return await self._persist_final(TaskResult(
                                 task.task_id,TaskStatus.FAILED,
