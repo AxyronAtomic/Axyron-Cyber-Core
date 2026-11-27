@@ -130,13 +130,14 @@ def _approval_fixture():
 
 
 def test_approval_service_requires_exact_capability_and_denies_adjacent_scope():
-    identities, alice_token, bob_token, audit, capabilities, approvals, runtime = _approval_fixture()
-    alice = identities.authenticate(alice_token)
+    identities, _alice_token, bob_token, audit, capabilities, approvals, runtime = _approval_fixture()
+    bob = identities.authenticate(bob_token)
     request = approvals.request("task-1", "alice", "task.execute", "task:status:local", "high")
+    capabilities.grant(Capability("cap-bob-adjacent", "bob", "task.approve", "approval:other"))
     service = LocalApprovalDecisionService(runtime=runtime, approvals=approvals)
 
     with pytest.raises(PermissionError, match="approval capability"):
-        service.decide(context=alice, approval_id=request.approval_id, approved=True, reason="reviewed")
+        service.decide(context=bob, approval_id=request.approval_id, approved=True, reason="reviewed")
 
     assert any(
         not event.allowed and event.reason == "approver-lacks-approval-capability"
@@ -145,10 +146,9 @@ def test_approval_service_requires_exact_capability_and_denies_adjacent_scope():
 
 
 def test_approval_service_allows_granted_scope_and_rejects_replay():
-    identities, alice_token, bob_token, audit, approvals, runtime = _approval_fixture()
+    identities, _alice_token, bob_token, audit, capabilities, approvals, runtime = _approval_fixture()
     bob = identities.authenticate(bob_token)
     request = approvals.request("task-1", "alice", "task.execute", "task:status:local", "high")
-    # The fixture grants approval:approval-1, so use a deterministic request id for the capability.
     capabilities.grant(Capability("cap-bob-request", "bob", "task.approve", f"approval:{request.approval_id}"))
     service = LocalApprovalDecisionService(runtime=runtime, approvals=approvals)
 
@@ -164,7 +164,7 @@ def test_approval_service_allows_granted_scope_and_rejects_replay():
 
 
 def test_approval_service_denies_self_approval():
-    identities, alice_token, bob_token, audit, approvals, runtime = _approval_fixture()
+    identities, alice_token, _bob_token, audit, capabilities, approvals, runtime = _approval_fixture()
     alice = identities.authenticate(alice_token)
     request = approvals.request("task-1", "alice", "task.execute", "task:status:local", "high")
     capabilities.grant(
@@ -179,7 +179,7 @@ def test_approval_service_denies_self_approval():
 
 
 def test_approval_service_rejects_revoked_context():
-    identities, alice_token, bob_token, audit, approvals, runtime = _approval_fixture()
+    identities, _alice_token, bob_token, _audit, _capabilities, approvals, runtime = _approval_fixture()
     bob = identities.authenticate(bob_token)
     request = approvals.request("task-1", "alice", "task.execute", "task:status:local", "high")
     identities.revoke_credential(bob_token)

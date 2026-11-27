@@ -62,8 +62,7 @@ class LocalServiceSafetyTests(unittest.TestCase):
                         headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
                     ), timeout=2)
                     payload = json.loads(response.read())
-                    # Risk policy may require human approval; accept denied-with-reason.
-                    self.assertEqual(payload.get("allowed"), False)
+                    self.assertEqual(payload.get("allowed"), True)
                     self.assertTrue(payload.get("reason"))
                 except HTTPError as exc:
                     self.assertIn(exc.code, (401, 403))

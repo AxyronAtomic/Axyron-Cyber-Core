@@ -31,7 +31,7 @@ class ApprovalStoreTests(unittest.TestCase):
                 principal_id="alice",
                 action="delete",
                 resource="production",
-                approver_id="alice",
+                approver_id="bob",
             ).approved
         )
 

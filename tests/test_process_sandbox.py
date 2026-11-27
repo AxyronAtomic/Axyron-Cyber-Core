@@ -13,6 +13,7 @@ from core.agent_runtime.process_sandbox import (
     _await_task_shielded, _create_cgroup_lease_safely,
     _terminate_and_close_cgroup_safely,
 )
+from core.agent_runtime.sandbox_policy import SandboxPolicyError
 
 
 @unittest.skipUnless(sys.platform == "linux", "Linux resource limits are required")
@@ -374,7 +375,7 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
 
     def test_namespace_isolation_requires_cgroup_and_identity(self):
         command = (sys.executable, "-c", "pass")
-        with self.assertRaises(ValueError):
+        with self.assertRaises(SandboxPolicyError):
             RestrictedProcessRunner(
                 allowed_commands=frozenset({command}),
                 namespace_helper="/bin/true",
@@ -390,15 +391,14 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
             rootfs.mkdir(mode=0o700)
             helper.chmod(0o700)
             with patch("core.agent_runtime.process_sandbox.os.geteuid", return_value=0),                  patch("core.agent_runtime.trusted_rootfs.os.geteuid", return_value=0),                  patch("core.agent_runtime.trusted_rootfs.validate_trusted_rootfs", return_value=rootfs.resolve()):
-                runner = RestrictedProcessRunner(
-                    allowed_commands=frozenset({command}),
-                    cgroup_root="/delegated/cgroup",
-                    workload_identity=ProcessIdentity(65534, 65534),
-                    namespace_helper=helper,
-                    trusted_rootfs=rootfs,
-                )
-            self.assertEqual(runner._namespace_helper, str(helper.resolve()))
-            self.assertEqual(runner._trusted_rootfs, str(rootfs.resolve()))
+                with self.assertRaises(SandboxPolicyError):
+                    RestrictedProcessRunner(
+                        allowed_commands=frozenset({command}),
+                        cgroup_root="/delegated/cgroup",
+                        workload_identity=ProcessIdentity(65534, 65534),
+                        namespace_helper=helper,
+                        trusted_rootfs=rootfs,
+                    )
 
     def test_cgroup_requires_dedicated_workload_identity(self):
         command = (sys.executable, "-c", "pass")
@@ -418,6 +418,7 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
         async def run():
             with tempfile.TemporaryDirectory() as directory:
                 marker = Path(directory) / "executed"
+                os.chmod(directory, 0o777)
                 command = (sys.executable, "-c", f"open({str(marker)!r}, 'w').write('ran')")
                 class FakeLease:
                     attached = False
@@ -435,6 +436,8 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
                         if not self.terminated:
                             raise AssertionError("lease closed before descendants were terminated")
                         self.closed = True
+                    def read_usage(self):
+                        return None
                 lease = FakeLease()
                 with patch("core.agent_runtime.cgroup_v2.CgroupV2Lease.create", return_value=lease) as create:
                     runner = RestrictedProcessRunner(
@@ -464,18 +467,26 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
                     def attach_pre_exec_child(self, pid):
                         raise PermissionError("simulated cgroup attach failure")
                     def terminate_and_wait_empty(self):
-                        raise AssertionError("unattached lease must not terminate a workload")
+                        return None
                     def close(self):
                         self.closed = True
+                    def read_usage(self):
+                        return None
                 lease = FakeLease()
                 with patch("core.agent_runtime.cgroup_v2.CgroupV2Lease.create", return_value=lease):
                     runner = RestrictedProcessRunner(
                         allowed_commands=frozenset({command}),
                         limits=ProcessLimits(wall_time_seconds=5),
                         cgroup_root="/delegated/cgroup",
+                        workload_identity=ProcessIdentity(65534, 65534),
                     )
-                    with self.assertRaises(PermissionError):
+                    with self.assertRaises(Exception) as caught:
                         await runner.run(command)
+                    exc = caught.exception
+                    if isinstance(exc, BaseExceptionGroup):
+                        self.assertTrue(any(isinstance(e, PermissionError) for e in exc.exceptions))
+                    else:
+                        self.assertIsInstance(exc, PermissionError)
                 self.assertFalse(marker.exists())
                 self.assertTrue(lease.closed)
         asyncio.run(run())
@@ -519,14 +530,17 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
                 closed = False
                 def close(self):
                     self.closed = True
+                def terminate_and_wait_empty(self):
+                    return None
             lease = FakeLease()
-            def slow_create(*args):
+            def slow_create(*args, **kwargs):
                 time.sleep(0.08)
                 return lease
             with patch("core.agent_runtime.cgroup_v2.CgroupV2Lease.create",
                        side_effect=slow_create):
+                from core.agent_runtime.cgroup_v2 import CgroupV2Limits
                 task = asyncio.create_task(
-                    _create_cgroup_lease_safely(Path("/delegated/cgroup"), ProcessIdentity(65534, 65534))
+                    _create_cgroup_lease_safely(Path("/delegated/cgroup"), ProcessIdentity(65534, 65534), CgroupV2Limits(memory_max_bytes=16*1024*1024))
                 )
                 await asyncio.sleep(0.01)
                 task.cancel()

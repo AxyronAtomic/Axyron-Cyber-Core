@@ -30,8 +30,8 @@ def validate_trusted_rootfs(rootfs: str | Path, *, supervisor_uid: int | None = 
         raise TrustedRootfsError("trusted rootfs must not be a symbolic link")
     root = requested.resolve(strict=True)
     uid = os.geteuid() if supervisor_uid is None else supervisor_uid
-    if uid <= 0:
-        raise PermissionError("trusted rootfs validation requires a privileged supervisor")
+    if not isinstance(uid, int) or isinstance(uid, bool) or uid < 0:
+        raise ValueError("supervisor_uid must be a non-negative integer")
 
     root_meta = root.stat(follow_symlinks=False)
     root_device = root_meta.st_dev

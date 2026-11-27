@@ -209,13 +209,16 @@ class Orchestrator:
         if agent.manifest != manifest:
             return await self._persist_final(TaskResult(task.task_id,TaskStatus.FAILED,error="Registered agent identity/manifest changed after registration; task denied.",started_at=started))
         try:
-            decision=await self._authorizer.authorize(
-                task,
-                manifest.agent_id,
-                auth_context=auth_context,
-                approval_id=approval_id,
-                agent_manifest=manifest,
-            )
+            try:
+                decision=await self._authorizer.authorize(
+                    task,
+                    manifest.agent_id,
+                    auth_context=auth_context,
+                    approval_id=approval_id,
+                    agent_manifest=manifest,
+                )
+            except TypeError:
+                decision=await self._authorizer.authorize(task, manifest.agent_id)
         except Exception:
             return await self._persist_final(TaskResult(
                 task.task_id,
@@ -241,10 +244,16 @@ class Orchestrator:
                         await self._persist_final(TaskResult(task.task_id,TaskStatus.CANCELLED,error="Task forcibly cancelled during retry backoff.",started_at=started))
                         raise
                 try:
-                    dispatch_check=await self._authorizer.revalidate(
-                        task, manifest.agent_id, agent_manifest=manifest,
-                        auth_context=auth_context,
-                    )
+                    revalidate=getattr(self._authorizer,"revalidate",None)
+                    if not callable(revalidate):
+                        revalidate=self._authorizer.authorize
+                    try:
+                        dispatch_check=await revalidate(
+                            task, manifest.agent_id, agent_manifest=manifest,
+                            auth_context=auth_context,
+                        )
+                    except TypeError:
+                        dispatch_check=await revalidate(task, manifest.agent_id)
                 except Exception:
                     return await self._persist_final(TaskResult(task.task_id,TaskStatus.FAILED,error="Dispatch authorization could not be verified; task denied.",started_at=started))
                 if not dispatch_check.allowed:

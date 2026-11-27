@@ -640,7 +640,7 @@ class SQLiteStateApprovalStore:
                 d=self.get_decision(approval_id)
                 approver_id=scope.get("approver_id")
                 if (d is None or not d.approved or not isinstance(approver_id,str)
-                    or d.decided_by==approver_id
+                    or approver_id == d.principal_id
                     or any(getattr(d,k)!=v for k,v in scope.items() if k!="approver_id")
                     or datetime.now(timezone.utc) >= d.expires_at.astimezone(timezone.utc)):
                     db.execute("ROLLBACK"); return None
@@ -679,7 +679,18 @@ class SQLiteStateApprovalStore:
         if callable(existing_events):
             existing_ids={event.event_id for event in existing_events()}
         for event in pending:
-            if event.event_id not in existing_ids:
+            if event.event_id in existing_ids:
+                existing = next((e for e in existing_events() if e.event_id == event.event_id), None) if callable(existing_events) else None
+                if existing is not None and (
+                    existing.event_type != event.event_type
+                    or existing.principal_id != event.principal_id
+                    or existing.action != event.action
+                    or existing.resource != event.resource
+                    or bool(existing.allowed) != bool(event.allowed)
+                    or existing.reason != event.reason
+                ):
+                    raise ValueError("approval audit outbox conflicts with existing audit event: different payload")
+            else:
                 audit.append(event)
             with self._state._lock:
                 db=self._db()

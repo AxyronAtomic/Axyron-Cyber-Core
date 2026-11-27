@@ -17,7 +17,10 @@ from core.state.store import InMemoryStateStore
 
 
 class _Allow:
-    async def authorize(self, task, agent_id):
+    async def authorize(self, task, agent_id, **kwargs):
+        return PolicyDecision(True, "test authorization")
+
+    async def revalidate(self, task, agent_id, **kwargs):
         return PolicyDecision(True, "test authorization")
 
 
@@ -64,7 +67,7 @@ class RestrictedProcessAgentTests(unittest.TestCase):
             engine.register(agent)
             result = await engine.submit(TaskRequest("inventory", "localhost", "local-user"))
             self.assertEqual(result.status, TaskStatus.FAILED)
-            self.assertIn("denied", result.error.lower())
+            self.assertTrue("denied" in result.error.lower() or "deny" in result.error.lower())
         asyncio.run(run())
 
     def test_nonzero_exit_fails_task(self):

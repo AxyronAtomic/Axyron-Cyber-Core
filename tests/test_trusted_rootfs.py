@@ -29,7 +29,7 @@ class TrustedRootfsTests(unittest.TestCase):
             bad.write_bytes(b"x")
             bad.chmod(0o664)
             with self.assertRaises(TrustedRootfsError):
-                validate_trusted_rootfs(root)
+                validate_trusted_rootfs(root, supervisor_uid=os.geteuid())
 
     def test_symlink_must_resolve_inside_rootfs(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -39,7 +39,7 @@ class TrustedRootfsTests(unittest.TestCase):
             outside.write_bytes(b"secret")
             (root / "escape").symlink_to(outside)
             with self.assertRaises(TrustedRootfsError):
-                validate_trusted_rootfs(root)
+                validate_trusted_rootfs(root, supervisor_uid=os.geteuid())
 
     def test_special_files_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -48,7 +48,7 @@ class TrustedRootfsTests(unittest.TestCase):
             fifo = root / "fifo"
             os.mkfifo(fifo)
             with self.assertRaises(TrustedRootfsError):
-                validate_trusted_rootfs(root)
+                validate_trusted_rootfs(root, supervisor_uid=os.geteuid())
 
     def test_fingerprint_changes_when_file_content_changes(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -44,8 +44,8 @@ class TCPConnectInspectorTests(unittest.TestCase):
             resolver=lambda host, port: ("fe80::1%eth0",),
         )
         result = inspector("example.test", 443)
-        self.assertEqual(result["status"], "resolution_failed")
-        self.assertEqual(result["address_count"], 0)
+        self.assertEqual(result["status"], "rejected_resolution")
+        self.assertEqual(result["address_count"], 1)
 
     def test_rejects_unapproved_dns_answer_before_connect(self):
         inspector = TCPConnectInspector(

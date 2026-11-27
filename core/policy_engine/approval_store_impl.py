@@ -57,7 +57,7 @@ class InMemoryApprovalStore:
             if decision is None or not decision.approved:
                 return None
             approver_id = scope.get("approver_id")
-            if not isinstance(approver_id, str) or decision.decided_by == approver_id:
+            if not isinstance(approver_id, str) or approver_id == decision.principal_id:
                 return None
             if any(
                 getattr(decision, key) != value

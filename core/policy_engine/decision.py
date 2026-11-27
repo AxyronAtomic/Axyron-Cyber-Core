@@ -20,5 +20,5 @@ class DenyAllAuthorizer:
     async def authorize(self, task: TaskRequest, agent_id: str, **kwargs) -> PolicyDecision:
         return PolicyDecision(False, "No active security policy adapter is configured; deny by default.")
 
-    async def revalidate(self, task: TaskRequest, agent_id: str) -> PolicyDecision:
+    async def revalidate(self, task: TaskRequest, agent_id: str, **kwargs) -> PolicyDecision:
         return PolicyDecision(False, "No active security policy adapter is configured; deny by default.")

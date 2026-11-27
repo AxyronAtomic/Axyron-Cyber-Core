@@ -13,16 +13,17 @@ class NamespaceLauncherContractTests(unittest.TestCase):
 
     def test_launcher_requires_complete_argument_contract(self):
         source = self._source()
-        self.assertIn("if (argc < 13 ||", source)
+        self.assertIn("if (argc < 15 ||", source)
         self.assertIn('strcmp(argv[1], "--rootfs-fd")', source)
         self.assertIn('strcmp(argv[3], "--uid")', source)
         self.assertIn('strcmp(argv[5], "--gid")', source)
         self.assertIn('strcmp(argv[7], "--network")', source)
         self.assertIn('strcmp(argv[8], "deny-all")', source)
         self.assertIn('strcmp(argv[9], "--attest-fd")', source)
-        self.assertIn('strcmp(argv[11], "--")', source)
+        self.assertIn('strcmp(argv[11], "--release-fd")', source)
+        self.assertIn('strcmp(argv[13], "--")', source)
         self.assertIn("attest_fd", source)
-        self.assertIn("&argv[12]", source)
+        self.assertIn("&argv[14]", source)
 
     def test_seccomp_architecture_gate_allows_supported_architectures(self):
         source = self._source()
@@ -114,10 +115,7 @@ class NamespaceLauncherContractTests(unittest.TestCase):
 
     def test_launcher_has_no_implicit_network_mode(self):
         source = self._source()
-        self.assertEqual(
-            len(re.findall(r'--network",\s*"deny-all', source)),
-            1,
-        )
+        self.assertIn('--network deny-all', source)
         self.assertNotIn('"allow-all"', source)
         self.assertNotIn('"default"', source)
         self.assertIn("AXYRON-ISOLATION-V1", source)
@@ -128,11 +126,11 @@ class NamespaceLauncherContractTests(unittest.TestCase):
 
     def test_filesystem_boundary_requires_private_mounts_and_landlock(self):
         source = self._source()
-        self.assertIn("mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL)", source)
+        self.assertIn('mount(NULL, "/", NULL, MS_REC | MS_PRIVATE, NULL)', source)
         self.assertIn("LANDLOCK_ABI_REQUIRED = 5", source)
         self.assertIn("LANDLOCK_ACCESS_FS_REFER", source)
         root_start = source.index("struct landlock_path_beneath_attr root_rule")
-        root_block = source[root_start:source.index("const char *writable[]", root_start)]
+        root_block = source[root_start:source.index("struct landlock_path_beneath_attr dev_rule", root_start)]
         self.assertNotIn("LANDLOCK_ACCESS_FS_WRITE_FILE", root_block)
         self.assertNotIn("LANDLOCK_ACCESS_FS_REMOVE_FILE", root_block)
         self.assertNotIn("LANDLOCK_ACCESS_FS_REMOVE_DIR", root_block)
@@ -181,7 +179,7 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("PR_GET_DUMPABLE", source)
         run_block = source[source.index("static int run_namespaced("):source.index("int main(int argc")]
         self.assertIn("verify_workload_core_dump_boundary", run_block)
-        self.assertLess(run_block.index("verify_workload_core_dump_boundary();"), run_block.index("execv(command[0], command);"))
+        self.assertLess(run_block.index("if (!verify_workload_core_dump_boundary()) _exit(70);"), run_block.index("execv(command[0], command);"))
 
     def test_seccomp_locks_persistent_core_dump_limit(self):
         source = self._source()
@@ -261,10 +259,9 @@ class NamespaceLauncherContractTests(unittest.TestCase):
             self.assertIn(bit, source)
         self.assertIn("PR_SET_SECUREBITS", source)
         self.assertIn("lock_workload_securebits", source)
-        self.assertLess(
-            source.index("lock_workload_securebits"),
-            source.index("execve"),
-        )
+        lock_call = source.index("if (!lock_workload_securebits()) _exit(70);")
+        exec_call = source.index("execv(command[0], command);")
+        self.assertLess(lock_call, exec_call)
 
     def test_seccomp_denies_workload_cpu_affinity_changes(self):
         source = self._source()
@@ -296,7 +293,7 @@ class NamespaceLauncherContractTests(unittest.TestCase):
             "__NR_ioprio_set",
         ):
             self.assertLess(
-                source.index(f"__NR_{syscall_name[6:]}"),
+                source.index(syscall_name),
                 allow_pos,
             )
 
@@ -330,7 +327,7 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         capset_pos = source.index("SYS_capset")
         self.assertLess(drop_pos, capset_pos)
         run_block = source[source.index("static int run_namespaced("):source.index("int main(int argc")]
-        self.assertLess(run_block.index("verify_workload_capability_bounding_set();"), run_block.index("execv(command[0], command);"))
+        self.assertLess(run_block.index("if (!verify_workload_capability_bounding_set()) _exit(70);"), run_block.index("execv(command[0], command);"))
 
     def test_workload_privilege_invariants_are_verified_before_exec(self):
         source = self._source()
@@ -341,8 +338,8 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("data[i].effective != 0", source)
         self.assertIn("data[i].permitted != 0", source)
         self.assertIn("data[i].inheritable != 0", source)
-        verify_caps_pos = source.index("verify_workload_capabilities_dropped();")
-        verify_nnp_pos = source.index("verify_no_new_privs();")
+        verify_caps_pos = source.index("if (!verify_workload_capabilities_dropped()) _exit(70);")
+        verify_nnp_pos = source.index("if (!verify_no_new_privs()) _exit(70);")
         exec_pos = source.index("execv(command[0], command);")
         self.assertLess(verify_caps_pos, exec_pos)
         self.assertLess(verify_nnp_pos, exec_pos)
@@ -353,7 +350,7 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("PR_SET_DUMPABLE, 0", source)
         self.assertIn("RLIMIT_CORE", source)
         self.assertIn("setrlimit(RLIMIT_CORE", source)
-        disable_pos = source.index("disable_workload_core_dumps();")
+        disable_pos = source.index("if (!disable_workload_core_dumps()) _exit(70);")
         exec_pos = source.index("execv(command[0], command);")
         self.assertLess(disable_pos, exec_pos)
 
@@ -363,13 +360,13 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("isatty(fd) != 1", source)
         self.assertIn('open("/dev/null", O_RDWR | O_CLOEXEC | O_NOFOLLOW)', source)
         self.assertIn("dup2(null_fd, fd)", source)
-        neutralize_pos = source.index("neutralize_inherited_tty_fds();")
-        landlock_pos = source.index("install_workload_landlock();")
+        neutralize_pos = source.index("if (!neutralize_inherited_tty_fds()) return 70;")
+        landlock_pos = source.index("if (!install_workload_landlock()) return 70;")
         self.assertLess(neutralize_pos, landlock_pos)
 
     def test_inherited_descriptors_are_closed_before_workload_exec(self):
         source = self._source()
-        close_pos = source.index("close_inherited_fds();")
+        close_pos = source.index("if (!close_inherited_fds()) _exit(70);")
         exec_pos = source.index("execv(command[0], command);")
         self.assertLess(close_pos, exec_pos)
 
@@ -502,21 +499,21 @@ class NamespaceLauncherContractTests(unittest.TestCase):
         self.assertIn("/proc/self/ns/user", source)
 
     def test_runtime_attestation_reader_is_bounded_and_reads_complete_line(self):
-        source = self._source()
-        self.assertIn("def _read_attestation_line(fd: int, *, max_bytes: int = 192)", source)
-        self.assertIn("namespace launcher closed the attestation channel early", source)
-        self.assertIn("namespace launcher attestation exceeds the size limit", source)
-        self.assertIn('newline = chunk.find(b"\\n")', source)
-        self.assertIn("asyncio.to_thread(_read_attestation_line, attest_read)", source)
-        self.assertNotIn("asyncio.to_thread(os.read, attest_read, 64)", source)
+        sandbox = (Path(__file__).parents[1] / "core/agent_runtime/process_sandbox.py").read_text(encoding="utf-8")
+        self.assertIn("def _read_attestation_line(fd: int, *, max_bytes: int = 192)", sandbox)
+        self.assertIn("namespace launcher closed the attestation channel early", sandbox)
+        self.assertIn("namespace launcher attestation exceeds the size limit", sandbox)
+        self.assertIn('newline = chunk.find(b"\\n")', sandbox)
+        self.assertIn("asyncio.to_thread(_read_attestation_line, attest_read)", sandbox)
+        self.assertNotIn("asyncio.to_thread(os.read, attest_read, 64)", sandbox)
 
     def test_runtime_attestation_is_bound_to_child_and_supervisor_namespace_identity(self):
-        source = self._source()
-        self.assertIn("attestation_match = re.fullmatch(", source)
-        self.assertIn('"/proc/self/ns/{namespace_name}"', source)
-        self.assertIn('f"/proc/{process.pid}/ns/{namespace_name}"', source)
-        self.assertIn("workload {namespace_name} namespace is shared with the supervisor", source)
-        self.assertIn("workload {namespace_name} namespace attestation does not match the child", source)
+        sandbox = (Path(__file__).parents[1] / "core/agent_runtime/process_sandbox.py").read_text(encoding="utf-8")
+        self.assertIn("attestation_match = re.fullmatch(", sandbox)
+        self.assertIn('"/proc/self/ns/{namespace_name}"', sandbox)
+        self.assertIn('f"/proc/{process.pid}/ns/{namespace_name}"', sandbox)
+        self.assertIn("workload {namespace_name} namespace is shared with the supervisor", sandbox)
+        self.assertIn("workload {namespace_name} namespace attestation does not match the child", sandbox)
 
     def test_isolation_attestation_requires_private_cgroup_namespace(self):
         source = self._source()

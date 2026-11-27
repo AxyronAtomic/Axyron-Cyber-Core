@@ -86,8 +86,12 @@ def test_sqlite_gui_provider_lists_only_principal_scoped_tasks():
 
 
 def test_sqlite_gui_provider_fails_closed_for_unscoped_tasks():
+    class UnscopedState:
+        def approval_store(self):
+            return FakeState().approval_store()
+
     provider = SQLiteGuiDataProvider(
-        state_store=FakeState(),
+        state_store=UnscopedState(),
         evidence_store=FakeEvidence(),
         principal_id="alice",
     )

@@ -30,12 +30,51 @@ class ToolManifest:
             if value is not None and not isinstance(value, dict):
                 raise TypeError(f"{field} must be a dict or None")
 
+def _stable_code_token(value: Any) -> Any:
+    if isinstance(value, (str, int, float, bool, type(None))):
+        return value
+    if isinstance(value, bytes):
+        return {"b": value.hex()}
+    if isinstance(value, (tuple, list)):
+        return [ _stable_code_token(v) for v in value ]
+    if isinstance(value, frozenset):
+        return {"f": sorted(_stable_code_token(v) for v in value)}
+    if isinstance(value, set):
+        return {"s": sorted(_stable_code_token(v) for v in value)}
+    if hasattr(value, "co_code"):
+        return _stable_code_payload(value)
+    return repr(value)
+
+
+def _stable_code_payload(code: Any) -> dict[str, Any]:
+    return {
+        "co_argcount": code.co_argcount,
+        "co_posonlyargcount": getattr(code, "co_posonlyargcount", 0),
+        "co_kwonlyargcount": code.co_kwonlyargcount,
+        "co_nlocals": code.co_nlocals,
+        "co_stacksize": code.co_stacksize,
+        "co_flags": code.co_flags,
+        "co_code": code.co_code.hex(),
+        "co_consts": _stable_code_token(code.co_consts),
+        "co_names": list(code.co_names),
+        "co_varnames": list(code.co_varnames),
+        "co_freevars": list(code.co_freevars),
+        "co_cellvars": list(code.co_cellvars),
+        "co_filename": code.co_filename,
+        "co_name": code.co_name,
+        "co_firstlineno": code.co_firstlineno,
+        "co_linetable": code.co_linetable.hex() if hasattr(code, "co_linetable") else code.co_lnotab.hex(),
+    }
+
+
 def handler_digest(handler: Callable[..., Any]) -> str:
     """Fingerprint Python code metadata; signed build provenance is still required."""
     module = getattr(handler, "__module__", "")
     qualname = getattr(handler, "__qualname__", "")
     code = getattr(handler, "__code__", None)
-    code_hash = sha256(marshal.dumps(code)).hexdigest() if code is not None else ""
+    code_hash = sha256(
+        json.dumps(_stable_code_payload(code), sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest() if code is not None else ""
     defaults = repr(getattr(handler, "__defaults__", None))
     kwdefaults = repr(getattr(handler, "__kwdefaults__", None))
     payload = {"module": module, "qualname": qualname, "code_hash": code_hash,
