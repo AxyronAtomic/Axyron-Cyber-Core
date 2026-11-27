@@ -29,9 +29,10 @@ class OrchestratorSecurityTests(unittest.IsolatedAsyncioTestCase):
         caps=CapabilitySet(); caps.grant(Capability("cap-1","alice","task.execute","task:scan:host-1"))
         audit=InMemoryAuditTrail(); authz=SecurityKernelAuthorizer(identities=ids,capabilities=caps,audit=audit)
         orch=Orchestrator(authorizer=authz,state=InMemoryStateStore(),events=EventBus()); orch.register(StubAgent())
-        result=await orch.submit(TaskRequest("scan","host-1","alice"))
+        cred=ids.issue_credential("alice"); ctx=ids.authenticate(cred)
+        result=await orch.submit(TaskRequest("scan","host-1","alice"), auth_context=ctx)
         self.assertEqual(result.status.value,"succeeded")
-        self.assertTrue(audit.events()[0].allowed)
+        self.assertTrue(any(e.allowed for e in audit.events()))
 
 if __name__=="__main__": unittest.main()
 

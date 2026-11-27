@@ -17,26 +17,26 @@ class _LowRisk(RiskClassifier):
 
 class SecurityKernelTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.ids=InMemoryIdentityStore(); self.ids.register(SecurityPrincipal("alice",PrincipalType.LOCAL_USER)); self.caps=CapabilitySet(); self.audit=InMemoryAuditTrail(); self.trust=InMemoryAgentTrustRegistry(); manifest=AgentManifest("scanner","scanner",frozenset({"scan"})); self.trust.register(AgentTrustRecord("scanner",manifest_digest(manifest),"test")); self.authz=SecurityKernelAuthorizer(identities=self.ids,capabilities=self.caps,audit=self.audit,agent_trust=self.trust,risk=_LowRisk()); self.task=TaskRequest("scan","host-1","alice")
+        self.ids=InMemoryIdentityStore(); self.ids.register(SecurityPrincipal("alice",PrincipalType.LOCAL_USER)); self.cred=self.ids.issue_credential("alice"); self.ctx=self.ids.authenticate(self.cred); self.caps=CapabilitySet(); self.audit=InMemoryAuditTrail(); self.trust=InMemoryAgentTrustRegistry(); manifest=AgentManifest("scanner","scanner",frozenset({"scan"})); self.trust.register(AgentTrustRecord("scanner",manifest_digest(manifest),"test")); self.authz=SecurityKernelAuthorizer(identities=self.ids,capabilities=self.caps,audit=self.audit,agent_trust=self.trust,risk=_LowRisk()); self.task=TaskRequest("scan","host-1","alice")
     async def test_default_deny_and_audit(self):
-        r=await self.authz.authorize(self.task,"scanner"); self.assertFalse(r.allowed); self.assertEqual(r.reason,"missing-or-invalid-capability"); self.assertFalse(self.audit.events()[0].allowed); self.assertTrue(self.audit.verify())
+        r=await self.authz.authorize(self.task,"scanner",auth_context=self.ctx); self.assertFalse(r.allowed); self.assertEqual(r.reason,"missing-or-invalid-capability"); self.assertFalse(self.audit.events()[0].allowed); self.assertTrue(self.audit.verify())
     async def test_explicit_capability_allows_exact_scope(self):
-        self.caps.grant(Capability("cap-1","alice","task.execute","task:scan:host-1")); r=await self.authz.authorize(self.task,"scanner"); self.assertTrue(r.allowed); self.assertEqual(r.reason,"authorized")
+        self.caps.grant(Capability("cap-1","alice","task.execute","task:scan:host-1")); r=await self.authz.authorize(self.task,"scanner",auth_context=self.ctx); self.assertTrue(r.allowed); self.assertEqual(r.reason,"authorized")
     async def test_scope_mismatch_denied(self):
-        self.caps.grant(Capability("cap-1","alice","task.execute","task:scan:host-2")); self.assertFalse((await self.authz.authorize(self.task,"scanner")).allowed)
+        self.caps.grant(Capability("cap-1","alice","task.execute","task:scan:host-2")); self.assertFalse((await self.authz.authorize(self.task,"scanner",auth_context=self.ctx)).allowed)
     async def test_expired_capability_denied(self):
-        self.caps.grant(Capability("cap-1","alice","task.execute","task:scan:host-1",datetime.now(timezone.utc)-timedelta(seconds=1))); self.assertFalse((await self.authz.authorize(self.task,"scanner")).allowed)
+        self.caps.grant(Capability("cap-1","alice","task.execute","task:scan:host-1",datetime.now(timezone.utc)-timedelta(seconds=1))); self.assertFalse((await self.authz.authorize(self.task,"scanner",auth_context=self.ctx)).allowed)
     async def test_unknown_principal_denied(self):
-        self.assertFalse((await self.authz.authorize(TaskRequest("scan","host-1","ghost"),"scanner")).allowed)
+        self.assertFalse((await self.authz.authorize(TaskRequest("scan","host-1","ghost"),"scanner",auth_context=self.ctx)).allowed)
     async def test_revoked_capability_denied(self):
-        self.caps.grant(Capability("cap-1","alice","task.execute","task:scan:host-1")); self.caps.revoke("cap-1"); self.assertFalse((await self.authz.authorize(self.task,"scanner")).allowed)
+        self.caps.grant(Capability("cap-1","alice","task.execute","task:scan:host-1")); self.caps.revoke("cap-1"); self.assertFalse((await self.authz.authorize(self.task,"scanner",auth_context=self.ctx)).allowed)
 
     async def test_dispatch_revalidation_denies_revoked_capability(self):
         self.caps.grant(Capability("cap-1","alice","task.execute","task:scan:host-1"))
-        first=await self.authz.authorize(self.task,"scanner")
+        first=await self.authz.authorize(self.task,"scanner",auth_context=self.ctx)
         self.assertTrue(first.allowed)
         self.caps.revoke("cap-1")
-        second=await self.authz.revalidate(self.task,"scanner")
+        second=await self.authz.revalidate(self.task,"scanner",auth_context=self.ctx)
         self.assertFalse(second.allowed)
         self.assertEqual(second.reason,"capability-revoked-or-expired-before-dispatch")
 if __name__=="__main__": unittest.main()
@@ -64,7 +64,7 @@ class AuthContextBoundaryTests(unittest.IsolatedAsyncioTestCase):
         forged=AuthContext.now(ids.get("admin"),"forged-credential-id")
         result=await authz.authorize(task,"scanner",auth_context=forged,approval_id=req.approval_id,agent_manifest=manifest)
         self.assertFalse(result.allowed)
-        self.assertEqual(result.reason,"authenticated-approver-required")
+        self.assertEqual(result.reason,"live-authenticated-context-required")
 
 
 class AdditionalKernelBoundaryTests(unittest.IsolatedAsyncioTestCase):
@@ -85,7 +85,8 @@ class AdditionalKernelBoundaryTests(unittest.IsolatedAsyncioTestCase):
         )
         task = TaskRequest("scan", "host-1", "alice")
         forged = AgentManifest("scanner", "Scanner", frozenset({"scan", "delete"}))
-        decision = await authorizer.authorize(task, "scanner", agent_manifest=forged)
+        cred = identities.issue_credential("alice"); ctx = identities.authenticate(cred)
+        decision = await authorizer.authorize(task, "scanner", agent_manifest=forged, auth_context=ctx)
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.reason, "agent-manifest-integrity-failed")
         self.assertFalse(audit.events()[-1].allowed)
@@ -106,8 +107,9 @@ class AdditionalKernelBoundaryTests(unittest.IsolatedAsyncioTestCase):
             identities=identities, capabilities=capabilities,
             audit=audit, agent_trust=trust,
         )
+        cred = identities.issue_credential("alice"); ctx = identities.authenticate(cred)
         decision = await authorizer.authorize(
-            TaskRequest("scan", "host-1", "alice"), "scanner", agent_manifest=manifest
+            TaskRequest("scan", "host-1", "alice"), "scanner", agent_manifest=manifest, auth_context=ctx
         )
         self.assertFalse(decision.allowed)
         self.assertEqual(decision.reason, "missing-or-invalid-capability")
