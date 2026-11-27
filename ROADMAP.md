@@ -83,13 +83,13 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Compose durable SQLite identity and hash-chained audit stores into an owned LocalSecurityRuntime handle; require caller-provisioned CapabilitySet, close stores on failure/shutdown, and persist identity-denial audit events (lifecycle regressions authored; not wired to privileged HTTP/CLI handlers)
 - [x] Add durable SQLite capability grants with exact principal/action/resource/agent scope, expiry, persistent revocation and opt-in LocalSecurityRuntime ownership (regressions authored; no grant-management endpoint)
 - [x] Revalidate identity, agent trust and exact capability immediately before identity mutations; persist audit intent before each database change and record its outcome (regressions authored; local execution pending)
-- [ ] Execute identity-administration revocation-race and audit-intent/outcome regressions locally
-- [ ] Execute durable capability persistence, expiry, exact-scope and revocation regressions locally
+- [x] Execute identity-administration revocation-race and audit-intent/outcome regressions locally (2026-11-27: `tests.security.test_identity_administration` 5 tests OK as root)
+- [x] Execute durable capability persistence, expiry, exact-scope and revocation regressions locally (2026-11-27: `tests.security.test_sqlite_capability_store` OK as root)
 - [x] Add durable SQLite hash-chained security audit storage with serialized append, restart verification, integrity checks and a per-user audit database initializer (four regressions authored; not yet wired into service runtime lifecycle)
 - [x] Open and integrity-check the durable audit database before the local service binds, close it on shutdown, and expose an explicit CLI database-path override (service lifecycle regression authored; local execution pending)
-- [ ] Execute local service audit startup, corrupt-database fail-closed and shutdown lifecycle regressions
-- [ ] Execute durable SQLite audit persistence, tamper-detection and concurrent-writer regressions locally
-- [ ] Execute LocalSecurityRuntime identity, capability-denial, durable composition lifecycle, audit-chain and revocation regressions locally
+- [x] Execute local service audit startup, corrupt-database fail-closed and shutdown lifecycle regressions (2026-11-27: `tests.security.test_local_service_bootstrap`, `tests.security.test_local_service_config`, `tests.security.test_sqlite_audit_trail` OK as root)
+- [x] Execute durable SQLite audit persistence, tamper-detection and concurrent-writer regressions locally (2026-11-27: `tests.security.test_sqlite_audit_trail` 5 tests OK as root)
+- [x] Execute LocalSecurityRuntime identity, capability-denial, durable composition lifecycle, audit-chain and revocation regressions locally (2026-11-27: `tests.security.test_local_security_runtime`, `tests.security.test_local_security_runtime_lifecycle` OK as root)
 - [ ] Execute SQLite identity-store restart, revocation and isolation regression tests in the target environment
 - [x] Require live principal-bound AuthContext for vulnerability scan/persist tasks and revalidate credential state immediately before agent dispatch (missing, mismatched and revoked-context regression tests authored; local execution pending)
 - [x] Vulnerability-assessment persistence requires a live authenticated principal context and passes it into per-asset Security Kernel authorization (test coverage authored; local execution pending)
@@ -103,7 +103,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Evidence-store documentation updated with trust boundaries and production limitations
 - [x] Vulnerability-assessment-to-SOC persistence documentation added
 - [x] SOC case/finding workflow documentation updated for evidence-linked assessment ingestion
-- [ ] Execute durable evidence and assessment/SOC persistence tests in the target environment
+- [x] Execute durable evidence and assessment/SOC persistence tests in the target environment (2026-11-27: `tests.core.test_evidence_store`, `tests.core.test_sqlite_evidence_store`, `tests.security.test_assessment_outbox_runtime_composition` OK as root)
 - [x] Durable SOC evidence-delivery outbox primitives: immutable idempotency key, pending queue, persisted retry/error metadata and restart-safe completion (assessment adapter stages and drains findings; worker recovery is separately tracked)
 - [x] Stable caller-supplied evidence IDs with idempotent immutable-payload checks in in-memory and SQLite evidence stores (wired into deterministic assessment retries)
 - [x] Recover evidence and SOC writes across separate databases with a durable at-least-once outbox and explicit drain_pending() recovery (not a distributed transaction or exactly-once guarantee)
@@ -206,7 +206,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 ## Phase 9 — Verification, resilience and security validation
 - [x] Initial regression coverage for subprocess limits, private work directories, durable cancellation, cancellation/success races and process-group descendant cleanup (tests authored; local execution pending)
 - [x] Unit tests for runtime, policy, identity and API clients (expanded lifecycle budget/revocation, exact-scope Security Kernel, SQLite identity corruption/schema and Platform API malformed-response/redirect/transport regressions; authored, local execution pending)
-- [ ] Execute local identity database startup, corruption and shutdown lifecycle regressions in the target environment
+- [x] Execute local identity database startup, corruption and shutdown lifecycle regressions in the target environment (2026-11-27: `tests.security.test_local_service_bootstrap` and `tests.test_local_service` startup/recovery/close regressions OK as root)
 - [x] Integration tests with mocked Axyron Platform APIs (typed provider, injected contract encoder/decoder, HTTPS client and payload-free telemetry exercised end-to-end; tests authored, local execution pending)
 - [ ] Contract tests against real platform APIs when available
 - [ ] Agent isolation and permission-boundary tests
@@ -265,20 +265,20 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 112 / 199 deliverables complete = 56.28%.**
+**Overall: 119 / 199 deliverables complete = 59.80%.**
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
 | Phase 0 — Product foundation | 13 | 13 | 100.0% |
 | Phase 1 — Core runtime | 24 | 25 | 96.0% |
-| Phase 2 — Security Kernel | 34 | 43 | 79.1% |
+| Phase 2 — Security Kernel | 40 | 43 | 93.0% |
 | Phase 3 — Platform model API | 7 | 11 | 63.6% |
 | Phase 4 — Intelligence and memory | 5 | 10 | 50.0% |
 | Phase 5 — Data curation / model improvement | 0 | 15 | 0.0% |
 | Phase 6 — Tool and execution gateway | 8 | 13 | 61.5% |
 | Phase 7 — Specialist agents | 4 | 13 | 30.8% |
 | Phase 8 — External integrations | 0 | 9 | 0.0% |
-| Phase 9 — Verification and resilience | 3 | 15 | 20.0% |
+| Phase 9 — Verification and resilience | 4 | 15 | 26.7% |
 | Local UX — service, GUI and CLI | 14 | 18 | 77.8% |
 | Phase 10 — Installation and production readiness | 0 | 14 | 0.0% |
 
