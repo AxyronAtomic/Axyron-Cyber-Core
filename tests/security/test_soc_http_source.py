@@ -115,13 +115,9 @@ class SOCHTTPSConnectorTests(unittest.TestCase):
         with self.assertRaises(SOCConnectorProtocolError):
             client.get_json(
                 url="https://example.invalid/events",
-                credentials=BearerTokenCredentials("safe"),
-                query={},
-            ) if False else client.get_json(
-                url="https://example.invalid/events",
                 credentials=type(
                     "BadCredentials", (), {
-                        "authorization_value": lambda self: "Bearer safe\\r\\nX-Injected: yes"
+                        "authorization_value": lambda self: "Bearer safe\r\nX-Injected: yes"
                     }
                 )(),
                 query={},

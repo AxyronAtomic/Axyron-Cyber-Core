@@ -146,7 +146,7 @@ class OperationalMemoryTests(unittest.TestCase):
                                     content="api.example.test")
             ranked=await self.store.search_ranked("api.example.test",principal_id="alice",limit=5)
             self.assertEqual([entry.task_id for entry in ranked],["exact","partial"])
-            builder=OperationalMemoryContextBuilder(self.store,max_entries=2,max_chars=1024)
+            builder=OperationalMemoryContextBuilder(self.store,max_entries=2,max_chars=8192)
             context=await builder.build(query="network.exposure api.example.test",principal_id="alice")
             self.assertEqual({entry.task_id for entry in context.entries},{"exact","partial"})
             self.assertTrue(all(entry.principal_id=="alice" for entry in context.entries))

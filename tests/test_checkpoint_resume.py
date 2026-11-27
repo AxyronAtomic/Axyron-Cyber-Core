@@ -9,6 +9,7 @@ from pathlib import Path
 from core.agent_runtime.base import AgentExecutionContext
 from core.contracts import AgentManifest, TaskRequest, TaskResult, TaskStatus
 from core.event_bus.bus import EventBus
+from core.identity.models import AuthContext, PrincipalType, SecurityPrincipal
 from core.orchestrator.engine import Orchestrator
 from core.policy_engine.approval import ApprovalGate
 from core.policy_engine.decision import PolicyDecision
@@ -66,9 +67,9 @@ class CheckpointResumeTests(unittest.IsolatedAsyncioTestCase):
                 resume_from_task_id=original.task_id,
                 resume_checkpoint_id=checkpoint.checkpoint_id,
                 resume_approval_id=request.approval_id,
-                resume_approver_id="human-1",
+                resume_approver_id="ops-approver",
             )
-            gate.decide(request.approval_id, "human-1", True, "Resume reviewed and approved.")
+            gate.decide(request.approval_id, "admin-1", True, "Resume reviewed and approved.")
 
             seen = {}
 
@@ -82,13 +83,14 @@ class CheckpointResumeTests(unittest.IsolatedAsyncioTestCase):
                     seen["checkpoint"] = context.resume_checkpoint
                     return {"cursor": context.resume_checkpoint.payload["cursor"]}
 
+            auth = AuthContext.now(SecurityPrincipal("principal-a", PrincipalType.LOCAL_USER), "test-cred")
             engine = Orchestrator(
                 authorizer=_Allow(),
                 state=store,
                 events=EventBus(),
             )
             engine.register(ResumeAgent())
-            result = await engine.submit(resumed)
+            result = await engine.submit(resumed, auth_context=auth)
 
             self.assertEqual(result.status, TaskStatus.SUCCEEDED)
             self.assertEqual(result.output, {"cursor": 42})

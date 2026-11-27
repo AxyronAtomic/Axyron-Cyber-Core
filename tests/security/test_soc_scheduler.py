@@ -100,9 +100,15 @@ class SOCPollControllerTests(unittest.TestCase):
             agent_id="a1", schedule=schedule,
         )
 
-        self.assertEqual(first.next_poll_at, clock.now - timedelta(seconds=30))
+        # first failed at t0: next = t0+10
+        t0 = clock.now - timedelta(seconds=30)  # initial
+        self.assertEqual(first.next_poll_at, t0 + timedelta(seconds=10))
         self.assertEqual(second.consecutive_failures, 2)
+        # second failed at t0+10: next = (t0+10)+20 = t0+30
+        self.assertEqual(second.next_poll_at, t0 + timedelta(seconds=30))
         self.assertEqual(third.consecutive_failures, 3)
+        # third failed at t0+30: next = (t0+30)+25 (bounded by max_backoff_seconds=25) = t0+55
+        self.assertEqual(third.next_poll_at, t0 + timedelta(seconds=55))
         self.assertEqual((third.next_poll_at - clock.now).total_seconds(), 25)
 
     def test_retry_after_is_honored_without_retrying_inline(self):

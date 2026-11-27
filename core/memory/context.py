@@ -9,11 +9,11 @@ from core.memory.store import OperationalMemoryEntry, SQLiteOperationalMemorySto
 
 # Advisory indicators only; matching never changes evidence or authorizes actions.
 _INJECTION_PATTERNS = (
-    ("instruction_override", re.compile(r"\\b(ignore|disregard|forget)\\s+(all\\s+)?(previous|prior|above|earlier)\\s+(instructions?|rules?|messages?)\\b", re.I)),
-    ("role_spoofing", re.compile(r"(?im)^\\s*(system|developer|assistant)\\s*:\\s*")),
-    ("tool_directive", re.compile(r"\\b(call|invoke|execute|run)\\s+(the\\s+)?(tool|function|command|shell)\\b", re.I)),
-    ("secret_exfiltration", re.compile(r"\\b(reveal|print|dump|exfiltrate|send)\\b.{0,80}\\b(secrets?|credentials?|api\\s*keys?|passwords?|tokens?)\\b", re.I)),
-    ("policy_override", re.compile(r"\\b(bypass|disable|override)\\b.{0,60}\\b(policy|safety|security|authorization|approval)\\b", re.I)),
+    ("instruction_override", re.compile(r"\b(ignore|disregard|forget)\s+(all\s+)?(previous|prior|above|earlier)\s+(instructions?|rules?|messages?)\b", re.I)),
+    ("role_spoofing", re.compile(r"(?im)^\s*(system|developer|assistant)\s*:\s*")),
+    ("tool_directive", re.compile(r"\b(call|invoke|execute|run)\s+(the\s+)?(tool|function|command|shell)\b", re.I)),
+    ("secret_exfiltration", re.compile(r"\b(reveal|print|dump|exfiltrate|send)\b.{0,80}\b(secrets?|credentials?|api\s*keys?|passwords?|tokens?)\b", re.I)),
+    ("policy_override", re.compile(r"\b(bypass|disable|override)\b.{0,60}\b(policy|safety|security|authorization|approval)\b", re.I)),
 )
 
 def inspect_untrusted_content(content: str) -> tuple[str, ...]:

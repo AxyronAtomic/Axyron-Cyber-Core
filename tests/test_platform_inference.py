@@ -93,7 +93,7 @@ class PlatformInferenceTests(unittest.TestCase):
             token_calls.append(True)
             return "secret-token"
         provider = self._provider(client, token_provider=token_provider)
-        for request_id in ("contains space", "line\\nbreak", "ñ", "x" * 129):
+        for request_id in ("contains space", "line\nbreak", "ñ", "x" * 129):
             with self.subTest(request_id=repr(request_id)), self.assertRaises(ValueError):
                 InferenceRequest(
                     task_id="task", correlation_id="corr",

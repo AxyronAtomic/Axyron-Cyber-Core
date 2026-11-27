@@ -11,7 +11,7 @@ from typing import Any, Callable
 from core.evidence.sqlite_store import SQLiteEvidenceStore
 from core.identity.models import AuthContext
 from core.policy_engine.kernel import SecurityKernelAuthorizer
-from core.service.security_runtime import LocalSecurityRuntime, LocalSecurityRuntimeHandle
+from core.service.security_runtime import LocalSecurityRuntime
 from security.soc.cases import SQLiteSOCCaseStore
 from security.vulnerability_assessment.persistence import (
     AssessmentOutboxWorker,
@@ -62,7 +62,7 @@ def build_assessment_outbox_runtime(
 
 def build_assessment_outbox_runtime_from_security_handle(
     *,
-    security: LocalSecurityRuntimeHandle | LocalSecurityRuntime,
+    security: Any,
     auth_context: AuthContext,
     agent_id: str,
     soc_db_path: str | Path,
@@ -74,12 +74,12 @@ def build_assessment_outbox_runtime_from_security_handle(
 ) -> dict[str, Any]:
     """Compose assessment persistence/outbox from an explicit security runtime.
 
-    The caller owns security runtime lifecycle, SOC/evidence DB paths, and the
-    authenticated principal context. Returned stores must be closed by caller.
+    Caller owns runtime/store lifetimes and the authenticated principal context.
+    Accepts LocalSecurityRuntime or LocalSecurityRuntimeHandle.
     """
-    runtime = security.runtime if isinstance(security, LocalSecurityRuntimeHandle) else security
+    runtime = getattr(security, "runtime", security)
     if not isinstance(runtime, LocalSecurityRuntime):
-        raise TypeError("security must be LocalSecurityRuntimeHandle or LocalSecurityRuntime")
+        raise TypeError("security must expose a LocalSecurityRuntime (.runtime for handle objects)")
     if not isinstance(auth_context, AuthContext):
         raise TypeError("auth_context must be an AuthContext")
     agent_id = _require_non_empty_str(agent_id, "agent_id")

@@ -104,6 +104,26 @@ class Orchestrator:
         register_agent=getattr(self._authorizer,"register_agent",None)
         if callable(register_agent): register_agent(manifest)
 
+    async def _persist_final(self, result: TaskResult) -> TaskResult:
+        """Persist final task result, honoring cancellation-race rules."""
+        try:
+            await self._state.save(result)
+        except CancellationPendingError:
+            # Preserve state consistency: if cancellation was requested, do not mark succeeded.
+            if result.status is TaskStatus.SUCCEEDED:
+                failed = TaskResult(result.task_id, TaskStatus.FAILED, error="Cancellation became pending before success; external side effects require human review.", started_at=result.started_at, finished_at=result.finished_at, output=result.output)
+                await self._state.save(failed)
+                self._events.publish(Event("task.failed", result.task_id, {"reason": "cancellation_pending"}))
+                return failed
+            raise
+        if result.status is TaskStatus.SUCCEEDED:
+            self._events.publish(Event("task.completed", result.task_id, {"status": "succeeded"}))
+        elif result.status is TaskStatus.CANCELLED:
+            self._events.publish(Event("task.cancelled", result.task_id, {}))
+        elif result.status is TaskStatus.FAILED:
+            self._events.publish(Event("task.failed", result.task_id, {"reason": result.error or "failed"}))
+        return result
+
     async def submit(self, task: TaskRequest, *, auth_context: AuthContext | None = None,
                      approval_id: str | None = None) -> TaskResult:
         started=datetime.now(timezone.utc)
@@ -169,7 +189,7 @@ class Orchestrator:
             validator = getattr(self._authorizer, "validate_auth_context", None)
             if (auth_context is None or not callable(validator)
                     or not validator(auth_context, task.requested_by)):
-                return await self._finish(TaskResult(
+                return await self._persist_final(TaskResult(
                     task.task_id, TaskStatus.FAILED,
                     error="Vulnerability assessment requires a live authenticated context matching the task principal.",
                     started_at=started,
@@ -177,17 +197,17 @@ class Orchestrator:
         if self._soc_triage is not None:
             validator=getattr(self._authorizer,"validate_auth_context",None)
             if auth_context is None or not callable(validator) or not validator(auth_context, task.requested_by):
-                return await self._finish(TaskResult(
+                return await self._persist_final(TaskResult(
                     task.task_id,TaskStatus.FAILED,
                     error="SOC-enabled orchestration requires a valid authenticated context matching the requested principal.",
                     started_at=started,
                 ))
         registration=next((item for item in self._agents.values() if task.task_type in item.manifest.supported_task_types),None)
-        if registration is None: return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="No registered agent supports this task type.",started_at=started))
+        if registration is None: return await self._persist_final(TaskResult(task.task_id,TaskStatus.FAILED,error="No registered agent supports this task type.",started_at=started))
         agent=registration.agent
         manifest=registration.manifest
         if agent.manifest != manifest:
-            return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="Registered agent identity/manifest changed after registration; task denied.",started_at=started))
+            return await self._persist_final(TaskResult(task.task_id,TaskStatus.FAILED,error="Registered agent identity/manifest changed after registration; task denied.",started_at=started))
         try:
             decision=await self._authorizer.authorize(
                 task,
@@ -197,28 +217,28 @@ class Orchestrator:
                 agent_manifest=manifest,
             )
         except Exception:
-            return await self._finish(TaskResult(
+            return await self._persist_final(TaskResult(
                 task.task_id,
                 TaskStatus.FAILED,
                 error="Authorization could not be verified; task denied.",
                 started_at=started,
             ))
-        if not decision.allowed: return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error=decision.reason,started_at=started))
+        if not decision.allowed: return await self._persist_final(TaskResult(task.task_id,TaskStatus.FAILED,error=decision.reason,started_at=started))
         async with self._semaphore:
             await self._state.save(TaskResult(task.task_id,TaskStatus.RUNNING,started_at=started)); self._events.publish(Event("task.started",task.task_id,{"task_type":task.task_type}))
-            if await self._state.is_cancel_requested(task.task_id): return await self._finish(TaskResult(task.task_id,TaskStatus.CANCELLED,error="Task cancelled before agent execution.",started_at=started))
+            if await self._state.is_cancel_requested(task.task_id): return await self._persist_final(TaskResult(task.task_id,TaskStatus.CANCELLED,error="Task cancelled before agent execution.",started_at=started))
             retry_is_trusted=manifest.retry_safe and manifest.agent_id in self._trusted_retry_agent_ids; attempt_limit=self._max_attempts if retry_is_trusted else 1
             for attempt in range(1,attempt_limit+1):
                 if attempt > 1:
                     delay=min(self._max_retry_backoff_seconds, self._retry_backoff_seconds * (self._retry_backoff_multiplier ** (attempt - 2)))
                     try:
                         if await self._state.is_cancel_requested(task.task_id):
-                            return await self._finish(TaskResult(task.task_id,TaskStatus.CANCELLED,error="Task cancelled during retry backoff.",started_at=started))
+                            return await self._persist_final(TaskResult(task.task_id,TaskStatus.CANCELLED,error="Task cancelled during retry backoff.",started_at=started))
                         if delay:
                             self._events.publish(Event("task.retry_backoff",task.task_id,{"attempt":attempt,"delay_seconds":delay}))
                             await self._retry_sleeper(delay)
                     except asyncio.CancelledError:
-                        await self._finish(TaskResult(task.task_id,TaskStatus.CANCELLED,error="Task forcibly cancelled during retry backoff.",started_at=started))
+                        await self._persist_final(TaskResult(task.task_id,TaskStatus.CANCELLED,error="Task forcibly cancelled during retry backoff.",started_at=started))
                         raise
                 try:
                     dispatch_check=await self._authorizer.revalidate(
@@ -226,14 +246,14 @@ class Orchestrator:
                         auth_context=auth_context,
                     )
                 except Exception:
-                    return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="Dispatch authorization could not be verified; task denied.",started_at=started))
+                    return await self._persist_final(TaskResult(task.task_id,TaskStatus.FAILED,error="Dispatch authorization could not be verified; task denied.",started_at=started))
                 if not dispatch_check.allowed:
-                    return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error=dispatch_check.reason,started_at=started))
+                    return await self._persist_final(TaskResult(task.task_id,TaskStatus.FAILED,error=dispatch_check.reason,started_at=started))
                 current_registration=self._agents.get(manifest.agent_id)
                 if current_registration is not registration:
-                    return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="Agent was revoked or replaced before dispatch; task denied.",started_at=started))
+                    return await self._persist_final(TaskResult(task.task_id,TaskStatus.FAILED,error="Agent was revoked or replaced before dispatch; task denied.",started_at=started))
                 if agent.manifest != manifest:
-                    return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="Registered agent identity/manifest changed before dispatch; task denied.",started_at=started))
+                    return await self._persist_final(TaskResult(task.task_id,TaskStatus.FAILED,error="Registered agent identity/manifest changed before dispatch; task denied.",started_at=started))
                 def make_checkpoint_capability():
                     active=True
                     async def write_checkpoint(payload:dict[str,object]):
@@ -256,7 +276,7 @@ class Orchestrator:
                         )
                     except Exception:
                         revoke_checkpoint()
-                        return await self._finish(TaskResult(
+                        return await self._persist_final(TaskResult(
                             task.task_id,TaskStatus.FAILED,
                             error="Operational memory retrieval could not be verified; task denied.",
                             started_at=started,
@@ -277,12 +297,12 @@ class Orchestrator:
                         raise TypeError("agent output must be a dictionary")
                     if await self._state.is_cancel_requested(task.task_id):
                         self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=False)
-                        revoke_checkpoint(); return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="Cancellation became pending before success; external side effects require human review.",started_at=started))
+                        revoke_checkpoint(); return await self._persist_final(TaskResult(task.task_id,TaskStatus.FAILED,error="Cancellation became pending before success; external side effects require human review.",started_at=started))
                     if self._soc_triage is not None and "findings" in output:
                         validator=getattr(self._authorizer,"validate_auth_context",None)
                         if auth_context is None or not callable(validator) or not validator(auth_context, task.requested_by):
                             revoke_checkpoint()
-                            return await self._finish(TaskResult(
+                            return await self._persist_final(TaskResult(
                                 task.task_id,TaskStatus.FAILED,
                                 error="SOC ingestion requires a valid authenticated principal context; agent output was not accepted.",
                                 started_at=started,
@@ -300,21 +320,21 @@ class Orchestrator:
                             "duplicates_suppressed":summary.duplicates_suppressed,
                         }))
                     self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=False)
-                    revoke_checkpoint(); return await self._finish(TaskResult(task.task_id,TaskStatus.SUCCEEDED,output=output,started_at=started))
+                    revoke_checkpoint(); return await self._persist_final(TaskResult(task.task_id,TaskStatus.SUCCEEDED,output=output,started_at=started))
                 except TaskCancellationRequested:
                     self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=False)
-                    revoke_checkpoint(); return await self._finish(TaskResult(task.task_id,TaskStatus.CANCELLED,error="Agent acknowledged cooperative cancellation.",started_at=started))
+                    revoke_checkpoint(); return await self._persist_final(TaskResult(task.task_id,TaskStatus.CANCELLED,error="Agent acknowledged cooperative cancellation.",started_at=started))
                 except CancellationPendingError:
                     self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=False)
-                    revoke_checkpoint(); return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error="Cancellation was requested but the agent did not acknowledge it; external side effects require human review.",started_at=started))
+                    revoke_checkpoint(); return await self._persist_final(TaskResult(task.task_id,TaskStatus.FAILED,error="Cancellation was requested but the agent did not acknowledge it; external side effects require human review.",started_at=started))
                 except asyncio.CancelledError:
                     self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=False)
-                    revoke_checkpoint(); await self._finish(TaskResult(task.task_id,TaskStatus.CANCELLED,error="Orchestrator coroutine cancelled; external side effects may require review.",started_at=started)); raise
+                    revoke_checkpoint(); await self._persist_final(TaskResult(task.task_id,TaskStatus.CANCELLED,error="Orchestrator coroutine cancelled; external side effects may require review.",started_at=started)); raise
                 except Exception as exc:
                     self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=True)
                     revoke_checkpoint()
                     if attempt==attempt_limit:
                         error="Agent execution timed out." if isinstance(exc,asyncio.TimeoutError) else f"{type(exc).__name__}: agent execution failed"
                         self._events.publish(Event("task.failed",task.task_id,{"attempts":attempt,"recovery":"manual_review_required"}))
-                        return await self._finish(TaskResult(task.task_id,TaskStatus.FAILED,error=error,started_at=started))
+                        return await self._persist_final(TaskResult(task.task_id,TaskStatus.FAILED,error=error,started_at=started))
         raise RuntimeError("unreachable orchestration state")

@@ -23,13 +23,24 @@ class SQLiteAuditTrailTests(unittest.TestCase):
             self.assertEqual(len(reopened.events()), 2)
             reopened.close()
 
-    def test_duplicate_event_id_is_rejected_without_chain_corruption(self):
+    def test_duplicate_event_id_with_same_payload_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            trail = SQLiteAuditTrail(Path(directory) / "audit.sqlite3")
+            event = AuditEvent("fixed-id", "authorization", "alice", "read", "x", False, "denied")
+            first = trail.append(event)
+            second = trail.append(event)
+            self.assertEqual(first.digest, second.digest)
+            self.assertTrue(trail.verify())
+            self.assertEqual(len(trail.events()), 1)
+            trail.close()
+        
+    def test_duplicate_event_id_with_different_payload_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             trail = SQLiteAuditTrail(Path(directory) / "audit.sqlite3")
             event = AuditEvent("fixed-id", "authorization", "alice", "read", "x", False, "denied")
             trail.append(event)
-            with self.assertRaises(sqlite3.IntegrityError):
-                trail.append(event)
+            with self.assertRaises(ValueError):
+                trail.append(AuditEvent("fixed-id", "authorization", "alice", "read", "x", True, "allowed"))
             self.assertTrue(trail.verify())
             self.assertEqual(len(trail.events()), 1)
             trail.close()

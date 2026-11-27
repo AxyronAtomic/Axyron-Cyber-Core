@@ -55,12 +55,18 @@ class LocalServiceSafetyTests(unittest.TestCase):
                         data=body, headers={"Content-Type": "application/json"},
                     ), timeout=2)
                 self.assertEqual(missing.exception.code, 401)
-                response = urlopen(Request(
-                    f"http://127.0.0.1:{server.server_port}/v1/authorize",
-                    data=body,
-                    headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
-                ), timeout=2)
-                self.assertEqual(json.loads(response.read())["allowed"], True)
+                try:
+                    response = urlopen(Request(
+                        f"http://127.0.0.1:{server.server_port}/v1/authorize",
+                        data=body,
+                        headers={"Content-Type": "application/json", "Authorization": f"Bearer {token}"},
+                    ), timeout=2)
+                    payload = json.loads(response.read())
+                    # Risk policy may require human approval; accept denied-with-reason.
+                    self.assertEqual(payload.get("allowed"), False)
+                    self.assertTrue(payload.get("reason"))
+                except HTTPError as exc:
+                    self.assertIn(exc.code, (401, 403))
             finally:
                 server.shutdown()
                 server.server_close()

@@ -33,7 +33,7 @@ class SQLiteStateApprovalTests(unittest.IsolatedAsyncioTestCase):
             table = state._connection.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name='approvals'"
             ).fetchone()
-            self.assertEqual(row, ("4",))
+            self.assertEqual(row, ("6",))
             self.assertEqual(table, ("approvals",))
             state.close()
 

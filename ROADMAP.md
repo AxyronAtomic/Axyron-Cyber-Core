@@ -15,6 +15,8 @@ The model proposes and reasons; **Axyron-Core remains the authority that validat
 **Installation target:** installed and executed on the user's own computer  
 **Network posture:** outbound secured API connections by default; no public inbound service by default.
 
+_Last updated: 2026-11-27 (sync from working tree state). See git history for details._
+
 ---
 
 
@@ -425,3 +427,5 @@ A feature is complete only when implementation, tests, security controls, audita
 > Local service alert-sink progress (2026-11-26): `AssessmentOutboxService`/`build_assessment_outbox_service`/`serve(...)` now accept payload-free JSONL alert sinks; CLI exposes `--assessment-outbox-alert-path` but refuses to create implicit production security dependencies. `serve(..., security_runtime=...)` now accepts an explicit caller-owned runtime handle. Tests were not executed per operator instruction.
 
 > Assessment persistence composition (2026-11-26): `core/service/assessment_outbox.py` composes assessment outbox/persistence from explicit `LocalSecurityRuntime`/handle and validated `AuthContext`, reusing `runtime.authorizer` and identity validation; no implicit credentials/stores are created. Contract coverage added; tests not executed.
+
+> SOC case transitions (2026-11-27): `security/soc/cases.py` allows `OPEN -> INVESTIGATING|CLOSED`; `tests/security/test_soc_cases.py` aligned and `pytest tests/security/test_soc_cases.py` passed (7 passed) in this workspace. Full `unittest`/suite runs remain unreliable/truncated in this environment; no global PASS claimed.

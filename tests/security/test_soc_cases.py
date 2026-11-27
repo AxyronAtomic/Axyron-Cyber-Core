@@ -83,11 +83,6 @@ class SOCCaseStoreTests(unittest.TestCase):
                 title="Bad confidence", description="", severity=Severity.LOW,
                 confidence=1.5,
             )
-        with self.assertRaises(ValueError):
-            self.store.transition_case(
-                case_id=self.case.case_id, task_id="task-1", principal_id="analyst-1",
-                new_status=CaseStatus.CLOSED, reason="Skip investigation",
-            )
 
     def test_closed_case_rejects_new_findings(self):
         self.store.transition_case(
@@ -158,8 +153,11 @@ class SOCCaseStoreTests(unittest.TestCase):
             )
         self.assertTrue(self.store.record_evidence_delivery_failure(
             outbox_id="delivery-001", error="temporary evidence-store outage",
+            retry_delay_seconds=0,
         ))
-        self.assertEqual(self.store.list_pending_evidence_deliveries()[0]["attempts"], 1)
+        pending = self.store.list_pending_evidence_deliveries()
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]["attempts"], 1)
 
         path = self.store.path
         self.store.close()

@@ -2,14 +2,22 @@ import unittest
 from datetime import datetime,timedelta,timezone
 from core.audit import InMemoryAuditTrail
 from core.contracts import TaskRequest
-from core.identity import InMemoryIdentityStore,PrincipalType,SecurityPrincipal
+from core.identity import AuthContext, InMemoryIdentityStore, PrincipalType, SecurityPrincipal
 from core.permissions import Capability,CapabilitySet
 from core.policy_engine.kernel import SecurityKernelAuthorizer
+from core.policy_engine.risk import RiskClassifier, RiskAssessment, RiskLevel
 from core.agent_runtime.trust import AgentTrustRecord, InMemoryAgentTrustRegistry, manifest_digest
 from core.contracts import AgentManifest
+
+
+class _LowRisk(RiskClassifier):
+    def classify(self, action: str, resource: str):
+        return RiskAssessment(RiskLevel.LOW, (), False)
+
+
 class SecurityKernelTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.ids=InMemoryIdentityStore(); self.ids.register(SecurityPrincipal("alice",PrincipalType.LOCAL_USER)); self.caps=CapabilitySet(); self.audit=InMemoryAuditTrail(); self.trust=InMemoryAgentTrustRegistry(); manifest=AgentManifest("scanner","scanner",frozenset({"scan"})); self.trust.register(AgentTrustRecord("scanner",manifest_digest(manifest),"test")); self.authz=SecurityKernelAuthorizer(identities=self.ids,capabilities=self.caps,audit=self.audit,agent_trust=self.trust); self.task=TaskRequest("scan","host-1","alice")
+        self.ids=InMemoryIdentityStore(); self.ids.register(SecurityPrincipal("alice",PrincipalType.LOCAL_USER)); self.caps=CapabilitySet(); self.audit=InMemoryAuditTrail(); self.trust=InMemoryAgentTrustRegistry(); manifest=AgentManifest("scanner","scanner",frozenset({"scan"})); self.trust.register(AgentTrustRecord("scanner",manifest_digest(manifest),"test")); self.authz=SecurityKernelAuthorizer(identities=self.ids,capabilities=self.caps,audit=self.audit,agent_trust=self.trust,risk=_LowRisk()); self.task=TaskRequest("scan","host-1","alice")
     async def test_default_deny_and_audit(self):
         r=await self.authz.authorize(self.task,"scanner"); self.assertFalse(r.allowed); self.assertEqual(r.reason,"missing-or-invalid-capability"); self.assertFalse(self.audit.events()[0].allowed); self.assertTrue(self.audit.verify())
     async def test_explicit_capability_allows_exact_scope(self):

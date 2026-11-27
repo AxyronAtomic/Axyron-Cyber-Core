@@ -98,8 +98,10 @@ class DurableSchedulerTests(unittest.TestCase):
             await scheduler.run_once()
             first = await store.get(job.job_id)
             self.assertEqual(first.status, JobStatus.SCHEDULED)
-            await store._connection.execute("UPDATE jobs SET run_after=? WHERE job_id=?",
+            with store._lock:
+                store._connection.execute("UPDATE jobs SET run_after=? WHERE job_id=?",
                                              (datetime.now(timezone.utc).isoformat(), job.job_id))
+                store._connection.commit()
             await scheduler.run_once()
             second = await store.get(job.job_id)
             self.assertEqual(second.status, JobStatus.FAILED)

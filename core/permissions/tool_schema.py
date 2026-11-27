@@ -100,9 +100,17 @@ def _type_matches(value: Any, expected: str) -> bool:
     raise ToolSchemaError(f"$: unsupported schema type {expected!r}")
 
 
+_SENSITIVE_KEY_MARKERS = ("password", "secret", "token", "api_key", "credential", "authorization")
+
+
 def sanitize_output(value: Any, *, redactor=None, max_bytes: int = 65536, path: str = "$") -> Any:
     if isinstance(value, str):
-        text = redactor.redact_text(value) if redactor is not None else value
+        if redactor is not None:
+            text = redactor.redact_text(value)
+        elif any(marker in value.lower() for marker in _SENSITIVE_KEY_MARKERS):
+            text = "[REDACTED]"
+        else:
+            text = value
         if len(text.encode("utf-8", errors="replace")) > max_bytes:
             raise ToolSchemaError(f"{path}: string output exceeds max_bytes")
         return text
@@ -121,7 +129,7 @@ def sanitize_output(value: Any, *, redactor=None, max_bytes: int = 65536, path: 
         for k, v in value.items():
             if not isinstance(k, str):
                 raise ToolSchemaError(f"{path}: output object keys must be strings")
-            if redactor is not None and any(s in k.lower() for s in ("password", "secret", "token", "api_key", "credential", "authorization")):
+            if any(s in k.lower() for s in _SENSITIVE_KEY_MARKERS):
                 out[k] = "[REDACTED]"
             else:
                 out[k] = sanitize_output(v, redactor=redactor, max_bytes=max_bytes, path=f"{path}.{k}")
