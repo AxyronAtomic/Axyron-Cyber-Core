@@ -15,8 +15,22 @@ Axyron-Core is an independent autonomous engine dedicated exclusively to cyberse
 - The local installation must not require publicly exposing an inbound service port by default.
 - User experience: graphical control application + CLI, both controlling a local background service.
 - The local control service binds to loopback only by default; its initial health endpoint is read-only.
-- The supported operating systems, GUI framework, installer format and minimum hardware requirements will be specified during deployment engineering.
+- Supported OS/hardware matrix, install baselines, and local validation evidence: `docs/SUPPORTED_PLATFORMS.md`, `docs/INSTALL_MATRIX.md`, `docs/PHASE10_TEST_REPORT.md`.
 - Model inference and approved dataset exchange use separate, versioned Axyron Platform API contracts.
+
+## Local install/ops baselines
+```bash
+python3 -m core.cli runtime-check
+python3 -m core.cli init --port 8765
+python3 -m core.cli bootstrap-admin --principal-id <id>
+python3 -m core.cli serve --port 8765
+python3 -m core.cli status --port 8765
+python3 -m core.cli diagnostics
+python3 -m core.cli backup --out backup.tar.gz
+python3 -m core.cli restore --archive backup.tar.gz --force
+python3 -m core.cli verify-release --manifest dist/release-manifest.json --artifact <artifact>
+```
+See `docs/INSTALL.md`, `docs/RUNBOOKS.md`, `docs/RELEASE.md`, and `docs/PHASE10_CLOSURE.md` for limits/caveats.
 
 ## Local state and task lifecycle
 The durable state adapter uses SQLite with WAL mode, full synchronous commits, transactional schema migration, atomic task-ID reservation and guarded task-state transitions. Running tasks can append immutable, sequenced checkpoints whose canonical JSON payloads are SHA-256 verified on demand and during database integrity checks. Checkpoint-aware agents receive a narrow execution context that expires when their run ends. Checkpoints are not automatically resumed: interrupted tasks still require human review and re-authorization. The local service initializes and integrity-checks its per-user database before accepting health requests. Interrupted pending/running tasks are marked failed and require human review; they are never replayed automatically because cybersecurity actions may have side effects. The default database path follows Windows LocalAppData, macOS Application Support, or Linux XDG state-directory conventions. The in-memory adapter remains for tests and development only. Request parameters and credentials are not persisted by this initial adapter.

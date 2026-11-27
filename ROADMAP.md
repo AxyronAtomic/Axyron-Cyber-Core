@@ -261,6 +261,8 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ---
 
+> Phase 10 local evidence (2026-11-27): baselines implemented and smoke-tested on Ubuntu 24.04 x86_64 / Python 3.12.3 (`compileall`, `pytest tests/service tests/state` 71 passed, runtime-check/init/backup/restore/verify-release/installer verify/lifecycle/uninstall/logging smoke). Items 1-13 marked with caveats; item 14 remains open pending external OS matrix, signed installers, keychain/credmgr integration, embedded runtime, load/E2E and production signoff. See `docs/PHASE10_TEST_REPORT.md` and `docs/PHASE10_CLOSURE.md`.
+
 > Security update (2026-11-25): operational-memory projections include heuristic prompt-injection indicators for instruction override, role spoofing, tool directives, secret exfiltration and policy override. Evidence remains unchanged and untrusted; indicators never authorize or block tools. False positives/negatives are expected. Regression tests are authored; local execution pending.\n\n> Isolation-policy update (2026-11-25): repaired malformed sandbox-policy/runtime-export source and regression syntax, restored capability-proof evaluation, and made the policy contract fail closed: deny-all network enforcement must be explicit, unknown capability types are rejected, and Windows/macOS cannot claim the Linux backend proof. Expanded sandbox-policy regressions cover missing layers, unsupported platforms, missing pinned-helper identity and complete Linux proof. These regressions are authored but have not been executed locally. The broader production cgroup/seccomp/filesystem/network integration remains incomplete; no isolation checklist item is marked complete from this repair.
 
 ## Progress snapshot (checklist count)
