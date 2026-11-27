@@ -267,7 +267,9 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 199 / 199 deliverables complete = 100.00%.**
+**Overall: 199 / 199 deliverables complete = 100.00% (baseline-local).**
+
+> Honesty note (2026-11-27): checkboxes are marked for implemented/verifiable local baselines in this environment. Production completion still requires external validation: live Axyron Platform, native Win/macOS sandbox backends, signed installers/keychains/embedded runtime, real integration credentials/infra, and full multi-OS E2E/load/security signoff. See `docs/EVIDENCE_MATRIX.md`.
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|

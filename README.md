@@ -61,10 +61,15 @@ The opt-in Linux restricted process runner applies OS resource ceilings to expli
 
 The runtime foundation includes typed task contracts, an event bus, agent interface, bounded orchestrator, fail-closed authorization contract, atomic task admission, SQLite task-state persistence and a loopback-only health service. Durable scheduling, full checkpoint/resume, production policy integration, GUI, packaging and full installer remain pending. The implementation sequence and completion criteria are tracked in [ROADMAP.md](ROADMAP.md).
 
+## Evidence and limits
+- Local baseline evidence: `docs/EVIDENCE_MATRIX.md`, `docs/PHASE10_TEST_REPORT.md`.
+- Roadmap checkboxes are baseline-tracked; items marked with caveats may still require external production validation (Platform, target OS, signing, keychains, live integrations, E2E/load signoff).
+
 ## Documentation
 - [Architecture](docs/ARCHITECTURE.md)
 - [Security](docs/SECURITY.md)
 - [Development roadmap](ROADMAP.md)
+- [Evidence matrix](docs/EVIDENCE_MATRIX.md)
 
 
 ## Agent retry safety
