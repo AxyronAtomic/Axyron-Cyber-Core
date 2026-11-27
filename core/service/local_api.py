@@ -56,14 +56,15 @@ class _Handler(BaseHTTPRequestHandler):
         if audit is None:
             return
         try:
-            audit.append(
+            from core.audit.trail import AuditEvent
+            audit.append(AuditEvent.create(
+                event_type="http.request",
                 principal_id=principal_id,
                 action=action,
                 resource=resource,
                 allowed=allowed,
                 reason=reason,
-                metadata={"channel": "local_http", "path": "/v1/authorize"},
-            )
+            ))
         except Exception:
             _LOG.warning("local api audit append failed", exc_info=True)
 
