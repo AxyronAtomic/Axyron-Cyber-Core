@@ -15,6 +15,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="axyron-core", description="Local cybersecurity engine control")
     commands = parser.add_subparsers(dest="command", required=True)
     start = commands.add_parser("serve", help="start the loopback-only local control service")
+    diag = commands.add_parser("diagnostics", help="print local diagnostics (no secrets)")
     start.add_argument("--config", default=None, help="optional JSON service config; CLI flags override config values")
     start.add_argument("--port", type=int, default=8765)
     start.add_argument("--state-db", default=None, help="override the per-user SQLite state database path")
@@ -49,6 +50,10 @@ def main() -> int:
     authorize.add_argument("--agent-version", default="0.1.0")
     authorize.add_argument("--retry-safe", action="store_true")
     args = parser.parse_args()
+    if args.command == "diagnostics":
+        from core.service.diagnostics import render_diagnostics_json
+        print(render_diagnostics_json())
+        return 0
     if args.command == "bootstrap-admin":
         try:
             manifest = None

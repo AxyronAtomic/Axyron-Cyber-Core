@@ -672,15 +672,19 @@ class SQLiteStateApprovalStore:
     def drain_audit_outbox(self, audit) -> int:
         if audit is None or not callable(getattr(audit, "append", None)):
             raise TypeError("audit trail with append() is required")
-        pending=self.pending_audit_events()
-        dispatched=0
-        existing_events=getattr(audit, "events", None)
-        existing_ids=set()
-        if callable(existing_events):
-            existing_ids={event.event_id for event in existing_events()}
+        pending = self.pending_audit_events()
+        dispatched = 0
         for event in pending:
-            if event.event_id in existing_ids:
-                existing = next((e for e in existing_events() if e.event_id == event.event_id), None) if callable(existing_events) else None
+            try:
+                audit.append(event)
+            except sqlite3.IntegrityError:
+                existing_events = getattr(audit, "events", None)
+                existing = None
+                if callable(existing_events):
+                    for e in existing_events():
+                        if e.event_id == event.event_id:
+                            existing = e
+                            break
                 if existing is not None and (
                     existing.event_type != event.event_type
                     or existing.principal_id != event.principal_id
@@ -690,16 +694,13 @@ class SQLiteStateApprovalStore:
                     or existing.reason != event.reason
                 ):
                     raise ValueError("approval audit outbox conflicts with existing audit event: different payload")
-            else:
-                audit.append(event)
             with self._state._lock:
-                db=self._db()
+                db = self._db()
                 db.execute(
                     "UPDATE approval_audit_outbox SET dispatched=1 WHERE event_id=? AND dispatched=0",
                     (event.event_id,),
                 )
                 db.commit()
-            existing_ids.add(event.event_id)
             dispatched += 1
         return dispatched
 
