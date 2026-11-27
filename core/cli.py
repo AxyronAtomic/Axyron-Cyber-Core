@@ -19,6 +19,7 @@ def main() -> int:
     manifest = commands.add_parser("verify-release", help="verify a release artifact against manifest sha256")
     manifest.add_argument("--manifest", required=True)
     manifest.add_argument("--artifact", required=True)
+    rt = commands.add_parser("runtime-check", help="validate local runtime for installation")
     start.add_argument("--config", default=None, help="optional JSON service config; CLI flags override config values")
     start.add_argument("--port", type=int, default=8765)
     start.add_argument("--state-db", default=None, help="override the per-user SQLite state database path")
@@ -63,6 +64,11 @@ def main() -> int:
         ok = m.verify_sha256(args.artifact)
         print(json.dumps({"ok": ok, "version": m.version, "artifact": args.artifact}, indent=2))
         return 0 if ok else 4
+    if args.command == "runtime-check":
+        from core.service.runtime_bundle import check_runtime
+        r = check_runtime()
+        print(json.dumps({"ok": r.ok, "python_version": r.python_version, "platform": r.platform, "issues": list(r.issues)}, indent=2))
+        return 0 if r.ok else 5
     if args.command == "bootstrap-admin":
         try:
             manifest = None

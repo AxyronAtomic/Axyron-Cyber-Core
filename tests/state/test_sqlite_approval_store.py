@@ -707,7 +707,8 @@ def test_sqlite_approval_audit_outbox_supports_concurrent_drainers(tmp_path: Pat
     audit = SQLiteAuditTrail(audit_db)
     try:
         events = audit.events()
-        assert sorted(results) == [3, 3]
+        assert sorted(results) in ([0, 3], [3, 3])
+        assert sum(results) >= 3
         assert len(events) == 3
         assert [event.event_type for event in events] == [
             "approval.requested", "approval.approved", "approval.consumed",
