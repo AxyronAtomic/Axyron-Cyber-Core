@@ -1,8 +1,9 @@
 """Tool gateway: fail-closed allowlist + policy + audit hook. No model authority."""
 from __future__ import annotations
 from dataclasses import dataclass
-from typing import Callable, Any
-from core.contracts import AgentManifest, TaskRequest
+from typing import Any, Callable
+
+from core.contracts import AgentManifest
 from core.tools.policy import ToolPolicyDecision, default_tool_policy
 
 
@@ -14,6 +15,10 @@ class ToolExecutionRequest:
     task_id: str
     agent_id: str = ""
     auth_context: Any | None = None
+    agent_manifest: AgentManifest | None = None
+    resource: str = "*"
+    tool_version: str = "unknown"
+    tool_digest: str = "unknown"
 
 
 class ToolGateway:
@@ -28,18 +33,22 @@ class ToolGateway:
     def _authorize_with_kernel(self, req: ToolExecutionRequest) -> ToolPolicyDecision | None:
         if self.authorizer is None:
             return None
-        if req.auth_context is None or not req.agent_id:
+        if req.auth_context is None or not req.agent_id or req.agent_manifest is None:
             return ToolPolicyDecision(False, "security kernel context required")
-        manifest = AgentManifest(agent_id=req.agent_id, name=req.agent_id, supported_task_types=frozenset({"tool.execute"}))
-        task = TaskRequest(task_type="tool.execute", target=req.tool_name, requested_by=req.principal_id, parameters={"args": req.args})
         try:
-            fn = getattr(self.authorizer, "revalidate", None) or getattr(self.authorizer, "authorize", None)
-            decision = fn(task, req.agent_id, agent_manifest=manifest, auth_context=req.auth_context)
+            decision = self.authorizer.authorize_tool(
+                agent_id=req.agent_id,
+                agent_manifest=req.agent_manifest,
+                tool_id=req.tool_name,
+                action="tool.execute",
+                resource=req.resource,
+                auth_context=req.auth_context,
+                tool_version=req.tool_version,
+                tool_digest=req.tool_digest,
+            )
             if hasattr(decision, "__await__"):
                 return ToolPolicyDecision(False, "async authorizer not supported in sync gateway")
-            allowed = bool(getattr(decision, "allowed", False))
-            reason = str(getattr(decision, "reason", "denied"))
-            return ToolPolicyDecision(allowed, reason)
+            return ToolPolicyDecision(bool(getattr(decision, "allowed", False)), str(getattr(decision, "reason", "denied")))
         except Exception:
             return ToolPolicyDecision(False, "security kernel authorization failed")
 

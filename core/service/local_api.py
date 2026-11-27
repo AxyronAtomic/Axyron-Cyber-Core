@@ -51,6 +51,22 @@ class _Handler(BaseHTTPRequestHandler):
         token = value[7:].strip()
         return token if token else None
 
+    def _audit_http(self, runtime: LocalSecurityRuntime, *, principal_id: str | None, action: str, resource: str, allowed: bool, reason: str) -> None:
+        audit = getattr(runtime, "audit", None)
+        if audit is None:
+            return
+        try:
+            audit.append(
+                principal_id=principal_id,
+                action=action,
+                resource=resource,
+                allowed=allowed,
+                reason=reason,
+                metadata={"channel": "local_http", "path": "/v1/authorize"},
+            )
+        except Exception:
+            _LOG.warning("local api audit append failed", exc_info=True)
+
     def do_POST(self) -> None:
         if urlsplit(self.path).path != "/v1/authorize":
             self.send_error(404)
@@ -61,6 +77,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         token = self._bearer()
         if token is None:
+            self._audit_http(runtime, principal_id=None, action="http.authenticate", resource="/v1/authorize", allowed=False, reason="bearer-authentication-required")
             self._json(401, {"error": "bearer-authentication-required"})
             return
         length = self.headers.get("Content-Length")
@@ -69,6 +86,7 @@ class _Handler(BaseHTTPRequestHandler):
         except ValueError:
             size = -1
         if size < 0 or size > 64 * 1024:
+            self._audit_http(runtime, principal_id=None, action="http.authorize", resource="/v1/authorize", allowed=False, reason="request-body-too-large")
             self._json(413, {"error": "request-body-too-large"})
             return
         try:
@@ -92,12 +110,15 @@ class _Handler(BaseHTTPRequestHandler):
             )
             session = LocalClientAuthenticator(runtime).authenticate(token)
             decision = asyncio.run(session.authorize(task, manifest))
+            self._audit_http(runtime, principal_id=task.requested_by, action="http.authorize", resource="/v1/authorize", allowed=bool(decision.allowed), reason=str(decision.reason))
             self._json(200 if decision.allowed else 403, {
                 "allowed": decision.allowed, "reason": decision.reason,
             })
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            self._audit_http(runtime, principal_id=None, action="http.authorize", resource="/v1/authorize", allowed=False, reason="invalid-authorize-request")
             self._json(400, {"error": f"invalid-authorize-request:{exc}"})
         except PermissionError as exc:
+            self._audit_http(runtime, principal_id=None, action="http.authenticate", resource="/v1/authorize", allowed=False, reason=str(exc))
             self._json(401, {"error": str(exc)})
 
     def do_GET(self) -> None:
