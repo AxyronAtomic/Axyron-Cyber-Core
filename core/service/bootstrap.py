@@ -52,29 +52,27 @@ def bootstrap_local_admin(
                 existing = identities.get(principal_id)
                 if existing is None:
                     identities.register(SecurityPrincipal(principal_id, PrincipalType.LOCAL_USER, enabled=True))
+                    audit.append(__import__('core.audit.trail', fromlist=['AuditEvent']).AuditEvent("", "identity.bootstrap", principal_id, "identity.register", f"principal:{principal_id}", True, "bootstrap-principal-created"))
                 credential = identities.issue_credential(principal_id)
+                audit.append(__import__('core.audit.trail', fromlist=['AuditEvent']).AuditEvent("", "identity.bootstrap", principal_id, "credential.issue", f"principal:{principal_id}", True, "bootstrap-credential-issued"))
                 granted: list[str] = []
                 if agent_manifest is not None:
                     for task_type in sorted(agent_manifest.supported_task_types):
                         resource = f"task:{task_type}:*"
                         cap_id = f"bootstrap:{principal_id}:{agent_manifest.agent_id}:{task_type}"
-                        cap = Capability(
-                            cap_id,
-                            principal_id,
-                            "task.execute",
-                            resource,
-                            agent_id=agent_manifest.agent_id,
-                        )
+                        cap = Capability(cap_id, principal_id, "task.execute", resource, agent_id=agent_manifest.agent_id)
                         try:
                             capabilities.grant(cap)
                             granted.append(cap_id)
+                            audit.append(__import__('core.audit.trail', fromlist=['AuditEvent']).AuditEvent("", "identity.bootstrap", principal_id, "capability.grant", resource, True, f"bootstrap-grant:{cap_id}"))
                         except ValueError:
-                            # idempotent for exact same grant id; never widen scope
                             existing_cap = capabilities.get(cap_id) if hasattr(capabilities, "get") else None
                             if existing_cap is None:
                                 granted.append(cap_id)
                             else:
-                                raise
+                                if (existing_cap.principal_id, existing_cap.action, existing_cap.resource, existing_cap.agent_id) != (cap.principal_id, cap.action, cap.resource, cap.agent_id):
+                                    raise ValueError("existing bootstrap capability scope mismatch")
+                                granted.append(cap_id)
                 return BootstrapResult(principal_id=principal_id, credential=credential, capability_ids=tuple(granted))
             finally:
                 capabilities.close()

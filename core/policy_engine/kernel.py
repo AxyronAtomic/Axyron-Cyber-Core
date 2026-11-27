@@ -137,10 +137,8 @@ class SecurityKernelAuthorizer:
                 task, action, resource, "unknown-or-disabled-principal"
             )
 
-        if task.task_type in {"vulnerability.assessment.scan", "vulnerability.assessment.persist"}:
-            if (auth_context is None
-                    or not self.validate_auth_context(auth_context, task.requested_by)):
-                return self._deny(task, action, resource, "live-authenticated-context-required")
+        if auth_context is None or not self.validate_auth_context(auth_context, task.requested_by):
+            return self._deny(task, action, resource, "live-authenticated-context-required")
 
         if not isinstance(agent_id, str) or not agent_id.strip():
             return self._deny(
@@ -329,10 +327,8 @@ class SecurityKernelAuthorizer:
                 task, action, resource, "unknown-or-disabled-principal"
             )
 
-        if task.task_type in {"vulnerability.assessment.scan", "vulnerability.assessment.persist"}:
-            if (auth_context is None
-                    or not self.validate_auth_context(auth_context, task.requested_by)):
-                return self._deny(task, action, resource, "authenticated-context-revoked-before-dispatch")
+        if auth_context is None or not self.validate_auth_context(auth_context, task.requested_by):
+            return self._deny(task, action, resource, "authenticated-context-revoked-before-dispatch")
 
         if not isinstance(agent_id, str) or not agent_id.strip():
             return self._deny(

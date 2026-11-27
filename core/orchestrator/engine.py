@@ -158,19 +158,10 @@ class Orchestrator:
                 "checkpoint_id": resume_checkpoint.checkpoint_id,
                 "checkpoint_digest": resume_checkpoint.digest,
             }, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()).hexdigest()
-            gate = ApprovalGate(approval_store())
-            gate.consume(
-                task.resume_approval_id,
-                task_id=task.resume_from_task_id,
-                principal_id=task.requested_by,
-                action="task.resume",
-                resource=f"checkpoint-resume:{binding}",
-                approver_id=task.resume_approver_id,
-            )
             self._events.publish(Event("task.checkpoint_resume.approved", task.task_id, {
                 "original_task_id": task.resume_from_task_id,
                 "checkpoint_id": resume_checkpoint.checkpoint_id,
-                "approval_consumed": True,
+                "approval_consumed": False,
             }))
         create_task = getattr(self._state, "create_task", None)
         if auth_context is not None and callable(create_task):
@@ -181,6 +172,27 @@ class Orchestrator:
         else:
             created = await self._state.create_if_absent(TaskResult(task.task_id,TaskStatus.PENDING,started_at=started))
         if not created: raise ValueError("task_id already exists")
+        if task.resume_from_task_id is not None:
+            binding = hashlib.sha256(json.dumps({
+                "task_id": task.resume_from_task_id,
+                "task_type": task.task_type,
+                "target": task.target,
+                "parameters": task.parameters,
+                "checkpoint_id": resume_checkpoint.checkpoint_id,
+                "checkpoint_digest": resume_checkpoint.digest,
+            }, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()).hexdigest()
+            gate = ApprovalGate(self._state.approval_store())
+            try:
+                gate.consume(
+                    task.resume_approval_id,
+                    task_id=task.resume_from_task_id,
+                    principal_id=task.requested_by,
+                    action="task.resume",
+                    resource=f"checkpoint-resume:{binding}",
+                    approver_id=task.resume_approver_id,
+                )
+            except Exception as exc:
+                return await self._persist_final(TaskResult(task.task_id,TaskStatus.FAILED,error=f"Checkpoint resume approval consume failed: {exc}",started_at=started))
         current=asyncio.current_task()
         if current is not None:
             self._active_tasks[task.task_id]=current
