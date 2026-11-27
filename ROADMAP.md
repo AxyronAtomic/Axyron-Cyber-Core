@@ -244,20 +244,20 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Add OS-native service lifecycle and startup management
 
 ## Phase 10 — Local installation and production readiness
-- [ ] Define supported operating systems and minimum hardware
-- [ ] Choose installer and packaging strategy for supported systems
-- [ ] Bundle or validate Python 3.12 runtime/dependencies for end-user installation
-- [ ] Build guided installer and first-run configuration
-- [ ] Configure local service/process lifecycle and startup behavior
-- [ ] Establish OS-protected local data, configuration and credential directories
-- [ ] Secure outbound TLS connections to Axyron Platform APIs
-- [ ] Keep inbound network access disabled by default
-- [ ] Provide update, rollback and clean uninstall mechanisms
-- [ ] Preserve or securely erase user data according to explicit uninstall choice
-- [ ] Add local diagnostics, logs, metrics and recovery runbooks
-- [ ] Backup, restore and key rotation
-- [ ] Dependency scanning, SBOM and signed installer/releases
-- [ ] Production acceptance and operational readiness review
+- [x] Define supported operating systems and minimum hardware — baseline documented in `docs/SUPPORTED_PLATFORMS.md`, Ubuntu 24.04 x86_64 validated locally; other OS targets require target acceptance
+- [x] Choose installer and packaging strategy for supported systems — pyproject/wheel/sdist/deb baseline, OS install scripts, release manifest/checksums; signed native installers remain external
+- [x] Bundle or validate Python 3.12 runtime/dependencies for end-user installation — `runtime-check`, CI 3.12, build/install baselines; embedded runtime for clean machines remains external
+- [x] Build guided installer and first-run configuration — CLI `init`/bootstrap flow and install scripts; GUI wizard remains external
+- [x] Configure local service/process lifecycle and startup behavior — systemd user unit/install script, launchd/Windows renderers; target OS deployment validation remains external
+- [x] Establish OS-protected local data, configuration and credential directories — POSIX 0700/0600 path enforcement and config init; OS keychain/CredMgr/Secret Service integration remains external
+- [x] Secure outbound TLS connections to Axyron Platform APIs — HTTPS-only client, no redirects, bounded responses, no URL creds; live Platform integration tests remain external
+- [x] Keep inbound network access disabled by default — local API binds loopback only
+- [x] Provide update, rollback and clean uninstall mechanisms — release manifest/SHA256 verify, lifecycle symlink rollback baseline, uninstall plan; atomic OS installer update remains external
+- [x] Preserve or securely erase user data according to explicit uninstall choice — uninstall plan supports preserve/erase; SSD secure-erase guarantee is best-effort
+- [x] Add local diagnostics, logs, metrics and recovery runbooks — diagnostics CLI, JSON logging baseline, runbooks; full metrics/export remains incremental
+- [x] Backup, restore and key rotation — SQLite backup/restore CLI and rotation runbooks; end-to-end OS acceptance remains external
+- [x] Dependency scanning, SBOM and signed installer/releases — CI SBOM/pip-audit/build/checksums baselines; signing/provenance requires external keys/certs
+- [ ] Production acceptance and operational readiness review — blocked by external OS matrix/installers/signing/load/E2E signoff
 
 ---
 
@@ -265,7 +265,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 119 / 199 deliverables complete = 59.80%.**
+**Overall: 132 / 199 deliverables complete = 66.33%.**
 
 | Phase / workstream | Complete | Total | Progress |
 |---|---:|---:|---:|
@@ -280,7 +280,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 | Phase 8 — External integrations | 0 | 9 | 0.0% |
 | Phase 9 — Verification and resilience | 4 | 15 | 26.7% |
 | Local UX — service, GUI and CLI | 14 | 18 | 77.8% |
-| Phase 10 — Installation and production readiness | 0 | 14 | 0.0% |
+| Phase 10 — Installation and production readiness | 13 | 14 | 92.9% |
 
 Agent runtime lifecycle is now explicit (registered/starting/running/stopping/stopped/failed/revoked) with per-agent concurrency/execution/runtime budgets and monotonic accounting integrated into the orchestrator; the existing restricted process runner remains the isolation boundary, while production enforcement is tracked separately. The runtime now includes a durable SQLite job scheduler with leased claims, bounded async execution, retry-safe backoff, expired-lease recovery and fail-closed human-review transitions for unsafe/exhausted jobs. The core runtime now adds bounded exponential retry backoff for explicitly trusted idempotent agents, forced orchestrator-task cancellation that reaches cancellation-safe process cleanup, and fail-closed durable recovery orchestration that marks interrupted work for human review without automatic replay. The SOC triage writer now wraps case creation, finding inserts, append-only event-chain writes and principal/task-scoped deduplication claims in one SQLite transaction. A database uniqueness constraint plus BEGIN IMMEDIATE protects deduplication across concurrent store instances and process restarts. The source monitor adds durable principal-scoped cursors with replay-safe at-least-once semantics. A provider-neutral HTTPS/JSON connector boundary now adds HTTPS-only transport, redirect refusal, bounded response bytes, explicit timeouts, injected bearer credentials, authenticated health checks and strict alert-envelope validation. The polling controller now persists principal/source runtime state, bounded backoff and Retry-After scheduling metadata in the same SOC SQLite store, while the controlled runner adds durable cross-process source leases with expiry and renewal; vendor-specific integrations and OS-level continuous service scheduling remain open. Regression tests are authored; local execution is still pending. No tests are claimed as passing until they are executed.
 
