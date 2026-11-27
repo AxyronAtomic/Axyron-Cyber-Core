@@ -20,6 +20,14 @@ def main() -> int:
     manifest.add_argument("--manifest", required=True)
     manifest.add_argument("--artifact", required=True)
     rt = commands.add_parser("runtime-check", help="validate local runtime for installation")
+    init = commands.add_parser("init", help="initialize local config and state directories")
+    init.add_argument("--port", type=int, default=8765)
+    init.add_argument("--force", action="store_true")
+    backup = commands.add_parser("backup", help="backup local sqlite state (no secrets)")
+    backup.add_argument("--out", required=True)
+    restore = commands.add_parser("restore", help="restore local sqlite state backup")
+    restore.add_argument("--archive", required=True)
+    restore.add_argument("--force", action="store_true")
     start.add_argument("--config", default=None, help="optional JSON service config; CLI flags override config values")
     start.add_argument("--port", type=int, default=8765)
     start.add_argument("--state-db", default=None, help="override the per-user SQLite state database path")
@@ -69,6 +77,21 @@ def main() -> int:
         r = check_runtime()
         print(json.dumps({"ok": r.ok, "python_version": r.python_version, "platform": r.platform, "issues": list(r.issues)}, indent=2))
         return 0 if r.ok else 5
+    if args.command == "init":
+        from core.service.first_run import init_local_service
+        p = init_local_service(port=args.port, force=args.force)
+        print(json.dumps({"ok": True, "config": str(p)}, indent=2))
+        return 0
+    if args.command == "backup":
+        from core.service.backup import backup_state
+        out = backup_state(args.out)
+        print(json.dumps({"ok": True, "backup": str(out)}, indent=2))
+        return 0
+    if args.command == "restore":
+        from core.service.backup import restore_state
+        root = restore_state(args.archive, force=args.force)
+        print(json.dumps({"ok": True, "state_root": str(root)}, indent=2))
+        return 0
     if args.command == "bootstrap-admin":
         try:
             manifest = None
