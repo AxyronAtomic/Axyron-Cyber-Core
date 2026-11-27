@@ -10,6 +10,8 @@ from core.tools.gateway import ToolGateway, ToolExecutionRequest
 from integrations.github.adapter import GithubAdapter
 from security.specialist_agents.threat_hunting import ThreatHuntingAgent
 from security.specialist_agents.red_team import RedTeamAgent
+from core.mcp.registry import MCPServerManifest, MCPServerRegistry, mcp_identity_digest
+from core.mcp.persistence import save_registry, load_registry
 
 
 class NewBaselinesTests(unittest.TestCase):
@@ -44,9 +46,10 @@ class NewBaselinesTests(unittest.TestCase):
     def test_tool_gateway_audit(self):
         events=[]
         gw = ToolGateway(allow={'safe'}, audit_hook=events.append)
-        self.assertTrue(gw.authorize(ToolExecutionRequest('safe',{},'p','t')))
-        self.assertFalse(gw.authorize(ToolExecutionRequest('bad',{},'p','t')))
+        self.assertTrue(gw.authorize(ToolExecutionRequest('safe',{},'p','t')).allowed)
+        self.assertFalse(gw.authorize(ToolExecutionRequest('bad',{},'p','t')).allowed)
         self.assertEqual(len(events), 2)
+        self.assertEqual(events[1]['reason'], 'tool not allowlisted')
 
     def test_integration_scope_validation(self):
         with self.assertRaises(ValueError):
@@ -57,3 +60,14 @@ class NewBaselinesTests(unittest.TestCase):
     def test_specialist_agents(self):
         self.assertEqual(ThreatHuntingAgent().run({'target':'x'}).agent, 'threat_hunting')
         self.assertEqual(RedTeamAgent().run({'authorized':False}).confidence, 0.0)
+
+    def test_mcp_registry_persistence_roundtrip(self):
+        with tempfile.TemporaryDirectory() as d:
+            reg = MCPServerRegistry()
+            digest = mcp_identity_digest(server_id='s1', name='n', version='1', transport='stdio', provenance='local')
+            reg.register(MCPServerManifest(server_id='s1', name='n', version='1', transport='stdio', identity_digest=digest, provenance='local'))
+            reg.revoke('s1')
+            path = Path(d)/'mcp.json'
+            save_registry(reg, path)
+            loaded = load_registry(path)
+            self.assertFalse(loaded.get('s1').manifest.enabled)
