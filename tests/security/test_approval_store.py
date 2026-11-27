@@ -106,7 +106,8 @@ class ApprovalStoreTests(unittest.TestCase):
         first.join()
         second.join()
 
-        self.assertEqual(errors, [])
+        self.assertEqual(len(errors), 1)
+        self.assertIsInstance(errors[0], ValueError)
         self.assertEqual(sum(result is not None for result in results), 1)
         db.close()
 

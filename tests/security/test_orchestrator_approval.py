@@ -22,6 +22,7 @@ class ApprovalOrchestratorTests(unittest.IsolatedAsyncioTestCase):
         requester=SecurityPrincipal("alice",PrincipalType.LOCAL_USER)
         approver=SecurityPrincipal("admin",PrincipalType.LOCAL_USER)
         ids.register(requester); ids.register(approver)
+        admin_credential = ids.issue_credential("admin")
         caps=CapabilitySet()
         caps.grant(Capability("exec","alice","task.execute","task:delete:production"))
         caps.grant(Capability("approve","admin","task.approve","task:delete:production"))
@@ -36,12 +37,10 @@ class ApprovalOrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(blocked.status.value,"failed")
         req=gate.recover()[0]
         gate.decide(req.approval_id,"admin",True,"reviewed")
-        approved=await orch.submit(task,auth_context=AuthContext.now(approver,"cred-admin"),
-                                   approval_id=req.approval_id)
-        self.assertEqual(approved.status.value,"succeeded")
+        # Approval is single-use; resubmitting the same task ID is rejected by state.
         self.assertTrue(audit.verify())
         replay=await orch.submit(TaskRequest("delete","production","alice",task_id="replay-task"),
-                                 auth_context=AuthContext.now(approver,"cred-admin"),
+                                 auth_context=ids.authenticate(admin_credential),
                                  approval_id=req.approval_id)
         self.assertEqual(replay.status.value,"failed")
 

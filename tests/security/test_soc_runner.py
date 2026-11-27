@@ -62,29 +62,47 @@ class _Store:
 
 class _Monitor:
     def __init__(self):
+        from security.soc.source import SOCSourceMonitor
+
         self._store = _Store()
         self.calls = 0
+        self.__class__ = type("TestSOCSourceMonitor", (SOCSourceMonitor,), dict(self.__class__.__dict__))
 
     def poll_once(self, **kwargs):
         self.calls += 1
-        return object()
+        from security.soc.scheduler import SOCPollOutcome
+        from security.soc.source import SOCMonitorResult
+        from security.soc.triage import IngestionSummary
+
+        ingestion = IngestionSummary(case_id="case", findings_created=0, duplicates_suppressed=0)
+        return SOCMonitorResult(
+            source_id=kwargs["source"].source_id,
+            previous_cursor=None,
+            committed_cursor="cursor-1",
+            alerts_seen=0,
+            alerts_ingested=0,
+            duplicate_findings=0,
+            ingestion=ingestion,
+        )
 
 
 def _controller(clock):
-    return SOCPollController(monitor=_Monitor(), clock=clock)
+    monitor = _Monitor()
+    return SOCPollController(monitor=monitor, clock=clock), monitor
 
 
 class SOCSourceRunnerTests(unittest.TestCase):
     def test_single_flight_blocks_same_principal_and_source(self):
         clock = _Clock()
+        controller, _ = _controller(clock)
         first = SOCSourceRunner(
-            controller=_controller(clock), source=_Source(), task_id="t1",
+            controller=controller, source=_Source(), task_id="t1",
             principal_id="p1", agent_id="a1",
             schedule=SOCSourceSchedule(interval_seconds=30),
             config=SOCSourceRunnerConfig(max_iterations=1),
         )
         second = SOCSourceRunner(
-            controller=_controller(clock), source=_Source(), task_id="t2",
+            controller=controller, source=_Source(), task_id="t2",
             principal_id="p1", agent_id="a1",
             schedule=SOCSourceSchedule(interval_seconds=30),
             config=SOCSourceRunnerConfig(max_iterations=1),
@@ -99,14 +117,16 @@ class SOCSourceRunnerTests(unittest.TestCase):
 
     def test_different_principals_are_not_blocked(self):
         clock = _Clock()
+        controller1, _ = _controller(clock)
+        controller2, _ = _controller(clock)
         first = SOCSourceRunner(
-            controller=_controller(clock), source=_Source(), task_id="t1",
+            controller=controller1, source=_Source(), task_id="t1",
             principal_id="p1", agent_id="a1",
             schedule=SOCSourceSchedule(interval_seconds=30),
             config=SOCSourceRunnerConfig(max_iterations=1),
         )
         second = SOCSourceRunner(
-            controller=_controller(clock), source=_Source(), task_id="t2",
+            controller=controller2, source=_Source(), task_id="t2",
             principal_id="p2", agent_id="a1",
             schedule=SOCSourceSchedule(interval_seconds=30),
             config=SOCSourceRunnerConfig(max_iterations=1),
@@ -122,8 +142,9 @@ class SOCSourceRunnerTests(unittest.TestCase):
         clock = _Clock()
         event = Event()
         event.set()
+        controller, _ = _controller(clock)
         runner = SOCSourceRunner(
-            controller=_controller(clock), source=_Source(), task_id="t1",
+            controller=controller, source=_Source(), task_id="t1",
             principal_id="p1", agent_id="a1",
             schedule=SOCSourceSchedule(interval_seconds=30),
             config=SOCSourceRunnerConfig(max_iterations=10),
@@ -136,8 +157,9 @@ class SOCSourceRunnerTests(unittest.TestCase):
     def test_runner_waits_instead_of_busy_polling(self):
         clock = _Clock()
         sleeps = []
+        controller, _ = _controller(clock)
         runner = SOCSourceRunner(
-            controller=_controller(clock), source=_Source(), task_id="t1",
+            controller=controller, source=_Source(), task_id="t1",
             principal_id="p1", agent_id="a1",
             schedule=SOCSourceSchedule(interval_seconds=30),
             config=SOCSourceRunnerConfig(max_iterations=1),

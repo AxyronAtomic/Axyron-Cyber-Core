@@ -18,7 +18,11 @@ from security.soc import SQLiteSOCCaseStore, SOCTriageEngine
 class FindingAgent:
     manifest = AgentManifest("finding-agent", "Finding Agent", frozenset({"soc.scan"}))
 
+    def __init__(self):
+        self.executions = 0
+
     async def execute(self, task):
+        self.executions += 1
         return {"findings": [{
             "title": "Unexpected listener",
             "description": "TCP endpoint requires analyst review",

@@ -54,12 +54,15 @@ class AuthContextBoundaryTests(unittest.IsolatedAsyncioTestCase):
         from core.policy_engine.approval import ApprovalGate
         from core.policy_engine.approval_store_impl import InMemoryApprovalStore
         gate=ApprovalGate(InMemoryApprovalStore())
-        authz=SecurityKernelAuthorizer(identities=ids,capabilities=caps,audit=audit,approvals=gate)
+        trust = InMemoryAgentTrustRegistry()
+        manifest = AgentManifest("scanner", "scanner", frozenset({"delete"}))
+        trust.register(AgentTrustRecord("scanner", manifest_digest(manifest), "test"))
+        authz=SecurityKernelAuthorizer(identities=ids,capabilities=caps,audit=audit,approvals=gate,agent_trust=trust)
         task=TaskRequest("delete","production","alice",task_id="task-1")
         req=gate.request("task-1","alice","task.execute","task:delete:production","critical")
         gate.decide(req.approval_id,"admin",True,"reviewed")
         forged=AuthContext.now(ids.get("admin"),"forged-credential-id")
-        result=await authz.authorize(task,"scanner",auth_context=forged,approval_id=req.approval_id)
+        result=await authz.authorize(task,"scanner",auth_context=forged,approval_id=req.approval_id,agent_manifest=manifest)
         self.assertFalse(result.allowed)
         self.assertEqual(result.reason,"authenticated-approver-required")
 

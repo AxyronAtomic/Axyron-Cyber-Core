@@ -11,9 +11,9 @@ class ApprovalLifecycleTests(unittest.TestCase):
         self.assertEqual(len(gate.recover()),1)
         gate.decide(req.approval_id,"admin",True,"reviewed")
         self.assertEqual(gate.recover(),())
-        events=getattr(audit,"_events",())
-        self.assertTrue(any(getattr(e,"event","")=="requested" for e in events))
-        self.assertTrue(any(getattr(e,"event","")=="approved" for e in events))
+        events = audit.events()
+        self.assertTrue(any(e.event_type == "approval.requested" for e in events))
+        self.assertTrue(any(e.event_type == "approval.approved" for e in events))
         db.close()
 
 if __name__=="__main__": unittest.main()
