@@ -1,32 +1,52 @@
-"""Source provenance for operational memory; untrusted labels never become authority."""
+"""Explicit, non-authoritative provenance metadata for memory projections."""
 from __future__ import annotations
-from dataclasses import dataclass, asdict
-from datetime import datetime, timezone
+
 import hashlib
+from dataclasses import dataclass
+from datetime import datetime, timezone
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SourceProvenance:
+    """A content-integrity snapshot, not proof that a claimed source is authentic."""
     claimed_source: str
     scope_principal_id: str
     content_sha256: str
-    created_at: str
-    verified: bool = False
-    verification_note: str = "unverified_claim"
+    captured_at: str
+    origin_verified: bool = False
+    digest_scope: str = "retrieval_snapshot"
 
-    @staticmethod
-    def from_record(*, claimed_source: str, scope_principal_id: str, content: str, created_at: datetime) -> "SourceProvenance":
-        if created_at.tzinfo is None:
-            created_at = created_at.replace(tzinfo=timezone.utc)
-        digest = hashlib.sha256(content.encode("utf-8", errors="replace")).hexdigest()
-        return SourceProvenance(
-            claimed_source=str(claimed_source)[:256],
-            scope_principal_id=str(scope_principal_id),
+    @classmethod
+    def from_record(cls, *, claimed_source: str, scope_principal_id: str,
+                    content: str, created_at: datetime) -> "SourceProvenance":
+        for name, value in (("claimed_source", claimed_source), ("scope_principal_id", scope_principal_id)):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a non-empty string")
+        if not isinstance(content, str):
+            raise TypeError("content must be a string")
+        if not isinstance(created_at, datetime) or created_at.tzinfo is None:
+            raise ValueError("created_at must be timezone-aware")
+        digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        return cls(
+            claimed_source=claimed_source,
+            scope_principal_id=scope_principal_id,
             content_sha256=digest,
-            created_at=created_at.astimezone(timezone.utc).isoformat(),
-            verified=False,
-            verification_note="unverified_claim",
+            captured_at=datetime.now(timezone.utc).isoformat(),
         )
 
-    def to_dict(self) -> dict:
-        return asdict(self)
+    def verifies_content(self, content: str) -> bool:
+        if not isinstance(content, str):
+            return False
+        return hashlib.sha256(content.encode("utf-8")).hexdigest() == self.content_sha256
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "claimed_source_unverified": self.claimed_source,
+            "scope_principal_id": self.scope_principal_id,
+            "content_sha256": self.content_sha256,
+            "digest_scope": self.digest_scope,
+            "captured_at": self.captured_at,
+            "origin_verified": False,
+            "authority": "none",
+        }
+

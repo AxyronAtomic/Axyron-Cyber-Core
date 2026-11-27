@@ -28,6 +28,13 @@ def main() -> int:
     restore = commands.add_parser("restore", help="restore local sqlite state backup")
     restore.add_argument("--archive", required=True)
     restore.add_argument("--force", action="store_true")
+    curate = commands.add_parser("curate-export", help="create curated export manifest from JSON records")
+    curate.add_argument("--input", required=True)
+    curate.add_argument("--out", required=True)
+    wf = commands.add_parser("workflow-smoke", help="run a local simulated plan/validate/execute/observe/revise workflow")
+    wf.add_argument("--task-id", default="smoke-task")
+    integ = commands.add_parser("integrations-health", help="show baseline integration adapter health")
+
     start.add_argument("--config", default=None, help="optional JSON service config; CLI flags override config values")
     start.add_argument("--port", type=int, default=8765)
     start.add_argument("--state-db", default=None, help="override the per-user SQLite state database path")
@@ -92,6 +99,42 @@ def main() -> int:
         root = restore_state(args.archive, force=args.force)
         print(json.dumps({"ok": True, "state_root": str(root)}, indent=2))
         return 0
+    if args.command == "curate-export":
+        from core.data_curation.models import DataCategory
+        from core.data_curation.pipeline import build_curated_record, approve_for_export
+        from core.data_curation.manifest import export_manifest
+        obj = json.loads(open(args.input, encoding='utf-8').read())
+        recs = []
+        for i, r in enumerate(obj.get('records', [])):
+            rec = build_curated_record(
+                record_id=r.get('record_id', f'r{i}'), category=DataCategory(r['category']), content=r['content'],
+                source=r.get('source','unknown'), provenance=r.get('provenance','unknown'), license=r.get('license','unknown'),
+                classification=r.get('classification','sanitized'), tenant=r.get('tenant'), labels=tuple(r.get('labels',[])), confidence=float(r.get('confidence',0.0)))
+            rec = approve_for_export(rec, approved=bool(r.get('approved', False)), reviewer=r.get('reviewer','reviewer'))
+            recs.append(rec)
+        out = export_manifest(recs, args.out)
+        print(json.dumps({"ok": True, "manifest": str(out), "approved": sum(1 for r in recs if r.approval.value=='approved')}, indent=2))
+        return 0
+    if args.command == "workflow-smoke":
+        from core.orchestrator.workflow import WorkflowState, WorkflowPhase
+        ws = WorkflowState(task_id=args.task_id)
+        for phase, detail in [(WorkflowPhase.VALIDATE,'validated'),(WorkflowPhase.EXECUTE,'executed'),(WorkflowPhase.OBSERVE,'observed'),(WorkflowPhase.REVISE,'revised'),(WorkflowPhase.COMPLETE,'complete')]:
+            ws.advance(phase, detail)
+        print(json.dumps({"ok": True, "task_id": ws.task_id, "phase": ws.phase.value, "steps": len(ws.steps)}, indent=2))
+        return 0
+    if args.command == "integrations-health":
+        from integrations.github.adapter import GithubAdapter
+        from integrations.docker.adapter import DockerAdapter
+        from integrations.kubernetes.adapter import KubernetesAdapter
+        from integrations.linux.adapter import LinuxAdapter
+        from integrations.cloud.adapter import CloudAdapter
+        from integrations.security_tools.adapter import SecurityToolsAdapter
+        from integrations.siem.adapter import SiemAdapter
+        from integrations.threat_intel.adapter import ThreatIntelAdapter
+        adapters=[GithubAdapter(),DockerAdapter(),KubernetesAdapter(),LinuxAdapter(),CloudAdapter(),SecurityToolsAdapter(),SiemAdapter(),ThreatIntelAdapter()]
+        print(json.dumps({"ok": True, "integrations":[{"name":a.name, **a.health().__dict__} for a in adapters]}, indent=2))
+        return 0
+
     if args.command == "bootstrap-admin":
         try:
             manifest = None
