@@ -97,6 +97,15 @@ class ToolRegistry:
     def __init__(self) -> None:
         self._items: dict[str, RegisteredTool] = {}
         self._lock = RLock()
+        self._tool_locks: dict[str, RLock] = {}
+
+    def _tool_lock(self, tool_id: str) -> RLock:
+        with self._lock:
+            lock = self._tool_locks.get(tool_id)
+            if lock is None:
+                lock = RLock()
+                self._tool_locks[tool_id] = lock
+            return lock
 
     def register(self, manifest: ToolManifest, handler: Callable[..., Any]) -> None:
         if not callable(handler):
@@ -107,20 +116,23 @@ class ToolRegistry:
             if manifest.handler_digest != handler_digest(handler):
                 raise ValueError("tool handler integrity mismatch")
             self._items[manifest.tool_id] = RegisteredTool(manifest, handler)
+            self._tool_locks.setdefault(manifest.tool_id, RLock())
 
     def get(self, tool_id: str) -> RegisteredTool | None:
         with self._lock:
             return self._items.get(tool_id)
 
     def revoke(self, tool_id: str) -> None:
-        with self._lock:
-            item = self._items.get(tool_id)
-            if item is not None:
-                old = item.manifest
-                self._items[tool_id] = RegisteredTool(
-                    ToolManifest(old.tool_id, old.name, old.version, old.provenance, old.handler_digest, False),
-                    item.handler,
-                )
+        lock = self._tool_lock(tool_id)
+        with lock:
+            with self._lock:
+                item = self._items.get(tool_id)
+                if item is not None:
+                    old = item.manifest
+                    self._items[tool_id] = RegisteredTool(
+                        ToolManifest(old.tool_id, old.name, old.version, old.provenance, old.handler_digest, False),
+                        item.handler,
+                    )
 
     def verify(self, tool_id: str) -> bool:
         with self._lock:
@@ -129,9 +141,11 @@ class ToolRegistry:
                         and item.manifest.handler_digest == handler_digest(item.handler))
 
     def execute_guarded(self, tool_id: str, operation: Callable[[RegisteredTool], T]) -> T:
-        """Verify and dispatch atomically against concurrent revocation."""
-        with self._lock:
-            item = self._items.get(tool_id)
+        """Verify and dispatch under per-tool lock; global registry lock is not held during handler."""
+        lock = self._tool_lock(tool_id)
+        with lock:
+            with self._lock:
+                item = self._items.get(tool_id)
             if (item is None or not item.manifest.enabled
                     or item.manifest.handler_digest != handler_digest(item.handler)):
                 raise PermissionError("tool missing, revoked, or integrity check failed")

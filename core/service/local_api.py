@@ -490,6 +490,8 @@ def serve(
         assessment_outbox_service._on_alert = _combined
     store = initialize_local_state(state_db)
     owns_security = security_runtime is None
+    security = None
+    server = None
     try:
         security = security_runtime or initialize_local_security_runtime(
             identity_db=identity_db,
@@ -497,18 +499,8 @@ def serve(
             capability_db=capability_db,
             use_default_capability_db=capability_db is None,
         )
-    except Exception:
-        store.close()
-        raise
-    _Handler.runtime = security.runtime
-    try:
+        _Handler.runtime = security.runtime
         server = ThreadingHTTPServer((host, port), _Handler)
-    except Exception:
-        if owns_security:
-            security.close()
-        store.close()
-        raise
-    try:
         if assessment_outbox_service is not None:
             assessment_outbox_service.start()
         server.serve_forever()
@@ -517,7 +509,12 @@ def serve(
             if assessment_outbox_service is not None:
                 assessment_outbox_service.stop()
         finally:
-            server.server_close()
+            if server is not None:
+                server.server_close()
+            if owns_security and security is not None:
+                security.close()
+            store.close()
+            _Handler.runtime = None
             if owns_security:
                 security.close()
             store.close()
