@@ -34,6 +34,19 @@ def main() -> int:
     wf = commands.add_parser("workflow-smoke", help="run a local simulated plan/validate/execute/observe/revise workflow")
     wf.add_argument("--task-id", default="smoke-task")
     integ = commands.add_parser("integrations-health", help="show baseline integration adapter health")
+    mcp = commands.add_parser("mcp-register", help="register/persist a local MCP server manifest")
+    mcp.add_argument("--registry", required=True)
+    mcp.add_argument("--server-id", required=True)
+    mcp.add_argument("--name", required=True)
+    mcp.add_argument("--version", required=True)
+    mcp.add_argument("--transport", choices=["stdio","streamable-http"], required=True)
+    mcp.add_argument("--provenance", required=True)
+    mcp.add_argument("--disabled", action="store_true")
+    mcpl = commands.add_parser("mcp-list", help="list persisted MCP registry")
+    mcpl.add_argument("--registry", required=True)
+    spec = commands.add_parser("specialist-run", help="run a baseline specialist agent locally (no external execution)")
+    spec.add_argument("--agent", required=True, choices=["threat_hunting","vulnerability_assessment","incident_response","malware_analysis","red_team","blue_team","devsecops","mcp_ai_security","reporting"])
+    spec.add_argument("--context", default="{}", help="JSON object context")
 
     start.add_argument("--config", default=None, help="optional JSON service config; CLI flags override config values")
     start.add_argument("--port", type=int, default=8765)
@@ -133,6 +146,45 @@ def main() -> int:
         from integrations.threat_intel.adapter import ThreatIntelAdapter
         adapters=[GithubAdapter(),DockerAdapter(),KubernetesAdapter(),LinuxAdapter(),CloudAdapter(),SecurityToolsAdapter(),SiemAdapter(),ThreatIntelAdapter()]
         print(json.dumps({"ok": True, "integrations":[{"name":a.name, **a.health().__dict__} for a in adapters]}, indent=2))
+        return 0
+    if args.command == "mcp-register":
+        from core.mcp.registry import MCPServerManifest, mcp_identity_digest
+        from core.mcp.persistence import save_registry, load_registry
+        path = args.registry
+        reg = load_registry(path) if os.path.exists(path) else __import__('core.mcp.registry', fromlist=['MCPServerRegistry']).MCPServerRegistry()
+        digest = mcp_identity_digest(server_id=args.server_id, name=args.name, version=args.version, transport=args.transport, provenance=args.provenance)
+        m = MCPServerManifest(server_id=args.server_id, name=args.name, version=args.version, transport=args.transport, identity_digest=digest, provenance=args.provenance, enabled=not args.disabled)
+        if m.enabled:
+            reg.register(m)
+        else:
+            reg.restore(m)
+        save_registry(reg, path)
+        print(json.dumps({"ok": True, "server_id": m.server_id, "enabled": m.enabled, "registry": path}, indent=2))
+        return 0
+    if args.command == "mcp-list":
+        from core.mcp.persistence import load_registry
+        reg = load_registry(args.registry)
+        items=[{"server_id":i.manifest.server_id,"enabled":i.manifest.enabled,"transport":i.manifest.transport,"version":i.manifest.version} for i in reg.items()]
+        print(json.dumps({"ok": True, "items": items}, indent=2))
+        return 0
+    if args.command == "specialist-run":
+        from security.specialist_agents.threat_hunting import ThreatHuntingAgent
+        from security.specialist_agents.vulnerability_assessment import VulnerabilityAssessmentAgent
+        from security.specialist_agents.incident_response import IncidentResponseAgent
+        from security.specialist_agents.malware_analysis import MalwareAnalysisAgent
+        from security.specialist_agents.red_team import RedTeamAgent
+        from security.specialist_agents.blue_team import BlueTeamAgent
+        from security.specialist_agents.devsecops import DevSecOpsAgent
+        from security.specialist_agents.mcp_ai_security import McpAiSecurityAgent
+        from security.specialist_agents.reporting import ReportingAgent
+        mapping = {
+            "threat_hunting":ThreatHuntingAgent(),"vulnerability_assessment":VulnerabilityAssessmentAgent(),"incident_response":IncidentResponseAgent(),"malware_analysis":MalwareAnalysisAgent(),"red_team":RedTeamAgent(),"blue_team":BlueTeamAgent(),"devsecops":DevSecOpsAgent(),"mcp_ai_security":McpAiSecurityAgent(),"reporting":ReportingAgent(),
+        }
+        ctx = json.loads(args.context)
+        if not isinstance(ctx, dict):
+            raise ValueError("context must be object")
+        f = mapping[args.agent].run(ctx)
+        print(json.dumps({"ok": True, "agent": f.agent, "summary": f.summary, "confidence": f.confidence, "evidence": list(f.evidence), "uncertainty": f.uncertainty}, indent=2))
         return 0
 
     if args.command == "bootstrap-admin":

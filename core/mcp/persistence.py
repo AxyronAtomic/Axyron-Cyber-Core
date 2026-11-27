@@ -1,14 +1,14 @@
 from __future__ import annotations
 import json, os
 from pathlib import Path
-from core.mcp.registry import MCPServerManifest, MCPServerRegistry, RegisteredMCPServer
+from core.mcp.registry import MCPServerManifest, MCPServerRegistry
 
 
 def save_registry(registry: MCPServerRegistry, path: str | Path) -> Path:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     items = []
-    for _, item in sorted(registry._items.items()):
+    for item in registry.items():
         m = item.manifest
         items.append({
             "server_id": m.server_id, "name": m.name, "version": m.version,
@@ -27,9 +27,5 @@ def load_registry(path: str | Path) -> MCPServerRegistry:
         raise ValueError("unsupported mcp registry schema")
     reg = MCPServerRegistry()
     for item in obj.get("items", []):
-        m = MCPServerManifest(**item)
-        if m.enabled:
-            reg.register(m)
-        else:
-            reg._items[m.server_id] = RegisteredMCPServer(m)
+        reg.restore(MCPServerManifest(**item))
     return reg

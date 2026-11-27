@@ -102,3 +102,23 @@ class MCPServerRegistry:
                 self._items[server_id] = RegisteredMCPServer(
                     replace(item.manifest, enabled=False)
                 )
+
+    def items(self) -> tuple[RegisteredMCPServer, ...]:
+        with self._lock:
+            return tuple(self._items[k] for k in sorted(self._items))
+
+    def restore(self, manifest: MCPServerManifest) -> None:
+        """Restore a persisted manifest without re-registering enabled duplicates."""
+        if not isinstance(manifest, MCPServerManifest):
+            raise TypeError("manifest must be an MCPServerManifest")
+        expected = mcp_identity_digest(
+            server_id=manifest.server_id, name=manifest.name, version=manifest.version,
+            transport=manifest.transport, provenance=manifest.provenance,
+        )
+        if manifest.identity_digest != expected:
+            raise ValueError("MCP server identity digest mismatch")
+        with self._lock:
+            existing = self._items.get(manifest.server_id)
+            if existing is not None and existing.manifest.identity_digest != manifest.identity_digest:
+                raise ValueError("MCP server identity is already registered with different digest")
+            self._items[manifest.server_id] = RegisteredMCPServer(manifest)
