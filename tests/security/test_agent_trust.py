@@ -29,7 +29,8 @@ class AgentManifestIntegrityTests(unittest.IsolatedAsyncioTestCase):
         registered=AgentManifest("scanner","scanner",frozenset({"scan"}),version="1.0.0")
         authz.register_agent(registered)
         forged=AgentManifest("scanner","attacker",frozenset({"scan"}),version="9.9.9")
-        result=await authz.authorize(TaskRequest("scan","host-1","alice"),"scanner",agent_manifest=forged)
+        cred=ids.issue_credential("alice"); ctx=ids.authenticate(cred)
+        result=await authz.authorize(TaskRequest("scan","host-1","alice"),"scanner",agent_manifest=forged,auth_context=ctx)
         self.assertFalse(result.allowed)
         self.assertIn("manifest-integrity",result.reason)
 
@@ -43,7 +44,8 @@ class AgentManifestIntegrityTests(unittest.IsolatedAsyncioTestCase):
         manifest=AgentManifest("scanner","scanner",frozenset({"scan"}))
         authz.register_agent(manifest)
         authz.revoke_agent("scanner")
-        result=await authz.revalidate(TaskRequest("scan","host-1","alice"),"scanner",agent_manifest=manifest)
+        cred=ids.issue_credential("alice"); ctx=ids.authenticate(cred)
+        result=await authz.revalidate(TaskRequest("scan","host-1","alice"),"scanner",agent_manifest=manifest,auth_context=ctx)
         self.assertFalse(result.allowed)
         self.assertIn("agent-revoked",result.reason)
 
@@ -59,8 +61,9 @@ class AgentCapabilityBindingTests(unittest.IsolatedAsyncioTestCase):
         other=AgentManifest("other","other",frozenset({"scan"}))
         authz.register_agent(scanner)
         authz.register_agent(other)
-        denied=await authz.authorize(TaskRequest("scan","host-1","alice"),"other",agent_manifest=other)
-        allowed=await authz.authorize(TaskRequest("scan","host-1","alice"),"scanner",agent_manifest=scanner)
+        cred=ids.issue_credential("alice"); ctx=ids.authenticate(cred)
+        denied=await authz.authorize(TaskRequest("scan","host-1","alice"),"other",agent_manifest=other,auth_context=ctx)
+        allowed=await authz.authorize(TaskRequest("scan","host-1","alice"),"scanner",agent_manifest=scanner,auth_context=ctx)
         self.assertFalse(denied.allowed)
         self.assertTrue(allowed.allowed)
 

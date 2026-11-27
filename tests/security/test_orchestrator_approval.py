@@ -32,12 +32,12 @@ class ApprovalOrchestratorTests(unittest.IsolatedAsyncioTestCase):
                                       risk=RiskClassifier(),approvals=gate)
         orch=Orchestrator(authorizer=auth,state=InMemoryStateStore(),events=EventBus())
         orch.register(StubAgent())
+        alice_cred=ids.issue_credential("alice"); alice_ctx=ids.authenticate(alice_cred)
         task=TaskRequest("delete","production","alice")
-        blocked=await orch.submit(task)
+        blocked=await orch.submit(task, auth_context=alice_ctx)
         self.assertEqual(blocked.status.value,"failed")
         req=gate.recover()[0]
         gate.decide(req.approval_id,"admin",True,"reviewed")
-        # Approval is single-use; resubmitting the same task ID is rejected by state.
         self.assertTrue(audit.verify())
         replay=await orch.submit(TaskRequest("delete","production","alice",task_id="replay-task"),
                                  auth_context=ids.authenticate(admin_credential),

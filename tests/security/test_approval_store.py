@@ -51,17 +51,6 @@ class ApprovalStoreTests(unittest.TestCase):
         req = gate.request("t1", "alice", "delete", "production", "critical")
         gate.decide(req.approval_id, "admin", True, "reviewed")
 
-        self.assertTrue(
-            gate.consume(
-                req.approval_id,
-                task_id="t1",
-                principal_id="alice",
-                action="delete",
-                resource="production",
-                approver_id="alice",
-            ).approved
-        )
-
         with self.assertRaises(ValueError):
             gate.consume(
                 req.approval_id,
@@ -70,6 +59,25 @@ class ApprovalStoreTests(unittest.TestCase):
                 action="delete",
                 resource="production",
                 approver_id="alice",
+            )
+        self.assertTrue(
+            gate.consume(
+                req.approval_id,
+                task_id="t1",
+                principal_id="alice",
+                action="delete",
+                resource="production",
+                approver_id="bob",
+            ).approved
+        )
+        with self.assertRaises(ValueError):
+            gate.consume(
+                req.approval_id,
+                task_id="t1",
+                principal_id="alice",
+                action="delete",
+                resource="production",
+                approver_id="bob",
             )
         db.close()
 

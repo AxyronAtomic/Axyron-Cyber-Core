@@ -17,16 +17,18 @@ class RiskApprovalTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_high_risk_requires_approval(self):
         self.caps.grant(Capability("c1","alice","task.execute","task:scan:production"))
+        cred=self.ids.issue_credential("alice"); ctx=self.ids.authenticate(cred)
         auth=SecurityKernelAuthorizer(identities=self.ids,capabilities=self.caps,audit=self.audit,approvals=self.approvals)
         auth.register_agent(AgentManifest(agent_id="scanner", name="Scanner", supported_task_types=frozenset({"scan"})))
-        result=await auth.authorize(TaskRequest("scan","production","alice"),"scanner")
+        result=await auth.authorize(TaskRequest("scan","production","alice"),"scanner",auth_context=ctx)
         self.assertFalse(result.allowed); self.assertIn("Human approval required",result.reason)
 
     async def test_missing_approval_gate_fails_closed(self):
         self.caps.grant(Capability("c1","alice","task.execute","task:delete:production"))
+        cred=self.ids.issue_credential("alice"); ctx=self.ids.authenticate(cred)
         auth=SecurityKernelAuthorizer(identities=self.ids,capabilities=self.caps,audit=self.audit)
         auth.register_agent(AgentManifest(agent_id="scanner", name="Scanner", supported_task_types=frozenset({"delete"})))
-        result=await auth.authorize(TaskRequest("delete","production","alice"),"scanner")
+        result=await auth.authorize(TaskRequest("delete","production","alice"),"scanner",auth_context=ctx)
         self.assertFalse(result.allowed); self.assertEqual(result.reason,"human-approval-required")
 
     async def test_classifier_marks_delete_critical(self):
