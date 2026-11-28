@@ -125,33 +125,45 @@ class Orchestrator:
             self._events.publish(Event("task.failed", result.task_id, {"reason": result.error or "failed"}))
         return result
 
-    async def execute_plan(self, plan: TaskPlan, *, auth_context: AuthContext | None, handoff_authority: DelegationAuthority | None = None, task_factory: Callable[[PlanStep], TaskRequest] | None = None) -> list[TaskResult]:
+    async def execute_plan(self, plan: TaskPlan, *, auth_context: AuthContext | None, handoff_authority: DelegationAuthority | None = None, task_factory: Callable[[PlanStep], TaskRequest] | None = None, max_step_attempts: int = 1) -> list[TaskResult]:
         self_planner=TaskPlanner()
         self_planner.validate(plan)
+        if not isinstance(max_step_attempts,int) or max_step_attempts<1: raise ValueError("max_step_attempts must be >=1")
         authority=handoff_authority or DelegationAuthority(validator=lambda h: h.plan_id==plan.plan_id and h.principal_id==plan.principal_id)
-        completed:set[str]=set(); results:list[TaskResult]=[]
+        completed:set[str]=set(); results:list[TaskResult]=[]; receipts=[]
         while len(completed) < len(plan.steps):
             ready=plan.ready_steps(completed)
             if not ready:
                 raise RuntimeError("plan is not executable: no ready steps")
-            # issue/consume handoffs before parallel dispatch
             for step in ready:
                 if step.handoff_required and step.depends_on:
                     source=next(s.agent_id for s in plan.steps if s.step_id==step.depends_on[0])
                     if source != step.agent_id:
                         handoff=authority.issue(plan, step, source_agent_id=source)
-                        authority.consume(handoff, plan=plan, destination_agent_id=step.agent_id)
+                        receipt=authority.consume(handoff, plan=plan, destination_agent_id=step.agent_id)
+                        receipts.append({"step_id":step.step_id,"token_digest":receipt.token_digest,"source":receipt.source_agent_id,"destination":receipt.destination_agent_id})
+                        self._events.publish(Event("plan.handoff.consumed",plan.task_id,{"plan_id":plan.plan_id,"step_id":step.step_id,"token_digest":receipt.token_digest}))
             async def _run_step(step):
-                req = task_factory(step) if task_factory else TaskRequest(step.task_type, step.target, plan.principal_id, dict(step.parameters))
-                res = await self.submit(req, auth_context=auth_context)
-                return step.step_id, res
+                last=None
+                for attempt in range(1,max_step_attempts+1):
+                    base = task_factory(step) if task_factory else TaskRequest(step.task_type, step.target, plan.principal_id, dict(step.parameters))
+                    params = {**dict(base.parameters), "plan_id": plan.plan_id, "plan_digest": plan.digest, "step_id": step.step_id}
+                    req = TaskRequest(base.task_type, base.target, base.requested_by, params, task_id=base.task_id)
+                    last = await self.submit(req, auth_context=auth_context)
+                    if last.status is TaskStatus.SUCCEEDED:
+                        return step.step_id,last,attempt
+                    if attempt < max_step_attempts:
+                        await self._retry_sleeper(min(self._max_retry_backoff_seconds, self._retry_backoff_seconds * (self._retry_backoff_multiplier ** (attempt-1))))
+                return step.step_id,last, max_step_attempts
             batch=await asyncio.gather(*[_run_step(step) for step in ready])
-            for step_id,res in batch:
+            for step_id,res,attempts in batch:
                 results.append(res)
+                self._events.publish(Event("plan.step.completed",plan.task_id,{"plan_id":plan.plan_id,"step_id":step_id,"status":res.status.value,"attempts":attempts}))
                 if res.status is TaskStatus.SUCCEEDED:
                     completed.add(step_id)
-            if any(r.status is not TaskStatus.SUCCEEDED for _,r in batch):
+            if any(r.status is not TaskStatus.SUCCEEDED for _,r,_ in batch):
                 return results
+        self._events.publish(Event("plan.completed",plan.task_id,{"plan_id":plan.plan_id,"steps":len(plan.steps),"handoffs":len(receipts)}))
         return results
 
     async def submit(self, task: TaskRequest, *, auth_context: AuthContext | None = None,

@@ -21,6 +21,7 @@ class EventBus:
     def __init__(self) -> None:
         self._subscribers: dict[str, list[Callable[[Event], None]]] = {}
         self._lock = RLock()
+        self.events: list[Event] = []
 
     def subscribe(self, event_name: str, handler: Callable[[Event], None]) -> None:
         if not event_name.strip() or not callable(handler):
@@ -30,6 +31,7 @@ class EventBus:
 
     def publish(self, event: Event) -> None:
         with self._lock:
+            self.events.append(event)
             handlers = tuple(self._subscribers.get(event.name, ()))
         for handler in handlers:
             handler(event)

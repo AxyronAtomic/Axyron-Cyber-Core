@@ -20,7 +20,7 @@ class PlanHandoffE2ETests(unittest.TestCase):
             ctx=ids.authenticate(ids.issue_credential('alice'))
             caps=CapabilitySet(); tps=ToolPermissionSet(); audit=InMemoryAuditTrail()
             kernel=SecurityKernelAuthorizer(identities=ids,capabilities=caps,audit=audit,tool_permissions=tps)
-            orch=Orchestrator(authorizer=kernel,state=InMemoryStateStore(),events=EventBus())
+            bus=EventBus(); orch=Orchestrator(authorizer=kernel,state=InMemoryStateStore(),events=bus)
             ar=AgentRegistry(); tr=ToolCatalogRegistry(); tools=ToolRegistry()
             register_catalog_tools(tools,tr); register_catalog_agents(orch,tool_registry=tools,authorizer=kernel,agent_registry=ar,tool_catalog=tr)
             a1=ar.get_agent('agent.ai_architect_agent'); a2=ar.get_agent('agent.backend_engineering_agent')
@@ -38,8 +38,11 @@ class PlanHandoffE2ETests(unittest.TestCase):
                 PlanStep('s2','agent.execute.agent.backend_engineering_agent','example.com',a2.agent_id,depends_on=('s1',),parameters={'skill_id':ar.list_skills(a2.agent_id)[0].skill_id,'input':{'target':'example.com','parameters':{}}}),
             ])
             authority=DelegationAuthority(validator=lambda h: h.principal_id=='alice' and h.task_id==plan.task_id)
-            results=await orch.execute_plan(plan, auth_context=ctx, handoff_authority=authority)
+            results=await orch.execute_plan(plan, auth_context=ctx, handoff_authority=authority, max_step_attempts=2)
             self.assertEqual([r.status.value for r in results], ['succeeded','succeeded'])
+            events=[e for e in bus.events if e.name in {'plan.handoff.consumed','plan.step.completed','plan.completed'}]
+            self.assertTrue(any(e.name=='plan.handoff.consumed' for e in events))
+            self.assertTrue(any(e.name=='plan.completed' for e in events))
         asyncio.run(run())
 
 if __name__=='__main__': unittest.main()
