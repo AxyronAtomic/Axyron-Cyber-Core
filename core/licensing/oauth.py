@@ -1,0 +1,140 @@
+"""Native browser authorization for AXYRON-CORE.
+
+Uses OAuth 2.0 authorization-code + PKCE with a loopback callback.
+No bearer token is placed in the browser URL.
+"""
+from __future__ import annotations
+
+import asyncio
+import base64
+import hashlib
+import http.server
+import secrets
+import threading
+import time
+import urllib.parse
+import webbrowser
+from dataclasses import dataclass
+
+from core.platform.client import PlatformAPIClient, PlatformAPIError
+
+
+class CoreOAuthError(RuntimeError):
+    """Safe native authorization failure."""
+
+
+@dataclass(frozen=True, slots=True)
+class CoreOAuthResult:
+    access_token: str
+    token_type: str
+    expires_in: int
+
+
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _pkce_verifier() -> str:
+    return _b64url(secrets.token_bytes(32))
+
+
+def _pkce_challenge(verifier: str) -> str:
+    return _b64url(hashlib.sha256(verifier.encode("ascii")).digest())
+
+
+class _CallbackHandler(http.server.BaseHTTPRequestHandler):
+    server_version = "AXYRON-CORE-OAuth/1.0"
+
+    def do_GET(self) -> None:  # noqa: N802
+        parsed = urllib.parse.urlsplit(self.path)
+        if parsed.path != "/callback":
+            self.send_error(404)
+            return
+        query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+        self.server.result = {key: values[0] for key, values in query.items() if values}
+        body = b"<html><body><h2>AXYRON-CORE authorization complete.</h2><p>You can return to AXYRON-CORE.</p></body></html>"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        threading.Thread(target=self.server.shutdown, daemon=True).start()
+
+    def log_message(self, _format: str, *args) -> None:
+        return
+
+
+class _CallbackServer(http.server.ThreadingHTTPServer):
+    result: dict[str, str]
+
+
+async def authorize_in_browser(
+    api: PlatformAPIClient,
+    *,
+    web_base_url: str = "https://axyronatomic.com",
+    timeout_seconds: float = 180.0,
+) -> CoreOAuthResult:
+    """Open the system browser and complete a PKCE loopback authorization."""
+    if not isinstance(web_base_url, str) or not web_base_url.startswith("https://"):
+        raise ValueError("web_base_url must be an HTTPS origin")
+    if timeout_seconds <= 0 or timeout_seconds > 600:
+        raise ValueError("timeout_seconds must be between 0 and 600 seconds")
+
+    verifier = _pkce_verifier()
+    challenge = _pkce_challenge(verifier)
+    state = _b64url(secrets.token_bytes(24))
+
+    server = _CallbackServer(("127.0.0.1", 0), _CallbackHandler)
+    server.result = {}
+    callback = f"http://127.0.0.1:{server.server_address[1]}/callback"
+    params = urllib.parse.urlencode({
+        "redirect_uri": callback,
+        "state": state,
+        "code_challenge": challenge,
+    })
+    authorization_url = web_base_url.rstrip("/") + "/core/authorize?" + params
+
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        if not webbrowser.open(authorization_url, new=1, autoraise=True):
+            raise CoreOAuthError("could not open the system browser")
+        deadline = time.monotonic() + timeout_seconds
+        while not server.result and time.monotonic() < deadline:
+            await asyncio.sleep(0.1)
+        result = dict(server.result)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    if not result:
+        raise CoreOAuthError("browser authorization timed out")
+    if result.get("state") != state:
+        raise CoreOAuthError("browser authorization state mismatch")
+    if result.get("error"):
+        raise CoreOAuthError("browser authorization failed")
+    code = result.get("code")
+    if not code:
+        raise CoreOAuthError("browser authorization returned no code")
+
+    try:
+        response = await api.post_json_public(
+            "api/core/oauth/token",
+            {
+                "code": code,
+                "codeVerifier": verifier,
+                "redirectUri": callback,
+            },
+        )
+    except (PlatformAPIError, ValueError, TypeError):
+        raise CoreOAuthError("Platform token exchange failed") from None
+
+    token = response.get("token")
+    token_type = response.get("tokenType")
+    expires_in = response.get("expiresIn")
+    if response.get("ok") is not True or not isinstance(token, str) or not token:
+        raise CoreOAuthError("Platform returned an invalid access token")
+    if token_type != "Bearer" or not isinstance(expires_in, int) or expires_in <= 0:
+        raise CoreOAuthError("Platform returned invalid token metadata")
+    return CoreOAuthResult(token, token_type, expires_in)
