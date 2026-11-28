@@ -27,8 +27,23 @@ async def run_catalog_smoke(agent_id: str | None = None):
     skill=ar.list_skills(agent.agent_id)[0]
     caps.grant(Capability(f"smoke-cap:{agent.agent_id}",'smoke-user','task.execute',f"task:{agent.supported_tasks[0]}:*",agent_id=agent.agent_id))
     from core.permissions.tool import ToolPermission
+    from core.catalog.tool_policy import tool_risk
     for tid in skill.allowed_tools:
         m=tools.get(tid).manifest
-        tps.grant(ToolPermission(f"smoke-tool:{agent.agent_id}:{tid}",agent.agent_id,tid,'execute','*',True,m.version,m.handler_digest))
+        resource='*' if tool_risk(tid)=='read_only' else f"tool:{tid}:approved"
+        tps.grant(ToolPermission(f"smoke-tool:{agent.agent_id}:{tid}",agent.agent_id,tid,'execute',resource,True,m.version,m.handler_digest))
+    from core.catalog.tool_policy import tool_risk
+    from core.permissions.tool_executor import AuthorizedToolExecutor, ToolInvocation
+    tool_results={}
+    if skill.allowed_tools:
+        ex=AuthorizedToolExecutor(authorizer=kernel, registry=tools)
+        for tid in skill.allowed_tools[:2]:
+            inv=ToolInvocation(agent_id=agent.agent_id, agent_manifest=orch._agents[agent.agent_id].manifest, tool_id=tid, action='execute', resource='*' if tool_risk(tid)=='read_only' else f'tool:{tid}:approved', task_id='smoke', principal_id='smoke-user', arguments={})
+            try:
+                # safe no-arg not possible for most; report authorization state only
+                dec=ex.authorize(inv)
+                tool_results[tid]={'authorized':dec.allowed,'reason':dec.reason}
+            except Exception as e:
+                tool_results[tid]={'authorized':False,'reason':type(e).__name__}
     res=await orch.submit(TaskRequest(agent.supported_tasks[0],'example.com','smoke-user',{'skill_id':skill.skill_id,'input':{'target':'example.com','parameters':{}}}), auth_context=ctx)
-    return {"status":res.status.value,"agent_id":agent.agent_id,"skill_id":skill.skill_id,"output":res.output,"error":res.error}
+    return {"status":res.status.value,"agent_id":agent.agent_id,"skill_id":skill.skill_id,"tool_auth":tool_results,"output":res.output,"error":res.error}

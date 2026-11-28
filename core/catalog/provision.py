@@ -9,6 +9,7 @@ from core.permissions.sqlite_tool_store import SQLiteToolPermissionStore
 from core.permissions.tool import ToolPermission
 from core.permissions.tool_registry import ToolRegistry, handler_digest, ToolManifest
 from core.catalog.registries import AgentRegistry, ToolCatalogRegistry
+from core.catalog.tool_policy import tool_risk
 from core.service.local_api import initialize_local_audit_trail
 from core.state.paths import default_audit_db_path, default_capability_db_path, default_tool_permission_db_path, prepare_state_directory
 
@@ -73,14 +74,16 @@ def provision_catalog_access(*, principal_id:str, agent_ids:list[str] | None=Non
                     for tool_id in agent.allowed_tools:
                         rt=treg.get(tool_id)
                         if rt is None: continue
+                        risk=tool_risk(tool_id)
+                        # fail-closed: active/mutating tools are provisioned only with explicit tool_resource, not wildcard
+                        tool_resource='*' if risk=='read_only' else f"tool:{tool_id}:approved"
                         pid=_safe_tool_perm_id(principal_id,agent.agent_id,tool_id)
-                        perm=ToolPermission(pid,agent.agent_id,tool_id,"execute","*",True,rt.manifest.version,rt.manifest.handler_digest)
+                        perm=ToolPermission(pid,agent.agent_id,tool_id,"execute",tool_resource,True,rt.manifest.version,rt.manifest.handler_digest)
                         try:
                             tps.grant(perm); granted_tools.append(pid)
-                            audit.append(AuditEvent.create(event_type="catalog.provision",principal_id=principal_id,action="tool_permission.grant",resource=f"tool:{tool_id}:*",allowed=True,reason=pid))
+                            audit.append(AuditEvent.create(event_type="catalog.provision",principal_id=principal_id,action="tool_permission.grant",resource=f"tool:{tool_id}:{tool_resource}",allowed=True,reason=f"{pid};risk={risk}"))
                         except ValueError:
-                            # duplicate allowed if identical; SQLite store has no get, so check by allows
-                            if not tps.allows(agent.agent_id,tool_id,'execute','*',rt.manifest.version,rt.manifest.handler_digest):
+                            if not tps.allows(agent.agent_id,tool_id,'execute',tool_resource,rt.manifest.version,rt.manifest.handler_digest):
                                 raise
                             granted_tools.append(pid)
                 return CatalogProvisionResult(principal_id, tuple(a.agent_id for a in selected), tuple(sorted(set(granted_caps))), tuple(sorted(set(granted_tools))))

@@ -16,10 +16,10 @@ class CatalogProvisionTests(unittest.TestCase):
             self.assertTrue(cs.allows('alice','task.execute','task:agent.execute.agent.ai_architect_agent:xyz', agent_id='agent.ai_architect_agent'))
             cs.close()
             ts=SQLiteToolPermissionStore(tool)
-            # permissions are version/digest pinned; allows() enforces pin if provided on permission
             import sqlite3
-            row=sqlite3.connect(tool).execute("select tool_version,tool_digest from tool_permissions where tool_id='llm_inference'").fetchone()
-            self.assertTrue(ts.allows('agent.ai_architect_agent','llm_inference','execute','any',row[0],row[1]))
+            row=sqlite3.connect(tool).execute("select tool_version,tool_digest,resource from tool_permissions where tool_id='llm_inference' and agent_id='agent.ai_architect_agent'").fetchone()
+            self.assertTrue(ts.allows('agent.ai_architect_agent','llm_inference','execute','*',row[0],row[1]))
+            self.assertEqual(row[2],'*')
             ts.close()
 
     def test_unknown_agent_rejected(self):
