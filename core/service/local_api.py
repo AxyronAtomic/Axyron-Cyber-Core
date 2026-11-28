@@ -73,7 +73,8 @@ class _Handler(BaseHTTPRequestHandler):
             return False
 
     def do_POST(self) -> None:
-        if urlsplit(self.path).path != "/v1/authorize":
+        path = urlsplit(self.path).path
+        if path not in {"/v1/authorize", "/v1/catalog/submit"}:
             self.send_error(404)
             return
         runtime = self.runtime
@@ -82,7 +83,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
         token = self._bearer()
         if token is None:
-            if not self._audit_http(runtime, principal_id=None, action="http.authenticate", resource="/v1/authorize", allowed=False, reason="bearer-authentication-required"):
+            if not self._audit_http(runtime, principal_id=None, action="http.authenticate", resource=path, allowed=False, reason="bearer-authentication-required"):
                 self._json(503, {"error": "audit-unavailable"})
                 return
             self._json(401, {"error": "bearer-authentication-required"})
@@ -93,7 +94,7 @@ class _Handler(BaseHTTPRequestHandler):
         except ValueError:
             size = -1
         if size < 0 or size > 64 * 1024:
-            if not self._audit_http(runtime, principal_id=None, action="http.authorize", resource="/v1/authorize", allowed=False, reason="request-body-too-large"):
+            if not self._audit_http(runtime, principal_id=None, action="http.authorize", resource=path, allowed=False, reason="request-body-too-large"):
                 self._json(503, {"error": "audit-unavailable"})
                 return
             self._json(413, {"error": "request-body-too-large"})
@@ -102,36 +103,44 @@ class _Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(size))
             if not isinstance(payload, dict):
                 raise ValueError("request must be an object")
-            task_data = payload["task"]
-            manifest_data = payload["agent_manifest"]
-            if not isinstance(task_data, dict) or not isinstance(manifest_data, dict):
-                raise ValueError("task and agent_manifest must be objects")
+            task_data = payload.get("task")
+            if not isinstance(task_data, dict):
+                raise ValueError("task must be object")
             task = TaskRequest(
                 task_type=task_data["task_type"], target=task_data["target"],
                 requested_by=task_data["requested_by"], parameters=task_data.get("parameters", {}),
                 task_id=task_data.get("task_id", str(uuid4())),
             )
+            session = LocalClientAuthenticator(runtime).authenticate(token)
+            if path == "/v1/catalog/submit":
+                result = asyncio.run(runtime.submit_catalog_task(principal_id=session.principal.principal_id, auth_context=session.auth_context, task=task, approval_id=payload.get("approval_id")))
+                ok = result.get("status") == "succeeded"
+                if not self._audit_http(runtime, principal_id=task.requested_by, action="http.catalog.submit", resource=f"/v1/catalog/submit:{task.task_id}", allowed=ok, reason=str(result.get("error") or result.get("status"))):
+                    self._json(503, {"error": "audit-unavailable"})
+                    return
+                self._json(200 if ok else 403, result)
+                return
+            manifest_data = payload.get("agent_manifest")
+            if not isinstance(manifest_data, dict):
+                raise ValueError("agent_manifest must be object")
             manifest = AgentManifest(
                 agent_id=manifest_data["agent_id"], name=manifest_data["name"],
                 supported_task_types=frozenset(manifest_data["supported_task_types"]),
                 version=manifest_data.get("version", "0.1.0"),
                 retry_safe=manifest_data.get("retry_safe", False),
             )
-            session = LocalClientAuthenticator(runtime).authenticate(token)
             decision = asyncio.run(session.authorize(task, manifest))
             if not self._audit_http(runtime, principal_id=task.requested_by, action="http.authorize", resource="/v1/authorize", allowed=bool(decision.allowed), reason=str(decision.reason)):
                 self._json(503, {"error": "audit-unavailable"})
                 return
-            self._json(200 if decision.allowed else 403, {
-                "allowed": decision.allowed, "reason": decision.reason,
-            })
+            self._json(200 if decision.allowed else 403, {"allowed": decision.allowed, "reason": decision.reason})
         except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
-            if not self._audit_http(runtime, principal_id=None, action="http.authorize", resource="/v1/authorize", allowed=False, reason="invalid-authorize-request"):
+            if not self._audit_http(runtime, principal_id=None, action="http.authorize", resource=path, allowed=False, reason="invalid-authorize-request"):
                 self._json(503, {"error": "audit-unavailable"})
                 return
             self._json(400, {"error": f"invalid-authorize-request:{exc}"})
         except PermissionError as exc:
-            if not self._audit_http(runtime, principal_id=None, action="http.authenticate", resource="/v1/authorize", allowed=False, reason=str(exc)):
+            if not self._audit_http(runtime, principal_id=None, action="http.authenticate", resource=path, allowed=False, reason=str(exc)):
                 self._json(503, {"error": "audit-unavailable"})
                 return
             self._json(401, {"error": str(exc)})

@@ -91,3 +91,16 @@ class LocalSecurityRuntime:
             task, agent_id, auth_context=auth_context,
             agent_manifest=agent_manifest,
         )
+
+    async def submit_catalog_task(self, *, principal_id: str, auth_context: AuthContext, task: TaskRequest, approval_id: str | None = None) -> dict:
+        if not self.validate_context(auth_context, principal_id) or principal_id != task.requested_by:
+            return {"task_id": task.task_id, "status": "failed", "error": "live-principal-bound-context-required"}
+        # fail-closed: catalog execution is in-process and only through kernel-authorized orchestrator path
+        from core.catalog.service import wire_catalog
+        from core.event_bus.bus import EventBus
+        from core.orchestrator.engine import Orchestrator
+        from core.state.store import InMemoryStateStore
+        orch=Orchestrator(authorizer=self.authorizer, state=InMemoryStateStore(), events=EventBus())
+        wire_catalog(orchestrator=orch, authorizer=self.authorizer)
+        res=await orch.submit(task, auth_context=auth_context, approval_id=approval_id)
+        return {"task_id": res.task_id, "status": res.status.value, "output": res.output, "error": res.error}
