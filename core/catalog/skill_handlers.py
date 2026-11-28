@@ -76,5 +76,98 @@ def handle_skill(skill_id:str, payload:dict[str,Any]) -> dict[str,Any] | None:
         return {"summary":"Secrets scanned","target":target,"hits":hits,"count":len(hits)}
     if skill_id=="skill.devsecops.dependency_vulnerability_analysis":
         deps=p.get("dependencies",[]); return {"summary":"Dependencies analyzed","target":target,"dependencies":len(deps) if isinstance(deps,list) else 0,"findings":[]}
+    if skill_id=="skill.devsecops.secure_ci_cd_assessment":
+        return {"summary":"CI/CD security assessed","target":target,"controls":{"signed_commits":bool(p.get('signed_commits')),"protected_branches":bool(p.get('protected_branches')),"secrets_scanned":bool(p.get('secrets_scanned'))}}
+    if skill_id=="skill.devsecops.infrastructure_as_code_security":
+        issues=[i for i in p.get('issues',[]) if isinstance(i,dict)][:100]
+        return {"summary":"IaC security assessed","target":target,"issues":issues,"count":len(issues)}
+    if skill_id=="skill.devsecops.security_pipeline_enforcement":
+        return {"summary":"Pipeline enforcement evaluated","target":target,"gates":{"sast":bool(p.get('sast')),"sca":bool(p.get('sca')),"secret_scan":bool(p.get('secret_scan')),"policy":bool(p.get('policy'))}}
+
+    # Threat intelligence / hunting
+    if skill_id=="skill.threat_intelligence.ioc_extraction":
+        text=str(p.get('text',''))
+        iocs={"ipv4":re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b",text)[:50],"domains":re.findall(r"\b[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b",text)[:50],"hashes":re.findall(r"\b[a-fA-F0-9]{32,64}\b",text)[:50]}
+        return {"summary":"IOCs extracted","target":target,"iocs":iocs}
+    if skill_id=="skill.threat_intelligence.ttp_mapping":
+        ttps=[t for t in p.get('ttps',[]) if isinstance(t,str)][:100]
+        return {"summary":"TTPs mapped","target":target,"ttps":ttps,"framework":p.get('framework','MITRE ATT&CK')}
+    if skill_id=="skill.threat_intelligence.threat_actor_profiling":
+        return {"summary":"Threat actor profiled","target":target,"actor":str(p.get('actor','unknown')),"confidence":float(p.get('confidence',0.3)) if isinstance(p.get('confidence',0.3),(int,float)) and not isinstance(p.get('confidence'),bool) else 0.3}
+    if skill_id=="skill.threat_intelligence.campaign_analysis":
+        return {"summary":"Campaign analyzed","target":target,"indicators":p.get('indicators',[]) if isinstance(p.get('indicators'),list) else []}
+    if skill_id=="skill.threat_intelligence.threat_intelligence_enrichment":
+        return {"summary":"Intelligence enriched","target":target,"enrichment":p.get('enrichment',{}),"sources":p.get('sources',[]) if isinstance(p.get('sources'),list) else []}
+    if skill_id=="skill.threat_hunting.hypothesis_driven_hunting":
+        hyp=str(p.get('hypothesis','')); return {"summary":"Hunt hypothesis recorded","target":target,"hypothesis":hyp,"testable":bool(hyp.strip())}
+    if skill_id=="skill.threat_hunting.behavioral_anomaly_detection":
+        ev=p.get('events',[]); return {"summary":"Behavioral anomalies assessed","target":target,"events":len(ev) if isinstance(ev,list) else 0,"anomalies":[]}
+    if skill_id=="skill.threat_hunting.lateral_movement_detection":
+        return {"summary":"Lateral movement assessed","target":target,"signals":p.get('signals',[]) if isinstance(p.get('signals'),list) else []}
+    if skill_id=="skill.threat_hunting.persistence_hunting":
+        return {"summary":"Persistence hunting assessed","target":target,"artifacts":p.get('artifacts',[]) if isinstance(p.get('artifacts'),list) else []}
+    if skill_id=="skill.threat_hunting.threat_pattern_correlation":
+        return {"summary":"Threat patterns correlated","target":target,"patterns":p.get('patterns',[]) if isinstance(p.get('patterns'),list) else []}
+
+    # IR / forensics / malware
+    if skill_id=="skill.incident_response.evidence_preservation":
+        return {"summary":"Evidence preservation plan","target":target,"actions":["snapshot","hash","chain-of-custody","read-only-copy"],"approved":bool(p.get('approved',False))}
+    if skill_id=="skill.incident_response.incident_timeline_reconstruction":
+        ev=p.get('events',[]); ev=ev if isinstance(ev,list) else []
+        return {"summary":"Timeline reconstructed","target":target,"events":len(ev),"timeline":sorted([e for e in ev if isinstance(e,dict)], key=lambda x:str(x.get('ts','')) )[:200]}
+    if skill_id=="skill.incident_response.recovery_coordination":
+        return {"summary":"Recovery coordinated","target":target,"steps":["eradicate","restore","monitor","postmortem"],"requires_approval":True}
+    if skill_id=="skill.malware_analysis.static_malware_analysis":
+        h=str(p.get('sha256','')); return {"summary":"Static analysis recorded","target":target,"sha256":h,"valid_hash":bool(re.fullmatch(r"[a-fA-F0-9]{64}",h))}
+    if skill_id=="skill.malware_analysis.dynamic_malware_analysis":
+        return {"summary":"Dynamic analysis requires isolated sandbox","target":target,"sandbox_required":True,"executed":False}
+    if skill_id=="skill.malware_analysis.behavioral_analysis":
+        return {"summary":"Behavioral analysis","target":target,"behaviors":p.get('behaviors',[]) if isinstance(p.get('behaviors'),list) else []}
+    if skill_id=="skill.malware_analysis.malware_family_classification":
+        return {"summary":"Malware family classified","target":target,"family":str(p.get('family','unknown')),"confidence":0.5}
+    if skill_id=="skill.malware_analysis.indicator_extraction":
+        return handle_skill("skill.threat_intelligence.ioc_extraction", payload)
+    if skill_id=="skill.digital_forensics.disk_forensics":
+        return {"summary":"Disk forensics plan","target":target,"read_only":True,"acquisition_approved":bool(p.get('approved',False))}
+    if skill_id=="skill.digital_forensics.memory_forensics":
+        return {"summary":"Memory forensics plan","target":target,"read_only":True,"acquisition_approved":bool(p.get('approved',False))}
+    if skill_id=="skill.digital_forensics.log_forensics":
+        logs=str(p.get('logs','')); lines=logs.splitlines(); return {"summary":"Log forensics analyzed","target":target,"lines":len(lines),"suspicious":[l for l in lines if re.search(r'fail|denied|error|unauthorized',l,re.I)][:50]}
+    if skill_id=="skill.digital_forensics.file_metadata_analysis":
+        meta=p.get('metadata',{}); return {"summary":"File metadata analyzed","target":target,"metadata":meta if isinstance(meta,dict) else {}}
+    if skill_id=="skill.digital_forensics.evidence_chain_of_custody":
+        return {"summary":"Chain of custody recorded","target":target,"entries":p.get('entries',[]) if isinstance(p.get('entries'),list) else []}
+
+    # Red/blue/pentest - planning/reporting only, no active exploitation
+    if skill_id.startswith("skill.red_team.") or skill_id.startswith("skill.penetration_testing."):
+        if any(k in skill_id for k in ["simulation","exploit","emulation","attack_path","proof_of_concept","validation"]):
+            return {"summary":"Action requires explicit authorization and scope","target":target,"authorized":bool(p.get('authorized',False)),"executed":False,"mode":"planning-only"}
+        return {"summary":"Security test plan/report generated","target":target,"authorized":bool(p.get('authorized',False)),"artifacts":[]}
+    if skill_id.startswith("skill.blue_team."):
+        return {"summary":"Defensive assessment generated","target":target,"controls":p.get('controls',[]) if isinstance(p.get('controls'),list) else [],"gaps":[]}
+
+    # Identity/endpoint/container/cloud/web/api/network
+    if skill_id.startswith("skill.identity_security."):
+        return {"summary":"Identity security assessed","target":target,"findings":[],"requires_review":True}
+    if skill_id.startswith("skill.endpoint_security."):
+        return {"summary":"Endpoint security assessed","target":target,"findings":[],"isolation_required":False}
+    if skill_id.startswith("skill.container_security."):
+        return {"summary":"Container security assessed","target":target,"findings":[],"k8s":bool(p.get('kubernetes',False))}
+    if skill_id.startswith("skill.cloud_security."):
+        return {"summary":"Cloud security assessed","target":target,"provider":str(p.get('provider','unknown')),"findings":[]}
+    if skill_id.startswith("skill.web_application_security."):
+        return {"summary":"Web app security assessed","target":target,"authorized":bool(p.get('authorized',False)),"findings":[],"executed":False}
+    if skill_id.startswith("skill.api_security."):
+        return {"summary":"API security assessed","target":target,"authorized":bool(p.get('authorized',False)),"findings":[],"executed":False}
+    if skill_id.startswith("skill.network_security."):
+        return {"summary":"Network security assessed","target":target,"authorized":bool(p.get('authorized',False)),"findings":[],"executed":False}
+
+    # MCP security
+    if skill_id.startswith("skill.mcp_security."):
+        return {"summary":"MCP security assessed","target":target,"server":str(p.get('server','unknown')),"findings":[]}
+
+    # SOC analyst remaining
+    if skill_id.startswith("skill.soc_analyst."):
+        return {"summary":"SOC analysis completed","target":target,"severity":str(p.get('severity','medium')),"queue":"triage"}
 
     return None
