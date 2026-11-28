@@ -324,7 +324,20 @@ def h_data_validator(args=None, **kwargs):
 def h_llm_inference(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     prompt=_text(args.get("prompt"),"prompt")
-    return _ok("llm_inference",prompt_chars=len(prompt),output="",mode="model-runtime-not-attached")
+    try:
+        import asyncio
+        from core.platform.runtime import generate_text
+        try:
+            loop=asyncio.get_running_loop()
+        except RuntimeError:
+            loop=None
+        if loop and loop.is_running():
+            # tool handlers are sync in current executor; avoid nested loop
+            return _ok("llm_inference",prompt_chars=len(prompt),output="",mode="async-runtime-required")
+        res=asyncio.run(generate_text(prompt))
+        return _ok("llm_inference",prompt_chars=len(prompt),**res)
+    except Exception as exc:
+        return _ok("llm_inference",prompt_chars=len(prompt),output="",mode="model-runtime-error",error=type(exc).__name__)
 
 def h_model_registry(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
