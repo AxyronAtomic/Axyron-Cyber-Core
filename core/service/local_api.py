@@ -283,6 +283,7 @@ def initialize_local_security_runtime(
     tool_permission_db: str | Path | None = None,
     use_default_capability_db: bool = False,
     use_default_tool_permission_db: bool = False,
+    license_guard=None,
 ) -> LocalSecurityRuntimeHandle:
     """Compose a durable local runtime; caller must provision every capability.
 
@@ -342,6 +343,7 @@ def initialize_local_security_runtime(
             capabilities=active_capabilities,
             audit=audit,
             tool_permissions=active_tool_permissions,
+            license_guard=license_guard,
         )
         return LocalSecurityRuntimeHandle(
             identities, audit, runtime, active_capabilities,
@@ -535,15 +537,25 @@ def serve(
     assessment_outbox_service: AssessmentOutboxService | None = None,
     assessment_outbox_alert_path: str | Path | None = None,
     catalog: bool = False,
+    license_guard=None,
+    require_license: bool = False,
 ) -> None:
+    if not isinstance(require_license, bool):
+        raise TypeError("require_license must be a boolean")
+    if security_runtime is not None and not isinstance(security_runtime, LocalSecurityRuntimeHandle):
+        raise TypeError("security_runtime must be a LocalSecurityRuntimeHandle")
+    if require_license and license_guard is None and security_runtime is None:
+        raise RuntimeError("license enforcement is required but no trusted license gate was configured")
+    if license_guard is not None and security_runtime is not None:
+        raise ValueError("provide license_guard through the supplied security_runtime or let serve compose it, not both")
+    if security_runtime is not None and require_license and security_runtime.runtime.license_guard is None:
+        raise RuntimeError("supplied security runtime has no license enforcement gate")
     if not isinstance(catalog, bool):
         raise TypeError("catalog must be a boolean")
     if host != "127.0.0.1":
         raise ValueError("The control service may bind only to loopback by default.")
     if assessment_outbox_service is not None and not isinstance(assessment_outbox_service, AssessmentOutboxService):
         raise TypeError("assessment_outbox_service must be an AssessmentOutboxService")
-    if security_runtime is not None and not isinstance(security_runtime, LocalSecurityRuntimeHandle):
-        raise TypeError("security_runtime must be a LocalSecurityRuntimeHandle")
     if security_runtime is not None and any(v is not None for v in (identity_db, audit_db, capability_db, tool_permission_db)):
         raise ValueError("security_runtime is mutually exclusive with identity_db/audit_db/capability_db/tool_permission_db")
     if assessment_outbox_alert_path is not None and assessment_outbox_service is None:
@@ -575,7 +587,13 @@ def serve(
             tool_permission_db=tool_permission_db,
             use_default_capability_db=capability_db is None,
             use_default_tool_permission_db=tool_permission_db is None,
+            license_guard=license_guard,
         )
+        active_license_guard = security.runtime.license_guard
+        if require_license and active_license_guard is None:
+            raise RuntimeError("license enforcement is required but the security runtime has no license gate")
+        if active_license_guard is not None:
+            active_license_guard.verify_startup()
         _Handler.runtime = security.runtime
         if catalog:
             from core.service.catalog_wiring import build_catalog_runtime

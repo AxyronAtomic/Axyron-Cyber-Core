@@ -98,3 +98,13 @@ def test_cli_authorize_requires_bearer_token(monkeypatch, capsys):
 
     assert main() == 2
     assert "requires --token or AXYRON_LOCAL_TOKEN" in capsys.readouterr().out
+
+
+def test_cli_serve_requires_trusted_key_path_when_license_is_required(monkeypatch, capsys):
+    monkeypatch.setattr(
+        "sys.argv",
+        ["axyron-core", "serve", "--require-license"],
+    )
+    assert main() == 2
+    output = capsys.readouterr().out
+    assert "license enforcement requires --license-public-keys" in output

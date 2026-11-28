@@ -13,6 +13,27 @@ from core.policy_engine.kernel import SecurityKernelAuthorizer
 from core.policy_engine.risk import RiskClassifier
 
 
+class _LicenseGuardedAuthorizer:
+    """Preserve the kernel API while rechecking license at authorize and dispatch."""
+
+    def __init__(self, delegate, runtime: "LocalSecurityRuntime") -> None:
+        self._delegate = delegate
+        self._runtime = runtime
+
+    def __getattr__(self, name):
+        return getattr(self._delegate, name)
+
+    async def authorize(self, task, agent_id, **kwargs) -> PolicyDecision:
+        if not self._runtime._license_valid():
+            return self._runtime._deny_license(task, "task.execute")
+        return await self._delegate.authorize(task, agent_id, **kwargs)
+
+    async def revalidate(self, task, agent_id, **kwargs) -> PolicyDecision:
+        if not self._runtime._license_valid():
+            return self._runtime._deny_license(task, "task.execute")
+        return await self._delegate.revalidate(task, agent_id, **kwargs)
+
+
 class LocalSecurityRuntime:
     """Bind every local control decision to a currently valid bearer context.
 
@@ -29,18 +50,29 @@ class LocalSecurityRuntime:
         risk: RiskClassifier | None = None,
         approvals: ApprovalGate | None = None,
         tool_permissions: ToolPermissionSet | None = None,
+        license_guard=None,
     ) -> None:
         if identities is None or capabilities is None or audit is None:
             raise TypeError("identity store, capabilities and audit trail are required")
+        if license_guard is not None and (
+            not callable(getattr(license_guard, "verify", None))
+            or not callable(getattr(license_guard, "verify_startup", None))
+        ):
+            raise TypeError("license_guard must provide verify() and verify_startup()")
+        self.license_guard = license_guard
         self.identities = identities
         self.audit = audit
-        self.authorizer = SecurityKernelAuthorizer(
+        kernel_authorizer = SecurityKernelAuthorizer(
             identities=identities,
             capabilities=capabilities,
             audit=audit,
             risk=risk,
             approvals=approvals,
             tool_permissions=tool_permissions,
+        )
+        self.authorizer = (
+            _LicenseGuardedAuthorizer(kernel_authorizer, self)
+            if license_guard is not None else kernel_authorizer
         )
 
     def authenticate(self, bearer_token: str) -> AuthContext | None:
@@ -61,6 +93,23 @@ class LocalSecurityRuntime:
         ))
         return PolicyDecision(False, reason)
 
+    def _license_valid(self) -> bool:
+        if self.license_guard is None:
+            return True
+        try:
+            self.license_guard.verify()
+            return True
+        except Exception:
+            return False
+
+    def _deny_license(self, task: TaskRequest, action: str) -> PolicyDecision:
+        reason = "valid-core-license-required"
+        self.audit.append(AuditEvent(
+            "", "authorization.license", task.requested_by, action,
+            f"task:{task.task_type}:{task.target}", False, reason,
+        ))
+        return PolicyDecision(False, reason)
+
     async def authorize(
         self,
         task: TaskRequest,
@@ -70,6 +119,8 @@ class LocalSecurityRuntime:
         approval_id: str | None = None,
         agent_manifest: AgentManifest | None = None,
     ) -> PolicyDecision:
+        if not self._license_valid():
+            return self._deny_license(task, "task.execute")
         if auth_context is None or not self.validate_context(auth_context, task.requested_by):
             return self._deny_identity(task, "task.execute", "live-principal-bound-context-required")
         return await self.authorizer.authorize(
@@ -85,6 +136,8 @@ class LocalSecurityRuntime:
         auth_context: AuthContext | None,
         agent_manifest: AgentManifest | None = None,
     ) -> PolicyDecision:
+        if not self._license_valid():
+            return self._deny_license(task, "task.execute")
         if auth_context is None or not self.validate_context(auth_context, task.requested_by):
             return self._deny_identity(task, "task.execute", "identity-revoked-or-mismatched-before-dispatch")
         return await self.authorizer.revalidate(
@@ -93,6 +146,9 @@ class LocalSecurityRuntime:
         )
 
     async def submit_catalog_task(self, *, principal_id: str, auth_context: AuthContext, task: TaskRequest, approval_id: str | None = None) -> dict:
+        if not self._license_valid():
+            self._deny_license(task, "task.execute")
+            return {"task_id": task.task_id, "status": "failed", "error": "valid-core-license-required"}
         if not self.validate_context(auth_context, principal_id) or principal_id != task.requested_by:
             return {"task_id": task.task_id, "status": "failed", "error": "live-principal-bound-context-required"}
         # fail-closed: catalog execution is in-process and only through kernel-authorized orchestrator path

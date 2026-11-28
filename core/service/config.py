@@ -21,6 +21,8 @@ _ALLOWED_KEYS = {
     "host",
     "port",
     "catalog",
+    "license_required",
+    "license_public_keys_path",
 }
 _SECRET_LIKE_KEYS = {
     "token", "bearer", "password", "secret", "api_key", "apikey",
@@ -39,6 +41,8 @@ class LocalServiceConfig:
     tool_permission_db: str | None = None
     assessment_outbox_alert_path: str | None = None
     catalog: bool = False
+    license_required: bool = False
+    license_public_keys_path: str | None = None
 
 
 def _reject_secret_like_keys(data: Any, *, path: str = "$") -> None:
@@ -84,6 +88,14 @@ def load_local_service_config(path: str | Path) -> LocalServiceConfig:
     catalog = data.get("catalog", False)
     if not isinstance(catalog, bool):
         raise ValueError("service config catalog must be a boolean")
+    license_required = data.get("license_required", False)
+    if not isinstance(license_required, bool):
+        raise ValueError("service config license_required must be a boolean")
+    license_public_keys_path = _optional_path(
+        data.get("license_public_keys_path"), "license_public_keys_path"
+    )
+    if license_required and license_public_keys_path is None:
+        raise ValueError("license_public_keys_path is required when license_required is true")
     return LocalServiceConfig(
         host=host,
         port=port,
@@ -96,4 +108,6 @@ def load_local_service_config(path: str | Path) -> LocalServiceConfig:
             data.get("assessment_outbox_alert_path"), "assessment_outbox_alert_path"
         ),
         catalog=catalog,
+        license_required=license_required,
+        license_public_keys_path=license_public_keys_path,
     )

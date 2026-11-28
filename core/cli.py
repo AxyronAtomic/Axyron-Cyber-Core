@@ -66,6 +66,8 @@ def main() -> int:
     mx.add_argument("--smoke", default=None)
 
     start.add_argument("--config", default=None, help="optional JSON service config; CLI flags override config values")
+    start.add_argument("--require-license", action="store_true", help="refuse service startup and protected tasks without a valid signed CORE license")
+    start.add_argument("--license-public-keys", default=None, help="path to the locally provisioned pinned Ed25519 public-key JSON file")
     start.add_argument("--port", type=int, default=8765)
     start.add_argument("--state-db", default=None, help="override the per-user SQLite state database path")
     start.add_argument("--identity-db", default=None, help="override the per-user SQLite identity database path")
@@ -325,16 +327,44 @@ def main() -> int:
             )
             return 2
         port = args.port if args.port != 8765 or cfg is None else cfg.port
-        serve(
-            port=port,
-            state_db=args.state_db or (cfg.state_db if cfg else None),
-            identity_db=args.identity_db or (cfg.identity_db if cfg else None),
-            audit_db=args.audit_db or (cfg.audit_db if cfg else None),
-            capability_db=args.capability_db or (cfg.capability_db if cfg else None),
-            tool_permission_db=args.tool_permission_db or (getattr(cfg,'tool_permission_db',None) if cfg else None),
-            catalog=bool(getattr(args,'catalog',False) or (getattr(cfg,'catalog',False) if cfg else False)),
-        )
-        return 0
+        license_required = bool(args.require_license or (cfg.license_required if cfg else False))
+        public_keys_path = args.license_public_keys or (cfg.license_public_keys_path if cfg else None)
+        license_state = None
+        license_guard = None
+        if license_required:
+            if not public_keys_path:
+                print("Axyron-Core license enforcement requires --license-public-keys or license_public_keys_path.")
+                return 2
+            try:
+                from core.licensing.keyring import load_trusted_public_keys
+                from core.licensing.runtime_gate import LocalLicenseRuntimeGate
+                from core.licensing.state import LocalLicenseStateStore
+                trusted_keys = load_trusted_public_keys(public_keys_path)
+                license_state = LocalLicenseStateStore()
+                license_guard = LocalLicenseRuntimeGate(
+                    license_state, trusted_public_keys=trusted_keys,
+                )
+            except (OSError, ValueError, RuntimeError, TypeError):
+                if license_state is not None:
+                    license_state.close()
+                print("Axyron-Core could not initialize its trusted license configuration.")
+                return 2
+        try:
+            serve(
+                port=port,
+                state_db=args.state_db or (cfg.state_db if cfg else None),
+                identity_db=args.identity_db or (cfg.identity_db if cfg else None),
+                audit_db=args.audit_db or (cfg.audit_db if cfg else None),
+                capability_db=args.capability_db or (cfg.capability_db if cfg else None),
+                tool_permission_db=args.tool_permission_db or (getattr(cfg,'tool_permission_db',None) if cfg else None),
+                catalog=bool(getattr(args,'catalog',False) or (getattr(cfg,'catalog',False) if cfg else False)),
+                license_guard=license_guard,
+                require_license=license_required,
+            )
+            return 0
+        finally:
+            if license_state is not None:
+                license_state.close()
     try:
         with urlopen(f"http://127.0.0.1:{args.port}/health", timeout=2) as response:
             print(json.dumps(json.loads(response.read()), indent=2))

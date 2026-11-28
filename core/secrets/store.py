@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 class SecretStore(Protocol):
     def put(self, owner: str, value: str) -> str: ...
+    def put_named(self, owner: str, secret_id: str, value: str) -> str: ...
     def get(self, owner: str, secret_id: str) -> str | None: ...
     def revoke(self, owner: str, secret_id: str) -> None: ...
 
@@ -53,6 +54,17 @@ class InMemorySecretStore:
         value = _normalize_value(value)
         secret_id = token_urlsafe(24)
         self._values[secret_id] = (owner, value)
+        return secret_id
+
+    def put_named(self, owner: str, secret_id: str, value: str) -> str:
+        owner = _normalize_owner(owner)
+        secret_id = _normalize_secret_id(secret_id)
+        value = _normalize_value(value)
+        existing = self._values.get(secret_id)
+        if existing is not None and existing[0] != owner:
+            raise PermissionError("secret identifier belongs to another owner")
+        self._values[secret_id] = (owner, value)
+        self._revoked.discard(secret_id)
         return secret_id
 
     def get(self, owner: str, secret_id: str) -> str | None:
@@ -165,6 +177,32 @@ class EncryptedFileSecretStore:
         with self._conn:
             self._conn.execute(
                 "INSERT INTO secrets(secret_id, owner, nonce, ciphertext, revoked) VALUES (?, ?, ?, ?, 0)",
+                (secret_id, owner, nonce, ciphertext),
+            )
+        self._harden_posix_path(self._db_path)
+        return secret_id
+
+    def put_named(self, owner: str, secret_id: str, value: str) -> str:
+        """Create or replace an owner-scoped record under a stable identifier."""
+        owner = _normalize_owner(owner)
+        secret_id = _normalize_secret_id(secret_id)
+        value = _normalize_value(value)
+        nonce = token_bytes(self._NONCE_BYTES)
+        ciphertext = AESGCM(self._key).encrypt(
+            nonce, value.encode("utf-8"), self._aad(owner, secret_id)
+        )
+        with self._conn:
+            existing = self._conn.execute(
+                "SELECT owner FROM secrets WHERE secret_id = ?", (secret_id,)
+            ).fetchone()
+            if existing is not None and existing[0] != owner:
+                raise PermissionError("secret identifier belongs to another owner")
+            self._conn.execute(
+                """INSERT INTO secrets(secret_id, owner, nonce, ciphertext, revoked)
+                   VALUES (?, ?, ?, ?, 0)
+                   ON CONFLICT(secret_id) DO UPDATE SET
+                     nonce=excluded.nonce, ciphertext=excluded.ciphertext, revoked=0
+                   WHERE secrets.owner=excluded.owner""",
                 (secret_id, owner, nonce, ciphertext),
             )
         self._harden_posix_path(self._db_path)
