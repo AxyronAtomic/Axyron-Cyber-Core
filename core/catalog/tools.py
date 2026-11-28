@@ -151,13 +151,6 @@ def h_yara_scanner(args=None, **kwargs):
     return _ok("yara_scanner",matches=[],engine="builtin-unavailable",rules_len=len(rules),content_len=len(content))
 
 # software
-def h_code_reader(args=None, **kwargs):
-    if not isinstance(args, dict): args = kwargs
-    path=_text(args.get("path"),"path"); p=_safe_workspace_path(path)
-    if not p.exists() or not p.is_file(): raise ValueError("file not found")
-    data=p.read_text(encoding="utf-8", errors="replace")
-    return _ok("code_reader",path=str(p),content=data[:200000],truncated=len(data)>200000)
-
 def _safe_workspace_path(path:str)->Path:
     p=Path(path).expanduser().resolve()
     root=Path.cwd().resolve()
@@ -165,6 +158,13 @@ def _safe_workspace_path(path:str)->Path:
     except Exception as exc: raise PermissionError("path outside workspace") from exc
     if any(part in {'.git'} for part in p.parts): raise ValueError("unsafe path")
     return p
+
+def h_code_reader(args=None, **kwargs):
+    if not isinstance(args, dict): args = kwargs
+    path=_text(args.get("path"),"path"); p=_safe_workspace_path(path)
+    if not p.exists() or not p.is_file(): raise ValueError("file not found")
+    data=p.read_text(encoding="utf-8", errors="replace")
+    return _ok("code_reader",path=str(p),content=data[:200000],truncated=len(data)>200000)
 
 def h_code_writer(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs

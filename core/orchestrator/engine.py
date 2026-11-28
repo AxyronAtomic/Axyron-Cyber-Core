@@ -134,18 +134,24 @@ class Orchestrator:
             ready=plan.ready_steps(completed)
             if not ready:
                 raise RuntimeError("plan is not executable: no ready steps")
+            # issue/consume handoffs before parallel dispatch
             for step in ready:
                 if step.handoff_required and step.depends_on:
                     source=next(s.agent_id for s in plan.steps if s.step_id==step.depends_on[0])
                     if source != step.agent_id:
                         handoff=authority.issue(plan, step, source_agent_id=source)
                         authority.consume(handoff, plan=plan, destination_agent_id=step.agent_id)
+            async def _run_step(step):
                 req = task_factory(step) if task_factory else TaskRequest(step.task_type, step.target, plan.principal_id, dict(step.parameters))
                 res = await self.submit(req, auth_context=auth_context)
+                return step.step_id, res
+            batch=await asyncio.gather(*[_run_step(step) for step in ready])
+            for step_id,res in batch:
                 results.append(res)
-                if res.status is not TaskStatus.SUCCEEDED:
-                    return results
-                completed.add(step.step_id)
+                if res.status is TaskStatus.SUCCEEDED:
+                    completed.add(step_id)
+            if any(r.status is not TaskStatus.SUCCEEDED for _,r in batch):
+                return results
         return results
 
     async def submit(self, task: TaskRequest, *, auth_context: AuthContext | None = None,

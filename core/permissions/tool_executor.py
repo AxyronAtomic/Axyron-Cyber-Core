@@ -41,8 +41,9 @@ class AuthorizedToolExecutor:
     def _authorize(self, invocation: ToolInvocation, registered) -> PolicyDecision:
         risk=self._risk(invocation.tool_id)
         resource=invocation.resource
-        if risk in {'mutating','active_external'} and (not isinstance(resource,str) or not resource.strip() or resource=='*'):
-            return PolicyDecision(False, "tool-resource-scope-required")
+        if risk in {'mutating','active_external'}:
+            if not isinstance(resource,str) or not resource.strip() or resource=='*' or resource.endswith(':*'):
+                return PolicyDecision(False, "tool-resource-scope-required")
         return self._authorizer.authorize_tool(
             agent_id=invocation.agent_id, agent_manifest=invocation.agent_manifest,
             tool_id=invocation.tool_id, action=invocation.action,
