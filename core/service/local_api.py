@@ -589,10 +589,11 @@ def serve(
             use_default_tool_permission_db=tool_permission_db is None,
             license_guard=license_guard,
         )
-        if license_guard is not None:
-            license_guard.verify_startup()
-        elif require_license and security.runtime.license_guard is not None:
-            security.runtime.license_guard.verify_startup()
+        active_license_guard = security.runtime.license_guard
+        if require_license and active_license_guard is None:
+            raise RuntimeError("license enforcement is required but the security runtime has no license gate")
+        if active_license_guard is not None:
+            active_license_guard.verify_startup()
         _Handler.runtime = security.runtime
         if catalog:
             from core.service.catalog_wiring import build_catalog_runtime
