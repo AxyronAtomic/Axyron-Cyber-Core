@@ -1,0 +1,92 @@
+"""Explicit, least-privilege provisioning for catalog agents/tools."""
+from __future__ import annotations
+from dataclasses import dataclass
+from pathlib import Path
+from core.audit.trail import AuditEvent
+from core.permissions.capability import Capability
+from core.permissions.sqlite_store import SQLiteCapabilityStore
+from core.permissions.sqlite_tool_store import SQLiteToolPermissionStore
+from core.permissions.tool import ToolPermission
+from core.permissions.tool_registry import ToolRegistry, handler_digest, ToolManifest
+from core.catalog.registries import AgentRegistry, ToolCatalogRegistry
+from core.service.local_api import initialize_local_audit_trail
+from core.state.paths import default_audit_db_path, default_capability_db_path, default_tool_permission_db_path, prepare_state_directory
+
+@dataclass(frozen=True, slots=True)
+class CatalogProvisionResult:
+    principal_id: str
+    agent_ids: tuple[str, ...]
+    capability_ids: tuple[str, ...]
+    tool_permission_ids: tuple[str, ...]
+
+def _safe_cap_id(principal_id:str, agent_id:str, task_type:str)->str:
+    return f"catalog:{principal_id}:{agent_id}:{task_type}"
+
+def _safe_tool_perm_id(principal_id:str, agent_id:str, tool_id:str)->str:
+    return f"catalog-tool:{principal_id}:{agent_id}:{tool_id}:execute"
+
+
+def provision_catalog_access(*, principal_id:str, agent_ids:list[str] | None=None, domains:list[str]|None=None, audit_db:str|Path|None=None, capability_db:str|Path|None=None, tool_permission_db:str|Path|None=None) -> CatalogProvisionResult:
+    if not isinstance(principal_id,str) or not principal_id.strip(): raise ValueError("principal_id required")
+    principal_id=principal_id.strip()
+    ar=AgentRegistry(); tr=ToolCatalogRegistry()
+    selected=[]
+    for a in ar.list_agents():
+        if agent_ids and a.agent_id not in agent_ids: continue
+        if domains and a.domain not in domains: continue
+        selected.append(a)
+    if agent_ids:
+        missing=sorted(set(agent_ids)-{a.agent_id for a in selected})
+        if missing: raise ValueError(f"unknown agent_ids: {missing}")
+    if not selected: raise ValueError("no agents selected")
+
+    # build tool registry for digest/version pinning
+    treg=ToolRegistry()
+    for spec in tr.list_tools():
+        if spec.handler is None: continue
+        m=ToolManifest(spec.tool_id,spec.name,"1.0.0","core.catalog.tools",handler_digest(spec.handler),spec.args_schema,spec.output_schema)
+        treg.register(m,spec.handler)
+
+    cap_path=prepare_state_directory(capability_db or default_capability_db_path())
+    tool_path=prepare_state_directory(tool_permission_db or default_tool_permission_db_path())
+    audit=initialize_local_audit_trail(audit_db or default_audit_db_path())
+    try:
+        caps=SQLiteCapabilityStore(cap_path)
+        try:
+            if not caps.integrity_check(): raise RuntimeError("capability db integrity failed")
+            tps=SQLiteToolPermissionStore(tool_path)
+            try:
+                if not tps.integrity_check(): raise RuntimeError("tool permission db integrity failed")
+                granted_caps=[]; granted_tools=[]
+                for agent in selected:
+                    for task_type in agent.supported_tasks:
+                        cid=_safe_cap_id(principal_id,agent.agent_id,task_type)
+                        cap=Capability(cid,principal_id,"task.execute",f"task:{task_type}:*",agent_id=agent.agent_id)
+                        try:
+                            caps.grant(cap); granted_caps.append(cid)
+                            audit.append(AuditEvent.create(event_type="catalog.provision",principal_id=principal_id,action="capability.grant",resource=cap.resource,allowed=True,reason=cid))
+                        except ValueError:
+                            existing=caps.get(cid)
+                            if existing is None or existing.revoked or (existing.principal_id,existing.action,existing.resource,existing.agent_id)!=(cap.principal_id,cap.action,cap.resource,cap.agent_id):
+                                raise
+                            granted_caps.append(cid)
+                    for tool_id in agent.allowed_tools:
+                        rt=treg.get(tool_id)
+                        if rt is None: continue
+                        pid=_safe_tool_perm_id(principal_id,agent.agent_id,tool_id)
+                        perm=ToolPermission(pid,agent.agent_id,tool_id,"execute","*",True,rt.manifest.version,rt.manifest.handler_digest)
+                        try:
+                            tps.grant(perm); granted_tools.append(pid)
+                            audit.append(AuditEvent.create(event_type="catalog.provision",principal_id=principal_id,action="tool_permission.grant",resource=f"tool:{tool_id}:*",allowed=True,reason=pid))
+                        except ValueError:
+                            # duplicate allowed if identical; SQLite store has no get, so check by allows
+                            if not tps.allows(agent.agent_id,tool_id,'execute','*',rt.manifest.version,rt.manifest.handler_digest):
+                                raise
+                            granted_tools.append(pid)
+                return CatalogProvisionResult(principal_id, tuple(a.agent_id for a in selected), tuple(sorted(set(granted_caps))), tuple(sorted(set(granted_tools))))
+            finally:
+                tps.close()
+        finally:
+            caps.close()
+    finally:
+        audit.close()

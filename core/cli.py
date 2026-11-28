@@ -49,6 +49,13 @@ def main() -> int:
     spec.add_argument("--context", default="{}", help="JSON object context")
     catalog = commands.add_parser("catalog-list", help="list catalog agents/skills/tools")
     catalog.add_argument("--kind", required=True, choices=["agents","skills","tools"])
+    prov = commands.add_parser("catalog-provision", help="grant least-privilege catalog capabilities/tool permissions for a principal")
+    prov.add_argument("--principal-id", required=True)
+    prov.add_argument("--agent-id", action="append", default=None, help="specific agent id (repeatable)")
+    prov.add_argument("--domain", action="append", default=None, help="domain filter (repeatable)")
+    prov.add_argument("--audit-db", default=None)
+    prov.add_argument("--capability-db", default=None)
+    prov.add_argument("--tool-permission-db", default=None)
 
     start.add_argument("--config", default=None, help="optional JSON service config; CLI flags override config values")
     start.add_argument("--port", type=int, default=8765)
@@ -191,6 +198,15 @@ def main() -> int:
     if args.command == "catalog-list":
         from core.catalog.cli import cmd_catalog_list
         return cmd_catalog_list(args.kind)
+    if args.command == "catalog-provision":
+        from core.catalog.provision import provision_catalog_access
+        try:
+            result = provision_catalog_access(principal_id=args.principal_id, agent_ids=args.agent_id, domains=args.domain, audit_db=args.audit_db, capability_db=args.capability_db, tool_permission_db=args.tool_permission_db)
+        except Exception as exc:
+            print(f"Axyron-Core catalog-provision failed: {exc}")
+            return 2
+        print(json.dumps({"principal_id":result.principal_id,"agents":len(result.agent_ids),"capabilities":len(result.capability_ids),"tool_permissions":len(result.tool_permission_ids)}, indent=2))
+        return 0
 
     if args.command == "bootstrap-admin":
         try:
