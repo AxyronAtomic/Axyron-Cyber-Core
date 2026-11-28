@@ -9,7 +9,9 @@ import json
 import threading
 from dataclasses import dataclass
 from uuid import uuid4
+from typing import Mapping
 
+from core.licensing.lease import VerifiedLicenseLease, verify_signed_lease
 from core.secrets import EncryptedFileSecretStore
 from core.state.paths import default_secret_key_path, default_secrets_db_path
 
@@ -113,6 +115,50 @@ class LocalLicenseStateStore:
                 current.device_id, current.installation_id,
                 current.lease_token, timestamp
             ))
+
+    def verify_and_store_lease(
+        self, *, installation_id: str, token: str,
+        trusted_public_keys: Mapping[str, bytes], now: int,
+        platform_unreachable: bool = False,
+    ) -> VerifiedLicenseLease:
+        """Verify a newly received lease before persisting any token material."""
+        with self._lock:
+            current = self._load_persisted()
+            verified = verify_signed_lease(
+                token, trusted_public_keys,
+                expected_device_id=current.device_id,
+                expected_installation_id=installation_id,
+                now=now, platform_unreachable=platform_unreachable,
+                last_seen_at=current.last_seen_at,
+            )
+            self._write(LocalLicenseState(
+                current.device_id, installation_id, token,
+                max(current.last_seen_at, now),
+            ))
+            return verified
+
+    def verify_cached_lease(
+        self, *, trusted_public_keys: Mapping[str, bytes], now: int,
+        platform_unreachable: bool = False,
+    ) -> VerifiedLicenseLease:
+        """Re-verify the cached token on each caller-controlled startup/check."""
+        with self._lock:
+            current = self._load_persisted()
+            if current.installation_id is None or current.lease_token is None:
+                from core.licensing.lease import LicenseLeaseError
+                raise LicenseLeaseError("no activated license lease is stored")
+            verified = verify_signed_lease(
+                current.lease_token, trusted_public_keys,
+                expected_device_id=current.device_id,
+                expected_installation_id=current.installation_id,
+                now=now, platform_unreachable=platform_unreachable,
+                last_seen_at=current.last_seen_at,
+            )
+            self._write(LocalLicenseState(
+                current.device_id, current.installation_id,
+                current.lease_token, max(current.last_seen_at, now),
+            ))
+            return verified
 
     def clear_lease(self) -> None:
         with self._lock:
