@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 from urllib.error import URLError
 from urllib.request import urlopen
 from core.contracts import AgentManifest, TaskRequest
@@ -308,7 +309,7 @@ def main() -> int:
                 "ok": True,
                 "installation_id": result.installation_id,
                 "device_id": result.device_id,
-                "lease_expires_at": result.lease.exp,
+                "lease_expires_at": result.lease.expires_at,
             }, indent=2))
             return 0
         except (OSError, ValueError, RuntimeError, TypeError) as exc:
