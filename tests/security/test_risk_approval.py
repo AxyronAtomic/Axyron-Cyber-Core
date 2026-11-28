@@ -73,4 +73,94 @@ class RiskApprovalTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(pending)
         self.assertEqual(pending.approval_id,second.approval_id)
 
+class SQLiteApprovalUndecidedConsumeTests(unittest.TestCase):
+    def test_consuming_undecided_approval_is_rejected_without_crashing(self):
+        import sqlite3
+        from core.policy_engine.approval_store_impl import SQLiteApprovalStore
+        store = SQLiteApprovalStore(sqlite3.connect(":memory:"))
+        gate = ApprovalGate(store)
+        req = gate.request("t1", "alice", "delete", "production", "critical")
+        self.assertIsNone(store.consume(
+            req.approval_id, task_id="t1", principal_id="alice",
+            action="delete", resource="production", approver_id="admin",
+        ))
+
+
 if __name__=="__main__": unittest.main()
+
+
+class ApprovalConsumptionTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.ids = InMemoryIdentityStore()
+        self.ids.register(SecurityPrincipal("alice", PrincipalType.LOCAL_USER))
+        self.ids.register(SecurityPrincipal("admin", PrincipalType.LOCAL_USER))
+        self.caps = CapabilitySet()
+        self.audit = InMemoryAuditTrail()
+        self.store = InMemoryApprovalStore()
+        self.gate = ApprovalGate(self.store, audit=self.audit)
+        self.auth = SecurityKernelAuthorizer(
+            identities=self.ids, capabilities=self.caps, audit=self.audit,
+            risk=RiskClassifier(), approvals=self.gate,
+        )
+        self.manifest = AgentManifest("deleter", "Deleter", frozenset({"delete"}))
+        self.auth.register_agent(self.manifest)
+        self.alice_ctx = self.ids.authenticate(self.ids.issue_credential("alice"))
+        self.task = TaskRequest("delete", "production", "alice", task_id="task-1")
+        self.caps.grant(Capability("exec", "alice", "task.execute", "task:delete:production"))
+
+    def _approved_request(self, decided_by="admin"):
+        req = self.gate.request(
+            "task-1", "alice", "task.execute", "task:delete:production", "critical",
+        )
+        self.caps.grant(Capability(
+            f"approve-{req.approval_id}", decided_by, "task.approve",
+            f"approval:{req.approval_id}",
+        ))
+        self.gate.decide(req.approval_id, decided_by, True, "reviewed")
+        return req
+
+    async def test_requester_with_approved_decision_is_authorized_once(self):
+        req = self._approved_request()
+        first = await self.auth.authorize(
+            self.task, "deleter", auth_context=self.alice_ctx,
+            approval_id=req.approval_id, agent_manifest=self.manifest,
+        )
+        self.assertTrue(first.allowed, first.reason)
+        self.assertEqual(first.reason, "authorized-after-human-approval")
+        replay = await self.auth.authorize(
+            self.task, "deleter", auth_context=self.alice_ctx,
+            approval_id=req.approval_id, agent_manifest=self.manifest,
+        )
+        self.assertFalse(replay.allowed)
+        self.assertEqual(replay.reason, "approval-decision-missing")
+
+    async def test_self_approval_is_denied(self):
+        req = self._approved_request(decided_by="alice")
+        decision = await self.auth.authorize(
+            self.task, "deleter", auth_context=self.alice_ctx,
+            approval_id=req.approval_id, agent_manifest=self.manifest,
+        )
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "approver-must-differ-from-requester")
+
+    async def test_approver_without_capability_is_denied(self):
+        req = self.gate.request(
+            "task-1", "alice", "task.execute", "task:delete:production", "critical",
+        )
+        self.gate.decide(req.approval_id, "admin", True, "reviewed")
+        decision = await self.auth.authorize(
+            self.task, "deleter", auth_context=self.alice_ctx,
+            approval_id=req.approval_id, agent_manifest=self.manifest,
+        )
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "approver-lacks-approval-capability")
+
+    async def test_disabled_approver_is_denied(self):
+        req = self._approved_request()
+        self.ids.set_enabled("admin", False)
+        decision = await self.auth.authorize(
+            self.task, "deleter", auth_context=self.alice_ctx,
+            approval_id=req.approval_id, agent_manifest=self.manifest,
+        )
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reason, "approval-approver-unknown-or-disabled")

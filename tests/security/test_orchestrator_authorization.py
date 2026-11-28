@@ -5,6 +5,7 @@ from core.event_bus import EventBus
 from core.identity import InMemoryIdentityStore,PrincipalType,SecurityPrincipal
 from core.permissions import Capability,CapabilitySet
 from core.policy_engine.kernel import SecurityKernelAuthorizer
+from core.agent_runtime.lifecycle import AgentResourceBudget
 from core.orchestrator.engine import Orchestrator
 from core.state.store import InMemoryStateStore
 
@@ -42,12 +43,57 @@ class ExplodingAuthorizer:
         raise TypeError("internal authorization failure")
 
 
+class LegacyAuthorizer:
+    async def authorize(self, task, agent_id):
+        from core.policy_engine.decision import PolicyDecision
+        return PolicyDecision(True, "legacy authorizer without security context")
+
+
 class OrchestratorAuthorizationRegressionTests(unittest.IsolatedAsyncioTestCase):
     async def test_internal_type_error_is_not_retried_without_security_context(self):
         orch=Orchestrator(authorizer=ExplodingAuthorizer(),state=InMemoryStateStore(),events=EventBus())
         orch.register(StubAgent())
         result=await orch.submit(TaskRequest("scan","host-1","alice"))
         self.assertEqual(result.status.value,"failed")
+
+    async def test_authorizer_without_security_context_is_not_called_unsafely(self):
+        orch=Orchestrator(authorizer=LegacyAuthorizer(),state=InMemoryStateStore(),events=EventBus())
+        agent=StubAgent()
+        orch.register(agent)
+        result=await orch.submit(TaskRequest("scan","host-1","alice"))
+        self.assertEqual(result.status.value,"failed")
+
+
+class ExecutionBudgetAgent:
+    manifest=AgentManifest("budget","budget",frozenset({"scan"}))
+    def __init__(self): self.calls=0
+    async def execute(self,task):
+        self.calls+=1
+        return {"ok":True}
+
+
+class ExecutionBudgetRegressionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_exhausted_budget_persists_failed_not_ghost_running(self):
+        from core.policy_engine.decision import PolicyDecision
+        class AllowAll:
+            async def authorize(self, task, agent_id, **kwargs):
+                return PolicyDecision(True, "test")
+            def validate_auth_context(self, context, principal_id):
+                return True
+        state=InMemoryStateStore()
+        orch=Orchestrator(
+            authorizer=AllowAll(),state=state,events=EventBus(),
+            agent_resource_budget=AgentResourceBudget(max_executions=1),
+        )
+        agent=ExecutionBudgetAgent()
+        orch.register(agent)
+        first=await orch.submit(TaskRequest("scan","host-1","alice"))
+        self.assertEqual(first.status.value,"succeeded")
+        second=await orch.submit(TaskRequest("scan","host-2","alice"))
+        self.assertEqual(second.status.value,"failed")
+        stored=await state.get(second.task_id)
+        self.assertEqual(stored.status.value,"failed")
+        self.assertEqual(agent.calls,1)
 
 
 class MutableManifestAgent:

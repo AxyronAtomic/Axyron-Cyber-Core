@@ -67,13 +67,14 @@ def bootstrap_local_admin(
                             granted.append(cap_id)
                             audit.append(AuditEvent.create(event_type="identity.bootstrap", principal_id=principal_id, action="capability.grant", resource=resource, allowed=True, reason=f"bootstrap-grant:{cap_id}"))
                         except ValueError:
-                            existing_cap = capabilities.get(cap_id) if hasattr(capabilities, "get") else None
+                            existing_cap = capabilities.get(cap_id)
                             if existing_cap is None:
-                                granted.append(cap_id)
-                            else:
-                                if (existing_cap.principal_id, existing_cap.action, existing_cap.resource, existing_cap.agent_id) != (cap.principal_id, cap.action, cap.resource, cap.agent_id):
-                                    raise ValueError("existing bootstrap capability scope mismatch")
-                                granted.append(cap_id)
+                                raise ValueError("bootstrap capability could not be granted") from None
+                            if (existing_cap.principal_id, existing_cap.action, existing_cap.resource, existing_cap.agent_id) != (cap.principal_id, cap.action, cap.resource, cap.agent_id):
+                                raise ValueError("existing bootstrap capability scope mismatch") from None
+                            if existing_cap.revoked:
+                                raise ValueError("existing bootstrap capability is revoked") from None
+                            granted.append(cap_id)
                 return BootstrapResult(principal_id=principal_id, credential=credential, capability_ids=tuple(granted))
             finally:
                 capabilities.close()

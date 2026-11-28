@@ -15,7 +15,7 @@ class _Agent:
     async def execute(self, task: TaskRequest) -> dict[str, object]:
         return {"target": task.target, "observed": True}
 class _Allow:
-    async def authorize(self, task: TaskRequest, agent_id: str) -> PolicyDecision:
+    async def authorize(self, task: TaskRequest, agent_id: str, **kwargs) -> PolicyDecision:
         return PolicyDecision(True, "test-only authorization")
 
 class RuntimeFoundationTests(unittest.TestCase):

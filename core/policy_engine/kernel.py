@@ -79,10 +79,14 @@ class SecurityKernelAuthorizer:
             )
         )
 
-    def authorize_tool(self, *, agent_id: str, agent_manifest: AgentManifest, tool_id: str, action: str, resource: str = "*", tool_version: str | None = None, tool_digest: str | None = None) -> PolicyDecision:
+    def authorize_tool(self, *, agent_id: str, agent_manifest: AgentManifest, tool_id: str, action: str, resource: str = "*", tool_version: str | None = None, tool_digest: str | None = None, principal_id: str | None = None, auth_context: AuthContext | None = None) -> PolicyDecision:
         """Authorize a tool invocation only for the trusted agent and manifest."""
         task = TaskRequest(task_type="tool.invoke", target=resource, requested_by=agent_id)
         tool_resource = f"tool:{tool_id}:{resource}"
+        if principal_id is not None or auth_context is not None:
+            if (principal_id is None or auth_context is None
+                    or not self.validate_auth_context(auth_context, principal_id)):
+                return self._deny(task, "tool.invoke", tool_resource, "tool-auth-context-invalid")
         if not self._trusted_agent(agent_id):
             return self._deny(task, "tool.invoke", tool_resource, "unknown-or-revoked-agent")
         if not self._agent_manifest_trusted(agent_id, agent_manifest):
@@ -210,23 +214,28 @@ class SecurityKernelAuthorizer:
                 f"human-approval-pending:{req.approval_id}",
             )
 
-        if (
-            auth_context is None
-            or not auth_context.principal.enabled
-            or not self._identities.validate_context(auth_context)
-        ):
+        decision = self._approvals.decision(approval_id)
+        if decision is None:
             return self._deny(
                 task,
                 action,
                 resource,
-                "authenticated-approver-required",
+                "approval-decision-missing",
             )
 
-        approver_id = auth_context.principal.principal_id
-        if approver_id == task.requested_by:
+        approver_id = decision.decided_by
+        if not isinstance(approver_id, str) or not approver_id.strip():
+            return self._deny(task, action, resource, "approval-approver-missing")
+        if approver_id == principal.principal_id:
             return self._deny(task, action, resource, "approver-must-differ-from-requester")
-        approval_resource = f"approval:{approval_id}"
 
+        approver = self._identities.get(approver_id)
+        if approver is None or not approver.enabled:
+            return self._deny(
+                task, action, resource, "approval-approver-unknown-or-disabled"
+            )
+
+        approval_resource = f"approval:{approval_id}"
         if not self._capabilities.allows(
             approver_id,
             "task.approve",
@@ -244,52 +253,43 @@ class SecurityKernelAuthorizer:
                     "approver-lacks-approval-capability",
                 )
 
+        if decision.expires_at <= datetime.now(decision.expires_at.tzinfo):
+            return self._deny(
+                task,
+                action,
+                resource,
+                "approval-expired",
+            )
+
+        if (
+            decision.action != action
+            or decision.resource != resource
+            or decision.task_id != task.task_id
+        ):
+            return self._deny(
+                task,
+                action,
+                resource,
+                "approval-scope-mismatch",
+            )
+
+        if decision.principal_id != principal.principal_id:
+            return self._deny(
+                task,
+                action,
+                resource,
+                "approval-principal-mismatch",
+            )
+
+        if not decision.approved:
+            return self._deny(
+                task,
+                action,
+                resource,
+                "approval-not-approved",
+            )
+
         try:
-            decision = self._approvals.decision(approval_id)
-            if decision is None:
-                return self._deny(
-                    task,
-                    action,
-                    resource,
-                    "approval-decision-missing",
-                )
-
-            if decision.expires_at <= datetime.now(decision.expires_at.tzinfo):
-                return self._deny(
-                    task,
-                    action,
-                    resource,
-                    "approval-expired",
-                )
-
-            if (
-                decision.action != action
-                or decision.resource != resource
-                or decision.task_id != task.task_id
-            ):
-                return self._deny(
-                    task,
-                    action,
-                    resource,
-                    "approval-scope-mismatch",
-                )
-
-            if decision.principal_id != principal.principal_id:
-                return self._deny(
-                    task,
-                    action,
-                    resource,
-                    "approval-principal-mismatch",
-                )
-
-            if not decision.approved:
-                return self._deny(
-                    task,
-                    action,
-                    resource,
-                    "approval-not-approved",
-                )
-
             self._approvals.consume(
                 approval_id,
                 task_id=task.task_id,

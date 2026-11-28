@@ -9,6 +9,10 @@ class PackagingMetadataTests(unittest.TestCase):
         self.assertEqual(data["project"]["requires-python"], ">=3.12")
         self.assertEqual(data["project"]["scripts"]["axyron-core"], "core.cli:main")
         self.assertIn("core*", data["tool"]["setuptools"]["packages"]["find"]["include"])
+        self.assertTrue(any(
+            requirement.startswith("cryptography")
+            for requirement in data["project"]["dependencies"]
+        ))
 
 
 if __name__ == "__main__":

@@ -19,6 +19,14 @@ class AuditEvent:
     occurred_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     previous_digest: str = ""
     digest: str = ""
+    @classmethod
+    def create(cls, *, event_type: str, principal_id: str | None, action: str,
+               resource: str, allowed: bool, reason: str,
+               occurred_at: datetime | None = None) -> "AuditEvent":
+        return cls(
+            str(uuid4()), event_type, principal_id, action, resource,
+            allowed, reason, occurred_at or datetime.now(timezone.utc),
+        )
     def canonical(self) -> bytes:
         return json.dumps({"event_id":self.event_id,"event_type":self.event_type,"principal_id":self.principal_id,"action":self.action,"resource":self.resource,"allowed":self.allowed,"reason":self.reason,"occurred_at":self.occurred_at.isoformat(),"previous_digest":self.previous_digest},sort_keys=True,separators=(",",":")).encode()
 class AuditTrail(Protocol):

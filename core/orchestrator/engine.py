@@ -221,16 +221,13 @@ class Orchestrator:
         if agent.manifest != manifest:
             return await self._persist_final(TaskResult(task.task_id,TaskStatus.FAILED,error="Registered agent identity/manifest changed after registration; task denied.",started_at=started))
         try:
-            try:
-                decision=await self._authorizer.authorize(
-                    task,
-                    manifest.agent_id,
-                    auth_context=auth_context,
-                    approval_id=approval_id,
-                    agent_manifest=manifest,
-                )
-            except TypeError:
-                decision=await self._authorizer.authorize(task, manifest.agent_id)
+            decision=await self._authorizer.authorize(
+                task,
+                manifest.agent_id,
+                auth_context=auth_context,
+                approval_id=approval_id,
+                agent_manifest=manifest,
+            )
         except Exception:
             return await self._persist_final(TaskResult(
                 task.task_id,
@@ -259,13 +256,10 @@ class Orchestrator:
                     revalidate=getattr(self._authorizer,"revalidate",None)
                     if not callable(revalidate):
                         revalidate=self._authorizer.authorize
-                    try:
-                        dispatch_check=await revalidate(
-                            task, manifest.agent_id, agent_manifest=manifest,
-                            auth_context=auth_context,
-                        )
-                    except TypeError:
-                        dispatch_check=await revalidate(task, manifest.agent_id)
+                    dispatch_check=await revalidate(
+                        task, manifest.agent_id, agent_manifest=manifest,
+                        auth_context=auth_context,
+                    )
                 except Exception:
                     return await self._persist_final(TaskResult(task.task_id,TaskStatus.FAILED,error="Dispatch authorization could not be verified; task denied.",started_at=started))
                 if not dispatch_check.allowed:
@@ -309,7 +303,15 @@ class Orchestrator:
                     memory_context,
                     resume_checkpoint,
                 )
-                resource_started=self._lifecycle.begin_execution(manifest.agent_id)
+                try:
+                    resource_started=self._lifecycle.begin_execution(manifest.agent_id)
+                except Exception:
+                    revoke_checkpoint()
+                    return await self._persist_final(TaskResult(
+                        task.task_id,TaskStatus.FAILED,
+                        error="Agent execution budget or lifecycle state denied dispatch; task failed.",
+                        started_at=started,
+                    ))
                 try:
                     contextual=getattr(agent,"execute_with_context",None); operation=contextual(task,context) if callable(contextual) else agent.execute(task)
                     output=await asyncio.wait_for(operation,timeout=self._timeout)

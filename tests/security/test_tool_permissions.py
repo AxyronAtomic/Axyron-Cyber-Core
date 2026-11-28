@@ -28,3 +28,46 @@ class ToolPermissionTests(unittest.TestCase):
         self.assertTrue(authz.authorize_tool(agent_id="scanner",agent_manifest=manifest,tool_id="portscan",action="execute").allowed)
         tools.revoke("p1")
         self.assertFalse(authz.authorize_tool(agent_id="scanner",agent_manifest=manifest,tool_id="portscan",action="execute").allowed)
+
+
+class ToolAuthContextTests(unittest.TestCase):
+    def make(self):
+        from core.identity import InMemoryIdentityStore, PrincipalType, SecurityPrincipal
+        from core.identity.models import AuthContext
+        ids = InMemoryIdentityStore()
+        ids.register(SecurityPrincipal("operator", PrincipalType.LOCAL_USER))
+        credential = ids.issue_credential("operator")
+        context = ids.authenticate(credential)
+        tools = ToolPermissionSet()
+        tools.grant(ToolPermission("p1", "scanner", "portscan", "execute", "host-1"))
+        authz = SecurityKernelAuthorizer(
+            identities=ids, capabilities=CapabilitySet(),
+            audit=InMemoryAuditTrail(), tool_permissions=tools,
+        )
+        manifest = AgentManifest("scanner", "scanner", frozenset({"scan"}))
+        authz.register_agent(manifest)
+        return authz, manifest, context, ids, AuthContext
+
+    def test_live_bound_context_allows_tool(self):
+        authz, manifest, context, _, _ = self.make()
+        decision = authz.authorize_tool(
+            agent_id="scanner", agent_manifest=manifest, tool_id="portscan",
+            action="execute", resource="host-1",
+            principal_id="operator", auth_context=context,
+        )
+        self.assertTrue(decision.allowed)
+
+    def test_forged_or_mismatched_context_is_denied(self):
+        authz, manifest, _, ids, AuthContext = self.make()
+        forged = AuthContext.now(ids.get("operator"), "0" * 64)
+        self.assertFalse(authz.authorize_tool(
+            agent_id="scanner", agent_manifest=manifest, tool_id="portscan",
+            action="execute", resource="host-1",
+            principal_id="operator", auth_context=forged,
+        ).allowed)
+        context = ids.authenticate(ids.issue_credential("operator"))
+        self.assertFalse(authz.authorize_tool(
+            agent_id="scanner", agent_manifest=manifest, tool_id="portscan",
+            action="execute", resource="host-1",
+            principal_id="someone-else", auth_context=context,
+        ).allowed)

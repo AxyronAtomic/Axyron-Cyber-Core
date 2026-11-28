@@ -84,3 +84,34 @@ class SQLiteCapabilityStoreTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SQLiteCapabilityWildcardTests(unittest.TestCase):
+    def test_trailing_task_type_wildcard_matches_concrete_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteCapabilityStore(Path(directory) / "caps.db")
+            try:
+                store.grant(Capability(
+                    "wild", "operator", "task.execute", "task:network.scan:*",
+                    agent_id="scanner",
+                ))
+                self.assertTrue(store.allows(
+                    "operator", "task.execute", "task:network.scan:example.com",
+                    agent_id="scanner",
+                ))
+                self.assertFalse(store.allows(
+                    "operator", "task.execute", "task:other:example.com",
+                    agent_id="scanner",
+                ))
+            finally:
+                store.close()
+
+    def test_bare_or_mid_string_wildcards_do_not_match(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = SQLiteCapabilityStore(Path(directory) / "caps.db")
+            try:
+                store.grant(Capability("bare", "operator", "task.execute", "*"))
+                store.grant(Capability("mid", "operator", "task.execute", "task:scan:host-*"))
+                self.assertFalse(store.allows("operator", "task.execute", "task:scan:host-1"))
+            finally:
+                store.close()

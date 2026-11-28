@@ -43,41 +43,42 @@ def validate_trusted_rootfs(rootfs: str | Path, *, supervisor_uid: int | None = 
     seen: set[tuple[int, int]] = set()
     while pending:
         directory = pending.pop()
-        for entry in os.scandir(directory):
-            entry_path = Path(entry.path)
-            metadata = entry.stat(follow_symlinks=False)
-            mode = metadata.st_mode
-            if stat.S_ISLNK(mode):
-                try:
-                    resolved = entry_path.resolve(strict=True)
-                    resolved.relative_to(root)
-                except (OSError, ValueError) as exc:
-                    raise TrustedRootfsError(
-                        f"rootfs symlink escapes or cannot be resolved: {entry_path}"
-                    ) from exc
-                target_meta = resolved.stat(follow_symlinks=False)
-                if target_meta.st_dev != root_device:
-                    raise TrustedRootfsError(
-                        f"rootfs symlink crosses a filesystem boundary: {entry_path}"
-                    )
-                _check_metadata(resolved, target_meta, uid)
-                continue
-
-            _check_metadata(entry_path, metadata, uid)
-            if metadata.st_dev != root_device:
-                raise TrustedRootfsError(
-                    f"rootfs contains a nested mount/filesystem boundary: {entry_path}"
-                )
-            if stat.S_ISDIR(mode):
-                key = (metadata.st_dev, metadata.st_ino)
-                if key in seen:
+        with os.scandir(directory) as iterator:
+            for entry in iterator:
+                entry_path = Path(entry.path)
+                metadata = entry.stat(follow_symlinks=False)
+                mode = metadata.st_mode
+                if stat.S_ISLNK(mode):
+                    try:
+                        resolved = entry_path.resolve(strict=True)
+                        resolved.relative_to(root)
+                    except (OSError, ValueError) as exc:
+                        raise TrustedRootfsError(
+                            f"rootfs symlink escapes or cannot be resolved: {entry_path}"
+                        ) from exc
+                    target_meta = resolved.stat(follow_symlinks=False)
+                    if target_meta.st_dev != root_device:
+                        raise TrustedRootfsError(
+                            f"rootfs symlink crosses a filesystem boundary: {entry_path}"
+                        )
+                    _check_metadata(resolved, target_meta, uid)
                     continue
-                seen.add(key)
-                pending.append(entry_path)
-            elif not stat.S_ISREG(mode):
-                raise TrustedRootfsError(
-                    f"rootfs contains unsupported special file: {entry_path}"
-                )
+
+                _check_metadata(entry_path, metadata, uid)
+                if metadata.st_dev != root_device:
+                    raise TrustedRootfsError(
+                        f"rootfs contains a nested mount/filesystem boundary: {entry_path}"
+                    )
+                if stat.S_ISDIR(mode):
+                    key = (metadata.st_dev, metadata.st_ino)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    pending.append(entry_path)
+                elif not stat.S_ISREG(mode):
+                    raise TrustedRootfsError(
+                        f"rootfs contains unsupported special file: {entry_path}"
+                    )
     return root
 
 

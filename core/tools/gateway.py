@@ -42,6 +42,7 @@ class ToolGateway:
                 tool_id=req.tool_name,
                 action="tool.execute",
                 resource=req.resource,
+                principal_id=req.principal_id,
                 auth_context=req.auth_context,
                 tool_version=req.tool_version,
                 tool_digest=req.tool_digest,

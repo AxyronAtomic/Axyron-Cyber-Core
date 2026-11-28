@@ -7,6 +7,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       matrix:
         python-version: ["3.12"]
@@ -24,9 +25,11 @@ jobs:
       - name: Test
         run: python -m unittest discover -s tests -t . -p 'test_*.py' -v
       - name: SBOM
-        run: python -m cyclonedx_py environment --output-format JSON --output-file dist/sbom.cdx.json || python scripts/release/sbom.sh dist/sbom
+        run: |
+          mkdir -p dist
+          python -m cyclonedx_py environment --output-format JSON --output-file dist/sbom.cdx.json
       - name: Dependency audit
-        run: python -m pip_audit --progress-spinner off || true
+        run: python -m pip_audit --progress-spinner off
       - name: Build package
         run: python -m build
       - name: Upload artifacts

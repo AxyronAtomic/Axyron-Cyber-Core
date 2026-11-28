@@ -210,7 +210,6 @@ class SQLiteApprovalStore:
                     or not decision.approved
                     or not isinstance(approver_id, str)
                     or approver_id == decision.principal_id
-                    or decision.decided_by == approver_id
                     or any(
                         getattr(decision, key) != value
                         for key, value in scope.items()
@@ -253,7 +252,9 @@ class SQLiteApprovalStore:
         )
 
     @staticmethod
-    def _decision_from_row(row) -> ApprovalDecision:
+    def _decision_from_row(row) -> ApprovalDecision | None:
+        if row[8] is None:
+            return None
         return ApprovalDecision(
             row[0], row[1], row[2], row[3], row[4],
             datetime.fromisoformat(row[7]),

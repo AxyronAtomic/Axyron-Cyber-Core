@@ -3,6 +3,24 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
+def resource_matches(pattern: str, requested: str) -> bool:
+    """Exact match, or one explicitly scoped trailing ``:*`` wildcard.
+
+    A wildcard is only honoured when it follows at least two resource segments
+    (for example ``task:scan:*``). Bare ``*`` and mid-string wildcards are
+    rejected so a grant can never silently widen into another namespace.
+    """
+    if not isinstance(pattern, str) or not isinstance(requested, str):
+        return False
+    if pattern == requested:
+        return True
+    if (pattern.endswith(":*") and pattern.count("*") == 1
+            and pattern.count(":") >= 2):
+        prefix = pattern[:-1]
+        return len(requested) > len(prefix) and requested.startswith(prefix)
+    return False
+
+
 @dataclass(frozen=True, slots=True)
 class Capability:
     capability_id: str
@@ -30,7 +48,9 @@ class Capability:
 
     def valid_for(self, principal_id: str, action: str, resource: str,
                   now: datetime | None = None, agent_id: str | None = None) -> bool:
-        if self.revoked or self.principal_id != principal_id or self.action != action or self.resource != resource:
+        if (self.revoked or self.principal_id != principal_id
+                or self.action != action
+                or not resource_matches(self.resource, resource)):
             return False
         if self.agent_id is not None and self.agent_id != agent_id:
             return False

@@ -106,9 +106,31 @@ class SQLiteCapabilityStore:
                     ),
                 )
                 self._connection.execute("COMMIT")
+            except sqlite3.IntegrityError as exc:
+                self._connection.execute("ROLLBACK")
+                raise ValueError("capability_id already exists") from exc
             except Exception:
                 self._connection.execute("ROLLBACK")
                 raise
+
+    def get(self, capability_id: str) -> Capability | None:
+        if not isinstance(capability_id, str) or not capability_id.strip():
+            raise ValueError("capability_id is required")
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute(
+                """SELECT capability_id,principal_id,action,resource,expires_at,revoked,agent_id
+                   FROM capability_grants WHERE capability_id=?""",
+                (capability_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return Capability(
+            capability_id=row[0], principal_id=row[1], action=row[2],
+            resource=row[3],
+            expires_at=datetime.fromisoformat(row[4]) if row[4] else None,
+            revoked=bool(row[5]), agent_id=row[6],
+        )
 
     def revoke(self, capability_id: str) -> None:
         if not isinstance(capability_id, str) or not capability_id.strip():
@@ -131,8 +153,8 @@ class SQLiteCapabilityStore:
             rows = self._connection.execute(
                 """SELECT capability_id,principal_id,action,resource,expires_at,revoked,agent_id
                    FROM capability_grants
-                   WHERE principal_id=? AND action=? AND resource=? AND revoked=0""",
-                (principal_id, action, resource),
+                   WHERE principal_id=? AND action=? AND revoked=0""",
+                (principal_id, action),
             ).fetchall()
         now = datetime.now().astimezone()
         for row in rows:

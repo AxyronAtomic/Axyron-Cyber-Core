@@ -23,6 +23,18 @@ class InMemoryIdentityStore:
         return credential
     def revoke_credential(self, credential: str) -> None:
         self._credentials.pop(sha256(credential.encode()).hexdigest(), None)
+    def set_enabled(self, principal_id: str, enabled: bool) -> bool:
+        if not isinstance(principal_id, str) or not principal_id.strip():
+            raise ValueError("principal_id is required")
+        if not isinstance(enabled, bool):
+            raise TypeError("enabled must be a boolean")
+        principal = self._principals.get(principal_id)
+        if principal is None:
+            return False
+        self._principals[principal_id] = SecurityPrincipal(
+            principal.principal_id, principal.principal_type, enabled,
+        )
+        return True
     def authenticate(self, credential: str) -> AuthContext | None:
         if not isinstance(credential, str) or not credential: return None
         principal_id = self._credentials.get(sha256(credential.encode()).hexdigest())

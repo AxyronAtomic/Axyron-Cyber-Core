@@ -115,3 +115,51 @@ class AdditionalKernelBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(decision.reason, "missing-or-invalid-capability")
         self.assertEqual(audit.events()[-1].resource, "task:scan:host-1")
         self.assertTrue(audit.verify())
+
+
+class CapabilityWildcardKernelTests(unittest.IsolatedAsyncioTestCase):
+    async def test_task_type_wildcard_authorizes_concrete_target_only(self):
+        ids = InMemoryIdentityStore()
+        ids.register(SecurityPrincipal("alice", PrincipalType.LOCAL_USER))
+        caps = CapabilitySet()
+        caps.grant(Capability("cap-1", "alice", "task.execute", "task:scan:*"))
+        audit = InMemoryAuditTrail()
+        trust = InMemoryAgentTrustRegistry()
+        manifest = AgentManifest("scanner", "Scanner", frozenset({"scan"}))
+        trust.register(AgentTrustRecord("scanner", manifest_digest(manifest), "test"))
+        authorizer = SecurityKernelAuthorizer(
+            identities=ids, capabilities=caps, audit=audit, agent_trust=trust,
+            risk=_LowRisk(),
+        )
+        cred = ids.issue_credential("alice")
+        ctx = ids.authenticate(cred)
+        allowed = await authorizer.authorize(
+            TaskRequest("scan", "host-1", "alice"), "scanner",
+            agent_manifest=manifest, auth_context=ctx,
+        )
+        self.assertTrue(allowed.allowed)
+        denied = await authorizer.authorize(
+            TaskRequest("delete", "host-1", "alice"), "scanner",
+            agent_manifest=manifest, auth_context=ctx,
+        )
+        self.assertFalse(denied.allowed)
+
+    async def test_bare_wildcard_is_never_honoured(self):
+        ids = InMemoryIdentityStore()
+        ids.register(SecurityPrincipal("alice", PrincipalType.LOCAL_USER))
+        caps = CapabilitySet()
+        caps.grant(Capability("cap-1", "alice", "task.execute", "*"))
+        audit = InMemoryAuditTrail()
+        trust = InMemoryAgentTrustRegistry()
+        manifest = AgentManifest("scanner", "Scanner", frozenset({"scan"}))
+        trust.register(AgentTrustRecord("scanner", manifest_digest(manifest), "test"))
+        authorizer = SecurityKernelAuthorizer(
+            identities=ids, capabilities=caps, audit=audit, agent_trust=trust,
+            risk=_LowRisk(),
+        )
+        ctx = ids.authenticate(ids.issue_credential("alice"))
+        decision = await authorizer.authorize(
+            TaskRequest("scan", "host-1", "alice"), "scanner",
+            agent_manifest=manifest, auth_context=ctx,
+        )
+        self.assertFalse(decision.allowed)
