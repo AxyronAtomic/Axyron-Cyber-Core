@@ -49,7 +49,7 @@ The Ed25519 private key must exist only in the Platform signing environment (pre
 ## Local persistence foundation\n\nCORE now has a `LocalLicenseStateStore` backed by the existing AES-256-GCM encrypted secret store. It persists a stable device UUID, installation ID, signed lease token, and monotonic `last_seen_at` value. The master key currently lives in a separate per-user file; POSIX permissions are restricted, but this is not a native Windows Credential Manager/macOS Keychain/Linux Secret Service integration and must not be described as hardware-backed or OS-keychain storage. The persistence primitive does not yet perform activation, verify leases on service startup, or gate engine availability.\n\n## Outstanding integration work
 
 - Platform: signing service, secret/KMS integration, lease issuance and renewal endpoints, revocation semantics, and tests.
-- CORE: authenticated activation flow, persistent installation identity, secure key storage, trusted-key updates, persisted clock state, lease cache, and service-start enforcement.
+- CORE: authenticated activation flow, trusted-key provisioning/rotation, native OS credential-manager integration for the encryption master key, and service-start enforcement using the verified cached lease. The current local persistence uses AES-256-GCM with a separate per-user key file; it is not yet native keychain storage.
 - Product: subscription-to-plan entitlements, customer-visible device management, installer packaging, and release signing.
 
 The current Platform API foundation exposes registration and entitlement status only. It does not yet issue a signed token. This client verifier alone does not activate licensing.
