@@ -48,6 +48,13 @@ class CatalogTaskAgent:
     def _execute_skill(self, task: TaskRequest, skill: SkillSpec, payload: dict[str, Any]) -> dict[str, Any]:
         target = str(payload.get("target", task.target))
         params = payload.get("parameters", {}) if isinstance(payload.get("parameters"), dict) else {}
+        try:
+            from core.catalog.skill_handlers import handle_skill
+            handled=handle_skill(skill.skill_id, payload)
+            if isinstance(handled, dict):
+                return handled
+        except Exception:
+            pass
         errors = []
         for tool_id in skill.allowed_tools:
             spec = self._tools.get(tool_id)
