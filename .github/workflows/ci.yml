@@ -24,6 +24,10 @@ jobs:
         run: python -m compileall -q core security integrations tests
       - name: Test
         run: python -m unittest discover -s tests -t . -p 'test_*.py' -v
+      - name: Catalog domain smoke report
+        run: |
+          mkdir -p dist
+          python -m core.cli catalog-domain-smoke --limit-per-domain 1 > dist/catalog-domain-smoke.json
       - name: SBOM
         run: |
           mkdir -p dist
