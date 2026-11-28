@@ -74,37 +74,20 @@ class LocalLicenseStateStore:
             "lease_token": state.lease_token,
             "last_seen_at": state.last_seen_at,
         }, sort_keys=True, separators=(",", ":"))
-        # Store implementations issue new IDs; revoke the previous record only
-        # after the replacement is durably written.
-        new_id = self._store.put(_OWNER, payload)
-        if new_id != _SECRET_ID:
-            previous = getattr(self, "_secret_id", None)
-            self._secret_id = new_id
-            if previous is not None:
-                self._store.revoke(_OWNER, previous)
+        self._store.put_named(_OWNER, _SECRET_ID, payload)
         self._state = state
 
     def _load_persisted(self) -> LocalLicenseState:
-        secret_id = getattr(self, "_secret_id", None)
-        if secret_id is None:
-            # First load has no record; subsequent loads use the generated ID.
-            return self._state
-        raw = self._store.get(_OWNER, secret_id)
-        if raw is None:
-            raise RuntimeError("local license state is unavailable")
-        data = json.loads(raw)
-        return LocalLicenseState(
-            data["device_id"], data["installation_id"], data["lease_token"],
-            data["last_seen_at"],
-        )
+        return self._read()
 
     def snapshot(self) -> LocalLicenseState:
         with self._lock:
+            self._state = self._load_persisted()
             return self._state
 
     def ensure_device_id(self) -> str:
         with self._lock:
-            if getattr(self, "_secret_id", None) is None:
+            if self._store.get(_OWNER, _SECRET_ID) is None:
                 self._write(self._state)
             return self._state.device_id
 
