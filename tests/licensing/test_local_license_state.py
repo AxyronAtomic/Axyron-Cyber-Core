@@ -1,7 +1,9 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 from core.licensing.state import LocalLicenseStateStore
-from core.secrets import InMemorySecretStore
+from core.secrets import EncryptedFileSecretStore, InMemorySecretStore
 
 
 class LocalLicenseStateTests(unittest.TestCase):
@@ -47,6 +49,29 @@ class LocalLicenseStateTests(unittest.TestCase):
     def test_rejects_partial_lease_state(self):
         with self.assertRaises(ValueError):
             self.state.save_lease(installation_id="install-123", token=" ")
+
+    def test_encrypted_file_backend_survives_reopen(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "secrets.sqlite3"
+            key = Path(tmp) / "secrets.key"
+            backend = EncryptedFileSecretStore(db, key_path=key)
+            first = LocalLicenseStateStore(backend)
+            device_id = first.ensure_device_id()
+            first.save_lease(installation_id="install-456", token="private.signed.lease")
+            first.record_verified_time(1_800_000_000)
+            first.close()
+            backend.close()
+
+            reopened_backend = EncryptedFileSecretStore(db, key_path=key)
+            reopened = LocalLicenseStateStore(reopened_backend)
+            snapshot = reopened.snapshot()
+            self.assertEqual(snapshot.device_id, device_id)
+            self.assertEqual(snapshot.installation_id, "install-456")
+            self.assertEqual(snapshot.lease_token, "private.signed.lease")
+            self.assertEqual(snapshot.last_seen_at, 1_800_000_000)
+            reopened.close()
+            reopened_backend.close()
+            self.assertNotIn(b"private.signed.lease", db.read_bytes())
 
 
 if __name__ == "__main__":
