@@ -9,6 +9,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from core.licensing.lease import (
     ISSUER, AUDIENCE, PRODUCT, TOKEN_TYPE, LicenseLeaseError, verify_signed_lease,
+    _decode_segment,
 )
 
 
@@ -53,6 +54,13 @@ class SignedLeaseTests(unittest.TestCase):
         lease = self.verify()
         self.assertEqual(lease.status, "active")
         self.assertEqual(lease.license_id, "lic_123")
+
+    def test_base64url_segments_must_be_canonical(self):
+        self.assertEqual(_decode_segment("eA"), b"x")
+        # Non-zero unused trailing bits decode to the same byte in permissive
+        # decoders, but are not the canonical unpadded base64url encoding.
+        with self.assertRaises(LicenseLeaseError):
+            _decode_segment("eB")
 
     def test_tampering_unknown_key_and_wrong_device_fail_closed(self):
         token = self.token()
