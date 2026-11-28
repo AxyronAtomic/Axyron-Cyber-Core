@@ -52,8 +52,8 @@ class CoreLicenseActivationClient:
         *,
         trusted_public_keys: Mapping[str, bytes],
     ) -> None:
-        if not isinstance(api, PlatformAPIClient):
-            raise TypeError("api must be a PlatformAPIClient")
+        if not callable(getattr(api, "post_json", None)):
+            raise TypeError("api must provide an async post_json method")
         if not isinstance(state, LocalLicenseStateStore):
             raise TypeError("state must be a LocalLicenseStateStore")
         if not isinstance(trusted_public_keys, Mapping) or not trusted_public_keys:
