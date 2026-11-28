@@ -13,11 +13,19 @@ class ToolPermission:
     tool_version: str | None = None
     tool_digest: str | None = None
 
+    @staticmethod
+    def _resource_matches(granted: str, requested: str) -> bool:
+        if granted == "*": return True
+        if granted.endswith(":*"):
+            prefix=granted[:-1]
+            return requested.startswith(prefix) and len(requested) > len(prefix)
+        return granted == requested
+
     def allows(self, agent_id: str, tool_id: str, action: str, resource: str,
                tool_version: str | None = None, tool_digest: str | None = None) -> bool:
         return (
             self.enabled and self.agent_id == agent_id and self.tool_id == tool_id
-            and self.action == action and (self.resource == "*" or self.resource == resource)
+            and self.action == action and self._resource_matches(self.resource, resource)
             and (self.tool_version is None or self.tool_version == tool_version)
             and (self.tool_digest is None or self.tool_digest == tool_digest)
         )

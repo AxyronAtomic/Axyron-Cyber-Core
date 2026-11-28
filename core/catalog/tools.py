@@ -153,21 +153,29 @@ def h_yara_scanner(args=None, **kwargs):
 # software
 def h_code_reader(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    path=_text(args.get("path"),"path"); p=Path(path)
+    path=_text(args.get("path"),"path"); p=_safe_workspace_path(path)
     if not p.exists() or not p.is_file(): raise ValueError("file not found")
     data=p.read_text(encoding="utf-8", errors="replace")
     return _ok("code_reader",path=str(p),content=data[:200000],truncated=len(data)>200000)
+
+def _safe_workspace_path(path:str)->Path:
+    p=Path(path).expanduser().resolve()
+    root=Path.cwd().resolve()
+    try: p.relative_to(root)
+    except Exception as exc: raise PermissionError("path outside workspace") from exc
+    if any(part in {'.git'} for part in p.parts): raise ValueError("unsafe path")
+    return p
 
 def h_code_writer(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     path=_text(args.get("path"),"path"); content=args.get("content")
     if not isinstance(content,str): raise ValueError("content must be string")
-    p=Path(path)
-    if any(part in {'.git','..'} for part in p.parts): raise ValueError("unsafe path")
+    if len(content.encode('utf-8')) > 200000: raise ValueError("content too large")
+    p=_safe_workspace_path(path)
     if p.exists() and p.is_dir(): raise ValueError("path is directory")
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(content, encoding="utf-8")
-    return _ok("code_writer",path=str(p.resolve()),bytes=len(content.encode("utf-8")))
+    return _ok("code_writer",path=str(p),bytes=len(content.encode("utf-8")))
 
 def h_code_search(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -246,7 +254,7 @@ def h_file_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     action=_text(args.get("action"),"action"); path=_text(args.get("path"),"path")
     if action not in {"exists","stat","list"}: raise PermissionError("read-only file actions")
-    p=Path(path)
+    p=_safe_workspace_path(path)
     if action=="exists": return _ok("file_manager",action=action,path=str(p),exists=p.exists())
     if action=="stat": return _ok("file_manager",action=action,path=str(p),exists=p.exists(),is_file=p.is_file(),is_dir=p.is_dir(),size=p.stat().st_size if p.exists() else None)
     items=[x.name for x in p.iterdir()] if p.is_dir() else []

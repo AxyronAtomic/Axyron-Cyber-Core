@@ -75,8 +75,8 @@ def provision_catalog_access(*, principal_id:str, agent_ids:list[str] | None=Non
                         rt=treg.get(tool_id)
                         if rt is None: continue
                         risk=tool_risk(tool_id)
-                        # fail-closed: active/mutating tools are provisioned only with explicit tool_resource, not wildcard
-                        tool_resource='*' if risk=='read_only' else f"tool:{tool_id}:approved"
+                        # fail-closed: mutating/active tools get scoped approval namespace, read-only wildcard
+                        tool_resource='*' if risk=='read_only' else f"tool:{tool_id}:approved:*"
                         pid=_safe_tool_perm_id(principal_id,agent.agent_id,tool_id)
                         perm=ToolPermission(pid,agent.agent_id,tool_id,"execute",tool_resource,True,rt.manifest.version,rt.manifest.handler_digest)
                         try:

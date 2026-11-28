@@ -30,7 +30,7 @@ class PlanHandoffE2ETests(unittest.TestCase):
                 sk=ar.list_skills(a.agent_id)[0]
                 for tid in sk.allowed_tools:
                     m=tools.get(tid).manifest
-                    res='*' if tool_risk(tid)=='read_only' else f'tool:{tid}:approved'
+                    res='*' if tool_risk(tid)=='read_only' else f'tool:{tid}:approved:*'
                     tps.grant(ToolPermission(f'p:{a.agent_id}:{tid}',a.agent_id,tid,'execute',res,True,m.version,m.handler_digest))
             planner=TaskPlanner()
             plan=planner.create('task-e2e','alice',[
