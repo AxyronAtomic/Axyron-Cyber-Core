@@ -13,6 +13,27 @@ from core.policy_engine.kernel import SecurityKernelAuthorizer
 from core.policy_engine.risk import RiskClassifier
 
 
+class _LicenseGuardedAuthorizer:
+    """Preserve the kernel API while rechecking license at authorize and dispatch."""
+
+    def __init__(self, delegate, runtime: "LocalSecurityRuntime") -> None:
+        self._delegate = delegate
+        self._runtime = runtime
+
+    def __getattr__(self, name):
+        return getattr(self._delegate, name)
+
+    async def authorize(self, task, agent_id, **kwargs) -> PolicyDecision:
+        if not self._runtime._license_valid():
+            return self._runtime._deny_license(task, "task.execute")
+        return await self._delegate.authorize(task, agent_id, **kwargs)
+
+    async def revalidate(self, task, agent_id, **kwargs) -> PolicyDecision:
+        if not self._runtime._license_valid():
+            return self._runtime._deny_license(task, "task.execute")
+        return await self._delegate.revalidate(task, agent_id, **kwargs)
+
+
 class LocalSecurityRuntime:
     """Bind every local control decision to a currently valid bearer context.
 
@@ -41,13 +62,17 @@ class LocalSecurityRuntime:
         self.license_guard = license_guard
         self.identities = identities
         self.audit = audit
-        self.authorizer = SecurityKernelAuthorizer(
+        kernel_authorizer = SecurityKernelAuthorizer(
             identities=identities,
             capabilities=capabilities,
             audit=audit,
             risk=risk,
             approvals=approvals,
             tool_permissions=tool_permissions,
+        )
+        self.authorizer = (
+            _LicenseGuardedAuthorizer(kernel_authorizer, self)
+            if license_guard is not None else kernel_authorizer
         )
 
     def authenticate(self, bearer_token: str) -> AuthContext | None:
