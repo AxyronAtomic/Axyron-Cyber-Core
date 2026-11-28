@@ -205,7 +205,7 @@ def handle_skill(skill_id:str, payload:dict[str,Any]) -> dict[str,Any] | None:
         return {"summary":"Infrastructure task assessed","target":target,"domain":"infrastructure",**evidence}
 
     # AI / agents
-    if skill_id.startswith("skill.ai_architect.") or skill_id.startswith("skill.llm_engineering.") or skill_id.startswith("skill.multi_agent_orchestration.") or skill_id.startswith("skill.ai_security.") or skill_id.startswith("skill.rag_engineering.") or skill_id.startswith("skill.machine_learning.") or skill_id.startswith("skill.model_fine_tuning.") or skill_id.startswith("skill.ai_evaluation.") or skill_id.startswith("skill.ai_memory.") or skill_id.startswith("skill.ai_inference."):
+    if skill_id.startswith(("skill.ai_architect.","skill.llm_engineering.","skill.multi_agent_orchestration.","skill.multi_orchestration.","skill.ai_security.","skill.rag_engineering.","skill.machine_learning.","skill.model_fine_tuning.","skill.ai_evaluation.","skill.ai_memory.","skill.ai_inference.")):
         from core.catalog.tools import h_llm_inference
         llm=h_llm_inference({"prompt":f"{skill_id}:{target or 'task'}"})
         return {"summary":"AI task assessed","target":target,"domain":"ai_agents","mode":llm.get("mode"),"llm_status":llm.get("status"),"model_runtime_attached":llm.get("status")=="ok" and llm.get("mode")=="platform"}
