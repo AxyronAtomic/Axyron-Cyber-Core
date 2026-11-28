@@ -33,8 +33,11 @@ class LocalSecurityRuntime:
     ) -> None:
         if identities is None or capabilities is None or audit is None:
             raise TypeError("identity store, capabilities and audit trail are required")
-        if license_guard is not None and not callable(getattr(license_guard, "verify", None)):
-            raise TypeError("license_guard must provide verify()")
+        if license_guard is not None and (
+            not callable(getattr(license_guard, "verify", None))
+            or not callable(getattr(license_guard, "verify_startup", None))
+        ):
+            raise TypeError("license_guard must provide verify() and verify_startup()")
         self.license_guard = license_guard
         self.identities = identities
         self.audit = audit
