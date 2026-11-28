@@ -170,4 +170,29 @@ def handle_skill(skill_id:str, payload:dict[str,Any]) -> dict[str,Any] | None:
     if skill_id.startswith("skill.soc_analyst."):
         return {"summary":"SOC analysis completed","target":target,"severity":str(p.get('severity','medium')),"queue":"triage"}
 
+    # Software engineering
+    if skill_id.startswith("skill.software_architect.") or skill_id.startswith("skill.backend_engineering.") or skill_id.startswith("skill.frontend_engineering.") or skill_id.startswith("skill.full_stack.") or skill_id.startswith("skill.python_engineering.") or skill_id.startswith("skill.javascript_and_typescript.") or skill_id.startswith("skill.database_engineering.") or skill_id.startswith("skill.api_engineering.") or skill_id.startswith("skill.software_testing.") or skill_id.startswith("skill.debugging.") or skill_id.startswith("skill.code_review.") or skill_id.startswith("skill.refactoring.") or skill_id.startswith("skill.performance_engineering.") or skill_id.startswith("skill.software_reliability.") or skill_id.startswith("skill.documentation_engineering."):
+        checks=["input-validated","deterministic-plan","no-destructive-actions"]
+        return {"summary":"Software engineering task assessed","target":target,"domain":"software_engineering","checks":checks,"artifacts":p.get('artifacts',[]) if isinstance(p.get('artifacts'),list) else []}
+
+    # Web
+    if skill_id.startswith("skill.web_research.") or skill_id.startswith("skill.web_automation.") or skill_id.startswith("skill.web_scraping.") or skill_id.startswith("skill.seo.") or skill_id.startswith("skill.ui_ux.") or skill_id.startswith("skill.web_performance.") or skill_id.startswith("skill.e_commerce.") or skill_id.startswith("skill.web_infrastructure.") or skill_id.startswith("skill.content_intelligence.") or skill_id.startswith("skill.web_accessibility."):
+        return {"summary":"Web task assessed","target":target,"domain":"web","authorized":bool(p.get('authorized',False)),"findings":[]}
+
+    # Infrastructure / DevOps
+    if skill_id.startswith("skill.devops.") or skill_id.startswith("skill.cloud_infrastructure.") or skill_id.startswith("skill.kubernetes.") or skill_id.startswith("skill.linux_systems.") or skill_id.startswith("skill.windows_systems.") or skill_id.startswith("skill.ci_cd.") or skill_id.startswith("skill.observability.") or skill_id.startswith("skill.database_operations.") or skill_id.startswith("skill.network_infrastructure.") or skill_id.startswith("skill.disaster_recovery."):
+        return {"summary":"Infrastructure task assessed","target":target,"domain":"infrastructure","authorized":bool(p.get('authorized',False)),"changes_applied":False}
+
+    # AI / agents
+    if skill_id.startswith("skill.ai_architect.") or skill_id.startswith("skill.llm_engineering.") or skill_id.startswith("skill.multi_agent_orchestration.") or skill_id.startswith("skill.ai_security.") or skill_id.startswith("skill.rag_engineering.") or skill_id.startswith("skill.machine_learning.") or skill_id.startswith("skill.model_fine_tuning.") or skill_id.startswith("skill.ai_evaluation.") or skill_id.startswith("skill.ai_memory.") or skill_id.startswith("skill.ai_inference."):
+        return {"summary":"AI task assessed","target":target,"domain":"ai_agents","mode":"deterministic-control-plane","model_runtime_attached":False}
+
+    # Reasoning
+    if skill_id.startswith("skill.logical_reasoning.") or skill_id.startswith("skill.critical_thinking.") or skill_id.startswith("skill.strategic_planning.") or skill_id.startswith("skill.decision_intelligence.") or skill_id.startswith("skill.mathematical_reasoning.") or skill_id.startswith("skill.research_intelligence.") or skill_id.startswith("skill.problem_solving.") or skill_id.startswith("skill.knowledge_graph.") or skill_id.startswith("skill.predictive_intelligence.") or skill_id.startswith("skill.autonomous_planning."):
+        return {"summary":"Reasoning task assessed","target":target,"domain":"reasoning","facts":[],"assumptions":[],"conclusion":"not-verified"}
+
+    # Data / automation
+    if skill_id.startswith("skill.data_engineering.") or skill_id.startswith("skill.data_science.") or skill_id.startswith("skill.business_intelligence.") or skill_id.startswith("skill.workflow_automation.") or skill_id.startswith("skill.digital_operations."):
+        return {"summary":"Data/automation task assessed","target":target,"domain":"data_automation","rows":p.get('rows',0) if isinstance(p.get('rows',0),int) and not isinstance(p.get('rows',0),bool) else 0}
+
     return None
