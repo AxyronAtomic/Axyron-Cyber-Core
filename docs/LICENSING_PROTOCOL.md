@@ -46,7 +46,7 @@ Require iat <= nbf <= exp <= offline_until and cap offline grace at 720 hours. G
 
 The Ed25519 private key must exist only in the Platform signing environment (prefer a managed KMS/HSM when available). Never place it in CORE, the repository, build artifacts, or client configuration. Ship only public keys. Rotate by introducing a new kid, trusting old and new public keys during a bounded overlap, then removing the retired key only after all valid leases signed by it have expired including offline grace. Key revocation must fail closed and force reactivation.
 
-## Outstanding integration work
+## Local persistence foundation\n\nCORE now has a `LocalLicenseStateStore` backed by the existing AES-256-GCM encrypted secret store. It persists a stable device UUID, installation ID, signed lease token, and monotonic `last_seen_at` value. The master key currently lives in a separate per-user file; POSIX permissions are restricted, but this is not a native Windows Credential Manager/macOS Keychain/Linux Secret Service integration and must not be described as hardware-backed or OS-keychain storage. The persistence primitive does not yet perform activation, verify leases on service startup, or gate engine availability.\n\n## Outstanding integration work
 
 - Platform: signing service, secret/KMS integration, lease issuance and renewal endpoints, revocation semantics, and tests.
 - CORE: authenticated activation flow, persistent installation identity, secure key storage, trusted-key updates, persisted clock state, lease cache, and service-start enforcement.
