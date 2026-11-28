@@ -5,5 +5,9 @@ from core.licensing.lease import (
     VerifiedLicenseLease,
     verify_signed_lease,
 )
+from core.licensing.state import LocalLicenseState, LocalLicenseStateStore
 
-__all__ = ["LicenseLeaseError", "VerifiedLicenseLease", "verify_signed_lease"]
+__all__ = [
+    "LicenseLeaseError", "VerifiedLicenseLease", "verify_signed_lease",
+    "LocalLicenseState", "LocalLicenseStateStore",
+]
