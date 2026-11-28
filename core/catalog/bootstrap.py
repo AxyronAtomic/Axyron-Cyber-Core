@@ -1,0 +1,31 @@
+"""Bootstrap catalog tools and agents into existing core registries/orchestrator."""
+from __future__ import annotations
+from core.catalog.registries import AgentRegistry, ToolCatalogRegistry
+from core.catalog.agent_runtime import build_catalog_runtime_agents
+from core.permissions.tool_registry import ToolRegistry
+from core.permissions.tool_executor import AuthorizedToolExecutor
+
+def register_catalog_tools(tool_registry: ToolRegistry, catalog: ToolCatalogRegistry | None = None) -> int:
+    catalog = catalog or ToolCatalogRegistry()
+    count = 0
+    for spec in catalog.list_tools():
+        if spec.handler is None: continue
+        if tool_registry.get(spec.tool_id) is None:
+            from core.permissions.tool_registry import ToolManifest, handler_digest
+            tool_registry.register(ToolManifest(spec.tool_id, spec.name, "1.0.0", "core.catalog.tools", handler_digest(spec.handler), spec.args_schema, spec.output_schema), spec.handler)
+            count += 1
+    return count
+
+
+def register_catalog_agents(orchestrator, *, tool_registry: ToolRegistry, authorizer, agent_registry: AgentRegistry | None = None, tool_catalog: ToolCatalogRegistry | None = None) -> list[str]:
+    agent_registry = agent_registry or AgentRegistry()
+    tool_catalog = tool_catalog or ToolCatalogRegistry()
+    executor = AuthorizedToolExecutor(authorizer=authorizer, registry=tool_registry)
+    ids=[]
+    for agent in build_catalog_runtime_agents(agents=agent_registry, tools=tool_catalog, executor=executor):
+        try:
+            orchestrator.register(agent)
+        except ValueError:
+            pass
+        ids.append(agent.manifest.agent_id)
+    return ids
