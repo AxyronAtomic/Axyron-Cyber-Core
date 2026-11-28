@@ -18,12 +18,14 @@ from core.contracts import AgentManifest, TaskRequest
 from core.identity.sqlite_store import SQLiteIdentityStore
 from core.permissions.capability import CapabilitySet
 from core.permissions.sqlite_store import SQLiteCapabilityStore
+from core.permissions.sqlite_tool_store import SQLiteToolPermissionStore
+from core.permissions.tool import ToolPermissionSet
 from core.service.security_runtime import LocalSecurityRuntime
 from core.service.assessment_outbox import build_assessment_outbox_runtime
 from core.service.client_auth import LocalClientAuthenticator
 from core.service.identity_admin import IdentityAdministrationService
 from core.state.paths import (
-    default_audit_db_path, default_capability_db_path, default_identity_db_path, default_state_db_path, prepare_state_directory,
+    default_audit_db_path, default_capability_db_path, default_identity_db_path, default_state_db_path, default_tool_permission_db_path, prepare_state_directory,
 )
 from core.state.sqlite_store import SQLiteStateStore
 
@@ -202,16 +204,20 @@ class LocalSecurityRuntimeHandle:
         runtime: LocalSecurityRuntime,
         capabilities: CapabilitySet | SQLiteCapabilityStore,
         owns_capabilities: bool = False,
+        tool_permissions: ToolPermissionSet | SQLiteToolPermissionStore | None = None,
+        owns_tool_permissions: bool = False,
     ) -> None:
         self.identities = identities
         self.audit = audit
         self.capabilities = capabilities
+        self.tool_permissions = tool_permissions
         self.runtime = runtime
         # Trusted in-process composition only; deliberately not attached to HTTP/CLI handlers.
         self.identity_admin = IdentityAdministrationService(
             identities=identities, runtime=runtime, audit=audit,
         )
         self._owns_capabilities = owns_capabilities
+        self._owns_tool_permissions = owns_tool_permissions
         self._closed = False
 
     def close(self) -> None:
@@ -224,8 +230,12 @@ class LocalSecurityRuntimeHandle:
             try:
                 self.identities.close()
             finally:
-                if self._owns_capabilities:
-                    self.capabilities.close()
+                try:
+                    if self._owns_capabilities:
+                        self.capabilities.close()
+                finally:
+                    if self._owns_tool_permissions and self.tool_permissions is not None:
+                        self.tool_permissions.close()
 
     def __enter__(self) -> "LocalSecurityRuntimeHandle":
         if self._closed:
@@ -239,18 +249,21 @@ class LocalSecurityRuntimeHandle:
 def initialize_local_security_runtime(
     *,
     capabilities: CapabilitySet | None = None,
+    tool_permissions: ToolPermissionSet | SQLiteToolPermissionStore | None = None,
     identity_db: str | Path | None = None,
     audit_db: str | Path | None = None,
     capability_db: str | Path | None = None,
+    tool_permission_db: str | Path | None = None,
     use_default_capability_db: bool = False,
+    use_default_tool_permission_db: bool = False,
 ) -> LocalSecurityRuntimeHandle:
     """Compose a durable local runtime; caller must provision every capability.
 
     No principal, credential, capability or approval is created automatically.
     The caller owns grants and must keep them narrowly scoped and current.
     """
-    if not isinstance(use_default_capability_db, bool):
-        raise TypeError("use_default_capability_db must be a boolean")
+    if not isinstance(use_default_capability_db, bool) or not isinstance(use_default_tool_permission_db, bool):
+        raise TypeError("use_default capability db flags must be boolean")
     durable_requested = capability_db is not None or use_default_capability_db
     if (capabilities is None) == (not durable_requested):
         raise ValueError("provide exactly one of capabilities or a durable capability database")
@@ -267,34 +280,53 @@ def initialize_local_security_runtime(
             raise RuntimeError("local capability database integrity check failed")
     else:
         active_capabilities = capabilities
+    durable_tool_requested = tool_permission_db is not None or use_default_tool_permission_db
+    if tool_permissions is not None and durable_tool_requested:
+        raise ValueError("provide tool_permissions or a durable tool permission database, not both")
+    if tool_permissions is not None and not isinstance(tool_permissions, (ToolPermissionSet, SQLiteToolPermissionStore)):
+        raise TypeError("tool_permissions must be a ToolPermissionSet or SQLiteToolPermissionStore")
+    if durable_tool_requested:
+        tpath = prepare_state_directory(tool_permission_db or default_tool_permission_db_path())
+        active_tool_permissions = SQLiteToolPermissionStore(tpath)
+        if not active_tool_permissions.integrity_check():
+            active_tool_permissions.close()
+            if durable_capabilities: active_capabilities.close()
+            raise RuntimeError("local tool permission database integrity check failed")
+        owns_tool_permissions = True
+    else:
+        active_tool_permissions = tool_permissions or ToolPermissionSet()
+        owns_tool_permissions = False
     try:
         identities = initialize_local_identity_store(identity_db)
     except Exception:
-        if durable_capabilities:
-            active_capabilities.close()
+        if owns_tool_permissions: active_tool_permissions.close()
+        if durable_capabilities: active_capabilities.close()
         raise
     try:
         audit = initialize_local_audit_trail(audit_db)
     except Exception:
         identities.close()
-        if durable_capabilities:
-            active_capabilities.close()
+        if owns_tool_permissions: active_tool_permissions.close()
+        if durable_capabilities: active_capabilities.close()
         raise
     try:
         runtime = LocalSecurityRuntime(
             identities=identities,
             capabilities=active_capabilities,
             audit=audit,
+            tool_permissions=active_tool_permissions,
         )
         return LocalSecurityRuntimeHandle(
             identities, audit, runtime, active_capabilities,
             owns_capabilities=durable_capabilities,
+            tool_permissions=active_tool_permissions,
+            owns_tool_permissions=owns_tool_permissions,
         )
     except Exception:
         audit.close()
         identities.close()
-        if durable_capabilities:
-            active_capabilities.close()
+        if owns_tool_permissions: active_tool_permissions.close()
+        if durable_capabilities: active_capabilities.close()
         raise
 
 

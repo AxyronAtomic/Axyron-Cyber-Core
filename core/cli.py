@@ -47,6 +47,8 @@ def main() -> int:
     spec = commands.add_parser("specialist-run", help="run a baseline specialist agent locally (no external execution)")
     spec.add_argument("--agent", required=True, choices=["threat_hunting","vulnerability_assessment","incident_response","malware_analysis","red_team","blue_team","devsecops","mcp_ai_security","reporting"])
     spec.add_argument("--context", default="{}", help="JSON object context")
+    catalog = commands.add_parser("catalog-list", help="list catalog agents/skills/tools")
+    catalog.add_argument("--kind", required=True, choices=["agents","skills","tools"])
 
     start.add_argument("--config", default=None, help="optional JSON service config; CLI flags override config values")
     start.add_argument("--port", type=int, default=8765)
@@ -186,6 +188,9 @@ def main() -> int:
         f = mapping[args.agent].run(ctx)
         print(json.dumps({"ok": True, "agent": f.agent, "summary": f.summary, "confidence": f.confidence, "evidence": list(f.evidence), "uncertainty": f.uncertainty}, indent=2))
         return 0
+    if args.command == "catalog-list":
+        from core.catalog.cli import cmd_catalog_list
+        return cmd_catalog_list(args.kind)
 
     if args.command == "bootstrap-admin":
         try:

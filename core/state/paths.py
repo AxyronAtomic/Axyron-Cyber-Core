@@ -44,6 +44,11 @@ def default_capability_db_path() -> Path:
     return _state_root() / "capabilities.sqlite3"
 
 
+def default_tool_permission_db_path() -> Path:
+    """Return the separate OS-native per-user tool-permission database path."""
+    return _state_root() / "tool_permissions.sqlite3"
+
+
 def default_secrets_db_path() -> Path:
     """Return the separate OS-native per-user encrypted secrets database path."""
     return _state_root() / "secrets.sqlite3"

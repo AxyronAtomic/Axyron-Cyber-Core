@@ -6,6 +6,7 @@ from core.contracts import AgentManifest, TaskRequest
 from core.identity.models import AuthContext
 from core.identity.store import IdentityStore
 from core.permissions.capability import CapabilitySet
+from core.permissions.tool import ToolPermissionSet
 from core.policy_engine.approval import ApprovalGate
 from core.policy_engine.decision import PolicyDecision
 from core.policy_engine.kernel import SecurityKernelAuthorizer
@@ -27,6 +28,7 @@ class LocalSecurityRuntime:
         audit: AuditTrail,
         risk: RiskClassifier | None = None,
         approvals: ApprovalGate | None = None,
+        tool_permissions: ToolPermissionSet | None = None,
     ) -> None:
         if identities is None or capabilities is None or audit is None:
             raise TypeError("identity store, capabilities and audit trail are required")
@@ -38,6 +40,7 @@ class LocalSecurityRuntime:
             audit=audit,
             risk=risk,
             approvals=approvals,
+            tool_permissions=tool_permissions,
         )
 
     def authenticate(self, bearer_token: str) -> AuthContext | None:
