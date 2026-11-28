@@ -171,17 +171,38 @@ def handle_skill(skill_id:str, payload:dict[str,Any]) -> dict[str,Any] | None:
         return {"summary":"SOC analysis completed","target":target,"severity":str(p.get('severity','medium')),"queue":"triage"}
 
     # Software engineering
-    if skill_id.startswith("skill.software_architect.") or skill_id.startswith("skill.backend_engineering.") or skill_id.startswith("skill.frontend_engineering.") or skill_id.startswith("skill.full_stack.") or skill_id.startswith("skill.python_engineering.") or skill_id.startswith("skill.javascript_and_typescript.") or skill_id.startswith("skill.database_engineering.") or skill_id.startswith("skill.api_engineering.") or skill_id.startswith("skill.software_testing.") or skill_id.startswith("skill.debugging.") or skill_id.startswith("skill.code_review.") or skill_id.startswith("skill.refactoring.") or skill_id.startswith("skill.performance_engineering.") or skill_id.startswith("skill.software_reliability.") or skill_id.startswith("skill.documentation_engineering."):
-        checks=["input-validated","deterministic-plan","no-destructive-actions"]
-        return {"summary":"Software engineering task assessed","target":target,"domain":"software_engineering","checks":checks,"artifacts":p.get('artifacts',[]) if isinstance(p.get('artifacts'),list) else []}
+    if skill_id.startswith(("skill.software_architect.","skill.backend_engineering.","skill.frontend_engineering.","skill.full_stack.","skill.python_engineering.","skill.javascript_and_typescript.","skill.database_engineering.","skill.api_engineering.","skill.software_testing.","skill.debugging.","skill.code_review.","skill.refactoring.","skill.performance_engineering.","skill.software_reliability.","skill.documentation_engineering.")):
+        from pathlib import Path as _P
+        from core.catalog.tools import h_code_analyzer, h_dependency_analyzer, h_test_generator, h_debugger
+        evidence={"checks":["input-validated","deterministic-plan","no-destructive-actions"]}
+        tp=_P(target) if target else None
+        if tp and tp.exists() and tp.is_file():
+            try:
+                code=tp.read_text(encoding='utf-8',errors='replace')[:200000]
+                evidence["code"]=h_code_analyzer({"code":code})
+            except Exception: pass
+        if tp and tp.exists():
+            try: evidence["dependencies"]=h_dependency_analyzer({"path":str(tp if tp.is_dir() else tp.parent)})
+            except Exception: pass
+        if "testing" in skill_id:
+            evidence["test_template"]=h_test_generator({"target":target or "module"})
+        if "debugging" in skill_id:
+            evidence["debug"]=h_debugger({"symptom":str(p.get('symptom',target or 'unspecified'))})
+        return {"summary":"Software engineering task assessed","target":target,"domain":"software_engineering",**evidence}
 
     # Web
     if skill_id.startswith("skill.web_research.") or skill_id.startswith("skill.web_automation.") or skill_id.startswith("skill.web_scraping.") or skill_id.startswith("skill.seo.") or skill_id.startswith("skill.ui_ux.") or skill_id.startswith("skill.web_performance.") or skill_id.startswith("skill.e_commerce.") or skill_id.startswith("skill.web_infrastructure.") or skill_id.startswith("skill.content_intelligence.") or skill_id.startswith("skill.web_accessibility."):
         return {"summary":"Web task assessed","target":target,"domain":"web","authorized":bool(p.get('authorized',False)),"findings":[]}
 
     # Infrastructure / DevOps
-    if skill_id.startswith("skill.devops.") or skill_id.startswith("skill.cloud_infrastructure.") or skill_id.startswith("skill.kubernetes.") or skill_id.startswith("skill.linux_systems.") or skill_id.startswith("skill.windows_systems.") or skill_id.startswith("skill.ci_cd.") or skill_id.startswith("skill.observability.") or skill_id.startswith("skill.database_operations.") or skill_id.startswith("skill.network_infrastructure.") or skill_id.startswith("skill.disaster_recovery."):
-        return {"summary":"Infrastructure task assessed","target":target,"domain":"infrastructure","authorized":bool(p.get('authorized',False)),"changes_applied":False}
+    if skill_id.startswith(("skill.devops.","skill.cloud_infrastructure.","skill.kubernetes.","skill.linux_systems.","skill.windows_systems.","skill.ci_cd.","skill.observability.","skill.database_operations.","skill.network_infrastructure.","skill.disaster_recovery.")):
+        from core.catalog.tools import h_docker_manager,h_kubernetes_manager,h_cloud_manager,h_ci_cd_manager
+        evidence={"authorized":bool(p.get('authorized',False)),"changes_applied":False}
+        if "kubernetes" in skill_id: evidence["k8s"]=h_kubernetes_manager({"action":"get"})
+        if "cloud_infrastructure" in skill_id: evidence["cloud"]=h_cloud_manager({"provider":str(p.get('provider','aws')),"action":"status"})
+        if "ci_cd" in skill_id or "devops" in skill_id: evidence["cicd"]=h_ci_cd_manager({"action":"status"})
+        if "devops" in skill_id: evidence["docker"]=h_docker_manager({"action":"ps"})
+        return {"summary":"Infrastructure task assessed","target":target,"domain":"infrastructure",**evidence}
 
     # AI / agents
     if skill_id.startswith("skill.ai_architect.") or skill_id.startswith("skill.llm_engineering.") or skill_id.startswith("skill.multi_agent_orchestration.") or skill_id.startswith("skill.ai_security.") or skill_id.startswith("skill.rag_engineering.") or skill_id.startswith("skill.machine_learning.") or skill_id.startswith("skill.model_fine_tuning.") or skill_id.startswith("skill.ai_evaluation.") or skill_id.startswith("skill.ai_memory.") or skill_id.startswith("skill.ai_inference."):
