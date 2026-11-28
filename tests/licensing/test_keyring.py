@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from core.licensing.keyring import load_trusted_public_keys
@@ -13,7 +14,10 @@ from core.licensing.keyring import load_trusted_public_keys
 
 class TrustedPublicKeyringTests(unittest.TestCase):
     def test_loads_canonical_raw_ed25519_public_key(self):
-        public = Ed25519PrivateKey.generate().public_key().public_bytes_raw()
+        public = Ed25519PrivateKey.generate().public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
         encoded = base64.urlsafe_b64encode(public).rstrip(b"=").decode("ascii")
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "keys.json"
