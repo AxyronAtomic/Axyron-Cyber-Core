@@ -19,7 +19,6 @@ class CatalogRuntime:
             validate_schema(payload, skill.input_schema)
         except ToolSchemaError as exc:
             raise ValueError(f"skill input invalid: {exc}") from exc
-        # default deterministic handler: try first allowed tool with matching args, else structured analysis
         result=self._default_skill_handler(agent, skill, payload)
         out={"status":"ok","agent_id":agent_id,"skill_id":skill_id,"result":result}
         validate_schema(out, skill.output_schema)
@@ -28,6 +27,13 @@ class CatalogRuntime:
     def _default_skill_handler(self, agent, skill, payload:dict[str,Any]) -> dict[str,Any]:
         target=str(payload.get("target",""))
         params=payload.get("parameters",{}) if isinstance(payload.get("parameters"),dict) else {}
+        try:
+            from core.catalog.skill_handlers import handle_skill
+            handled=handle_skill(skill.skill_id,payload)
+            if isinstance(handled,dict):
+                return handled
+        except Exception:
+            pass
         for tid in skill.allowed_tools:
             spec=self.tools.get(tid)
             if spec is None or spec.handler is None: continue
@@ -38,8 +44,7 @@ class CatalogRuntime:
                 res=spec.handler(args)
                 if isinstance(res, dict): validate_schema(res, spec.output_schema)
                 return {"tool":tid,"tool_result":res,"summary":f"{skill.name} executed via {tid}"}
-            except Exception as exc:
-                last={"tool":tid,"error":f"{type(exc).__name__}"}
+            except Exception:
                 continue
         return {"summary":f"{skill.name} produced deterministic assessment","target":target,"checks":["validated-input","bounded-output","policy-aware"],"status":"planned"}
 
