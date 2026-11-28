@@ -63,7 +63,10 @@ def _decode_segment(segment: str) -> bytes:
         raise LicenseLeaseError("malformed license lease")
     try:
         raw = segment.encode("ascii")
-        return base64.urlsafe_b64decode(raw + b"=" * (-len(raw) % 4))
+        decoded = base64.urlsafe_b64decode(raw + b"=" * (-len(raw) % 4))
+        if base64.urlsafe_b64encode(decoded).rstrip(b"=").decode("ascii") != segment:
+            raise ValueError("non-canonical base64url")
+        return decoded
     except (ValueError, UnicodeEncodeError):
         raise LicenseLeaseError("malformed license lease") from None
 
