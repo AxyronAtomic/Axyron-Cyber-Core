@@ -154,9 +154,12 @@ def h_code_writer(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     path=_text(args.get("path"),"path"); content=args.get("content")
     if not isinstance(content,str): raise ValueError("content must be string")
-    p=Path(path); p.parent.mkdir(parents=True, exist_ok=True)
+    p=Path(path)
+    if any(part in {'.git','..'} for part in p.parts): raise ValueError("unsafe path")
+    if p.exists() and p.is_dir(): raise ValueError("path is directory")
+    p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(content, encoding="utf-8")
-    return _ok("code_writer",path=str(p),bytes=len(content.encode("utf-8")))
+    return _ok("code_writer",path=str(p.resolve()),bytes=len(content.encode("utf-8")))
 
 def h_code_search(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -228,6 +231,7 @@ def h_git_manager(args=None, **kwargs):
 def h_shell_executor(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     cmd=_text(args.get("command"),"command")
+    if len(cmd)>4000: raise ValueError("command too long")
     return _ok("shell_executor",command=cmd,executed=False,reason="must-run-via-AuthorizedToolExecutor+kernel")
 
 def h_file_manager(args=None, **kwargs):
@@ -356,19 +360,76 @@ def h_reasoning_engine(args=None, **kwargs):
 def h_planner_engine(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     goal=_text(args.get("goal"),"goal")
-    return _ok("planner_engine",goal=goal,plan=[{"step":1,"action":"analyze"},{"step":2,"action":"execute-allowed"},{"step":3,"action":"verify"}])
+    steps_in=args.get("steps")
+    from core.orchestrator.planning import TaskPlanner, PlanStep
+    planner=TaskPlanner(max_steps=16)
+    if isinstance(steps_in,list) and steps_in:
+        steps=[]
+        for i,st in enumerate(steps_in[:16],1):
+            if not isinstance(st,dict):
+                raise ValueError("each step must be dict")
+            steps.append(PlanStep(
+                step_id=_text(st.get("step_id",f"s{i}"),"step_id"),
+                task_type=_text(st.get("task_type","analysis"),"task_type"),
+                target=_text(st.get("target",goal[:120]),"target"),
+                agent_id=_text(st.get("agent_id","agent.ai_architect_agent"),"agent_id"),
+                parameters=st.get("parameters") if isinstance(st.get("parameters"),dict) else {},
+                depends_on=tuple(st.get("depends_on",[])) if isinstance(st.get("depends_on",[]),list) else (),
+                handoff_required=bool(st.get("handoff_required",True)),
+            ))
+    else:
+        steps=[
+            PlanStep(step_id="s1",task_type="analysis",target=goal[:120],agent_id="agent.ai_architect_agent",parameters={"goal":goal},depends_on=(),handoff_required=False),
+            PlanStep(step_id="s2",task_type="execution",target=goal[:120],agent_id="agent.backend_engineer_agent",parameters={"goal":goal},depends_on=("s1",),handoff_required=True),
+            PlanStep(step_id="s3",task_type="verification",target=goal[:120],agent_id="agent.testing_agent",parameters={"goal":goal},depends_on=("s2",),handoff_required=True),
+        ]
+    plan=planner.create(task_id=_text(args.get("task_id","catalog-task"),"task_id"), principal_id=_text(args.get("principal_id","catalog-principal"),"principal_id"), steps=steps)
+    return _ok("planner_engine",goal=goal,plan_id=plan.plan_id,plan_digest=plan.digest,steps=[{"step_id":s.step_id,"task_type":s.task_type,"target":s.target,"agent_id":s.agent_id,"depends_on":list(s.depends_on),"handoff_required":s.handoff_required} for s in plan.steps])
 
 def h_memory_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    action=_text(args.get("action"),"action"); return _ok("memory_manager",action=action,executed=False)
+    action=_text(args.get("action"),"action").lower()
+    if action not in {"stats","verify","search"}:
+        return _ok("memory_manager",action=action,executed=False,mode="read-only-bounded",reason="unsupported or mutating action")
+    db=args.get("db_path")
+    if not isinstance(db,str) or not db.strip():
+        return _ok("memory_manager",action=action,executed=False,mode="not-configured",reason="db_path required")
+    p=Path(db)
+    if not p.exists():
+        return _ok("memory_manager",action=action,executed=False,mode="not-found",db_path=str(p))
+    from core.memory.store import SQLiteOperationalMemoryStore
+    import json
+    store=SQLiteOperationalMemoryStore(p)
+    try:
+        if action=="verify":
+            return _ok("memory_manager",action=action,executed=True,mode="local-store",result={"verified": store._verify_sync()})
+        if action=="stats":
+            return _ok("memory_manager",action=action,executed=True,mode="local-store",result={"verified": store._verify_sync(), "db_path": str(p)})
+        q=_text(args.get("query"),"query")
+        principal=_text(args.get("principal_id"),"principal_id")
+        limit=min(max(int(args.get("limit",10)),1),20)
+        rows=store._search_sync(q, principal, args.get("case_id"), args.get("task_id"), limit)
+        records=[{"memory_id":r[0],"task_id":r[2],"source":r[4]} for r in rows]
+        return _ok("memory_manager",action=action,executed=True,mode="local-store",result={"count":len(records),"records":records})
+    finally:
+        store._close_sync()
 
 def h_agent_orchestrator(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    task=_text(args.get("task"),"task"); return _ok("agent_orchestrator",task=task,delegated=[],mode="control-plane-only")
+    task=_text(args.get("task"),"task")
+    from core.catalog.registries import AgentRegistry
+    agent_id=args.get("agent_id")
+    spec=AgentRegistry().get_agent(agent_id) if isinstance(agent_id,str) and agent_id else None
+    return _ok("agent_orchestrator",task=task,mode="control-plane-only",target_agent=spec.agent_id if spec else None,authorized_execution=False,reason="requires kernel-authorized orchestrator submission")
 
 def h_task_scheduler(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    action=_text(args.get("action"),"action"); return _ok("task_scheduler",action=action,executed=False)
+    action=_text(args.get("action"),"action").lower()
+    if action not in {"plan","validate"}:
+        return _ok("task_scheduler",action=action,executed=False,mode="control-plane-only",reason="mutating scheduler actions require kernel runtime")
+    goal=_text(args.get("goal",args.get("task","scheduled-task")),"goal")
+    plan=h_planner_engine({"goal":goal,"task_id":args.get("task_id","catalog-task"),"principal_id":args.get("principal_id","catalog-principal"),"steps":args.get("steps")})
+    return _ok("task_scheduler",action=action,executed=True,mode="deterministic-plan",plan=plan)
 
 # security ops/control
 def h_policy_engine(args=None, **kwargs):
