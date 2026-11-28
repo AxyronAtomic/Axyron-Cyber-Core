@@ -107,6 +107,36 @@ class LocalLicenseRuntimeGateTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(audit.verify())
             identities.close()
 
+    async def test_orchestrator_dispatch_rechecks_license_after_expiry(self):
+        token = self._token(expires_at=self.now + 10)
+        self.state.verify_and_store_lease(
+            installation_id=self.installation_id, token=token,
+            trusted_public_keys={"pinned-key": self.public}, now=self.now,
+        )
+        clock = [self.now]
+        gate = self._gate(clock=lambda: clock[0])
+        with tempfile.TemporaryDirectory() as directory:
+            identities = SQLiteIdentityStore(Path(directory) / "identity.sqlite3")
+            identities.register(SecurityPrincipal("operator", PrincipalType.LOCAL_USER))
+            bearer = identities.issue_credential("operator")
+            context = identities.authenticate(bearer)
+            audit = InMemoryAuditTrail()
+            runtime = LocalSecurityRuntime(
+                identities=identities, capabilities=CapabilitySet(), audit=audit,
+                license_guard=gate,
+            )
+            task = TaskRequest("maintenance.status", "local", "operator")
+            # First check passes license verification (the policy may still deny the task).
+            await runtime.revalidate(task, "status-agent", auth_context=context)
+            clock[0] = self.now + 11
+            decision = await runtime.authorizer.revalidate(
+                task, "status-agent", auth_context=context,
+            )
+            self.assertFalse(decision.allowed)
+            self.assertEqual(decision.reason, "valid-core-license-required")
+            self.assertEqual(audit.events()[-1].event_type, "authorization.license")
+            identities.close()
+
     def test_service_can_require_license_but_refuses_missing_gate(self):
         with self.assertRaisesRegex(RuntimeError, "no trusted license gate"):
             serve(require_license=True)
