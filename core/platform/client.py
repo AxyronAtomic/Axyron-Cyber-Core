@@ -116,6 +116,20 @@ class PlatformAPIClient:
             raise ValueError("endpoint must contain only safe relative path segments")
         return f"{base_url}/{endpoint}"
 
+    async def get_json(self, endpoint: str, *, bearer_token: str, request_id: str | None = None) -> dict[str, Any]:
+        """GET JSON from an explicitly supplied Platform endpoint over HTTPS."""
+        url = self._endpoint_url(self._base_url, endpoint)
+        if request_id is not None and (not isinstance(request_id, str)
+                or not request_id or len(request_id) > 128
+                or any(ord(ch) < 33 or ord(ch) > 126 for ch in request_id)):
+            raise ValueError("request_id must be a printable identifier of at most 128 characters")
+        if (not isinstance(bearer_token, str) or not bearer_token
+                or any(c in bearer_token for c in "\r\n")):
+            raise ValueError("bearer_token must be a non-empty single-line string")
+        return await asyncio.to_thread(
+            self._get_sync, url, endpoint, bearer_token, request_id
+        )
+
     async def post_json(self, endpoint: str, payload: dict[str, Any], *,
                         bearer_token: str, request_id: str | None = None) -> dict[str, Any]:
         """POST JSON to an explicitly supplied Platform endpoint over HTTPS."""
@@ -175,6 +189,70 @@ class PlatformAPIClient:
                 request_bytes=len(body), response_bytes=response_bytes,
                 status_code=status,
             ))
+
+    def _get_sync(self, url: str, endpoint: str, bearer_token: str,
+                  request_id: str | None) -> dict[str, Any]:
+        started = time.monotonic()
+        status: int | None = None
+        response_bytes = 0
+        outcome = "transport_error"
+        try:
+            result, status, response_bytes = self._perform_get(url, bearer_token)
+            outcome = "success"
+            return result
+        except PlatformAPIError as exc:
+            status = exc.status_code
+            if str(exc) in ("Axyron Platform rejected the request",
+                            "Axyron Platform returned an unsuccessful status"):
+                outcome = "http_error"
+            elif str(exc) == "Axyron Platform request failed":
+                outcome = "transport_error"
+            else:
+                outcome = "invalid_response"
+            raise
+        finally:
+            self._emit(PlatformRequestEvent(
+                request_id=request_id, endpoint=endpoint, outcome=outcome,
+                duration_seconds=max(0.0, time.monotonic() - started),
+                request_bytes=0, response_bytes=response_bytes,
+                status_code=status,
+            ))
+
+    def _perform_get(self, url: str, bearer_token: str
+                     ) -> tuple[dict[str, Any], int, int]:
+        request = urllib.request.Request(
+            url, method="GET",
+            headers={"Authorization": f"Bearer {bearer_token}",
+                     "Accept": "application/json"},
+        )
+        try:
+            with self._opener.open(request, timeout=self._timeout) as response:
+                status = response.status
+                content_type = response.headers.get_content_type()
+                raw = response.read(self._max_response_bytes + 1)
+        except urllib.error.HTTPError as exc:
+            raise PlatformAPIError("Axyron Platform rejected the request", status_code=exc.code) from None
+        except (urllib.error.URLError, TimeoutError, OSError):
+            raise PlatformAPIError("Axyron Platform request failed") from None
+        except Exception:
+            raise PlatformAPIError("Axyron Platform request failed") from None
+        if not 200 <= status < 300:
+            raise PlatformAPIError("Axyron Platform returned an unsuccessful status", status_code=status)
+        if len(raw) > self._max_response_bytes:
+            raise PlatformAPIError("Axyron Platform response exceeds configured size limit", status_code=status)
+        if content_type != "application/json":
+            raise PlatformAPIError("Axyron Platform response was not JSON", status_code=status)
+        try:
+            decoded = json.loads(
+                raw.decode("utf-8"),
+                parse_constant=_reject_json_constant,
+                object_pairs_hook=_unique_object,
+            )
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
+            raise PlatformAPIError("Axyron Platform returned invalid JSON", status_code=status) from None
+        if not isinstance(decoded, dict):
+            raise PlatformAPIError("Axyron Platform response must be a JSON object", status_code=status)
+        return decoded, status, len(raw)
 
     def _perform_request(self, url: str, body: bytes, bearer_token: str
                          ) -> tuple[dict[str, Any], int, int]:
