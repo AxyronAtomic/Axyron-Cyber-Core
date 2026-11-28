@@ -93,6 +93,26 @@ class CoreLicenseActivationClient:
             raise CoreLicenseActivationError("Platform session is not authenticated")
         return response
 
+    async def activate_via_browser(
+        self, *, device_name: str, platform: str, core_version: str,
+        web_base_url: str = "https://axyronatomic.com", now: int | None = None,
+    ) -> LicenseActivationResult:
+        """Authenticate in the system browser, then activate this device."""
+        from core.licensing.oauth import CoreOAuthError, authorize_in_browser
+        try:
+            oauth = await authorize_in_browser(self._api, web_base_url=web_base_url)
+            return await self.activate(
+                bearer_token=oauth.access_token,
+                device_name=device_name,
+                platform=platform,
+                core_version=core_version,
+                now=now,
+            )
+        except CoreOAuthError:
+            raise CoreLicenseActivationError(
+                "CORE browser authentication failed"
+            ) from None
+
     async def activate(
         self, *, bearer_token: str, device_name: str, platform: str,
         core_version: str, now: int | None = None,
