@@ -38,12 +38,8 @@ class PlanHandoffE2ETests(unittest.TestCase):
                 PlanStep('s2','agent.execute.agent.backend_engineering_agent','example.com',a2.agent_id,depends_on=('s1',),parameters={'skill_id':ar.list_skills(a2.agent_id)[0].skill_id,'input':{'target':'example.com','parameters':{}}}),
             ])
             authority=DelegationAuthority(validator=lambda h: h.principal_id=='alice' and h.task_id==plan.task_id)
-            r1=await orch.submit(TaskRequest(plan.steps[0].task_type,plan.steps[0].target,'alice',dict(plan.steps[0].parameters)), auth_context=ctx)
-            self.assertEqual(r1.status.value,'succeeded')
-            handoff=authority.issue(plan,plan.steps[1],source_agent_id=a1.agent_id)
-            authority.consume(handoff, plan=plan, destination_agent_id=a2.agent_id)
-            r2=await orch.submit(TaskRequest(plan.steps[1].task_type,plan.steps[1].target,'alice',dict(plan.steps[1].parameters)), auth_context=ctx)
-            self.assertEqual(r2.status.value,'succeeded')
+            results=await orch.execute_plan(plan, auth_context=ctx, handoff_authority=authority)
+            self.assertEqual([r.status.value for r in results], ['succeeded','succeeded'])
         asyncio.run(run())
 
 if __name__=='__main__': unittest.main()

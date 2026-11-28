@@ -31,16 +31,30 @@ class AuthorizedToolExecutor:
     def register(self, manifest: Any, handler: Any) -> None:
         self._registry.register(manifest, handler)
 
+    def _risk(self, tool_id:str)->str:
+        try:
+            from core.catalog.tool_policy import tool_risk
+            return tool_risk(tool_id)
+        except Exception:
+            return 'unknown'
+
+    def _authorize(self, invocation: ToolInvocation, registered) -> PolicyDecision:
+        risk=self._risk(invocation.tool_id)
+        resource=invocation.resource
+        if risk in {'mutating','active_external'} and (not isinstance(resource,str) or not resource.strip() or resource=='*'):
+            return PolicyDecision(False, "tool-resource-scope-required")
+        return self._authorizer.authorize_tool(
+            agent_id=invocation.agent_id, agent_manifest=invocation.agent_manifest,
+            tool_id=invocation.tool_id, action=invocation.action,
+            resource=resource, tool_version=registered.manifest.version,
+            tool_digest=registered.manifest.handler_digest,
+        )
+
     def authorize(self, invocation: ToolInvocation) -> PolicyDecision:
         registered = self._registry.get(invocation.tool_id)
         if registered is None or not self._registry.verify(invocation.tool_id):
             return PolicyDecision(False, "tool-missing-revoked-or-integrity-failed")
-        return self._authorizer.authorize_tool(
-            agent_id=invocation.agent_id, agent_manifest=invocation.agent_manifest,
-            tool_id=invocation.tool_id, action=invocation.action,
-            resource=invocation.resource, tool_version=registered.manifest.version,
-            tool_digest=registered.manifest.handler_digest,
-        )
+        return self._authorize(invocation, registered)
 
     def execute(self, invocation: ToolInvocation, *args: Any, **kwargs: Any) -> Any:
         if invocation.arguments is not None and not isinstance(invocation.arguments, dict):
@@ -49,12 +63,7 @@ class AuthorizedToolExecutor:
             raise ValueError("provide either invocation.arguments or positional/keyword args, not both")
 
         def authorize_and_dispatch(registered) -> Any:
-            decision = self._authorizer.authorize_tool(
-                agent_id=invocation.agent_id, agent_manifest=invocation.agent_manifest,
-                tool_id=invocation.tool_id, action=invocation.action,
-                resource=invocation.resource, tool_version=registered.manifest.version,
-                tool_digest=registered.manifest.handler_digest,
-            )
+            decision = self._authorize(invocation, registered)
             if not decision.allowed:
                 raise PermissionError(f"Tool invocation denied: {decision.reason}")
             call_args = args

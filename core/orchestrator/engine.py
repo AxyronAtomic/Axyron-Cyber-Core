@@ -18,6 +18,7 @@ from core.memory.context import OperationalMemoryContextBuilder
 from core.memory.store import SQLiteOperationalMemoryStore
 from core.agent_runtime.lifecycle import AgentLifecycle, AgentLifecycleManager, AgentResourceBudget, AgentResourceSnapshot
 from security.soc.triage import SOCTriageEngine
+from core.orchestrator.planning import DelegationAuthority, PlanStep, TaskPlan, TaskPlanner
 
 @dataclass(frozen=True, slots=True)
 class RecoverySummary:
@@ -123,6 +124,29 @@ class Orchestrator:
         elif result.status is TaskStatus.FAILED:
             self._events.publish(Event("task.failed", result.task_id, {"reason": result.error or "failed"}))
         return result
+
+    async def execute_plan(self, plan: TaskPlan, *, auth_context: AuthContext | None, handoff_authority: DelegationAuthority | None = None, task_factory: Callable[[PlanStep], TaskRequest] | None = None) -> list[TaskResult]:
+        self_planner=TaskPlanner()
+        self_planner.validate(plan)
+        authority=handoff_authority or DelegationAuthority(validator=lambda h: h.plan_id==plan.plan_id and h.principal_id==plan.principal_id)
+        completed:set[str]=set(); results:list[TaskResult]=[]
+        while len(completed) < len(plan.steps):
+            ready=plan.ready_steps(completed)
+            if not ready:
+                raise RuntimeError("plan is not executable: no ready steps")
+            for step in ready:
+                if step.handoff_required and step.depends_on:
+                    source=next(s.agent_id for s in plan.steps if s.step_id==step.depends_on[0])
+                    if source != step.agent_id:
+                        handoff=authority.issue(plan, step, source_agent_id=source)
+                        authority.consume(handoff, plan=plan, destination_agent_id=step.agent_id)
+                req = task_factory(step) if task_factory else TaskRequest(step.task_type, step.target, plan.principal_id, dict(step.parameters))
+                res = await self.submit(req, auth_context=auth_context)
+                results.append(res)
+                if res.status is not TaskStatus.SUCCEEDED:
+                    return results
+                completed.add(step.step_id)
+        return results
 
     async def submit(self, task: TaskRequest, *, auth_context: AuthContext | None = None,
                      approval_id: str | None = None) -> TaskResult:
