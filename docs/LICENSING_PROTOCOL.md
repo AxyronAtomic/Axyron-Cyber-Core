@@ -1,55 +1,78 @@
 # AXYRON-CORE Signed License Lease Protocol
 
-## Status
+## Implementation status
 
-This document defines the client-side verification contract. The verifier is implemented in core/licensing/lease.py, but the Platform-side lease issuer, activation response, trusted-key distribution, secure persistence, online revocation polling, and installer integration are not yet implemented. Do not issue production leases or enable paid CORE plans on this basis alone.
+The CORE branch contains:
+- Ed25519 compact-JWS lease verification in `core/licensing/lease.py`.
+- Encrypted local persistence for device identity, installation ID, lease token, and last verified time in `core/licensing/state.py`.
+- Authenticated Platform registration and lease acquisition in `core/licensing/activation.py`. The caller supplies a short-lived Platform bearer token and a locally pinned public-key map. The bearer token is used for requests only and is not persisted.
+- Tests for signature verification, persistence, and activation request behavior.
+
+The matching Platform issuer and device-registration endpoints are under a separate, still-open Platform pull request. The signing private key has not been provisioned in production, and the pull requests have not been merged or deployed. Do not enable paid CORE entitlements or advertise production-ready activation yet.
 
 ## Token format
 
-Use compact JWS with Ed25519 (alg=EdDSA). Header:
+Use compact JWS with Ed25519 (`alg=EdDSA`). Header:
+- `typ=AXYRON-CORE-LICENSE+jwt`
+- `alg=EdDSA`
+- `kid`: immutable signing-key identifier
 
-- typ=AXYRON-CORE-LICENSE+jwt
-- alg=EdDSA
-- kid: immutable signing-key identifier
-
-The signing input is the ASCII bytes base64url(header) + "." + base64url(payload). The signature is a 64-byte Ed25519 signature encoded as unpadded base64url. Reject duplicate JSON keys, unsupported algorithms, unknown key IDs, malformed segments, and oversized tokens.
+The signing input is the ASCII bytes `base64url(header) + "." + base64url(payload)`. The signature is a 64-byte Ed25519 signature encoded as unpadded base64url. Reject duplicate JSON keys, unsupported algorithms, unknown key IDs, non-canonical base64url segments, malformed segments, and oversized tokens.
 
 ## Required claims
 
 | Claim | Meaning |
 |---|---|
-| iss | https://api.axyronatomic.com |
-| aud | axyron-core |
-| product | axyron-core |
-| license_id | Stable license identifier |
-| account_id | Owning Platform account |
-| installation_id | Registered installation record |
-| device_id | Installation-generated stable device UUID |
-| plan_id | Entitled subscription plan |
-| iat | Issued-at Unix timestamp |
-| nbf | Not-before Unix timestamp |
-| exp | Online lease expiration |
-| offline_until | Last timestamp at which offline grace may be accepted |
+| `iss` | `https://api.axyronatomic.com` |
+| `aud` | `axyron-core` |
+| `product` | `axyron-core` |
+| `license_id` | Stable license/subscription identifier |
+| `account_id` | Owning Platform account |
+| `installation_id` | Registered installation record |
+| `device_id` | Installation-generated stable device UUID |
+| `plan_id` | Entitled subscription plan |
+| `iat` | Issued-at Unix timestamp |
+| `nbf` | Not-before Unix timestamp |
+| `exp` | Online lease expiration |
+| `offline_until` | Last timestamp at which offline grace may be accepted |
 
-Require iat <= nbf <= exp <= offline_until and cap offline grace at 720 hours. Grace is accepted only when the client has positively classified the Platform as unreachable; an online denial, expired subscription, or revocation must not be treated as a network outage.
+Require `iat <= nbf <= exp <= offline_until` and cap offline grace at 720 hours. Grace is accepted only when the caller positively classifies the Platform as unreachable; an online denial, expired subscription, or revocation must not be treated as a network outage.
+
+## Activation API contract
+
+`CoreLicenseActivationClient` uses the existing HTTPS `PlatformAPIClient` transport with the Platform API root as its base URL:
+1. `POST /api/core/installations` with `deviceId`, `deviceName`, `platform`, and `coreVersion`.
+2. `POST /api/core/installations/{installationId}/lease` with an empty JSON object.
+3. Resolve the returned `keyId` against the locally supplied trusted public keys.
+4. Verify the signed lease against this device UUID and returned installation ID.
+5. Persist the lease only after successful verification.
+
+Activation and renewal never persist the Platform bearer token. A renewal reuses the stored installation ID and requests a fresh lease. Unknown signing keys, invalid signatures, mismatched device/installation claims, and invalid response shapes fail closed.
 
 ## Verification and enforcement
 
-1. Resolve kid against a locally trusted set of raw 32-byte Ed25519 public keys.
+1. Resolve `kid` against a locally trusted set of raw 32-byte Ed25519 public keys.
 2. Verify the signature before trusting claims.
 3. Enforce issuer, audience, product, claim types, timestamp ordering, and installation/device binding.
-4. Treat the lease as active through exp. After that, accept only offline_grace when the Platform is unreachable and current time is no later than offline_until.
-5. Persist last_seen_at in an OS-protected store and reject clock rollback greater than five minutes. The current verifier accepts the persisted timestamp as an input; secure persistence is a separate integration task.
+4. Treat the lease as active through `exp`. After that, accept `offline_grace` only when the Platform is unreachable and current time is no later than `offline_until`.
+5. Persist `last_seen_at` and reject clock rollback greater than five minutes.
 6. Never use the lease to authorize individual cybersecurity actions. Local identity, policy, capability checks, approvals, and audit remain authoritative.
+
+**Important limitation:** the current encrypted file secret store uses AES-256-GCM and a separate per-user master-key file. It applies restrictive POSIX permissions where supported, but it is not native Windows Credential Manager, macOS Keychain, or Linux Secret Service storage. It is not hardware-backed. Native credential-manager integration remains required before claiming that level of protection.
+
+The state store exposes explicit verification methods, but the local service startup path does not yet call them or gate engine availability. Production enforcement is therefore not complete.
 
 ## Key management
 
-The Ed25519 private key must exist only in the Platform signing environment (prefer a managed KMS/HSM when available). Never place it in CORE, the repository, build artifacts, or client configuration. Ship only public keys. Rotate by introducing a new kid, trusting old and new public keys during a bounded overlap, then removing the retired key only after all valid leases signed by it have expired including offline grace. Key revocation must fail closed and force reactivation.
+The Ed25519 private key must exist only in the Platform signing environment (prefer a managed KMS/HSM when available). Never place it in CORE, the repository, build artifacts, or client configuration. Ship only public keys through a trusted, integrity-protected release/update channel. Do not fetch a public key from the same unauthenticated endpoint that supplies the lease. Rotate by introducing a new `kid`, trusting old and new public keys during a bounded overlap, then removing the retired key only after all valid leases signed by it have expired including offline grace. Key revocation must fail closed and force reactivation.
 
-## Local persistence foundation\n\nCORE now has a `LocalLicenseStateStore` backed by the existing AES-256-GCM encrypted secret store. It persists a stable device UUID, installation ID, signed lease token, and monotonic `last_seen_at` value. The master key currently lives in a separate per-user file; POSIX permissions are restricted, but this is not a native Windows Credential Manager/macOS Keychain/Linux Secret Service integration and must not be described as hardware-backed or OS-keychain storage. The persistence primitive does not yet perform activation, verify leases on service startup, or gate engine availability.\n\n## Outstanding integration work
+## Remaining work
 
-- Platform: signing service, secret/KMS integration, lease issuance and renewal endpoints, revocation semantics, and tests.
-- CORE: authenticated activation flow, trusted-key provisioning/rotation, native OS credential-manager integration for the encryption master key, and service-start enforcement using the verified cached lease. The current local persistence uses AES-256-GCM with a separate per-user key file; it is not yet native keychain storage.
-- Product: subscription-to-plan entitlements, customer-visible device management, installer packaging, and release signing.
-
-The current Platform API foundation exposes registration and entitlement status only. It does not yet issue a signed token. This client verifier alone does not activate licensing.
+- Provision and protect the Platform signing private key; configure issuer key ID and public-key trust material.
+- Merge and deploy the Platform licensing API only after its test suite and typecheck pass.
+- Add signed public-key distribution and rotation/revocation.
+- Integrate native OS credential-manager storage for the master key.
+- Call cached-lease verification during local service startup and prevent protected engine operations when no valid lease exists.
+- Add online revocation/status refresh and define behavior for server-side account suspension.
+- Complete installer, upgrade, and customer device-management flows.
+- Run the complete CORE and Platform test suites on the supported operating systems before release.
