@@ -58,6 +58,9 @@ def main() -> int:
     prov.add_argument("--tool-permission-db", default=None)
     smoke = commands.add_parser("catalog-smoke", help="run deterministic in-process catalog smoke")
     smoke.add_argument("--agent-id", default=None)
+    dsm = commands.add_parser("catalog-domain-smoke", help="run deterministic smoke by domain")
+    dsm.add_argument("--domain", action="append", default=None)
+    dsm.add_argument("--limit-per-domain", type=int, default=1)
 
     start.add_argument("--config", default=None, help="optional JSON service config; CLI flags override config values")
     start.add_argument("--port", type=int, default=8765)
@@ -221,6 +224,16 @@ def main() -> int:
             return 2
         print(json.dumps(r, indent=2, default=str))
         return 0 if r.get('status')=='succeeded' else 1
+    if args.command == "catalog-domain-smoke":
+        import asyncio
+        from core.catalog.domain_smoke import run_domain_smoke
+        try:
+            r=asyncio.run(run_domain_smoke(domains=args.domain, limit_per_domain=args.limit_per_domain))
+        except Exception as exc:
+            print(f"Axyron-Core catalog-domain-smoke failed: {exc}")
+            return 2
+        print(json.dumps(r, indent=2, default=str))
+        return 0 if r.get('summary',{}).get('FAIL',1)==0 else 1
 
     if args.command == "bootstrap-admin":
         try:
