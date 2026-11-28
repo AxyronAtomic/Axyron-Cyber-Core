@@ -12,6 +12,7 @@ class ToolPermission:
     enabled: bool = True
     tool_version: str | None = None
     tool_digest: str | None = None
+    expires_at: str | None = None
 
     @staticmethod
     def _resource_matches(granted: str, requested: str) -> bool:
@@ -22,7 +23,17 @@ class ToolPermission:
         return granted == requested
 
     def allows(self, agent_id: str, tool_id: str, action: str, resource: str,
-               tool_version: str | None = None, tool_digest: str | None = None) -> bool:
+               tool_version: str | None = None, tool_digest: str | None = None, now=None) -> bool:
+        if self.expires_at:
+            from datetime import datetime, timezone
+            try:
+                exp=datetime.fromisoformat(self.expires_at)
+                cur=now or datetime.now(timezone.utc)
+                if cur.tzinfo is None: cur=cur.replace(tzinfo=timezone.utc)
+                if exp.tzinfo is None: exp=exp.replace(tzinfo=timezone.utc)
+                if cur >= exp: return False
+            except Exception:
+                return False
         return (
             self.enabled and self.agent_id == agent_id and self.tool_id == tool_id
             and self.action == action and self._resource_matches(self.resource, resource)

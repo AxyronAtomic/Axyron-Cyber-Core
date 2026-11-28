@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import threading
+import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -35,6 +36,8 @@ _LOG = logging.getLogger(__name__)
 class _Handler(BaseHTTPRequestHandler):
     server_version = "AxyronCoreLocal/0.1"
     runtime: LocalSecurityRuntime | None = None
+    _rate_lock = threading.Lock()
+    _rate: dict[str, list[float]] = {}
 
 
     def _json(self, status: int, payload: dict[str, Any]) -> None:
@@ -81,6 +84,21 @@ class _Handler(BaseHTTPRequestHandler):
         if runtime is None:
             self._json(503, {"error": "security-runtime-unavailable"})
             return
+        ip = self.client_address[0] if self.client_address else 'unknown'
+        now_t=time.time()
+        srv=self.server
+        if not hasattr(srv,'_rate'):
+            with self._rate_lock:
+                if not hasattr(srv,'_rate'):
+                    srv._rate={}
+                    srv._rate_lock_local=threading.Lock()
+        with srv._rate_lock_local:
+            q=srv._rate.setdefault(ip,[])
+            q[:] = [t for t in q if now_t-t < 60]
+            if len(q) >= 300:
+                self._json(429, {"error": "rate-limit-exceeded"})
+                return
+            q.append(now_t)
         token = self._bearer()
         if token is None:
             if not self._audit_http(runtime, principal_id=None, action="http.authenticate", resource=path, allowed=False, reason="bearer-authentication-required"):
