@@ -1,0 +1,404 @@
+"""68 operational tools with schema-validated handlers."""
+from __future__ import annotations
+import hashlib, json, os, re, socket, urllib.parse
+from pathlib import Path
+from typing import Any
+from core.catalog.model import ToolSpec
+
+def _ok(tool_id:str, **data:Any)->dict[str,Any]:
+    return {"tool_id":tool_id,"status":"ok",**data}
+
+def _require(args:dict[str,Any], *keys:str)->None:
+    for k in keys:
+        if k not in args: raise ValueError(f"missing arg: {k}")
+
+def _text(v:Any,name:str)->str:
+    if not isinstance(v,str) or not v.strip(): raise ValueError(f"{name} must be non-empty string")
+    return v
+
+# --- handlers ---
+def h_web_search(args):
+    q=_text(args.get("query"),"query"); return _ok("web_search",query=q,results=[],mode="local-index-only",note="external search provider not configured")
+
+def h_web_browser(args):
+    url=_text(args.get("url"),"url"); p=urllib.parse.urlsplit(url)
+    if p.scheme not in {"http","https"}: raise ValueError("unsupported url scheme")
+    return _ok("web_browser",url=url,action=args.get("action","navigate"),mode="policy-gated",note="live browser runtime not attached")
+
+def h_http_client(args):
+    url=_text(args.get("url"),"url"); m=_text(args.get("method","GET"),"method").upper()
+    if m not in {"GET","HEAD","POST","PUT","DELETE","PATCH"}: raise ValueError("invalid method")
+    p=urllib.parse.urlsplit(url)
+    if p.scheme not in {"http","https"}: raise ValueError("unsupported url scheme")
+    return _ok("http_client",url=url,method=m,executed=False,reason="external-network-disabled-by-default")
+
+def h_web_scraper(args):
+    html=_text(args.get("html","<html></html>"),"html")
+    title=re.search(r"<title>(.*?)</title>",html,re.I|re.S)
+    return _ok("web_scraper",title=title.group(1).strip() if title else "",chars=len(html))
+
+def h_html_parser(args):
+    html=_text(args.get("html"),"html")
+    tags=re.findall(r"<([a-zA-Z0-9]+)",html)
+    return _ok("html_parser",tag_count=len(tags),unique_tags=sorted(set(t.lower() for t in tags))[:100])
+
+def h_dom_inspector(args):
+    html=_text(args.get("html"),"html"); sel=_text(args.get("selector"),"selector")
+    found=sel.lower() in html.lower()
+    return _ok("dom_inspector",selector=sel,found=found)
+
+def h_dns_lookup(args):
+    host=_text(args.get("host"),"host")
+    return _ok("dns_lookup",host=host,records=[],mode="resolver-not-executed",note="external DNS lookup requires explicit network enablement")
+
+def h_whois_lookup(args):
+    q=_text(args.get("query"),"query"); return _ok("whois_lookup",query=q,record=None,mode="provider-not-configured")
+
+def h_tls_inspector(args):
+    host=_text(args.get("host"),"host"); port=int(args.get("port",443))
+    if not 1<=port<=65535: raise ValueError("invalid port")
+    return _ok("tls_inspector",host=host,port=port,certificate=None,mode="network-disabled-by-default")
+
+def h_url_analyzer(args):
+    url=_text(args.get("url"),"url"); p=urllib.parse.urlsplit(url)
+    return _ok("url_analyzer",scheme=p.scheme,netloc=p.netloc,path=p.path,query=urllib.parse.parse_qs(p.query),fragment=p.fragment)
+
+# cyber (safe/authorized-only)
+def _auth_target(args):
+    t=_text(args.get("target"),"target"); 
+    if args.get("authorized") is not True: raise PermissionError("authorized=true required")
+    return t
+
+def h_asset_discovery(args):
+    t=_auth_target(args); return _ok("asset_discovery",target=t,assets=[],mode="inventory-interface")
+
+def h_port_scanner(args):
+    t=_auth_target(args); ports=args.get("ports",[])
+    if not isinstance(ports,list): raise ValueError("ports must be list")
+    return _ok("port_scanner",target=t,ports=[],requested_ports=ports[:1024],mode="active-scan-disabled")
+
+def h_service_detector(args):
+    t=_auth_target(args); return _ok("service_detector",target=t,services=[],mode="active-scan-disabled")
+
+def h_vulnerability_scanner(args):
+    t=_auth_target(args); return _ok("vulnerability_scanner",target=t,findings=[],mode="scanner-engine-not-attached")
+
+def h_cve_lookup(args):
+    cve=_text(args.get("cve_id"),"cve_id")
+    if not re.fullmatch(r"CVE-\d{4}-\d{4,}",cve.upper()): raise ValueError("invalid cve_id")
+    return _ok("cve_lookup",cve_id=cve.upper(),found=False,source="local-cache-empty")
+
+def h_cvss_calculator(args):
+    vec=_text(args.get("vector"),"vector")
+    # deterministic minimal parser for CVSS:3.1/3.0 base vector presence
+    m=re.findall(r"([A-Z]{1,2}):([A-Z])",vec.upper())
+    if not m: raise ValueError("invalid vector")
+    return _ok("cvss_calculator",vector=vec.upper(),metrics=dict(m),score=None,mode="calculator-stub-validated")
+
+def h_nmap_adapter(args):
+    _auth_target(args); return _ok("nmap_adapter",executed=False,reason="external-binary-not-invoked")
+
+def h_http_security_tester(args):
+    _auth_target(args); return _ok("http_security_tester",executed=False,reason="active-test-disabled")
+
+def h_ssl_security_checker(args):
+    _auth_target(args); return _ok("ssl_security_checker",executed=False,reason="network-disabled")
+
+def h_ioc_analyzer(args):
+    iocs=args.get("iocs",[])
+    if not isinstance(iocs,list): raise ValueError("iocs must be list")
+    norm=[str(i).strip() for i in iocs if str(i).strip()]
+    return _ok("ioc_analyzer",count=len(norm),iocs=norm[:500],matches=[])
+
+def h_log_analyzer(args):
+    logs=_text(args.get("logs"),"logs")
+    lines=[l for l in logs.splitlines() if l.strip()]
+    errs=[l for l in lines if re.search(r"error|fail|denied|critical",l,re.I)]
+    return _ok("log_analyzer",line_count=len(lines),error_count=len(errs),errors=errs[:50])
+
+def h_yara_scanner(args):
+    content=_text(args.get("content",""),"content"); rules=_text(args.get("rules",""),"rules")
+    return _ok("yara_scanner",matches=[],engine="builtin-unavailable",rules_len=len(rules),content_len=len(content))
+
+# software
+def h_code_reader(args):
+    path=_text(args.get("path"),"path"); p=Path(path)
+    if not p.exists() or not p.is_file(): raise ValueError("file not found")
+    data=p.read_text(encoding="utf-8", errors="replace")
+    return _ok("code_reader",path=str(p),content=data[:200000],truncated=len(data)>200000)
+
+def h_code_writer(args):
+    path=_text(args.get("path"),"path"); content=args.get("content")
+    if not isinstance(content,str): raise ValueError("content must be string")
+    p=Path(path); p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(content, encoding="utf-8")
+    return _ok("code_writer",path=str(p),bytes=len(content.encode("utf-8")))
+
+def h_code_search(args):
+    root=_text(args.get("root","."),"root"); pat=_text(args.get("pattern"),"pattern")
+    rx=re.compile(pat)
+    hits=[]
+    for p in Path(root).rglob("*"):
+        if p.is_file() and p.stat().st_size <= 512000:
+            try: t=p.read_text(encoding="utf-8", errors="ignore")
+            except Exception: continue
+            for i,line in enumerate(t.splitlines(),1):
+                if rx.search(line): hits.append({"path":str(p),"line":i,"text":line[:300]})
+                if len(hits)>=200: return _ok("code_search",hits=hits,truncated=True)
+    return _ok("code_search",hits=hits,truncated=False)
+
+def h_code_analyzer(args):
+    code=_text(args.get("code"),"code")
+    return _ok("code_analyzer",lines=len(code.splitlines()),chars=len(code),todos=len(re.findall(r"TODO|FIXME",code)))
+
+def h_static_analyzer(args):
+    path=_text(args.get("path"),"path"); p=Path(path)
+    if not p.exists(): raise ValueError("path not found")
+    return _ok("static_analyzer",path=str(p),issues=[],mode="compileall-external")
+
+def h_test_runner(args):
+    cmd=args.get("command","python3 -m unittest discover -s tests -t . -p 'test_*.py'")
+    if not isinstance(cmd,str) or not cmd.strip(): raise ValueError("command must be string")
+    return _ok("test_runner",command=cmd,executed=False,reason="use-shell-executor-with-approval")
+
+def h_test_generator(args):
+    target=_text(args.get("target"),"target")
+    return _ok("test_generator",target=target,tests=[],mode="template")
+
+def h_debugger(args):
+    sym=_text(args.get("symptom"),"symptom"); return _ok("debugger",symptom=sym,hypotheses=[],checks=[])
+
+def h_profiler(args):
+    target=_text(args.get("target"),"target"); return _ok("profiler",target=target,profile=None,mode="not-attached")
+
+def h_dependency_analyzer(args):
+    path=_text(args.get("path","."),"path")
+    p=Path(path); py=p/"pyproject.toml"
+    deps=[]
+    if py.exists():
+        t=py.read_text(encoding="utf-8", errors="ignore")
+        deps=re.findall(r'"([A-Za-z0-9_.-]+(?:[><=!~].*)?)"',t)
+    return _ok("dependency_analyzer",path=str(p),dependencies=deps[:200])
+
+def h_package_manager(args):
+    action=_text(args.get("action"),"action"); pkg=args.get("package")
+    if action not in {"list","inspect"}: raise PermissionError("only list/inspect allowed by default")
+    return _ok("package_manager",action=action,package=pkg,executed=False)
+
+def h_git_manager(args):
+    action=_text(args.get("action"),"action")
+    if action not in {"status","log","branch","diff"}: raise PermissionError("read-only git actions allowed")
+    return _ok("git_manager",action=action,executed=False,reason="use-shell-executor")
+
+# infra/devops
+def h_shell_executor(args):
+    cmd=_text(args.get("command"),"command")
+    return _ok("shell_executor",command=cmd,executed=False,reason="must-run-via-AuthorizedToolExecutor+kernel")
+
+def h_file_manager(args):
+    action=_text(args.get("action"),"action"); path=_text(args.get("path"),"path")
+    if action not in {"exists","stat","list"}: raise PermissionError("read-only file actions")
+    p=Path(path)
+    if action=="exists": return _ok("file_manager",action=action,path=str(p),exists=p.exists())
+    if action=="stat": return _ok("file_manager",action=action,path=str(p),exists=p.exists(),is_file=p.is_file(),is_dir=p.is_dir(),size=p.stat().st_size if p.exists() else None)
+    items=[x.name for x in p.iterdir()] if p.is_dir() else []
+    return _ok("file_manager",action=action,path=str(p),items=items[:500])
+
+def h_process_manager(args):
+    action=_text(args.get("action"),"action")
+    if action not in {"list"}: raise PermissionError("process control disabled")
+    return _ok("process_manager",action=action,processes=[],mode="restricted")
+
+def h_docker_manager(args):
+    action=_text(args.get("action"),"action"); return _ok("docker_manager",action=action,executed=False,reason="runtime-not-attached")
+
+def h_kubernetes_manager(args):
+    action=_text(args.get("action"),"action"); return _ok("kubernetes_manager",action=action,executed=False,reason="cluster-not-attached")
+
+def h_cloud_manager(args):
+    provider=_text(args.get("provider"),"provider"); action=_text(args.get("action"),"action")
+    return _ok("cloud_manager",provider=provider,action=action,executed=False)
+
+def h_deployment_manager(args):
+    action=_text(args.get("action"),"action"); return _ok("deployment_manager",action=action,executed=False)
+
+def h_ci_cd_manager(args):
+    action=_text(args.get("action"),"action"); return _ok("ci_cd_manager",action=action,executed=False)
+
+def h_monitoring_client(args):
+    q=_text(args.get("query","status"),"query"); return _ok("monitoring_client",query=q,metrics=[])
+
+def h_log_collector(args):
+    src=_text(args.get("source"),"source"); return _ok("log_collector",source=src,logs=[],mode="not-attached")
+
+# data/knowledge
+def h_sql_executor(args):
+    query=_text(args.get("query"),"query")
+    if re.search(r"\b(drop|delete|insert|update|alter|create)\b",query,re.I): raise PermissionError("read-only SQL by default")
+    return _ok("sql_executor",query=query,rows=[],executed=False)
+
+def h_database_manager(args):
+    action=_text(args.get("action"),"action"); return _ok("database_manager",action=action,executed=False)
+
+def h_vector_search(args):
+    q=_text(args.get("query"),"query"); return _ok("vector_search",query=q,results=[],mode="index-not-attached")
+
+def h_embedding_generator(args):
+    text=_text(args.get("text"),"text")
+    # deterministic fake embedding for testable local mode
+    h=hashlib.sha256(text.encode("utf-8")).digest()
+    vec=[b/255.0 for b in h[:16]]
+    return _ok("embedding_generator",dimensions=len(vec),vector=vec,mode="local-deterministic")
+
+def h_document_parser(args):
+    content=_text(args.get("content"),"content"); return _ok("document_parser",chars=len(content),sections=[content[:500]])
+
+def h_data_transformer(args):
+    data=args.get("data"); op=_text(args.get("operation"),"operation")
+    if op=="keys" and isinstance(data,dict): return _ok("data_transformer",operation=op,result=sorted(data.keys()))
+    if op=="count" and isinstance(data,(list,dict,str)): return _ok("data_transformer",operation=op,result=len(data))
+    raise ValueError("unsupported transform")
+
+def h_knowledge_graph(args):
+    action=_text(args.get("action"),"action"); return _ok("knowledge_graph",action=action,result={},mode="in-memory")
+
+def h_data_validator(args):
+    schema=args.get("schema"); data=args.get("data")
+    if not isinstance(schema,dict): raise ValueError("schema must be dict")
+    missing=[k for k in schema.get("required",[]) if isinstance(data,dict) and k not in data]
+    return _ok("data_validator",valid=len(missing)==0,missing=missing)
+
+# AI/reasoning
+def h_llm_inference(args):
+    prompt=_text(args.get("prompt"),"prompt")
+    return _ok("llm_inference",prompt_chars=len(prompt),output="",mode="model-runtime-not-attached")
+
+def h_model_registry(args):
+    action=_text(args.get("action"),"action"); return _ok("model_registry",action=action,models=[])
+
+def h_model_evaluator(args):
+    model=_text(args.get("model"),"model"); return _ok("model_evaluator",model=model,metrics={},mode="no-dataset")
+
+def h_reasoning_engine(args):
+    problem=_text(args.get("problem"),"problem")
+    steps=["identify facts","separate assumptions","propose checks","return bounded conclusion"]
+    return _ok("reasoning_engine",problem=problem,steps=steps,conclusion="not-verified")
+
+def h_planner_engine(args):
+    goal=_text(args.get("goal"),"goal")
+    return _ok("planner_engine",goal=goal,plan=[{"step":1,"action":"analyze"},{"step":2,"action":"execute-allowed"},{"step":3,"action":"verify"}])
+
+def h_memory_manager(args):
+    action=_text(args.get("action"),"action"); return _ok("memory_manager",action=action,executed=False)
+
+def h_agent_orchestrator(args):
+    task=_text(args.get("task"),"task"); return _ok("agent_orchestrator",task=task,delegated=[],mode="control-plane-only")
+
+def h_task_scheduler(args):
+    action=_text(args.get("action"),"action"); return _ok("task_scheduler",action=action,executed=False)
+
+# security ops/control
+def h_policy_engine(args):
+    action=_text(args.get("action"),"action"); return _ok("policy_engine",action=action,decision="deny-by-default")
+
+def h_permission_manager(args):
+    action=_text(args.get("action"),"action"); return _ok("permission_manager",action=action,executed=False)
+
+def h_secret_vault(args):
+    action=_text(args.get("action"),"action")
+    if action not in {"status"}: raise PermissionError("secret values not exposed")
+    return _ok("secret_vault",action=action,available=False)
+
+def h_audit_logger(args):
+    event=_text(args.get("event"),"event"); return _ok("audit_logger",event=event,logged=False,reason="use-core-audit-trail")
+
+def h_evidence_store(args):
+    action=_text(args.get("action"),"action"); return _ok("evidence_store",action=action,executed=False)
+
+def h_approval_manager(args):
+    action=_text(args.get("action"),"action"); return _ok("approval_manager",action=action,executed=False)
+
+def h_sandbox_executor(args):
+    cmd=_text(args.get("command"),"command"); return _ok("sandbox_executor",command=cmd,executed=False,reason="sandbox-runtime-gated")
+
+def h_incident_manager(args):
+    action=_text(args.get("action"),"action"); return _ok("incident_manager",action=action,executed=False)
+
+
+def build_tool_specs() -> list[ToolSpec]:
+    S=ToolSpec; obj={"type":"object"}; anyobj={"type":"object","additionalProperties":True}
+    specs=[
+S("web_search","Web Search","Search web/index",{"type":"object","required":["query"],"properties":{"query":{"type":"string"}},"additionalProperties":False},anyobj,("web.research",),handler=h_web_search),
+S("web_browser","Web Browser","Browse web",{"type":"object","required":["url"],"properties":{"url":{"type":"string"},"action":{"type":"string"}},"additionalProperties":False},anyobj,("web.browse",),handler=h_web_browser),
+S("http_client","HTTP Client","HTTP request",{"type":"object","required":["url"],"properties":{"url":{"type":"string"},"method":{"type":"string"}},"additionalProperties":True},anyobj,("network.http",),handler=h_http_client),
+S("web_scraper","Web Scraper","Extract from HTML",{"type":"object","properties":{"html":{"type":"string"}},"additionalProperties":True},anyobj,("web.scrape",),handler=h_web_scraper),
+S("html_parser","HTML Parser","Parse HTML",{"type":"object","required":["html"],"properties":{"html":{"type":"string"}},"additionalProperties":False},anyobj,("web.parse",),handler=h_html_parser),
+S("dom_inspector","DOM Inspector","Inspect DOM",{"type":"object","required":["html","selector"],"properties":{"html":{"type":"string"},"selector":{"type":"string"}},"additionalProperties":False},anyobj,("web.dom",),handler=h_dom_inspector),
+S("dns_lookup","DNS Lookup","DNS query",{"type":"object","required":["host"],"properties":{"host":{"type":"string"}},"additionalProperties":False},anyobj,("network.dns",),handler=h_dns_lookup),
+S("whois_lookup","WHOIS Lookup","WHOIS query",{"type":"object","required":["query"],"properties":{"query":{"type":"string"}},"additionalProperties":False},anyobj,("network.whois",),handler=h_whois_lookup),
+S("tls_inspector","TLS Inspector","Inspect TLS",{"type":"object","required":["host"],"properties":{"host":{"type":"string"},"port":{"type":"integer"}},"additionalProperties":False},anyobj,("network.tls",),handler=h_tls_inspector),
+S("url_analyzer","URL Analyzer","Analyze URL",{"type":"object","required":["url"],"properties":{"url":{"type":"string"}},"additionalProperties":False},anyobj,("web.url",),handler=h_url_analyzer),
+S("asset_discovery","Asset Discovery","Authorized asset inventory",{"type":"object","required":["target","authorized"],"properties":{"target":{"type":"string"},"authorized":{"type":"boolean"}},"additionalProperties":False},anyobj,("security.asset",),handler=h_asset_discovery),
+S("port_scanner","Port Scanner","Authorized port scan",{"type":"object","required":["target","authorized"],"properties":{"target":{"type":"string"},"authorized":{"type":"boolean"},"ports":{"type":"array"}},"additionalProperties":True},anyobj,("security.scan",),handler=h_port_scanner),
+S("service_detector","Service Detector","Detect services",{"type":"object","required":["target","authorized"],"properties":{"target":{"type":"string"},"authorized":{"type":"boolean"}},"additionalProperties":False},anyobj,("security.scan",),handler=h_service_detector),
+S("vulnerability_scanner","Vulnerability Scanner","Scan vulns",{"type":"object","required":["target","authorized"],"properties":{"target":{"type":"string"},"authorized":{"type":"boolean"}},"additionalProperties":False},anyobj,("security.vuln",),handler=h_vulnerability_scanner),
+S("cve_lookup","CVE Lookup","Lookup CVE",{"type":"object","required":["cve_id"],"properties":{"cve_id":{"type":"string"}},"additionalProperties":False},anyobj,("security.cve",),handler=h_cve_lookup),
+S("cvss_calculator","CVSS Calculator","Calculate CVSS",{"type":"object","required":["vector"],"properties":{"vector":{"type":"string"}},"additionalProperties":False},anyobj,("security.cvss",),handler=h_cvss_calculator),
+S("nmap_adapter","Nmap Adapter","Nmap adapter",{"type":"object","required":["target","authorized"],"properties":{"target":{"type":"string"},"authorized":{"type":"boolean"}},"additionalProperties":True},anyobj,("security.scan",),handler=h_nmap_adapter),
+S("http_security_tester","HTTP Security Tester","HTTP security tests",{"type":"object","required":["target","authorized"],"properties":{"target":{"type":"string"},"authorized":{"type":"boolean"}},"additionalProperties":True},anyobj,("security.web",),handler=h_http_security_tester),
+S("ssl_security_checker","SSL Security Checker","TLS checks",{"type":"object","required":["target","authorized"],"properties":{"target":{"type":"string"},"authorized":{"type":"boolean"}},"additionalProperties":True},anyobj,("security.tls",),handler=h_ssl_security_checker),
+S("ioc_analyzer","IOC Analyzer","Analyze IOC",{"type":"object","properties":{"iocs":{"type":"array"}},"additionalProperties":True},anyobj,("security.ioc",),handler=h_ioc_analyzer),
+S("log_analyzer","Log Analyzer","Analyze logs",{"type":"object","required":["logs"],"properties":{"logs":{"type":"string"}},"additionalProperties":False},anyobj,("security.logs",),handler=h_log_analyzer),
+S("yara_scanner","YARA Scanner","Scan with rules",{"type":"object","required":["content","rules"],"properties":{"content":{"type":"string"},"rules":{"type":"string"}},"additionalProperties":False},anyobj,("security.malware",),handler=h_yara_scanner),
+S("code_reader","Code Reader","Read code",{"type":"object","required":["path"],"properties":{"path":{"type":"string"}},"additionalProperties":False},anyobj,("code.read",),handler=h_code_reader),
+S("code_writer","Code Writer","Write code",{"type":"object","required":["path","content"],"properties":{"path":{"type":"string"},"content":{"type":"string"}},"additionalProperties":False},anyobj,("code.write",),handler=h_code_writer),
+S("code_search","Code Search","Search code",{"type":"object","required":["pattern"],"properties":{"pattern":{"type":"string"},"root":{"type":"string"}},"additionalProperties":False},anyobj,("code.search",),handler=h_code_search),
+S("code_analyzer","Code Analyzer","Analyze code",{"type":"object","required":["code"],"properties":{"code":{"type":"string"}},"additionalProperties":False},anyobj,("code.analyze",),handler=h_code_analyzer),
+S("static_analyzer","Static Analyzer","Static analysis",{"type":"object","required":["path"],"properties":{"path":{"type":"string"}},"additionalProperties":False},anyobj,("code.static",),handler=h_static_analyzer),
+S("test_runner","Test Runner","Run tests",{"type":"object","properties":{"command":{"type":"string"}},"additionalProperties":False},anyobj,("code.test",),handler=h_test_runner),
+S("test_generator","Test Generator","Generate tests",{"type":"object","required":["target"],"properties":{"target":{"type":"string"}},"additionalProperties":False},anyobj,("code.test",),handler=h_test_generator),
+S("debugger","Debugger","Debug",{"type":"object","required":["symptom"],"properties":{"symptom":{"type":"string"}},"additionalProperties":False},anyobj,("code.debug",),handler=h_debugger),
+S("profiler","Profiler","Profile",{"type":"object","required":["target"],"properties":{"target":{"type":"string"}},"additionalProperties":False},anyobj,("code.profile",),handler=h_profiler),
+S("dependency_analyzer","Dependency Analyzer","Analyze deps",{"type":"object","properties":{"path":{"type":"string"}},"additionalProperties":False},anyobj,("code.deps",),handler=h_dependency_analyzer),
+S("package_manager","Package Manager","Manage packages",{"type":"object","required":["action"],"properties":{"action":{"type":"string"},"package":{"type":"string"}},"additionalProperties":False},anyobj,("code.pkg",),handler=h_package_manager),
+S("git_manager","Git Manager","Git ops",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":False},anyobj,("code.git",),handler=h_git_manager),
+S("shell_executor","Shell Executor","Controlled shell",{"type":"object","required":["command"],"properties":{"command":{"type":"string"}},"additionalProperties":False},anyobj,("infra.shell",),sandboxed=True,handler=h_shell_executor),
+S("file_manager","File Manager","File operations",{"type":"object","required":["action","path"],"properties":{"action":{"type":"string"},"path":{"type":"string"}},"additionalProperties":False},anyobj,("infra.file",),handler=h_file_manager),
+S("process_manager","Process Manager","Process ops",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":False},anyobj,("infra.process",),handler=h_process_manager),
+S("docker_manager","Docker Manager","Docker ops",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("infra.docker",),handler=h_docker_manager),
+S("kubernetes_manager","Kubernetes Manager","K8s ops",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("infra.k8s",),handler=h_kubernetes_manager),
+S("cloud_manager","Cloud Manager","Cloud ops",{"type":"object","required":["provider","action"],"properties":{"provider":{"type":"string"},"action":{"type":"string"}},"additionalProperties":True},anyobj,("infra.cloud",),handler=h_cloud_manager),
+S("deployment_manager","Deployment Manager","Deployments",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("infra.deploy",),handler=h_deployment_manager),
+S("ci_cd_manager","CI/CD Manager","CI/CD",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("infra.cicd",),handler=h_ci_cd_manager),
+S("monitoring_client","Monitoring Client","Monitoring",{"type":"object","properties":{"query":{"type":"string"}},"additionalProperties":False},anyobj,("infra.monitor",),handler=h_monitoring_client),
+S("log_collector","Log Collector","Collect logs",{"type":"object","required":["source"],"properties":{"source":{"type":"string"}},"additionalProperties":False},anyobj,("infra.logs",),handler=h_log_collector),
+S("sql_executor","SQL Executor","Execute SQL",{"type":"object","required":["query"],"properties":{"query":{"type":"string"}},"additionalProperties":False},anyobj,("data.sql",),handler=h_sql_executor),
+S("database_manager","Database Manager","DB admin",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("data.db",),handler=h_database_manager),
+S("vector_search","Vector Search","Vector search",{"type":"object","required":["query"],"properties":{"query":{"type":"string"}},"additionalProperties":True},anyobj,("data.vector",),handler=h_vector_search),
+S("embedding_generator","Embedding Generator","Embeddings",{"type":"object","required":["text"],"properties":{"text":{"type":"string"}},"additionalProperties":False},anyobj,("data.embed",),handler=h_embedding_generator),
+S("document_parser","Document Parser","Parse docs",{"type":"object","required":["content"],"properties":{"content":{"type":"string"}},"additionalProperties":False},anyobj,("data.doc",),handler=h_document_parser),
+S("data_transformer","Data Transformer","Transform data",{"type":"object","required":["data","operation"],"properties":{"data":{},"operation":{"type":"string"}},"additionalProperties":False},anyobj,("data.transform",),handler=h_data_transformer),
+S("knowledge_graph","Knowledge Graph","KG ops",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("data.kg",),handler=h_knowledge_graph),
+S("data_validator","Data Validator","Validate data",{"type":"object","required":["schema","data"],"properties":{"schema":{"type":"object"},"data":{}},"additionalProperties":False},anyobj,("data.validate",),handler=h_data_validator),
+S("llm_inference","LLM Inference","LLM inference",{"type":"object","required":["prompt"],"properties":{"prompt":{"type":"string"}},"additionalProperties":True},anyobj,("ai.infer",),handler=h_llm_inference),
+S("model_registry","Model Registry","Models",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("ai.model",),handler=h_model_registry),
+S("model_evaluator","Model Evaluator","Evaluate model",{"type":"object","required":["model"],"properties":{"model":{"type":"string"}},"additionalProperties":True},anyobj,("ai.eval",),handler=h_model_evaluator),
+S("reasoning_engine","Reasoning Engine","Reason",{"type":"object","required":["problem"],"properties":{"problem":{"type":"string"}},"additionalProperties":False},anyobj,("ai.reason",),handler=h_reasoning_engine),
+S("planner_engine","Planner Engine","Plan",{"type":"object","required":["goal"],"properties":{"goal":{"type":"string"}},"additionalProperties":False},anyobj,("ai.plan",),handler=h_planner_engine),
+S("memory_manager","Memory Manager","Memory ops",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("ai.memory",),handler=h_memory_manager),
+S("agent_orchestrator","Agent Orchestrator","Orchestrate agents",{"type":"object","required":["task"],"properties":{"task":{"type":"string"}},"additionalProperties":True},anyobj,("ai.orchestrate",),handler=h_agent_orchestrator),
+S("task_scheduler","Task Scheduler","Schedule tasks",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("ai.schedule",),handler=h_task_scheduler),
+S("policy_engine","Policy Engine","Policy decisions",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("control.policy",),handler=h_policy_engine),
+S("permission_manager","Permission Manager","Permissions",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("control.permission",),handler=h_permission_manager),
+S("secret_vault","Secret Vault","Secrets",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("control.secret",),handler=h_secret_vault),
+S("audit_logger","Audit Logger","Audit log",{"type":"object","required":["event"],"properties":{"event":{"type":"string"}},"additionalProperties":True},anyobj,("control.audit",),handler=h_audit_logger),
+S("evidence_store","Evidence Store","Evidence",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("control.evidence",),handler=h_evidence_store),
+S("approval_manager","Approval Manager","Approvals",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("control.approval",),handler=h_approval_manager),
+S("sandbox_executor","Sandbox Executor","Sandbox exec",{"type":"object","required":["command"],"properties":{"command":{"type":"string"}},"additionalProperties":True},anyobj,("control.sandbox",),sandboxed=True,handler=h_sandbox_executor),
+S("incident_manager","Incident Manager","Incidents",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("control.incident",),handler=h_incident_manager),
+    ]
+    if len(specs)!=68:
+        raise RuntimeError(f"expected 68 tool specs, got {len(specs)}")
+    ids=[s.tool_id for s in specs]
+    if len(ids)!=len(set(ids)): raise RuntimeError("duplicate tool ids")
+    return specs
