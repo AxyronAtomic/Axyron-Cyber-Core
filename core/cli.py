@@ -90,6 +90,13 @@ def main() -> int:
     bootstrap.add_argument("--agent-id", default=None, help="optional agent id for bootstrap task.execute grants")
     bootstrap.add_argument("--agent-name", default="Bootstrap Agent")
     bootstrap.add_argument("--supported-task-types", default="", help="comma-separated task types to grant as task:<type>:*")
+    core_activate = commands.add_parser("core-activate", help="authenticate in the browser and activate this CORE installation")
+    core_activate.add_argument("--platform-url", default=os.environ.get("AXYRON_PLATFORM_URL", "https://api.axyronatomic.com"))
+    core_activate.add_argument("--web-url", default=os.environ.get("AXYRON_WEB_URL", "https://axyronatomic.com"))
+    core_activate.add_argument("--device-name", default=os.environ.get("AXYRON_CORE_DEVICE_NAME", "Axyron-Core"))
+    core_activate.add_argument("--core-version", default=os.environ.get("AXYRON_CORE_VERSION", "0.1.0"))
+    core_activate.add_argument("--license-public-keys", required=True, help="path to the locally provisioned pinned Ed25519 public-key JSON file")
+    core_activate.add_argument("--state-db", default=None, help="override the per-user encrypted license state path")
     authorize = commands.add_parser("authorize", help="request local authorization; never executes a task")
     authorize.add_argument("--port", type=int, default=8765)
     authorize.add_argument("--token", default=None, help="bearer token; prefer AXYRON_LOCAL_TOKEN")
@@ -278,6 +285,37 @@ def main() -> int:
             "warning": "Credential displayed once; store it in an OS-protected secret manager.",
         }, indent=2))
         return 0
+    if args.command == "core-activate":
+        import asyncio
+        try:
+            from core.licensing.activation import CoreLicenseActivationClient
+            from core.licensing.keyring import load_trusted_public_keys
+            from core.licensing.state import LocalLicenseStateStore
+            from core.platform.client import PlatformAPIClient
+            state = LocalLicenseStateStore(path=args.state_db) if args.state_db else LocalLicenseStateStore()
+            keys = load_trusted_public_keys(args.license_public_keys)
+            client = CoreLicenseActivationClient(
+                PlatformAPIClient(args.platform_url),
+                state,
+                trusted_public_keys=keys,
+            )
+            result = asyncio.run(client.activate_via_browser(
+                device_name=args.device_name,
+                platform={"win32":"windows","darwin":"macos"}.get(sys.platform, "linux"),
+                core_version=args.core_version,
+                web_base_url=args.web_url,
+            ))
+            print(json.dumps({
+                "ok": True,
+                "installation_id": result.installation_id,
+                "device_id": result.device_id,
+                "lease_expires_at": result.lease.exp,
+            }, indent=2))
+            return 0
+        except (OSError, ValueError, RuntimeError, TypeError) as exc:
+            print(f"Axyron-Core activation failed: {exc}")
+            return 1
+
     if args.command == "authorize":
         token = args.token or os.environ.get("AXYRON_LOCAL_TOKEN")
         if not token:
