@@ -542,6 +542,8 @@ def serve(
 ) -> None:
     if not isinstance(require_license, bool):
         raise TypeError("require_license must be a boolean")
+    if security_runtime is not None and not isinstance(security_runtime, LocalSecurityRuntimeHandle):
+        raise TypeError("security_runtime must be a LocalSecurityRuntimeHandle")
     if require_license and license_guard is None and security_runtime is None:
         raise RuntimeError("license enforcement is required but no trusted license gate was configured")
     if license_guard is not None and security_runtime is not None:
@@ -554,8 +556,6 @@ def serve(
         raise ValueError("The control service may bind only to loopback by default.")
     if assessment_outbox_service is not None and not isinstance(assessment_outbox_service, AssessmentOutboxService):
         raise TypeError("assessment_outbox_service must be an AssessmentOutboxService")
-    if security_runtime is not None and not isinstance(security_runtime, LocalSecurityRuntimeHandle):
-        raise TypeError("security_runtime must be a LocalSecurityRuntimeHandle")
     if security_runtime is not None and any(v is not None for v in (identity_db, audit_db, capability_db, tool_permission_db)):
         raise ValueError("security_runtime is mutually exclusive with identity_db/audit_db/capability_db/tool_permission_db")
     if assessment_outbox_alert_path is not None and assessment_outbox_service is None:
