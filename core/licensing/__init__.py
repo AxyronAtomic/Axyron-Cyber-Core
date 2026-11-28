@@ -11,10 +11,11 @@ from core.licensing.activation import (
     CoreLicenseActivationError,
     LicenseActivationResult,
 )
+from core.licensing.runtime_gate import LocalLicenseRuntimeGate
 
 __all__ = [
     "LicenseLeaseError", "VerifiedLicenseLease", "verify_signed_lease",
     "LocalLicenseState", "LocalLicenseStateStore",
     "CoreLicenseActivationClient", "CoreLicenseActivationError",
-    "LicenseActivationResult",
+    "LicenseActivationResult", "LocalLicenseRuntimeGate",
 ]
