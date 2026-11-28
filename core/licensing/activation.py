@@ -73,7 +73,7 @@ class CoreLicenseActivationClient:
                 or len(device_name.strip()) > 120
                 or any(ord(ch) < 32 or ord(ch) == 127 for ch in device_name)):
             raise ValueError("device_name must be 1-120 printable characters")
-        if platform not in {"windows", "linux", "macos"}:
+        if not isinstance(platform, str) or platform not in {"windows", "linux", "macos"}:
             raise ValueError("platform must be windows, linux, or macos")
         if not isinstance(core_version, str) or not _CORE_VERSION.fullmatch(core_version):
             raise ValueError("core_version must be a valid semantic version")
