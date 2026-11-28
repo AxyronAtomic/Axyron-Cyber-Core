@@ -28,6 +28,7 @@ jobs:
         run: |
           mkdir -p dist
           python -m core.cli catalog-domain-smoke --limit-per-domain 1 > dist/catalog-domain-smoke.json
+          python -m core.cli catalog-matrix-report --output dist/matrix-80x400x68.json --smoke dist/catalog-domain-smoke.json
       - name: SBOM
         run: |
           mkdir -p dist

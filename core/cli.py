@@ -61,6 +61,9 @@ def main() -> int:
     dsm = commands.add_parser("catalog-domain-smoke", help="run deterministic smoke by domain")
     dsm.add_argument("--domain", action="append", default=None)
     dsm.add_argument("--limit-per-domain", type=int, default=1)
+    mx = commands.add_parser("catalog-matrix-report", help="write 80x400x68 matrix report")
+    mx.add_argument("--output", required=True)
+    mx.add_argument("--smoke", default=None)
 
     start.add_argument("--config", default=None, help="optional JSON service config; CLI flags override config values")
     start.add_argument("--port", type=int, default=8765)
@@ -234,6 +237,15 @@ def main() -> int:
             return 2
         print(json.dumps(r, indent=2, default=str))
         return 0 if r.get('summary',{}).get('FAIL',1)==0 else 1
+    if args.command == "catalog-matrix-report":
+        from core.catalog.matrix_report import write_matrix_report
+        try:
+            p=write_matrix_report(args.output, smoke_path=args.smoke)
+        except Exception as exc:
+            print(f"Axyron-Core catalog-matrix-report failed: {exc}")
+            return 2
+        print(json.dumps({"ok":True,"path":str(p)}, indent=2))
+        return 0
 
     if args.command == "bootstrap-admin":
         try:
