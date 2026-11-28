@@ -65,6 +65,8 @@ def main() -> int:
     start.add_argument("--identity-db", default=None, help="override the per-user SQLite identity database path")
     start.add_argument("--audit-db", default=None, help="override the per-user SQLite security audit database path")
     start.add_argument("--capability-db", default=None, help="override the per-user SQLite capability database path")
+    start.add_argument("--tool-permission-db", default=None, help="override the per-user SQLite tool-permission database path")
+    start.add_argument("--catalog", action="store_true", help="preload catalog agents/tools in-process (no HTTP execution endpoint)")
     start.add_argument(
         "--assessment-outbox-alert-path",
         default=None,
@@ -304,6 +306,8 @@ def main() -> int:
             identity_db=args.identity_db or (cfg.identity_db if cfg else None),
             audit_db=args.audit_db or (cfg.audit_db if cfg else None),
             capability_db=args.capability_db or (cfg.capability_db if cfg else None),
+            tool_permission_db=args.tool_permission_db or (getattr(cfg,'tool_permission_db',None) if cfg else None),
+            catalog=bool(getattr(args,'catalog',False) or (getattr(cfg,'catalog',False) if cfg else False)),
         )
         return 0
     try:

@@ -16,9 +16,11 @@ _ALLOWED_KEYS = {
     "identity_db",
     "audit_db",
     "capability_db",
+    "tool_permission_db",
     "assessment_outbox_alert_path",
     "host",
     "port",
+    "catalog",
 }
 _SECRET_LIKE_KEYS = {
     "token", "bearer", "password", "secret", "api_key", "apikey",
@@ -34,7 +36,9 @@ class LocalServiceConfig:
     identity_db: str | None = None
     audit_db: str | None = None
     capability_db: str | None = None
+    tool_permission_db: str | None = None
     assessment_outbox_alert_path: str | None = None
+    catalog: bool = False
 
 
 def _reject_secret_like_keys(data: Any, *, path: str = "$") -> None:
@@ -77,6 +81,9 @@ def load_local_service_config(path: str | Path) -> LocalServiceConfig:
     port = data.get("port", 8765)
     if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
         raise ValueError("service config port must be an integer between 1 and 65535")
+    catalog = data.get("catalog", False)
+    if not isinstance(catalog, bool):
+        raise ValueError("service config catalog must be a boolean")
     return LocalServiceConfig(
         host=host,
         port=port,
@@ -84,7 +91,9 @@ def load_local_service_config(path: str | Path) -> LocalServiceConfig:
         identity_db=_optional_path(data.get("identity_db"), "identity_db"),
         audit_db=_optional_path(data.get("audit_db"), "audit_db"),
         capability_db=_optional_path(data.get("capability_db"), "capability_db"),
+        tool_permission_db=_optional_path(data.get("tool_permission_db"), "tool_permission_db"),
         assessment_outbox_alert_path=_optional_path(
             data.get("assessment_outbox_alert_path"), "assessment_outbox_alert_path"
         ),
+        catalog=catalog,
     )

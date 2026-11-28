@@ -503,18 +503,22 @@ def serve(
     identity_db: str | Path | None = None,
     audit_db: str | Path | None = None,
     capability_db: str | Path | None = None,
+    tool_permission_db: str | Path | None = None,
     security_runtime: LocalSecurityRuntimeHandle | None = None,
     assessment_outbox_service: AssessmentOutboxService | None = None,
     assessment_outbox_alert_path: str | Path | None = None,
+    catalog: bool = False,
 ) -> None:
+    if not isinstance(catalog, bool):
+        raise TypeError("catalog must be a boolean")
     if host != "127.0.0.1":
         raise ValueError("The control service may bind only to loopback by default.")
     if assessment_outbox_service is not None and not isinstance(assessment_outbox_service, AssessmentOutboxService):
         raise TypeError("assessment_outbox_service must be an AssessmentOutboxService")
     if security_runtime is not None and not isinstance(security_runtime, LocalSecurityRuntimeHandle):
         raise TypeError("security_runtime must be a LocalSecurityRuntimeHandle")
-    if security_runtime is not None and any(v is not None for v in (identity_db, audit_db, capability_db)):
-        raise ValueError("security_runtime is mutually exclusive with identity_db/audit_db/capability_db")
+    if security_runtime is not None and any(v is not None for v in (identity_db, audit_db, capability_db, tool_permission_db)):
+        raise ValueError("security_runtime is mutually exclusive with identity_db/audit_db/capability_db/tool_permission_db")
     if assessment_outbox_alert_path is not None and assessment_outbox_service is None:
         raise ValueError("assessment_outbox_alert_path requires an explicit assessment_outbox_service")
     if assessment_outbox_alert_path is not None:
@@ -541,9 +545,18 @@ def serve(
             identity_db=identity_db,
             audit_db=audit_db,
             capability_db=capability_db,
+            tool_permission_db=tool_permission_db,
             use_default_capability_db=capability_db is None,
+            use_default_tool_permission_db=tool_permission_db is None,
         )
         _Handler.runtime = security.runtime
+        if catalog:
+            from core.service.catalog_wiring import build_catalog_runtime
+            from core.orchestrator.engine import Orchestrator
+            from core.event_bus.bus import EventBus
+            # catalog endpoints are not exposed over HTTP; wiring is explicit programmatic composition
+            _catalog_orchestrator = Orchestrator(authorizer=security.runtime.authorizer, state=store, events=EventBus())
+            build_catalog_runtime(orchestrator=_catalog_orchestrator, authorizer=security.runtime.authorizer)
         server = ThreadingHTTPServer((host, port), _Handler)
         if assessment_outbox_service is not None:
             assessment_outbox_service.start()
