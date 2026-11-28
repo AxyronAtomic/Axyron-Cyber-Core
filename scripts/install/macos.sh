@@ -42,7 +42,7 @@ if not isinstance(data, dict):
 data["license_required"] = True
 data.setdefault("license_public_keys_path", keys_path)
 temporary = config_path.with_suffix(config_path.suffix + ".tmp")
-temporary.write_text(json.dumps(data, indent=2) + "\\n", encoding="utf-8")
+temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 temporary.replace(config_path)
 PY
 chmod 600 "$CONFIG"
