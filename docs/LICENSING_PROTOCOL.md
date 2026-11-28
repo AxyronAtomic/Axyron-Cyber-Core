@@ -66,6 +66,22 @@ The state store exposes explicit verification methods, but the local service sta
 
 The Ed25519 private key must exist only in the Platform signing environment (prefer a managed KMS/HSM when available). Never place it in CORE, the repository, build artifacts, or client configuration. Ship only public keys through a trusted, integrity-protected release/update channel. Do not fetch a public key from the same unauthenticated endpoint that supplies the lease. Rotate by introducing a new `kid`, trusting old and new public keys during a bounded overlap, then removing the retired key only after all valid leases signed by it have expired including offline grace. Key revocation must fail closed and force reactivation.
 
+## Local service enforcement
+
+The service now supports an explicit license-required mode:
+- Programmatic composition passes a `LocalLicenseRuntimeGate` to `serve(..., license_guard=..., require_license=True)`.
+- The CLI supports `--require-license --license-public-keys /path/to/core-license-keys.json`.
+- The JSON configuration accepts `license_required: true` and `license_public_keys_path`. The path is mandatory when enforcement is enabled.
+- The key file maps immutable key IDs to canonical unpadded base64url-encoded raw 32-byte Ed25519 public keys. Duplicate IDs, malformed keys, unknown IDs, and oversized key files are rejected.
+- Startup verifies a cached signed lease before opening the local HTTP listener. The runtime re-verifies it before task authorization, dispatch revalidation, and in-process catalog submission. Invalid or expired licenses fail closed and produce an audit denial.
+- Health remains available only after successful service startup; an invalid or missing lease prevents the service from starting in required mode.
+
+The key file is a trust anchor. It must be provisioned by a trusted, integrity-protected installer/release process. Do not download it from the same API response as a license lease, accept it from a user session, or embed the Platform private key in CORE. The current repository does not yet implement a signed key-update/rotation channel.
+
+Offline grace is intentionally not enabled by this gate. It currently verifies the cached lease with `platform_unreachable=False`; a failed API request is not sufficient proof of a Platform outage. A future authenticated reachability classifier must distinguish transport failure from an online denial/revocation before grace can be enabled.
+
+The CLI enforcement flag is opt-in for backward compatibility with existing development installations. Production installers must set `license_required: true` and provision the pinned public-key file. The default config remains non-enforcing until the product release process is switched over.
+
 ## Remaining work
 
 - Provision and protect the Platform signing private key; configure issuer key ID and public-key trust material.
