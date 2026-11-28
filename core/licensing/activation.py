@@ -78,6 +78,21 @@ class CoreLicenseActivationClient:
         if not isinstance(core_version, str) or not _CORE_VERSION.fullmatch(core_version):
             raise ValueError("core_version must be a valid semantic version")
 
+    async def session_info(self, *, bearer_token: str) -> dict:
+        """Validate the caller's Platform session without persisting the bearer token."""
+        if (not isinstance(bearer_token, str) or not bearer_token.strip()
+                or any(ch in bearer_token for ch in "\r\n")):
+            raise ValueError("a valid Platform bearer token is required")
+        try:
+            response = await self._api.get_json(
+                "api/core/session", bearer_token=bearer_token,
+            )
+        except PlatformAPIError:
+            raise CoreLicenseActivationError("Platform session validation failed") from None
+        if response.get("ok") is not True or not isinstance(response.get("user"), dict):
+            raise CoreLicenseActivationError("Platform session is not authenticated")
+        return response
+
     async def activate(
         self, *, bearer_token: str, device_name: str, platform: str,
         core_version: str, now: int | None = None,
