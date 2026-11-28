@@ -185,7 +185,9 @@ def handle_skill(skill_id:str, payload:dict[str,Any]) -> dict[str,Any] | None:
 
     # AI / agents
     if skill_id.startswith("skill.ai_architect.") or skill_id.startswith("skill.llm_engineering.") or skill_id.startswith("skill.multi_agent_orchestration.") or skill_id.startswith("skill.ai_security.") or skill_id.startswith("skill.rag_engineering.") or skill_id.startswith("skill.machine_learning.") or skill_id.startswith("skill.model_fine_tuning.") or skill_id.startswith("skill.ai_evaluation.") or skill_id.startswith("skill.ai_memory.") or skill_id.startswith("skill.ai_inference."):
-        return {"summary":"AI task assessed","target":target,"domain":"ai_agents","mode":"deterministic-control-plane","model_runtime_attached":False}
+        from core.catalog.tools import h_llm_inference
+        llm=h_llm_inference({"prompt":f"{skill_id}:{target or 'task'}"})
+        return {"summary":"AI task assessed","target":target,"domain":"ai_agents","mode":llm.get("mode"),"llm_status":llm.get("status"),"model_runtime_attached":llm.get("status")=="ok" and llm.get("mode")=="platform"}
 
     # Reasoning
     if skill_id.startswith("skill.logical_reasoning.") or skill_id.startswith("skill.critical_thinking.") or skill_id.startswith("skill.strategic_planning.") or skill_id.startswith("skill.decision_intelligence.") or skill_id.startswith("skill.mathematical_reasoning.") or skill_id.startswith("skill.research_intelligence.") or skill_id.startswith("skill.problem_solving.") or skill_id.startswith("skill.knowledge_graph.") or skill_id.startswith("skill.predictive_intelligence.") or skill_id.startswith("skill.autonomous_planning."):
