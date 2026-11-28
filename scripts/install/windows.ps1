@@ -21,5 +21,7 @@ if (-not (Test-Path $Config)) {
 }
 
 Write-Output "CORE installed. Production service config: $Config"
-Write-Output "Provision the trusted ATOMIC public key at $Keys, activate this installation, then start:"
+Write-Output "Provision the trusted ATOMIC public key at $Keys, then activate this installation:"
+Write-Output "  $Venv\Scripts\axyron-core.exe core-activate --license-public-keys `"$Keys`""
+Write-Output "After activation, start the protected local service:"
 Write-Output "  $Venv\Scripts\axyron-core.exe serve --config `"$Config`""
