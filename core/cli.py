@@ -96,7 +96,6 @@ def main() -> int:
     core_activate.add_argument("--device-name", default=os.environ.get("AXYRON_CORE_DEVICE_NAME", "Axyron-Core"))
     core_activate.add_argument("--core-version", default=os.environ.get("AXYRON_CORE_VERSION", "0.1.0"))
     core_activate.add_argument("--license-public-keys", required=True, help="path to the locally provisioned pinned Ed25519 public-key JSON file")
-    core_activate.add_argument("--state-db", default=None, help="override the per-user encrypted license state path")
     authorize = commands.add_parser("authorize", help="request local authorization; never executes a task")
     authorize.add_argument("--port", type=int, default=8765)
     authorize.add_argument("--token", default=None, help="bearer token; prefer AXYRON_LOCAL_TOKEN")
@@ -292,7 +291,7 @@ def main() -> int:
             from core.licensing.keyring import load_trusted_public_keys
             from core.licensing.state import LocalLicenseStateStore
             from core.platform.client import PlatformAPIClient
-            state = LocalLicenseStateStore(path=args.state_db) if args.state_db else LocalLicenseStateStore()
+            state = LocalLicenseStateStore()
             keys = load_trusted_public_keys(args.license_public_keys)
             client = CoreLicenseActivationClient(
                 PlatformAPIClient(args.platform_url),
