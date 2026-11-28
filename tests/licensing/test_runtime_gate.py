@@ -137,6 +137,20 @@ class LocalLicenseRuntimeGateTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(audit.events()[-1].event_type, "authorization.license")
             identities.close()
 
+    def test_required_service_verifies_license_before_listener_start(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaises(LicenseLeaseError):
+                serve(
+                    state_db=root / "state.sqlite3",
+                    identity_db=root / "identity.sqlite3",
+                    audit_db=root / "audit.sqlite3",
+                    capability_db=root / "capabilities.sqlite3",
+                    tool_permission_db=root / "tool-permissions.sqlite3",
+                    license_guard=self._gate(),
+                    require_license=True,
+                )
+
     def test_service_can_require_license_but_refuses_missing_gate(self):
         with self.assertRaisesRegex(RuntimeError, "no trusted license gate"):
             serve(require_license=True)
