@@ -19,21 +19,26 @@ def _text(v:Any,name:str)->str:
 # --- handlers ---
 def h_web_search(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    q=_text(args.get("query"),"query"); return _ok("web_search",query=q,results=[],mode="local-index-only",note="external search provider not configured")
+    q=_text(args.get("query"),"query")
+    if len(q)>512: raise ValueError("query too long")
+    return _ok("web_search",query=q,results=[],mode="local-index-only",note="external search provider not configured")
 
 def h_web_browser(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     url=_text(args.get("url"),"url"); p=urllib.parse.urlsplit(url)
-    if p.scheme not in {"http","https"}: raise ValueError("unsupported url scheme")
-    return _ok("web_browser",url=url,action=args.get("action","navigate"),mode="policy-gated",note="live browser runtime not attached")
+    if p.scheme not in {"http","https"} or not p.netloc: raise ValueError("unsupported url")
+    action=_text(args.get("action","navigate"),"action")
+    if action not in {"navigate","snapshot"}: raise PermissionError("unsupported browser action")
+    return _ok("web_browser",url=url,action=action,mode="policy-gated",executed=False,note="live browser runtime not attached")
 
 def h_http_client(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     url=_text(args.get("url"),"url"); m=_text(args.get("method","GET"),"method").upper()
     if m not in {"GET","HEAD","POST","PUT","DELETE","PATCH"}: raise ValueError("invalid method")
     p=urllib.parse.urlsplit(url)
-    if p.scheme not in {"http","https"}: raise ValueError("unsupported url scheme")
-    return _ok("http_client",url=url,method=m,executed=False,reason="external-network-disabled-by-default")
+    if p.scheme not in {"http","https"} or not p.netloc: raise ValueError("unsupported url")
+    if len(url)>2048: raise ValueError("url too long")
+    return _ok("http_client",url=url,method=m,executed=False,mode="deny-by-default",reason="external-network-disabled-by-default")
 
 def h_web_scraper(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -56,7 +61,8 @@ def h_dom_inspector(args=None, **kwargs):
 def h_dns_lookup(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     host=_text(args.get("host"),"host")
-    return _ok("dns_lookup",host=host,records=[],mode="resolver-not-executed",note="external DNS lookup requires explicit network enablement")
+    if len(host)>253 or any(c.isspace() for c in host): raise ValueError("invalid host")
+    return _ok("dns_lookup",host=host,records=[],executed=False,mode="resolver-not-executed",note="external DNS lookup requires explicit network enablement")
 
 def h_whois_lookup(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -65,8 +71,9 @@ def h_whois_lookup(args=None, **kwargs):
 def h_tls_inspector(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     host=_text(args.get("host"),"host"); port=int(args.get("port",443))
+    if len(host)>253 or any(c.isspace() for c in host): raise ValueError("invalid host")
     if not 1<=port<=65535: raise ValueError("invalid port")
-    return _ok("tls_inspector",host=host,port=port,certificate=None,mode="network-disabled-by-default")
+    return _ok("tls_inspector",host=host,port=port,certificate=None,executed=False,mode="network-disabled-by-default")
 
 def h_url_analyzer(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -75,7 +82,8 @@ def h_url_analyzer(args=None, **kwargs):
 
 # cyber (safe/authorized-only)
 def _auth_target(args):
-    t=_text(args.get("target"),"target"); 
+    t=_text(args.get("target"),"target")
+    if len(t)>512: raise ValueError("target too long")
     if args.get("authorized") is not True: raise PermissionError("authorized=true required")
     return t
 
@@ -248,20 +256,25 @@ def h_process_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     action=_text(args.get("action"),"action")
     if action not in {"list"}: raise PermissionError("process control disabled")
-    return _ok("process_manager",action=action,processes=[],mode="restricted")
+    return _ok("process_manager",action=action,processes=[],executed=False,mode="restricted")
 
 def h_docker_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    action=_text(args.get("action"),"action"); return _ok("docker_manager",action=action,executed=False,reason="runtime-not-attached")
+    action=_text(args.get("action"),"action")
+    if action not in {"ps","inspect","version"}: raise PermissionError("mutating docker actions disabled")
+    return _ok("docker_manager",action=action,executed=False,mode="read-only",reason="runtime-not-attached")
 
 def h_kubernetes_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    action=_text(args.get("action"),"action"); return _ok("kubernetes_manager",action=action,executed=False,reason="cluster-not-attached")
+    action=_text(args.get("action"),"action")
+    if action not in {"get","describe","version"}: raise PermissionError("mutating kubernetes actions disabled")
+    return _ok("kubernetes_manager",action=action,executed=False,mode="read-only",reason="cluster-not-attached")
 
 def h_cloud_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     provider=_text(args.get("provider"),"provider"); action=_text(args.get("action"),"action")
-    return _ok("cloud_manager",provider=provider,action=action,executed=False)
+    if action not in {"list","describe","status"}: raise PermissionError("mutating cloud actions disabled")
+    return _ok("cloud_manager",provider=provider,action=action,executed=False,mode="read-only")
 
 def h_deployment_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -283,8 +296,9 @@ def h_log_collector(args=None, **kwargs):
 def h_sql_executor(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     query=_text(args.get("query"),"query")
-    if re.search(r"\b(drop|delete|insert|update|alter|create)\b",query,re.I): raise PermissionError("read-only SQL by default")
-    return _ok("sql_executor",query=query,rows=[],executed=False)
+    if len(query)>4000: raise ValueError("query too long")
+    if re.search(r"\b(drop|delete|insert|update|alter|create|grant|revoke|truncate)\b",query,re.I): raise PermissionError("read-only SQL by default")
+    return _ok("sql_executor",query=query,rows=[],executed=False,mode="read-only")
 
 def h_database_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
