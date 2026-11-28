@@ -26,5 +26,7 @@ EOF
 fi
 
 echo "CORE installed. Production service config: $CONFIG"
-echo "Provision the trusted ATOMIC public key at $KEYS, activate this installation, then start:"
+echo "Provision the trusted ATOMIC public key at $KEYS, then activate this installation:"
+echo "  $VENV/bin/axyron-core core-activate --license-public-keys $KEYS"
+echo "After activation, start the protected local service:"
 echo "  $VENV/bin/axyron-core serve --config $CONFIG"
