@@ -51,10 +51,18 @@ class EphemeralPlatformSession:
             return self.__token
 
     @property
-    def active(self) -> bool:
+    def seconds_remaining(self) -> int:
+        """Return remaining session lifetime without exposing the bearer token."""
         with self.__lock:
-            if self.__token is None or time.time() >= self.__expires_at:
+            if self.__token is None:
+                return 0
+            remaining = self.__expires_at - time.time()
+            if remaining <= 0:
                 self.__token = None
                 self.__expires_at = 0.0
-                return False
-            return True
+                return 0
+            return max(0, int(remaining))
+
+    @property
+    def active(self) -> bool:
+        return self.seconds_remaining > 0
