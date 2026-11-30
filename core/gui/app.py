@@ -2,10 +2,11 @@
 from __future__ import annotations
 import asyncio
 import threading
+import json
 import tkinter as tk
 from tkinter import ttk, simpledialog
 from typing import Callable
-from core.contracts import AgentManifest
+from core.contracts import AgentManifest, TaskRequest
 from core.platform.connection import CorePlatformConnection
 from core.service.local_client import LocalAuthorizationClient
 from .controller import AuthorizationForm, AuthorizationViewModel
@@ -23,6 +24,8 @@ class AxyronCoreApp:
         self._agent_manifest=agent_manifest
         self._platform_connection=platform_connection
         self._platform_provider=None
+        self._platform_runtime=None
+        self._token_provider=token_provider
         self._requested_by=requested_by
         self._view_model=AuthorizationViewModel(
             client=client or LocalAuthorizationClient(),
@@ -36,7 +39,7 @@ class AxyronCoreApp:
         ttk.Label(frame,text="Axyron-Core local control",
                   font=("TkDefaultFont",14,"bold")).grid(row=0,column=0,sticky="w",pady=(0,10))
         self.notebook=ttk.Notebook(frame); self.notebook.grid(row=1,column=0,sticky="nsew")
-        self._control(); self._tasks(); self._approvals(); self._evidence(); self._settings(); self._platform()
+        self._control(); self._tasks(); self._approvals(); self._evidence(); self._settings(); self._platform(); self._inference()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
     def _control(self):
@@ -106,6 +109,74 @@ class AxyronCoreApp:
             self.platform_connect_button.configure(state="disabled"); self.platform_disconnect_button.configure(state="disabled")
             self.platform_status.configure(text="Conexión de plataforma no configurada por el host local")
 
+    def _inference(self):
+        tab=ttk.Frame(self.notebook,padding=16); self.notebook.add(tab,text="NanoGPT")
+        tab.columnconfigure(0,weight=1); tab.rowconfigure(2,weight=1); tab.rowconfigure(4,weight=1)
+        ttk.Label(tab,text="Consulta al modelo seleccionado",font=("TkDefaultFont",12,"bold")).grid(row=0,column=0,sticky="w")
+        ttk.Label(tab,text="La solicitud pasa por la identidad local, la licencia y el Security Kernel.").grid(row=1,column=0,sticky="w",pady=(4,8))
+        self.inference_prompt=tk.Text(tab,height=6,wrap="word"); self.inference_prompt.grid(row=2,column=0,sticky="nsew")
+        actions=ttk.Frame(tab); actions.grid(row=3,column=0,sticky="ew",pady=8)
+        self.inference_button=ttk.Button(actions,text="Ejecutar solicitud autorizada",command=self._submit_inference,state="disabled")
+        self.inference_button.pack(side="left")
+        self.inference_status=ttk.Label(actions,text="Conecta la cuenta y selecciona un modelo.")
+        self.inference_status.pack(side="left",padx=10)
+        self.inference_output=tk.Text(tab,height=10,wrap="word",state="disabled")
+        self.inference_output.grid(row=4,column=0,sticky="nsew")
+
+    def _set_inference_output(self, value):
+        self.inference_output.configure(state="normal")
+        self.inference_output.delete("1.0","end")
+        self.inference_output.insert("1.0",value)
+        self.inference_output.configure(state="disabled")
+
+    def _submit_inference(self):
+        prompt=self.inference_prompt.get("1.0","end").strip()
+        if not prompt:
+            self.inference_status.configure(text="Escribe una consulta antes de ejecutar.")
+            return
+        if self._platform_connection is None or self._platform_provider is None:
+            self.inference_status.configure(text="Conecta la cuenta y selecciona un modelo.")
+            return
+        self.inference_button.configure(state="disabled")
+        self.inference_status.configure(text="Validando identidad, licencia y permisos…")
+        def worker():
+            try:
+                if self._platform_runtime is None:
+                    from core.platform.desktop_runtime import build_desktop_security_runtime
+                    self._platform_runtime=build_desktop_security_runtime(
+                        self._platform_connection,self._platform_provider,
+                    )
+                runtime=self._platform_runtime.runtime
+                context=runtime.authenticate(self._token_provider())
+                if context is None or context.principal.principal_id != self._requested_by:
+                    raise PermissionError("la credencial local no pertenece al principal solicitado")
+                manifest=AgentManifest(
+                    agent_id="platform.nanogpt.inference",
+                    name="AXYRON Platform NanoGPT Inference",
+                    supported_task_types=frozenset({"platform.inference.generate"}),
+                )
+                task=TaskRequest(
+                    task_type="platform.inference.generate",
+                    target="NanoGPT inference",
+                    requested_by=self._requested_by,
+                    parameters={"prompt":prompt,"max_output_tokens":2048},
+                )
+                result=asyncio.run(runtime.submit_catalog_task(
+                    principal_id=self._requested_by,auth_context=context,task=task,
+                ))
+                rendered=json.dumps(result,ensure_ascii=False,indent=2,default=str)
+                status=f"Solicitud finalizada: {result.get('status','unknown')}"
+                self.root.after(0,lambda:self._inference_finished(status,rendered))
+            except Exception as exc:
+                message=str(exc)
+                self.root.after(0,lambda m=message:self._inference_finished("Solicitud rechazada o no disponible",m))
+        threading.Thread(target=worker,name="axyron-core-inference",daemon=True).start()
+
+    def _inference_finished(self,status,output):
+        self.inference_status.configure(text=status)
+        self._set_inference_output(output)
+        self.inference_button.configure(state="normal" if self._platform_provider is not None else "disabled")
+
     def _run_platform_async(self, operation, success):
         if self._platform_connection is None: return
         self.platform_connect_button.configure(state="disabled"); self.platform_status.configure(text="Conectando con AXYRON ATOMIC…")
@@ -137,6 +208,9 @@ class AxyronCoreApp:
         if not model_id: self.platform_status.configure(text="Selecciona un modelo válido del catálogo actual"); return
         try:
             self._platform_provider=self._platform_connection.select_model(model_id)
+            if self._platform_runtime is not None:
+                self._platform_runtime.close(); self._platform_runtime=None
+            self.inference_button.configure(state="normal")
             self.platform_status.configure(text=f"Modelo seleccionado · {model_id}")
             self.platform_detail.configure(text="Proveedor preparado. La ejecución sigue sujeta al runtime y al Security Kernel local.")
         except (PermissionError,RuntimeError,TypeError,ValueError) as exc:
@@ -144,13 +218,17 @@ class AxyronCoreApp:
 
     def _disconnect_platform(self):
         if self._platform_connection is None: return
+        if self._platform_runtime is not None:
+            self._platform_runtime.close(); self._platform_runtime=None
         self._platform_connection.disconnect(); self._platform_provider=None
+        self.inference_button.configure(state="disabled")
         self.platform_model.set(""); self.platform_model.configure(values=())
         self.platform_account.configure(text="Cuenta: —"); self.platform_status.configure(text="Desconectado")
         self.platform_detail.configure(text="La sesión temporal se ha cerrado; la licencia local se conserva.")
         self.platform_connect_button.configure(state="normal")
 
     def _on_close(self):
+        if self._platform_runtime is not None: self._platform_runtime.close(); self._platform_runtime=None
         if self._platform_connection is not None: self._platform_connection.close()
         self.root.destroy()
 
