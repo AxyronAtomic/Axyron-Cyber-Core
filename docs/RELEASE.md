@@ -89,3 +89,24 @@ OS service, perform an application health check, or automatically invoke
 rollback after a failed health check. The symlink activation helper is not a
 Windows installer. These are still required before describing updates as
 end-to-end or enabling unattended production updates.
+
+
+## Health-checked upgrade primitive
+
+For an existing managed installation, the lifecycle module exposes
+`upgrade_release_with_health_check(..., health_check=...)`. It refuses to
+run unless `current` points to an existing release managed beneath the
+configured release root. After signature/hash verification and staged
+activation, it calls the supplied health-check callback. A false result or an
+exception triggers a pointer rollback to the previous release. Manual rollback
+also swaps the current and previous pointers, so a later recovery can return
+to the version that was active immediately before the rollback.
+
+The callback is intentionally injected by the host integration. It must
+perform a bounded check against the actual running application after the
+service has been restarted. The repository does not yet provide the service
+stop/start orchestration or wire this callback into the Linux/macOS/Windows
+installers. Therefore this is a reusable rollback primitive, not yet a
+complete unattended updater. Do not call the callback successful merely
+because a process-launch command returned zero; check the local service health
+endpoint and expected application version.
