@@ -78,6 +78,12 @@ class CorePlatformConnection:
     ) -> None:
         if not isinstance(license_public_keys_path, str) or not license_public_keys_path.strip():
             raise ValueError("a trusted CORE license public-key file is required")
+        # This connection carries OAuth codes and bearer tokens. Do not allow
+        # environment/config overrides to redirect credentials to another HTTPS host.
+        if api_base_url != "https://api.axyronatomic.com":
+            raise ValueError("CORE Platform connection requires https://api.axyronatomic.com")
+        if web_base_url != "https://axyronatomic.com":
+            raise ValueError("CORE browser connection requires https://axyronatomic.com")
         self._api = PlatformAPIClient(api_base_url)
         self._web_base_url = web_base_url
         self._keys: Mapping[str, bytes] = load_trusted_public_keys(license_public_keys_path)
