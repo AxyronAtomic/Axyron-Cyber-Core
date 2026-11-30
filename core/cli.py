@@ -349,6 +349,13 @@ def main() -> int:
 
     if args.command == "core-activate":
         import asyncio
+        # Never send authorization material to an operator-supplied lookalike host.
+        if args.platform_url != "https://api.axyronatomic.com":
+            print("Axyron-Core activation requires the trusted Platform API origin https://api.axyronatomic.com.")
+            return 2
+        if args.web_url != "https://axyronatomic.com":
+            print("Axyron-Core activation requires the trusted web origin https://axyronatomic.com.")
+            return 2
         try:
             from core.licensing.activation import CoreLicenseActivationClient
             from core.licensing.keyring import load_trusted_public_keys
