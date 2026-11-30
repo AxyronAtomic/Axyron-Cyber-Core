@@ -194,14 +194,14 @@ class AxyronCoreApp:
                             runtime_store.pending_inferences.save(self._requested_by,pending)
                 rendered=json.dumps(result,ensure_ascii=False,indent=2,default=str)
                 status=f"Solicitud {result.get('status','desconocido')}"
-                self.root.after(0,lambda st=status,out=rendered,p=pending:self._inference_finished(st,out,p))
+                self._ui_after(0,lambda st=status,out=rendered,p=pending:self._inference_finished(st,out,p))
             except Exception as exc:
                 message=str(exc)
                 auth_expired=(getattr(exc,"status_code",None)==401 or
                               (self._platform_connection is not None and not self._platform_connection.token_provider.active))
                 if auth_expired:
-                    self.root.after(0,self._platform_auth_expired)
-                self.root.after(0,lambda m=message:self._inference_finished("Sesión caducada" if auth_expired else "Solicitud rechazada o no disponible",m,None))
+                    self._ui_after(0,self._platform_auth_expired)
+                self._ui_after(0,lambda m=message:self._inference_finished("Sesión caducada" if auth_expired else "Solicitud rechazada o no disponible",m,None))
         threading.Thread(target=worker,name="axyron-core-inference",daemon=True).start()
 
     def _desktop_runtime(self):
@@ -216,15 +216,15 @@ class AxyronCoreApp:
                     records=runtime_store.pending_inferences.list(self._requested_by)
                     completed=runtime_store.completed_inferences.list(self._requested_by)
                     intents=runtime_store.submission_intents.list(self._requested_by)
-                self.root.after(0,lambda items=records:self._set_pending_inference_records(items))
+                self._ui_after(0,lambda items=records:self._set_pending_inference_records(items))
                 if completed:
                     latest=completed[-1]
-                    self.root.after(0,lambda item=latest:(
+                    self._ui_after(0,lambda item=latest:(
                         self._set_inference_output(item["content"]),
                         self.inference_status.configure(text="Último resultado confirmado recuperado del almacenamiento cifrado.")
                     ))
                 if intents:
-                    self.root.after(0,lambda count=len(intents):self.inference_status.configure(
+                    self._ui_after(0,lambda count=len(intents):self.inference_status.configure(
                         text=f"{count} envío(s) por reconciliar; no se reenviarán automáticamente."
                     ))
                 if intents and callable(getattr(self._platform_provider,"lookup_submission",None)):
@@ -262,12 +262,12 @@ class AxyronCoreApp:
                             })
                             runtime_store.pending_inferences.remove(self._requested_by,intent["task_id"])
                             runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
-                            self.root.after(0,lambda text=content:self._set_inference_output(text))
+                            self._ui_after(0,lambda text=content:self._set_inference_output(text))
                             recovered=True
                         elif status in {"failed","canceled"}:
                             runtime_store.pending_inferences.remove(self._requested_by,intent["task_id"])
                             runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
-                            self.root.after(0,lambda st=status:self.inference_status.configure(
+                            self._ui_after(0,lambda st=status:self.inference_status.configure(
                                 text=f"Envío recuperado en estado terminal: {st}."
                             ))
                             recovered=True
@@ -300,7 +300,7 @@ class AxyronCoreApp:
                 try:
                     with runtime_store.operation_lock:
                         records=runtime_store.pending_inferences.list(self._requested_by)
-                    self.root.after(0,lambda items=records:self._set_pending_inference_records(items))
+                    self._ui_after(0,lambda items=records:self._set_pending_inference_records(items))
                 except Exception:
                     pass
 
@@ -376,14 +376,14 @@ class AxyronCoreApp:
                         runtime_store.pending_inferences.remove(self._requested_by,pending["task_id"])
                 rendered=json.dumps(result,ensure_ascii=False,indent=2,default=str)
                 status=f"Reanudación {result.get('status','desconocido')}"
-                self.root.after(0,lambda st=status,out=rendered,p=next_pending:self._inference_finished(st,out,p))
+                self._ui_after(0,lambda st=status,out=rendered,p=next_pending:self._inference_finished(st,out,p))
             except Exception as exc:
                 message=str(exc)
                 auth_expired=(getattr(exc,"status_code",None)==401 or
                               (self._platform_connection is not None and not self._platform_connection.token_provider.active))
                 if auth_expired:
-                    self.root.after(0,self._platform_auth_expired)
-                self.root.after(0,lambda m=message:self._inference_finished("Sesión caducada" if auth_expired else "No se pudo reanudar el trabajo",m,pending))
+                    self._ui_after(0,self._platform_auth_expired)
+                self._ui_after(0,lambda m=message:self._inference_finished("Sesión caducada" if auth_expired else "No se pudo reanudar el trabajo",m,pending))
         threading.Thread(target=worker,name="axyron-core-resume",daemon=True).start()
 
     def _inference_finished(self,status,output,pending=None):
@@ -405,9 +405,9 @@ class AxyronCoreApp:
         self.platform_connect_button.configure(state="disabled"); self.platform_status.configure(text="Conectando con AXYRON ATOMIC…")
         def worker():
             try:
-                result=asyncio.run(operation()); self.root.after(0,lambda: success(result))
+                result=asyncio.run(operation()); self._ui_after(0,lambda: success(result))
             except Exception as exc:
-                message=str(exc); self.root.after(0,lambda m=message: self._platform_failed(m))
+                message=str(exc); self._ui_after(0,lambda m=message: self._platform_failed(m))
         threading.Thread(target=worker,name="axyron-platform-connection",daemon=True).start()
 
     def _platform_failed(self, message):
@@ -422,14 +422,14 @@ class AxyronCoreApp:
         def worker():
             try:
                 result=asyncio.run(self._platform_connection.sync_license())
-                self.root.after(0,lambda value=result:self._platform_license_synced(value))
+                self._ui_after(0,lambda value=result:self._platform_license_synced(value))
             except Exception as exc:
                 message=str(exc)
                 auth_expired=(
                     getattr(exc,"status_code",None)==401
                     or not self._platform_connection.token_provider.active
                 )
-                self.root.after(
+                self._ui_after(
                     0,lambda value=message,expired=auth_expired:
                     self._platform_license_sync_failed(value,auth_expired=expired)
                 )
@@ -540,7 +540,7 @@ class AxyronCoreApp:
     def _schedule_session_watch(self):
         if self._closing:
             return
-        self._session_watch_after_id=self.root.after(60 * 1000,self._watch_platform_session)
+        self._session_watch_after_id=self._ui_after(60 * 1000,self._watch_platform_session)
 
     def _watch_platform_session(self):
         self._session_watch_after_id=None
@@ -564,7 +564,7 @@ class AxyronCoreApp:
     def _schedule_license_sync(self):
         if self._closing:
             return
-        self._license_sync_after_id=self.root.after(15 * 60 * 1000,self._auto_sync_license)
+        self._license_sync_after_id=self._ui_after(15 * 60 * 1000,self._auto_sync_license)
 
     def _auto_sync_license(self):
         self._license_sync_after_id=None
@@ -575,14 +575,14 @@ class AxyronCoreApp:
                 try:
                     changed=asyncio.run(self._platform_connection.renew_if_due())
                     unreachable=self._platform_connection.platform_unreachable
-                    self.root.after(0,lambda: self._auto_sync_finished(changed,unreachable,None))
+                    self._ui_after(0,lambda: self._auto_sync_finished(changed,unreachable,None))
                 except Exception as exc:
                     message=str(exc)
                     auth_expired=(
                         getattr(exc,"status_code",None)==401
                         or not self._platform_connection.token_provider.active
                     )
-                    self.root.after(
+                    self._ui_after(
                         0,lambda value=message,expired=auth_expired:
                         self._auto_sync_finished(False,False,value,auth_expired=expired)
                     )
