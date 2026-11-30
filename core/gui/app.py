@@ -172,7 +172,11 @@ class AxyronCoreApp:
                 self.root.after(0,lambda st=status,out=rendered,p=pending:self._inference_finished(st,out,p))
             except Exception as exc:
                 message=str(exc)
-                self.root.after(0,lambda m=message:self._inference_finished("Solicitud rechazada o no disponible",m,None))
+                auth_expired=(getattr(exc,"status_code",None)==401 or
+                              (self._platform_connection is not None and not self._platform_connection.token_provider.active))
+                if auth_expired:
+                    self.root.after(0,self._platform_auth_expired)
+                self.root.after(0,lambda m=message:self._inference_finished("Sesión caducada" if auth_expired else "Solicitud rechazada o no disponible",m,None))
         threading.Thread(target=worker,name="axyron-core-inference",daemon=True).start()
 
     def _desktop_runtime(self):
@@ -253,7 +257,11 @@ class AxyronCoreApp:
                 self.root.after(0,lambda st=status,out=rendered,p=next_pending:self._inference_finished(st,out,p))
             except Exception as exc:
                 message=str(exc)
-                self.root.after(0,lambda m=message:self._inference_finished("No se pudo reanudar el trabajo",m,pending))
+                auth_expired=(getattr(exc,"status_code",None)==401 or
+                              (self._platform_connection is not None and not self._platform_connection.token_provider.active))
+                if auth_expired:
+                    self.root.after(0,self._platform_auth_expired)
+                self.root.after(0,lambda m=message:self._inference_finished("Sesión caducada" if auth_expired else "No se pudo reanudar el trabajo",m,pending))
         threading.Thread(target=worker,name="axyron-core-resume",daemon=True).start()
 
     def _inference_finished(self,status,output,pending=None):
@@ -312,6 +320,15 @@ class AxyronCoreApp:
             self.inference_button.configure(state="disabled")
             self.resume_inference_button.configure(state="disabled")
             self.platform_status.configure(text=f"Selección rechazada: {exc}")
+
+    def _platform_auth_expired(self):
+        """Require an explicit browser sign-in again; never persist or refresh tokens."""
+        self._disconnect_platform()
+        self.platform_status.configure(text="Sesión caducada · vuelve a conectar tu cuenta")
+        self.platform_detail.configure(
+            text="Los trabajos pendientes siguen cifrados en este dispositivo. "
+                 "Inicia sesión otra vez y selecciona un modelo para reanudarlos."
+        )
 
     def _disconnect_platform(self):
         if self._platform_connection is None: return
