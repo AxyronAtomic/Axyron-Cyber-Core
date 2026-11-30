@@ -134,12 +134,36 @@ axyron-core serve --port 8765
 axyron-core status --port 8765
 ```
 
-## systemd user unit (Linux)
+## systemd user service (Linux)
+
+After running `scripts/install/linux.sh`, provision the trusted license
+public-key JSON file at the path configured by
+`license_public_keys_path` (the installer defaults to
+`~/.local/share/axyron-core/trust/core-license-keys.json`). Then install and
+start the user-scoped service:
+
 ```bash
-python -c "from core.service.systemd import write_systemd_user_unit; write_systemd_user_unit('~/.config/systemd/user/axyron-core.service', exec_start='axyron-core serve --port 8765')"
-systemctl --user daemon-reload
-systemctl --user enable --now axyron-core.service
+bash scripts/service/install_systemd_user.sh
+systemctl --user status axyron-core.service
+~/.local/share/axyron-core/venv/bin/axyron-core status --port 8765
 ```
+
+The helper refuses to install/start the service unless the existing service
+config explicitly has `license_required: true` and its pinned public-key file
+exists. It starts the installed virtual-environment executable with the
+existing `config/service.json`; it does not replace that config or reset the
+license, trust file, or local databases. The unit uses systemd hardening and
+allows writes only under the installation prefix and the default per-user
+state directory (`$XDG_STATE_HOME/axyron-core/state`, or
+`~/.local/state/axyron-core/state`). If the config explicitly places a
+database or alert sink elsewhere, its parent directory must be added to the
+unit's `ReadWritePaths` before service startup.
+
+This is a systemd **user** service: it runs with the logged-in user's
+permissions and normally starts when that user session is active. The helper
+does not enable lingering or change login-session policy. It does not yet
+connect the release lifecycle's restart/health-check callbacks to systemd, and
+it is not an unattended updater.
 
 ## Security defaults
 - Control service binds loopback only.
