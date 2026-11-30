@@ -1,9 +1,12 @@
 """Accessible Tkinter control surface for Axyron-Core."""
 from __future__ import annotations
+import asyncio
+import threading
 import tkinter as tk
 from tkinter import ttk, simpledialog
 from typing import Callable
 from core.contracts import AgentManifest
+from core.platform.connection import CorePlatformConnection
 from core.service.local_client import LocalAuthorizationClient
 from .controller import AuthorizationForm, AuthorizationViewModel
 from .data import EmptyGuiDataProvider, GuiDataProvider
@@ -14,9 +17,12 @@ class AxyronCoreApp:
                  requested_by: str, agent_manifest: AgentManifest,
                  client: LocalAuthorizationClient | None = None,
                  data_provider: GuiDataProvider | None = None,
-                 approval_decider: Callable[[str, bool, str], object] | None = None) -> None:
+                 approval_decider: Callable[[str, bool, str], object] | None = None,
+                 platform_connection: CorePlatformConnection | None = None) -> None:
         self.root=root; self.root.title("Axyron-Core Control"); self.root.minsize(760,520)
         self._agent_manifest=agent_manifest
+        self._platform_connection=platform_connection
+        self._platform_provider=None
         self._requested_by=requested_by
         self._view_model=AuthorizationViewModel(
             client=client or LocalAuthorizationClient(),
@@ -30,7 +36,8 @@ class AxyronCoreApp:
         ttk.Label(frame,text="Axyron-Core local control",
                   font=("TkDefaultFont",14,"bold")).grid(row=0,column=0,sticky="w",pady=(0,10))
         self.notebook=ttk.Notebook(frame); self.notebook.grid(row=1,column=0,sticky="nsew")
-        self._control(); self._tasks(); self._approvals(); self._evidence(); self._settings()
+        self._control(); self._tasks(); self._approvals(); self._evidence(); self._settings(); self._platform()
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
 
     def _control(self):
         tab=ttk.Frame(self.notebook,padding=16); self.notebook.add(tab,text="Control"); tab.columnconfigure(1,weight=1)
@@ -81,6 +88,71 @@ class AxyronCoreApp:
             ttk.Label(tab,text=title).grid(row=row,column=0,sticky="w"); v=ttk.Label(tab,text="unknown"); v.grid(row=row,column=1,sticky="w"); self.settings_labels[key]=v
         ttk.Button(tab,text="Refresh settings",command=self._refresh_settings).grid(row=3,column=0,columnspan=2,sticky="ew",pady=14)
         self._refresh_settings()
+
+    def _platform(self):
+        tab=ttk.Frame(self.notebook,padding=16); self.notebook.add(tab,text="AXYRON ATOMIC")
+        tab.columnconfigure(1,weight=1)
+        ttk.Label(tab,text="Cuenta y modelos de AXYRON ATOMIC",font=("TkDefaultFont",12,"bold")).grid(row=0,column=0,columnspan=2,sticky="w",pady=(0,10))
+        self.platform_status=ttk.Label(tab,text="Desconectado"); self.platform_status.grid(row=1,column=0,columnspan=2,sticky="w",pady=(0,10))
+        self.platform_account=ttk.Label(tab,text="Cuenta: —"); self.platform_account.grid(row=2,column=0,columnspan=2,sticky="w")
+        ttk.Label(tab,text="Modelo NanoGPT").grid(row=3,column=0,sticky="w",pady=(12,4))
+        self.platform_model=ttk.Combobox(tab,state="readonly"); self.platform_model.grid(row=3,column=1,sticky="ew",pady=(12,4))
+        self.platform_model.bind("<<ComboboxSelected>>",self._select_platform_model)
+        actions=ttk.Frame(tab); actions.grid(row=4,column=0,columnspan=2,sticky="ew",pady=12)
+        self.platform_connect_button=ttk.Button(actions,text="Conectar cuenta",command=self._connect_platform); self.platform_connect_button.pack(side="left")
+        self.platform_disconnect_button=ttk.Button(actions,text="Desconectar",command=self._disconnect_platform); self.platform_disconnect_button.pack(side="left",padx=(8,0))
+        self.platform_detail=ttk.Label(tab,text="La inferencia requiere una licencia local válida y un modelo del catálogo."); self.platform_detail.grid(row=5,column=0,columnspan=2,sticky="w")
+        if self._platform_connection is None:
+            self.platform_connect_button.configure(state="disabled"); self.platform_disconnect_button.configure(state="disabled")
+            self.platform_status.configure(text="Conexión de plataforma no configurada por el host local")
+
+    def _run_platform_async(self, operation, success):
+        if self._platform_connection is None: return
+        self.platform_connect_button.configure(state="disabled"); self.platform_status.configure(text="Conectando con AXYRON ATOMIC…")
+        def worker():
+            try:
+                result=asyncio.run(operation()); self.root.after(0,lambda: success(result))
+            except Exception as exc:
+                message=str(exc); self.root.after(0,lambda m=message: self._platform_failed(m))
+        threading.Thread(target=worker,name="axyron-platform-connection",daemon=True).start()
+
+    def _platform_failed(self, message):
+        self.platform_connect_button.configure(state="normal"); self.platform_status.configure(text=f"Conexión no completada: {message}")
+
+    def _connect_platform(self):
+        if self._platform_connection is not None: self._run_platform_async(self._platform_connection.connect,self._platform_connected)
+
+    def _platform_connected(self, _activation):
+        status=self._platform_connection.status
+        self.platform_account.configure(text=f"Cuenta: {status.account_email or 'autenticada'}")
+        self.platform_status.configure(text=f"Conectado · licencia {'válida' if status.licensed else 'no válida'}")
+        models=self._platform_connection.models
+        self._platform_model_values={f"{model.name} ({model.id})":model.id for model in models}
+        self.platform_model.configure(values=tuple(self._platform_model_values)); self.platform_connect_button.configure(state="normal")
+        self.platform_detail.configure(text=f"{len(models)} modelos disponibles. Selecciona uno para preparar el proveedor local.")
+
+    def _select_platform_model(self, _event=None):
+        if self._platform_connection is None: return
+        model_id=getattr(self,"_platform_model_values",{}).get(self.platform_model.get())
+        if not model_id: self.platform_status.configure(text="Selecciona un modelo válido del catálogo actual"); return
+        try:
+            self._platform_provider=self._platform_connection.select_model(model_id)
+            self.platform_status.configure(text=f"Modelo seleccionado · {model_id}")
+            self.platform_detail.configure(text="Proveedor preparado. La ejecución sigue sujeta al runtime y al Security Kernel local.")
+        except (PermissionError,RuntimeError,TypeError,ValueError) as exc:
+            self._platform_provider=None; self.platform_status.configure(text=f"Selección rechazada: {exc}")
+
+    def _disconnect_platform(self):
+        if self._platform_connection is None: return
+        self._platform_connection.disconnect(); self._platform_provider=None
+        self.platform_model.set(""); self.platform_model.configure(values=())
+        self.platform_account.configure(text="Cuenta: —"); self.platform_status.configure(text="Desconectado")
+        self.platform_detail.configure(text="La sesión temporal se ha cerrado; la licencia local se conserva.")
+        self.platform_connect_button.configure(state="normal")
+
+    def _on_close(self):
+        if self._platform_connection is not None: self._platform_connection.close()
+        self.root.destroy()
 
     def _refresh_status(self):
         try: h=self._view_model.health(); self.status.configure(text=f"Service status: {h.status} · API {h.api}")
@@ -133,7 +205,9 @@ class AxyronCoreApp:
 
 def launch(*, token_provider: Callable[[], str], requested_by: str, agent_manifest: AgentManifest,
            data_provider: GuiDataProvider | None = None,
-           approval_decider: Callable[[str, bool, str], object] | None = None) -> None:
+           approval_decider: Callable[[str, bool, str], object] | None = None,
+           platform_connection: CorePlatformConnection | None = None) -> None:
     root=tk.Tk(); AxyronCoreApp(root,token_provider=token_provider,requested_by=requested_by,
                                 agent_manifest=agent_manifest,data_provider=data_provider,
-                                approval_decider=approval_decider); root.mainloop()
+                                approval_decider=approval_decider,
+                                platform_connection=platform_connection); root.mainloop()
