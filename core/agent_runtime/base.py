@@ -12,6 +12,16 @@ CancellationChecker = Callable[[], Awaitable[bool]]
 class TaskCancellationRequested(Exception):
     """Raised when an agent acknowledges a durable cancellation request."""
 
+
+class TaskExecutionPending(Exception):
+    """Raised when an external job is accepted but has not reached a terminal state."""
+
+    def __init__(self, output: dict[str, object]) -> None:
+        if not isinstance(output, dict):
+            raise TypeError("pending output must be a dictionary")
+        super().__init__("external task remains pending")
+        self.output = output
+
 @dataclass(frozen=True, slots=True)
 class AgentExecutionContext:
     """Narrow checkpoint and cancellation capabilities; agents never receive the state-store handle."""
