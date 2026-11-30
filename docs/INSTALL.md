@@ -51,6 +51,26 @@ The adapter requires three dependencies from the local application composition:
 - A short-lived bearer `token_provider` callback. The callback must obtain an authenticated Platform session for the current user; the adapter does not persist bearer credentials.
 - A `license_guard` callback that verifies the locally cached signed Core lease is active before each inference request.
 
+The Core package now provides `EphemeralPlatformSession` as a thread-safe, process-memory token bridge. After the user completes the Platform sign-in flow, the desktop application can pass the returned access token and its verified Unix expiry to `session.activate(...)`; pass the session object itself as `token_provider`. Call `session.clear()` on logout, account switch, or authentication failure. The token is not persisted by this bridge and expires closed. This utility does not implement the browser OAuth callback or refresh flow; the desktop application remains responsible for obtaining and refreshing the authenticated session.
+
+```python
+from core.platform import EphemeralPlatformSession, PlatformAPIClient, PlatformChatInferenceProvider
+
+platform_session = EphemeralPlatformSession()
+# Call only after the user's Platform sign-in succeeds and token expiry is verified.
+platform_session.activate(access_token, expires_at=access_token_expires_at)
+
+provider = PlatformChatInferenceProvider(
+    client=PlatformAPIClient("https://api.axyronatomic.com"),
+    token_provider=platform_session,
+    license_guard=verify_active_core_license,
+    model_id=selected_nanogpt_model_id,
+)
+
+# On logout or account switch:
+# platform_session.clear()
+```
+
 Example composition (the application must supply real callbacks and a model ID obtained from the authenticated `GET /api/chat/models` catalog):
 
 ```python
