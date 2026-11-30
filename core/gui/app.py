@@ -309,7 +309,14 @@ class AxyronCoreApp:
                 self.root.after(0,lambda value=result:self._platform_license_synced(value))
             except Exception as exc:
                 message=str(exc)
-                self.root.after(0,lambda value=message:self._platform_license_sync_failed(value))
+                auth_expired=(
+                    getattr(exc,"status_code",None)==401
+                    or not self._platform_connection.token_provider.active
+                )
+                self.root.after(
+                    0,lambda value=message,expired=auth_expired:
+                    self._platform_license_sync_failed(value,auth_expired=expired)
+                )
         threading.Thread(target=worker,name="axyron-core-license-sync",daemon=True).start()
 
     def _platform_license_synced(self, _result):
@@ -320,7 +327,11 @@ class AxyronCoreApp:
         )
         self.platform_sync_button.configure(state="normal")
 
-    def _platform_license_sync_failed(self, message):
+    def _platform_license_sync_failed(self, message, *, auth_expired=False):
+        if auth_expired:
+            self._platform_auth_expired()
+            self.platform_sync_button.configure(state="disabled")
+            return
         status=self._platform_connection.status
         if not status.licensed:
             self._platform_provider=None
@@ -434,12 +445,22 @@ class AxyronCoreApp:
                     self.root.after(0,lambda: self._auto_sync_finished(changed,unreachable,None))
                 except Exception as exc:
                     message=str(exc)
-                    self.root.after(0,lambda: self._auto_sync_finished(False,False,message))
+                    auth_expired=(
+                        getattr(exc,"status_code",None)==401
+                        or not self._platform_connection.token_provider.active
+                    )
+                    self.root.after(
+                        0,lambda value=message,expired=auth_expired:
+                        self._auto_sync_finished(False,False,value,auth_expired=expired)
+                    )
             threading.Thread(target=worker,name="axyron-core-auto-license-renewal",daemon=True).start()
         self._schedule_license_sync()
 
-    def _auto_sync_finished(self,renewed,unreachable,error):
+    def _auto_sync_finished(self,renewed,unreachable,error,*,auth_expired=False):
         if self._closing:
+            return
+        if auth_expired:
+            self._platform_auth_expired()
             return
         if error:
             self.platform_detail.configure(text=f"Renovación automática no completada: {error}")
