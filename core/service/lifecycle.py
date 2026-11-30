@@ -11,6 +11,7 @@ import shutil
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from collections.abc import Callable
 
 from core.service.update import read_manifest
 
@@ -124,5 +125,48 @@ def rollback_release(*, root: str | Path) -> Path:
         raise RuntimeError("previous release pointer is outside managed releases")
     if paths.current.exists() and not paths.current.is_symlink():
         raise RuntimeError("current release path exists but is not a managed symlink")
+    current = paths.current.resolve(strict=True) if paths.current.is_symlink() else None
+    if current is not None:
+        if current.parent != paths.releases.resolve() or not current.is_dir():
+            raise RuntimeError("current release pointer is outside managed releases")
+        _replace_symlink(paths.previous, current)
     _replace_symlink(paths.current, previous)
     return previous
+
+
+def upgrade_release_with_health_check(
+    manifest_path: str | Path,
+    artifact_path: str | Path,
+    *,
+    root: str | Path,
+    trusted_public_key: bytes | str,
+    health_check: Callable[[], bool],
+) -> Path:
+    """Activate a verified release and automatically restore the prior version on failure.
+
+    This callback must perform a real, bounded application health check. It is
+    deliberately supplied by the host service manager/composition layer; this
+    module does not guess how to restart an OS service.
+    """
+    paths = LifecyclePaths(Path(root).expanduser().resolve())
+    if not paths.current.is_symlink():
+        raise RuntimeError("safe upgrade requires an existing managed current release")
+    current = paths.current.resolve(strict=True)
+    if current.parent != paths.releases.resolve() or not current.is_dir():
+        raise RuntimeError("current release pointer is outside managed releases")
+
+    activated = install_release(
+        manifest_path,
+        artifact_path,
+        root=paths.root,
+        trusted_public_key=trusted_public_key,
+    )
+    try:
+        healthy = health_check()
+    except Exception:
+        rollback_release(root=paths.root)
+        raise
+    if healthy is not True:
+        rollback_release(root=paths.root)
+        raise RuntimeError("new release failed health check; previous release restored")
+    return activated
