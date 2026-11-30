@@ -10,7 +10,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, asdict
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -23,8 +23,8 @@ class ReleaseArtifact:
     signature: str | None = None
 
     def __post_init__(self) -> None:
-        artifact_path = Path(self.artifact)
-        if (not self.artifact or artifact_path.is_absolute() or
+        artifact_path = PurePosixPath(self.artifact)
+        if (not self.artifact or "\\\\" in self.artifact or artifact_path.is_absolute() or
                 any(part in {"", ".", ".."} for part in artifact_path.parts)):
             raise ValueError("Artifact path must be a safe relative path")
         if not _SHA256_RE.fullmatch(self.sha256):
@@ -93,8 +93,8 @@ class ReleaseManifest:
         candidate_parts = candidate.parts
         matches = [
             item for item in self.artifacts
-            if len(Path(item.artifact).parts) <= len(candidate_parts)
-            and tuple(candidate_parts[-len(Path(item.artifact).parts):]) == Path(item.artifact).parts
+            if len(PurePosixPath(item.artifact).parts) <= len(candidate_parts)
+            and tuple(candidate_parts[-len(PurePosixPath(item.artifact).parts):]) == PurePosixPath(item.artifact).parts
         ]
         return matches[0] if len(matches) == 1 else None
 
