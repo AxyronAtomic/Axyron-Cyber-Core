@@ -7,7 +7,7 @@ import json
 from dataclasses import dataclass
 from typing import Awaitable, Callable
 from datetime import datetime, timezone
-from core.agent_runtime.base import Agent, AgentExecutionContext, TaskCancellationRequested
+from core.agent_runtime.base import Agent, AgentExecutionContext, TaskCancellationRequested, TaskExecutionPending
 from core.contracts import AgentManifest, TaskRequest, TaskResult, TaskStatus
 from core.event_bus.bus import Event, EventBus
 from core.identity.models import AuthContext
@@ -388,6 +388,18 @@ class Orchestrator:
                         }))
                     self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=False)
                     revoke_checkpoint(); return await self._persist_final(TaskResult(task.task_id,TaskStatus.SUCCEEDED,output=output,started_at=started))
+                except TaskExecutionPending as exc:
+                    self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=False)
+                    revoke_checkpoint()
+                    self._events.publish(Event("task.pending", task.task_id, {
+                        "agent_id": manifest.agent_id,
+                        "provider": exc.output.get("provider"),
+                        "job_id": exc.output.get("job_id"),
+                    }))
+                    return await self._persist_final(TaskResult(
+                        task.task_id, TaskStatus.PENDING,
+                        output=exc.output, started_at=started,
+                    ))
                 except TaskCancellationRequested:
                     self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=False)
                     revoke_checkpoint(); return await self._persist_final(TaskResult(task.task_id,TaskStatus.CANCELLED,error="Agent acknowledged cooperative cancellation.",started_at=started))
