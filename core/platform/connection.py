@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
 
-from core.licensing.activation import CoreLicenseActivationClient, LicenseActivationResult, current_platform_name
+from core.licensing.activation import CoreLicenseActivationClient, CoreLicenseActivationError, LicenseActivationResult, current_platform_name
 from core.licensing.keyring import load_trusted_public_keys
 from core.licensing.state import LocalLicenseStateStore
 from core.platform.client import PlatformAPIClient, PlatformAPIError
@@ -292,7 +292,42 @@ class CorePlatformConnection:
             self._state.clear_lease()
             self._selected_model_id = None
             raise PlatformAPIError("This CORE device has been revoked or is no longer registered")
-        return await self._activation.renew(bearer_token=bearer)
+        try:
+            return await self._activation.renew(bearer_token=bearer)
+        except CoreLicenseActivationError:
+            # The installation can be revoked after the status GET but before
+            # the lease POST. Re-read authoritative status before deciding
+            # whether to discard the cached lease; transient failures preserve it.
+            try:
+                latest = await self._api.get_json(
+                    "api/core/license", bearer_token=bearer,
+                )
+                if latest.get("ok") is True and latest.get("product") == "axyron-core":
+                    latest_installations = latest.get("installations")
+                    latest_current = (
+                        next((item for item in latest_installations
+                              if isinstance(item, dict)
+                              and item.get("id") == snapshot.installation_id), None)
+                        if isinstance(latest_installations, list) else None
+                    )
+                    confirmed_inactive = (
+                        latest.get("status") != "active"
+                        or latest_current is None
+                        or latest_current.get("status") != "active"
+                    )
+                    if confirmed_inactive:
+                        self._state.clear_lease()
+                        self._selected_model_id = None
+                        raise PlatformAPIError(
+                            "CORE subscription or this device became inactive during renewal; "
+                            "the local license has been disabled"
+                        )
+            except PlatformAPIError:
+                raise
+            except Exception:
+                # A failed or malformed second read is not proof of revocation.
+                pass
+            raise
 
     async def renew_if_due(self) -> bool:
         """Renew automatically when the signed lease has six hours or less left.
