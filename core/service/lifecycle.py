@@ -82,10 +82,15 @@ def install_release(
 
     staging = Path(tempfile.mkdtemp(prefix=".staging-", dir=paths.releases))
     try:
-        shutil.copy2(artifact_file, staging / artifact_file.name)
+        declared_artifact = manifest.artifact_for_path(artifact_file)
+        if declared_artifact is None:
+            raise ValueError("artifact path does not uniquely match the signed manifest")
+        staged_artifact = staging / declared_artifact.artifact
+        staged_artifact.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(artifact_file, staged_artifact)
         shutil.copy2(manifest_file, staging / "manifest.json")
         # Ensure staged bytes still match what was authenticated before switching.
-        if not manifest.verify_sha256(staging / artifact_file.name):
+        if not manifest.verify_sha256(staged_artifact):
             raise ValueError("staged release artifact failed sha256 re-verification")
         os.replace(staging, target)
 
