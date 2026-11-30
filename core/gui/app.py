@@ -231,69 +231,65 @@ class AxyronCoreApp:
             with self._platform_lifecycle_lock:
                 if self._closing or runtime_store is not self._platform_runtime or provider is not self._platform_provider:
                     return
-                with runtime_store.operation_lock:
-                    try:
+                try:
+                    with runtime_store.operation_lock:
                         result=asyncio.run(provider.lookup_submission(intent["request_id"]))
-                    status=result.get("status")
-                    if status == "succeeded":
-                        content=result.get("content")
-                        if not isinstance(content,str) or not content.strip():
-                            raise RuntimeError("completed submission has no recoverable content")
-                        runtime_store.completed_inferences.save(self._requested_by,{
-                            "task_id":intent["task_id"],
-                            "request_id":intent["request_id"],
-                            "conversation_id":result["conversationId"],
-                            "content":content,
-                            **({"job_id":result["jobId"]} if isinstance(result.get("jobId"),str) else {}),
-                            **({"message_id":result["messageId"]} if isinstance(result.get("messageId"),str) else {}),
-                        })
-                        # Terminal success wins over any stale pending index left by
-                        # a concurrent recovery/resume path.
-                        runtime_store.pending_inferences.remove(self._requested_by,intent["task_id"])
-                        runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
-                        self.root.after(0,lambda text=content:self._set_inference_output(text))
-                        recovered=True
-                    elif status in {"failed","canceled"}:
-                        # Terminal failures are not resumable. Remove the journal entry
-                        # so a restart does not keep presenting a dead job as pending.
-                        runtime_store.pending_inferences.remove(self._requested_by,intent["task_id"])
-                        runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
-                        self.root.after(0,lambda st=status:self.inference_status.configure(
-                            text=f"Envío recuperado en estado terminal: {st}."
-                        ))
-                        recovered=True
-                    elif isinstance(result.get("jobId"),str) and result["jobId"]:
-                        record={
-                            "task_id":intent["task_id"],
-                            "job_id":result["jobId"],
-                            "conversation_id":result["conversationId"],
-                            "request_id":intent["request_id"],
-                        }
-                        runtime_store.pending_inferences.save(self._requested_by,record)
-                        # If a terminal observer won the race while this recovery
-                        # lookup was in flight, do not leave a stale pending copy.
-                        completed = runtime_store.completed_inferences.list(self._requested_by)
-                        if any(item["task_id"] == intent["task_id"] for item in completed):
+                        status=result.get("status")
+                        if status == "succeeded":
+                            content=result.get("content")
+                            if not isinstance(content,str) or not content.strip():
+                                raise RuntimeError("completed submission has no recoverable content")
+                            runtime_store.completed_inferences.save(self._requested_by,{
+                                "task_id":intent["task_id"],
+                                "request_id":intent["request_id"],
+                                "conversation_id":result["conversationId"],
+                                "content":content,
+                                **({"job_id":result["jobId"]} if isinstance(result.get("jobId"),str) else {}),
+                                **({"message_id":result["messageId"]} if isinstance(result.get("messageId"),str) else {}),
+                            })
                             runtime_store.pending_inferences.remove(self._requested_by,intent["task_id"])
-                        runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
-                        recovered=True
-                    else:
-                        # The conversation exists but no paid job is recorded. Preserve
-                        # the updated stage; never reconstruct or resend the lost prompt.
-                        runtime_store.submission_intents.save(self._requested_by,{
-                            **intent,"stage":"conversation_created",
-                            "conversation_id":result["conversationId"],
-                        })
-                    except Exception:
-                        # 404 means the backend has no accepted job yet; any other failure
-                        # is also non-destructive. Keep the encrypted intent for later review.
-                        continue
+                            runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
+                            self.root.after(0,lambda text=content:self._set_inference_output(text))
+                            recovered=True
+                        elif status in {"failed","canceled"}:
+                            runtime_store.pending_inferences.remove(self._requested_by,intent["task_id"])
+                            runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
+                            self.root.after(0,lambda st=status:self.inference_status.configure(
+                                text=f"Envío recuperado en estado terminal: {st}."
+                            ))
+                            recovered=True
+                        elif isinstance(result.get("jobId"),str) and result["jobId"]:
+                            record={
+                                "task_id":intent["task_id"],
+                                "job_id":result["jobId"],
+                                "conversation_id":result["conversationId"],
+                                "request_id":intent["request_id"],
+                            }
+                            runtime_store.pending_inferences.save(self._requested_by,record)
+                            completed=runtime_store.completed_inferences.list(self._requested_by)
+                            if any(item["task_id"] == intent["task_id"] for item in completed):
+                                runtime_store.pending_inferences.remove(self._requested_by,intent["task_id"])
+                            runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
+                            recovered=True
+                        else:
+                            runtime_store.submission_intents.save(self._requested_by,{
+                                **intent,"stage":"conversation_created",
+                                "conversation_id":result["conversationId"],
+                            })
+                except Exception:
+                    # 404 means the backend has no accepted job yet; any other failure
+                    # is also non-destructive. Keep the encrypted intent for later review.
+                    continue
         if recovered:
-            try:
-                records=runtime_store.pending_inferences.list(self._requested_by)
-                self.root.after(0,lambda items=records:self._set_pending_inference_records(items))
-            except Exception:
-                pass
+            with self._platform_lifecycle_lock:
+                if self._closing or runtime_store is not self._platform_runtime:
+                    return
+                try:
+                    with runtime_store.operation_lock:
+                        records=runtime_store.pending_inferences.list(self._requested_by)
+                    self.root.after(0,lambda items=records:self._set_pending_inference_records(items))
+                except Exception:
+                    pass
 
     def _set_pending_inference_records(self, records):
         self._pending_inference_records={item["task_id"]:item for item in records}
