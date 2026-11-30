@@ -50,7 +50,7 @@ class PlatformInferenceAgent:
                 result = await self._provider.poll_existing_job(
                     conversation_id=conversation_id,
                     job_id=job_id,
-                    request_id=task.task_id,
+                    request_id=task.parameters.get("request_id", task.task_id),
                 )
             except PlatformInferencePending as exc:
                 raise TaskExecutionPending({
@@ -59,6 +59,7 @@ class PlatformInferenceAgent:
                     "job_id": exc.job_id,
                     "conversation_id": exc.conversation_id,
                     "task_id": task.task_id,
+                    "request_id": task.parameters.get("request_id", task.task_id),
                     "retry_policy": "poll_existing_job_only",
                 }) from None
             return {
@@ -112,6 +113,7 @@ class PlatformInferenceAgent:
                 "job_id": exc.job_id,
                 "conversation_id": exc.conversation_id,
                 "task_id": task.task_id,
+                "request_id": task.task_id,
                 "retry_policy": "poll_existing_job_only",
             }) from None
         if not isinstance(result, InferenceResult):
