@@ -59,7 +59,12 @@ for name in (
 ):
     configured = config.get(name)
     if configured:
-        writable.add(pathlib.Path(configured).expanduser().parent)
+        db_path = pathlib.Path(configured).expanduser()
+        if not db_path.is_absolute():
+            db_path = pathlib.Path(prefix) / db_path
+        parent = db_path.parent.resolve()
+        parent.mkdir(parents=True, exist_ok=True)
+        writable.add(parent)
 write_systemd_user_unit(
     unit_path,
     exec_start=exec_start,
