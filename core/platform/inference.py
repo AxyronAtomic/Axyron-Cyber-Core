@@ -234,6 +234,22 @@ class PlatformChatInferenceProvider:
         self._max_context_chars = max_context_chars
         self._poll_interval = float(poll_interval_seconds)
         self._poll_timeout = float(poll_timeout_seconds)
+        self._submission_observer: Callable[[dict[str, str]], None] | None = None
+
+    def set_submission_observer(self, observer: Callable[[dict[str, str]], None] | None) -> None:
+        """Attach a synchronous durable journal callback; failures abort submission."""
+        if observer is not None and not callable(observer):
+            raise TypeError("submission observer must be callable or None")
+        self._submission_observer = observer
+
+    def _record_submission(self, request: InferenceRequest, stage: str, **refs: str) -> None:
+        if self._submission_observer is None:
+            return
+        record = {"task_id": request.task_id, "request_id": request.request_id, "stage": stage, **refs}
+        try:
+            self._submission_observer(record)
+        except Exception:
+            raise PlatformAPIError("Local encrypted submission journal could not be updated") from None
 
     async def _token(self) -> str:
         try:
@@ -294,6 +310,7 @@ class PlatformChatInferenceProvider:
         )
         if len(transcript) > 60_000:
             raise ValueError("inference transcript exceeds the Core-to-Platform request budget")
+        self._record_submission(request, "conversation_requested")
         conversation = await self._client.post_json(
             "api/chat/conversations",
             {"title": f"AXYRON-CORE {request.task_id[:80]}"},
@@ -305,10 +322,12 @@ class PlatformChatInferenceProvider:
         conversation_id = conv.get("id") if isinstance(conv, dict) else None
         if conversation.get("ok") is not True or not isinstance(conversation_id, str):
             raise PlatformAPIError("Axyron Platform did not create a Core conversation")
+        self._record_submission(request, "conversation_created", conversation_id=conversation_id)
 
         # A specific NanoGPT catalog model uses the Platform's model-aware
         # output ceiling (up to 8192); the native checkpoint's 256-token policy
         # is enforced separately by the Platform route for native/automatic mode.
+        self._record_submission(request, "message_requested", conversation_id=conversation_id)
         payload = await self._client.post_json(
             f"api/chat/conversations/{conversation_id}/messages",
             {
@@ -346,6 +365,8 @@ class PlatformChatInferenceProvider:
 
         if inference_state not in {"submitted", "queued"} or not isinstance(job_id, str):
             raise PlatformAPIError("Axyron Platform did not confirm a NanoGPT inference job")
+        self._record_submission(request, "job_accepted", conversation_id=conversation_id, job_id=job_id,
+                                **({"message_id": message_id} if isinstance(message_id, str) else {}))
 
         # Sync is the Platform-owned settlement path. Never infer completion from
         # HTTP acceptance; credits settle only when the job reaches succeeded.
