@@ -9,6 +9,12 @@ if ! command -v systemctl >/dev/null 2>&1 || ! systemctl --user show-environment
   exit 2
 fi
 
+SYSTEMD_VERSION="$(systemctl --version 2>/dev/null | awk 'NR == 1 { print $2 }')" || SYSTEMD_VERSION=""
+if [[ ! "$SYSTEMD_VERSION" =~ ^[0-9]+$ ]] || (( SYSTEMD_VERSION < 233 )); then
+  echo "systemd >= 233 is required for the configured service sandbox; no unit was written." >&2
+  exit 2
+fi
+
 PREFIX="${PREFIX:-$HOME/.local/share/axyron-core}"
 VENV="$PREFIX/venv"
 CONFIG="$PREFIX/config/service.json"
