@@ -97,6 +97,11 @@ class CorePlatformConnection:
         return self._session
 
     @property
+    def license_guard(self) -> VerifiedLocalLicenseGuard:
+        """Return the local signed-lease guard for Security Kernel composition."""
+        return VerifiedLocalLicenseGuard(self._state, self._keys)
+
+    @property
     def models(self) -> tuple[PlatformModel, ...]:
         return self._models
 
