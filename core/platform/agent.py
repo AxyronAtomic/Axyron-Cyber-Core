@@ -58,7 +58,7 @@ class PlatformInferenceAgent:
                     "provider": "nanogpt",
                     "job_id": exc.job_id,
                     "conversation_id": exc.conversation_id,
-                    "task_id": task.task_id,
+                    "task_id": task.parameters.get("task_id", task.task_id),
                     "request_id": task.parameters.get("request_id", task.task_id),
                     "retry_policy": "poll_existing_job_only",
                 }) from None
