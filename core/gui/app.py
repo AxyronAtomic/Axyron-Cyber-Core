@@ -470,7 +470,10 @@ class AxyronCoreApp:
         try:
             self._platform_provider=self._platform_connection.select_model(model_id)
             if self._platform_runtime is not None:
-                self._platform_runtime.close(); self._platform_runtime=None
+                runtime_store=self._platform_runtime
+                with runtime_store.operation_lock:
+                    runtime_store.close()
+                self._platform_runtime=None
             self._desktop_runtime()
             self.inference_button.configure(state="normal")
             self.platform_status.configure(text=f"Modelo seleccionado · {model_id}")
@@ -583,7 +586,10 @@ class AxyronCoreApp:
         if not self._platform_connection.status.licensed:
             self._platform_provider=None
             if self._platform_runtime is not None:
-                self._platform_runtime.close(); self._platform_runtime=None
+                runtime_store=self._platform_runtime
+                with runtime_store.operation_lock:
+                    runtime_store.close()
+                self._platform_runtime=None
             self.inference_button.configure(state="disabled")
             self.resume_inference_button.configure(state="disabled")
 
