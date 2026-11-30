@@ -228,9 +228,12 @@ class AxyronCoreApp:
         runtime_store=self._platform_runtime
         recovered=False
         for intent in intents:
-            with runtime_store.operation_lock:
-                try:
-                    result=asyncio.run(provider.lookup_submission(intent["request_id"]))
+            with self._platform_lifecycle_lock:
+                if self._closing or runtime_store is not self._platform_runtime or provider is not self._platform_provider:
+                    return
+                with runtime_store.operation_lock:
+                    try:
+                        result=asyncio.run(provider.lookup_submission(intent["request_id"]))
                     status=result.get("status")
                     if status == "succeeded":
                         content=result.get("content")
@@ -281,10 +284,10 @@ class AxyronCoreApp:
                             **intent,"stage":"conversation_created",
                             "conversation_id":result["conversationId"],
                         })
-            except Exception:
-                # 404 means the backend has no accepted job yet; any other failure
-                # is also non-destructive. Keep the encrypted intent for later review.
-                continue
+                    except Exception:
+                        # 404 means the backend has no accepted job yet; any other failure
+                        # is also non-destructive. Keep the encrypted intent for later review.
+                        continue
         if recovered:
             try:
                 records=runtime_store.pending_inferences.list(self._requested_by)
@@ -504,12 +507,13 @@ class AxyronCoreApp:
 
     def _disconnect_platform(self):
         if self._platform_connection is None: return
-        if self._platform_runtime is not None:
-            runtime_store=self._platform_runtime
-            with runtime_store.operation_lock:
-                runtime_store.close()
-            self._platform_runtime=None
-        self._platform_connection.disconnect(); self._platform_provider=None
+        with self._platform_lifecycle_lock:
+            if self._platform_runtime is not None:
+                runtime_store=self._platform_runtime
+                with runtime_store.operation_lock:
+                    runtime_store.close()
+                self._platform_runtime=None
+            self._platform_connection.disconnect(); self._platform_provider=None
         self._pending_inference=None
         self._pending_inference_records={}
         self.pending_inference_choice.configure(values=())
@@ -607,12 +611,13 @@ class AxyronCoreApp:
             try: self.root.after_cancel(self._session_watch_after_id)
             except tk.TclError: pass
             self._session_watch_after_id=None
-        if self._platform_runtime is not None:
-            runtime_store=self._platform_runtime
-            with runtime_store.operation_lock:
-                runtime_store.close()
-            self._platform_runtime=None
-        if self._platform_connection is not None: self._platform_connection.close()
+        with self._platform_lifecycle_lock:
+            if self._platform_runtime is not None:
+                runtime_store=self._platform_runtime
+                with runtime_store.operation_lock:
+                    runtime_store.close()
+                self._platform_runtime=None
+            if self._platform_connection is not None: self._platform_connection.close()
         self.root.destroy()
 
     def _refresh_status(self):
