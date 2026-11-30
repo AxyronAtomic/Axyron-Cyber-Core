@@ -154,13 +154,14 @@ def upgrade_release_with_health_check(
     *,
     root: str | Path,
     trusted_public_key: bytes | str,
+    restart_service: Callable[[], None],
     health_check: Callable[[], bool],
 ) -> Path:
-    """Activate a verified release and automatically restore the prior version on failure.
+    """Activate a verified release, restart it, and restore/restart the prior version on failure.
 
-    This callback must perform a real, bounded application health check. It is
-    deliberately supplied by the host service manager/composition layer; this
-    module does not guess how to restart an OS service.
+    The host must inject a service-manager callback that synchronously requests
+    a restart and a separate bounded health check against the running app.
+    This module does not guess OS-specific service commands or health endpoints.
     """
     paths = LifecyclePaths(Path(root).expanduser().resolve())
     if not paths.current.is_symlink():
@@ -176,11 +177,19 @@ def upgrade_release_with_health_check(
         trusted_public_key=trusted_public_key,
     )
     try:
-        healthy = health_check()
-    except Exception:
-        _restore_after_failed_upgrade(paths)
-        raise
-    if healthy is not True:
-        _restore_after_failed_upgrade(paths)
-        raise RuntimeError("new release failed health check; previous release restored")
+        restart_service()
+        if health_check() is not True:
+            raise RuntimeError("new release failed health check")
+    except Exception as upgrade_error:
+        try:
+            _restore_after_failed_upgrade(paths)
+            restart_service()
+        except Exception as rollback_error:
+            raise RuntimeError(
+                "upgrade failed and automatic rollback/restart was not confirmed; "
+                "operator intervention is required"
+            ) from rollback_error
+        raise RuntimeError(
+            "new release failed; previous release pointer restored and restart requested"
+        ) from upgrade_error
     return activated
