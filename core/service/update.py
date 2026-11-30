@@ -23,8 +23,10 @@ class ReleaseArtifact:
     signature: str | None = None
 
     def __post_init__(self) -> None:
-        if not self.artifact or Path(self.artifact).name in {"", ".", ".."}:
-            raise ValueError("Artifact path must be a non-empty file path")
+        artifact_path = Path(self.artifact)
+        if (not self.artifact or artifact_path.is_absolute() or
+                any(part in {"", ".", ".."} for part in artifact_path.parts)):
+            raise ValueError("Artifact path must be a safe relative path")
         if not _SHA256_RE.fullmatch(self.sha256):
             raise ValueError("Artifact sha256 must be 64 lowercase hexadecimal characters")
 
@@ -80,9 +82,28 @@ class ReleaseManifest:
         except Exception:
             return False
 
-    def verify_sha256(self, path: str | Path) -> bool:
-        """Match an artifact by its exact declared path and verify its digest."""
+    def artifact_for_path(self, path: str | Path) -> ReleaseArtifact | None:
+        """Resolve one declared relative artifact path against a supplied file path.
+
+        Build manifests use paths relative to dist/ while callers commonly pass
+        dist/<declared-path>. Matching is component-wise (never basename-only),
+        and ambiguous suffix matches are rejected.
+        """
         candidate = Path(path)
+        candidate_parts = candidate.parts
+        matches = [
+            item for item in self.artifacts
+            if len(Path(item.artifact).parts) <= len(candidate_parts)
+            and tuple(candidate_parts[-len(Path(item.artifact).parts):]) == Path(item.artifact).parts
+        ]
+        return matches[0] if len(matches) == 1 else None
+
+    def verify_sha256(self, path: str | Path) -> bool:
+        """Verify the digest for exactly one declared relative artifact path."""
+        candidate = Path(path)
+        artifact = self.artifact_for_path(candidate)
+        if artifact is None or not candidate.is_file() or candidate.is_symlink():
+            return False
         h = hashlib.sha256()
         try:
             with candidate.open("rb") as f:
@@ -90,14 +111,7 @@ class ReleaseManifest:
                     h.update(chunk)
         except OSError:
             return False
-        digest = h.hexdigest()
-        for artifact in self.artifacts:
-            declared = Path(artifact.artifact)
-            if artifact.artifact == str(candidate) or (
-                not declared.is_absolute() and declared.as_posix() == candidate.as_posix()
-            ):
-                return artifact.sha256 == digest
-        return False
+        return artifact.sha256 == h.hexdigest()
 
 
 def write_manifest(path: str | Path, manifest: ReleaseManifest) -> Path:
