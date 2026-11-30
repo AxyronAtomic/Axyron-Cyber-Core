@@ -54,6 +54,13 @@ def render_systemd_user_unit(
         "ProtectKernelTunables=true",
         "ProtectKernelModules=true",
         "RestrictSUIDSGID=true",
+        "PrivateDevices=true",
+        "ProtectHostname=true",
+        "LockPersonality=true",
+        "RestrictRealtime=true",
+        "RestrictNamespaces=true",
+        "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
+        "UMask=0077",
     ]
     if read_write_paths:
         unique_paths = sorted({_unit_path(p) for p in read_write_paths})
