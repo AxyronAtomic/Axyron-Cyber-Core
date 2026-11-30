@@ -1,0 +1,207 @@
+"""End-to-end local connection from AXYRON-CORE to the authenticated Platform.
+
+This composition owns browser sign-in, ephemeral bearer-token lifetime, local
+signed-license verification, and the user's explicit NanoGPT model selection.
+It does not persist Platform session tokens or execute model output as tools.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from typing import Any, Mapping
+
+from core.licensing.activation import CoreLicenseActivationClient, LicenseActivationResult, current_platform_name
+from core.licensing.keyring import load_trusted_public_keys
+from core.licensing.state import LocalLicenseStateStore
+from core.platform.client import PlatformAPIClient, PlatformAPIError
+from core.platform.inference import PlatformChatInferenceProvider
+from core.platform.oauth import authorize_in_browser
+from core.platform.session import EphemeralPlatformSession
+
+
+@dataclass(frozen=True, slots=True)
+class PlatformModel:
+    id: str
+    name: str
+    context_length: int | None
+    max_output_tokens: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class CorePlatformConnectionStatus:
+    connected: bool
+    licensed: bool
+    account_email: str | None
+    installation_id: str | None
+    selected_model_id: str | None
+
+
+class CorePlatformConnection:
+    """Authenticated, license-gated connection used by the local Core host.
+
+    The caller must obtain the public-key file from a separately trusted Core
+    release. The access token is held only in EphemeralPlatformSession memory.
+    """
+
+    def __init__(
+        self,
+        *,
+        api_base_url: str = "https://api.axyronatomic.com",
+        web_base_url: str = "https://axyronatomic.com",
+        license_public_keys_path: str,
+        device_name: str = "Axyron-Core",
+        core_version: str = "0.1.0",
+        state: LocalLicenseStateStore | None = None,
+    ) -> None:
+        if not isinstance(license_public_keys_path, str) or not license_public_keys_path.strip():
+            raise ValueError("a trusted CORE license public-key file is required")
+        self._api = PlatformAPIClient(api_base_url)
+        self._web_base_url = web_base_url
+        self._keys: Mapping[str, bytes] = load_trusted_public_keys(license_public_keys_path)
+        if not self._keys:
+            raise ValueError("trusted CORE license public-key file contains no keys")
+        self._state = state or LocalLicenseStateStore()
+        self._owns_state = state is None
+        self._session = EphemeralPlatformSession()
+        self._device_name = device_name
+        self._core_version = core_version
+        self._activation = CoreLicenseActivationClient(
+            self._api, self._state, trusted_public_keys=self._keys,
+        )
+        self._account_email: str | None = None
+        self._selected_model_id: str | None = None
+        self._models: tuple[PlatformModel, ...] = ()
+
+    @property
+    def token_provider(self) -> EphemeralPlatformSession:
+        """Return the callable token provider; it never exposes token contents."""
+        return self._session
+
+    @property
+    def models(self) -> tuple[PlatformModel, ...]:
+        return self._models
+
+    @property
+    def status(self) -> CorePlatformConnectionStatus:
+        snapshot = self._state.snapshot()
+        licensed = False
+        if snapshot.installation_id and snapshot.lease_token:
+            try:
+                self._state.verify_cached_lease(
+                    trusted_public_keys=self._keys, now=int(time.time()),
+                    platform_unreachable=False,
+                )
+                licensed = True
+            except Exception:
+                licensed = False
+        return CorePlatformConnectionStatus(
+            connected=self._session.active,
+            licensed=licensed,
+            account_email=self._account_email,
+            installation_id=snapshot.installation_id,
+            selected_model_id=self._selected_model_id,
+        )
+
+    async def connect(self) -> LicenseActivationResult:
+        """Open browser sign-in, activate this device, then load model catalog."""
+        self._session.clear()
+        oauth = await authorize_in_browser(
+            self._api, web_base_url=self._web_base_url,
+        )
+        self._session.activate(
+            oauth.access_token, expires_at=time.time() + oauth.expires_in,
+        )
+        try:
+            session = await self._activation.session_info(
+                bearer_token=self._session(),
+            )
+            user = session.get("user")
+            self._account_email = user.get("email") if isinstance(user, dict) else None
+            result = await self._activation.activate(
+                bearer_token=self._session(),
+                device_name=self._device_name,
+                platform=current_platform_name(),
+                core_version=self._core_version,
+            )
+            await self.refresh_models()
+            return result
+        except Exception:
+            self._session.clear()
+            self._account_email = None
+            raise
+
+    async def refresh_models(self) -> tuple[PlatformModel, ...]:
+        """Fetch authenticated catalog and expose selectable NanoGPT entries only."""
+        payload = await self._api.get_json(
+            "api/chat/models", bearer_token=self._session(),
+        )
+        raw_models = payload.get("models")
+        if payload.get("ok") is not True or payload.get("provider") != "nanogpt" or not isinstance(raw_models, list):
+            raise PlatformAPIError("Axyron Platform returned an invalid NanoGPT model catalog")
+        models: list[PlatformModel] = []
+        for item in raw_models:
+            if not isinstance(item, dict) or item.get("automatic") is True:
+                continue
+            model_id = item.get("id")
+            name = item.get("name")
+            if not isinstance(model_id, str) or not model_id.strip() or model_id == "auto-model":
+                continue
+            if not isinstance(name, str) or not name.strip():
+                continue
+            context = item.get("contextLength", item.get("context_length"))
+            output = item.get("maxOutputTokens", item.get("max_output_tokens"))
+            models.append(PlatformModel(
+                id=model_id,
+                name=name,
+                context_length=context if isinstance(context, int) and not isinstance(context, bool) and context > 0 else None,
+                max_output_tokens=output if isinstance(output, int) and not isinstance(output, bool) and output > 0 else None,
+            ))
+        if not models:
+            raise PlatformAPIError("Axyron Platform has no selectable NanoGPT models")
+        self._models = tuple(models)
+        if self._selected_model_id not in {model.id for model in self._models}:
+            self._selected_model_id = None
+        return self._models
+
+    def select_model(self, model_id: str) -> PlatformChatInferenceProvider:
+        """Select a model shown by the authenticated catalog and create its provider."""
+        if not isinstance(model_id, str) or model_id not in {model.id for model in self._models}:
+            raise ValueError("select a model from the current authenticated NanoGPT catalog")
+        self._state.verify_cached_lease(
+            trusted_public_keys=self._keys, now=int(time.time()),
+            platform_unreachable=False,
+        )
+        self._selected_model_id = model_id
+
+        def license_guard() -> bool:
+            try:
+                self._state.verify_cached_lease(
+                    trusted_public_keys=self._keys, now=int(time.time()),
+                    platform_unreachable=False,
+                )
+                return True
+            except Exception:
+                return False
+
+        return PlatformChatInferenceProvider(
+            client=self._api,
+            token_provider=self._session,
+            license_guard=license_guard,
+            model_id=model_id,
+        )
+
+    async def renew_license(self) -> LicenseActivationResult:
+        """Renew the existing installation using the current authenticated session."""
+        return await self._activation.renew(bearer_token=self._session())
+
+    def disconnect(self) -> None:
+        """Clear the in-memory Platform session; retain the signed local lease."""
+        self._session.clear()
+        self._account_email = None
+        self._selected_model_id = None
+        self._models = ()
+
+    def close(self) -> None:
+        self.disconnect()
+        if self._owns_state:
+            self._state.close()
