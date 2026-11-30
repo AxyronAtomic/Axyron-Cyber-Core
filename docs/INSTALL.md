@@ -185,6 +185,8 @@ helper resolves its path relative to the installation prefix (unless
 absolute), creates its parent directory, and adds that directory to the
 unit's `ReadWritePaths`.
 
+The installer requires systemd 233 or newer before writing the unit, because the configured sandbox uses directives introduced by that generation. Older versions fail closed without writing or starting the service.
+
 This is a systemd **user** service: it runs with the logged-in user's
 permissions and normally starts when that user session is active. The helper
 does not enable lingering or change login-session policy. It does not yet
