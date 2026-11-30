@@ -19,6 +19,25 @@ from core.platform.oauth import authorize_in_browser
 from core.platform.session import EphemeralPlatformSession
 
 
+
+
+class VerifiedLocalLicenseGuard:
+    """Runtime guard that re-verifies the pinned local lease on every check."""
+
+    def __init__(self, state: LocalLicenseStateStore, trusted_public_keys: Mapping[str, bytes]) -> None:
+        self._state = state
+        self._keys = dict(trusted_public_keys)
+
+    def verify(self):
+        return self._state.verify_cached_lease(
+            trusted_public_keys=self._keys, now=int(time.time()),
+            platform_unreachable=False,
+        )
+
+    def verify_startup(self):
+        return self.verify()
+
+
 @dataclass(frozen=True, slots=True)
 class PlatformModel:
     id: str
