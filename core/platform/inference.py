@@ -145,6 +145,14 @@ class PlatformInferenceProvider:
                     bearer_token=token, request_id=request_id,
                 )
                 content = self._assistant_content(history, job_id=job_id)
+                self._record_submission(
+                    request_id=request_id,
+                    stage="terminal",
+                    task_id=request_id,
+                    conversation_id=conversation_id,
+                    job_id=job_id,
+                    content=content,
+                )
                 return InferenceResult(
                     request_id=request_id, provider_request_id=job_id, content=content,
                 )
