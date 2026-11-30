@@ -137,6 +137,19 @@ class AxyronCoreApp:
         self.inference_output=tk.Text(tab,height=10,wrap="word",state="disabled")
         self.inference_output.grid(row=4,column=0,sticky="nsew")
 
+    def _ui_after(self, delay_ms: int, callback: Callable[[], object]):
+        """Schedule a Tk callback without touching a destroyed application."""
+        if self._closing:
+            return None
+        def guarded():
+            if self._closing:
+                return
+            callback()
+        try:
+            return self._ui_after(delay_ms, guarded)
+        except tk.TclError:
+            return None
+
     def _set_inference_output(self, value):
         self.inference_output.configure(state="normal")
         self.inference_output.delete("1.0","end")
