@@ -175,7 +175,7 @@ class PlatformChatInferenceProvider:
         token_provider: TokenProvider,
         license_guard: Callable[[], bool | Awaitable[bool]],
         model_id: str,
-        max_context_chars: int = 100_000,
+        max_context_chars: int = 60_000,
         poll_interval_seconds: float = 1.0,
         poll_timeout_seconds: float = 45.0,
     ) -> None:
@@ -267,8 +267,9 @@ class PlatformChatInferenceProvider:
         if conversation.get("ok") is not True or not isinstance(conversation_id, str):
             raise PlatformAPIError("Axyron Platform did not create a Core conversation")
 
-        # The current Platform chat contract enforces maxTokens <= 256. A specific
-        # NanoGPT model ID bypasses the private GPU worker auto-route by design.
+        # A specific NanoGPT catalog model uses the Platform's model-aware
+        # output ceiling (up to 8192); the native checkpoint's 256-token policy
+        # is enforced separately by the Platform route for native/automatic mode.
         payload = await self._client.post_json(
             f"api/chat/conversations/{conversation_id}/messages",
             {
