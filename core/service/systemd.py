@@ -9,6 +9,7 @@ import time
 from urllib.error import URLError
 from urllib.request import urlopen
 import json
+import re
 
 
 def _unit_path(value: str) -> str:
@@ -102,14 +103,30 @@ def restart_and_check_user_service(
     expected_version: str | None = None,
 ) -> dict[str, object]:
     """Restart a user unit and wait for its loopback health endpoint to recover."""
-    if not unit_name.endswith(".service") or "/" in unit_name or "\\n" in unit_name:
-        raise ValueError("unit_name must be a systemd service unit name")
-    if not isinstance(port, int) or not 1 <= port <= 65535:
+    if (
+        not isinstance(unit_name, str)
+        or len(unit_name) > 255
+        or not re.fullmatch(r"[A-Za-z0-9_@.:-]+\\.service", unit_name)
+        or unit_name.startswith("-")
+    ):
+        raise ValueError("unit_name must be a valid systemd service unit name")
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
         raise ValueError("port must be between 1 and 65535")
-    if not isinstance(timeout_seconds, (int, float)) or not 1 <= timeout_seconds <= 180:
+    if (
+        isinstance(timeout_seconds, bool)
+        or not isinstance(timeout_seconds, (int, float))
+        or not 1 <= timeout_seconds <= 180
+    ):
         raise ValueError("timeout_seconds must be between 1 and 180")
+    if expected_version is not None and (
+        not isinstance(expected_version, str) or not expected_version.strip()
+    ):
+        raise ValueError("expected_version must be a non-empty string when provided")
     command = ["systemctl", "--user", "restart", unit_name]
-    result = subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError("systemd restart command timed out") from exc
     if result.returncode:
         raise RuntimeError(
             "systemd restart failed: " + (result.stderr.strip() or result.stdout.strip() or "unknown error")
