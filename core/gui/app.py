@@ -167,38 +167,45 @@ class AxyronCoreApp:
         self.inference_button.configure(state="disabled")
         self.resume_inference_button.configure(state="disabled")
         self.inference_status.configure(text="Validando identidad, licencia y permisos…")
+        connection=self._platform_connection
+        provider=self._platform_provider
         def worker():
             try:
-                asyncio.run(self._platform_connection.renew_if_due())
-                runtime=self._desktop_runtime()
-                runtime_store=self._platform_runtime
-                if runtime_store is None:
-                    raise RuntimeError("el runtime de plataforma no está disponible")
-                with runtime_store.operation_lock:
-                    context=self._authenticated_local_context(runtime)
-                    task=TaskRequest(
-                        task_type="platform.inference.generate",
-                        target="NanoGPT inference",
-                        requested_by=self._requested_by,
-                        parameters={"prompt":prompt,"max_output_tokens":2048},
-                    )
-                    result=asyncio.run(runtime.submit_catalog_task(
-                        principal_id=self._requested_by,auth_context=context,task=task,
-                    ))
-                    output=result.get("output") if isinstance(result,dict) else None
-                    pending=None
-                    if result.get("status")=="pending" and isinstance(output,dict):
-                        required=("task_id","job_id","conversation_id","request_id")
-                        if all(isinstance(output.get(k),str) and output[k] for k in required):
-                            pending={k:output[k] for k in required}
-                            runtime_store.pending_inferences.save(self._requested_by,pending)
+                with self._platform_lifecycle_lock:
+                    if self._closing or connection is not self._platform_connection or provider is not self._platform_provider:
+                        return
+                    asyncio.run(connection.renew_if_due())
+                    runtime=self._desktop_runtime()
+                    runtime_store=self._platform_runtime
+                    if runtime_store is None:
+                        raise RuntimeError("el runtime de plataforma no está disponible")
+                    with runtime_store.operation_lock:
+                        if self._closing or connection is not self._platform_connection or provider is not self._platform_provider:
+                            return
+                        context=self._authenticated_local_context(runtime)
+                        task=TaskRequest(
+                            task_type="platform.inference.generate",
+                            target="NanoGPT inference",
+                            requested_by=self._requested_by,
+                            parameters={"prompt":prompt,"max_output_tokens":2048},
+                        )
+                        result=asyncio.run(runtime.submit_catalog_task(
+                            principal_id=self._requested_by,auth_context=context,task=task,
+                        ))
+                        output=result.get("output") if isinstance(result,dict) else None
+                        pending=None
+                        if result.get("status")=="pending" and isinstance(output,dict):
+                            required=("task_id","job_id","conversation_id","request_id")
+                            if all(isinstance(output.get(k),str) and output[k] for k in required):
+                                pending={k:output[k] for k in required}
+                                runtime_store.pending_inferences.save(self._requested_by,pending)
                 rendered=json.dumps(result,ensure_ascii=False,indent=2,default=str)
                 status=f"Solicitud {result.get('status','desconocido')}"
                 self._ui_after(0,lambda st=status,out=rendered,p=pending:self._inference_finished(st,out,p))
             except Exception as exc:
                 message=str(exc)
                 auth_expired=(getattr(exc,"status_code",None)==401 or
-                              (self._platform_connection is not None and not self._platform_connection.token_provider.active))
+                              (not connection.token_provider.active))
                 if auth_expired:
                     self._ui_after(0,self._platform_auth_expired)
                 self._ui_after(0,lambda m=message:self._inference_finished("Sesión caducada" if auth_expired else "Solicitud rechazada o no disponible",m,None))
@@ -345,25 +352,32 @@ class AxyronCoreApp:
         self.inference_button.configure(state="disabled")
         self.resume_inference_button.configure(state="disabled")
         self.inference_status.configure(text="Consultando el trabajo existente; no se enviará otra inferencia…")
+        connection=self._platform_connection
+        provider=self._platform_provider
         def worker():
             try:
-                asyncio.run(self._platform_connection.renew_if_due())
-                runtime=self._desktop_runtime()
-                context=self._authenticated_local_context(runtime)
-                task=TaskRequest(
-                    task_type="platform.inference.resume",
-                    target="Resume existing NanoGPT job",
-                    requested_by=self._requested_by,
-                    parameters=dict(pending),
-                )
-                runtime_store=self._platform_runtime
-                if runtime_store is None:
-                    raise RuntimeError("el runtime de plataforma no está disponible")
-                with runtime_store.operation_lock:
-                    result=asyncio.run(runtime.submit_catalog_task(
-                        principal_id=self._requested_by,auth_context=context,task=task,
-                    ))
-                    output=result.get("output") if isinstance(result,dict) else None
+                with self._platform_lifecycle_lock:
+                    if self._closing or connection is not self._platform_connection or provider is not self._platform_provider:
+                        return
+                    asyncio.run(connection.renew_if_due())
+                    runtime=self._desktop_runtime()
+                    runtime_store=self._platform_runtime
+                    if runtime_store is None:
+                        raise RuntimeError("el runtime de plataforma no está disponible")
+                    with runtime_store.operation_lock:
+                        if self._closing or connection is not self._platform_connection or provider is not self._platform_provider:
+                            return
+                        context=self._authenticated_local_context(runtime)
+                        task=TaskRequest(
+                            task_type="platform.inference.resume",
+                            target="Resume existing NanoGPT job",
+                            requested_by=self._requested_by,
+                            parameters=dict(pending),
+                        )
+                        result=asyncio.run(runtime.submit_catalog_task(
+                            principal_id=self._requested_by,auth_context=context,task=task,
+                        ))
+                        output=result.get("output") if isinstance(result,dict) else None
                 next_pending=None
                 if result.get("status")=="pending" and isinstance(output,dict):
                     required=("task_id","job_id","conversation_id","request_id")
@@ -380,7 +394,7 @@ class AxyronCoreApp:
             except Exception as exc:
                 message=str(exc)
                 auth_expired=(getattr(exc,"status_code",None)==401 or
-                              (self._platform_connection is not None and not self._platform_connection.token_provider.active))
+                              (not connection.token_provider.active))
                 if auth_expired:
                     self._ui_after(0,self._platform_auth_expired)
                 self._ui_after(0,lambda m=message:self._inference_finished("Sesión caducada" if auth_expired else "No se pudo reanudar el trabajo",m,pending))
