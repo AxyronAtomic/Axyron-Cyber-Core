@@ -146,7 +146,7 @@ class AxyronCoreApp:
                 return
             callback()
         try:
-            return self._ui_after(delay_ms, guarded)
+            return self.root.after(delay_ms, guarded)
         except tk.TclError:
             return None
 
