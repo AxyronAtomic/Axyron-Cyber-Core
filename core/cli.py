@@ -86,6 +86,14 @@ def main() -> int:
     )
     status = commands.add_parser("status", help="query the local service health endpoint")
     status.add_argument("--port", type=int, default=8765)
+    systemd_check = commands.add_parser(
+        "systemd-restart-check",
+        help="restart the Linux systemd user service and verify its local health endpoint",
+    )
+    systemd_check.add_argument("--unit", default="axyron-core.service")
+    systemd_check.add_argument("--port", type=int, default=8765)
+    systemd_check.add_argument("--timeout", type=float, default=30.0)
+    systemd_check.add_argument("--expected-version", default=None)
     bootstrap = commands.add_parser("bootstrap-admin", help="explicitly create a local principal and issue one credential")
     bootstrap.add_argument("--principal-id", required=True)
     bootstrap.add_argument("--identity-db", default=None)
@@ -148,6 +156,20 @@ def main() -> int:
         except (OSError, RuntimeError, ValueError) as exc:
             print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
             return 6
+    if args.command == "systemd-restart-check":
+        from core.service.systemd import restart_and_check_user_service
+        try:
+            result = restart_and_check_user_service(
+                unit_name=args.unit,
+                port=args.port,
+                timeout_seconds=args.timeout,
+                expected_version=args.expected_version,
+            )
+            print(json.dumps(result, indent=2))
+            return 0
+        except (OSError, RuntimeError, ValueError, TimeoutError) as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
+            return 7
     if args.command == "runtime-check":
         from core.service.runtime_bundle import check_runtime
         r = check_runtime()
