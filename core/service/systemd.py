@@ -106,7 +106,7 @@ def restart_and_check_user_service(
     if (
         not isinstance(unit_name, str)
         or len(unit_name) > 255
-        or not re.fullmatch(r"[A-Za-z0-9_@.:-]+\\.service", unit_name)
+        or not re.fullmatch(r"[A-Za-z0-9_@.:-]+\.service", unit_name)
         or unit_name.startswith("-")
     ):
         raise ValueError("unit_name must be a valid systemd service unit name")
@@ -165,7 +165,7 @@ def restart_and_check_user_service(
                                 "health": payload,
                             }
                         last_error = "health endpoint responded but systemd unit is not active"
-        except (OSError, URLError, TimeoutError, ValueError) as exc:
+        except (OSError, URLError, TimeoutError, ValueError, subprocess.TimeoutExpired) as exc:
             last_error = str(exc)
         time.sleep(0.5)
     raise RuntimeError(f"service did not become healthy within {timeout_seconds}s: {last_error}")
