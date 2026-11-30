@@ -148,6 +148,24 @@ systemctl --user status axyron-core.service
 ~/.local/share/axyron-core/venv/bin/axyron-core status --port 8765
 ```
 
+To request a controlled user-service restart and wait up to 30 seconds for
+both systemd's active state and the loopback health endpoint:
+
+```bash
+~/.local/share/axyron-core/venv/bin/axyron-core systemd-restart-check --port 8765
+```
+
+For a deployment-specific version assertion, pass the expected installed
+package version:
+
+```bash
+~/.local/share/axyron-core/venv/bin/axyron-core systemd-restart-check --port 8765 --expected-version 0.1.0
+```
+
+The health endpoint reports the installed `axyron-core` package version.
+When running from an uninstalled source tree, that value can be
+`unknown`; a version assertion will then fail closed.
+
 To remove only the systemd unit while preserving the installation, config,
 trusted license keys, license state, and databases:
 
