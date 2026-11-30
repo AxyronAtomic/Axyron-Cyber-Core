@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from core.platform.connection import CorePlatformConnection
-from core.platform.pending import PendingInferenceStore
+from core.platform.pending import PendingInferenceStore, SubmissionIntentStore
 from core.service.local_api import LocalSecurityRuntimeHandle, initialize_local_security_runtime
 
 
@@ -14,6 +14,7 @@ class DesktopSecurityRuntime:
 
     handle: LocalSecurityRuntimeHandle
     pending_inferences: PendingInferenceStore
+    submission_intents: SubmissionIntentStore
 
     @property
     def runtime(self):
@@ -22,6 +23,7 @@ class DesktopSecurityRuntime:
     def close(self) -> None:
         try:
             self.pending_inferences.close()
+            self.submission_intents.close()
         finally:
             self.handle.close()
 
@@ -42,7 +44,15 @@ def build_desktop_security_runtime(
     )
     try:
         pending = PendingInferenceStore()
+        intents = SubmissionIntentStore()
+        set_observer = getattr(provider, "set_submission_observer", None)
+        if callable(set_observer):
+            # The callback is synchronous: encrypted persistence must finish before
+            # the provider is allowed to send the next remote side effect.
+            set_observer(lambda record: intents.save(connection.principal_id, record))
     except Exception:
         handle.close()
         raise
-    return DesktopSecurityRuntime(handle=handle, pending_inferences=pending)
+    return DesktopSecurityRuntime(
+        handle=handle, pending_inferences=pending, submission_intents=intents,
+    )
