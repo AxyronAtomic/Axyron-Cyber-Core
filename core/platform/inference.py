@@ -381,6 +381,7 @@ class PlatformChatInferenceProvider:
             terminal_refs = {"conversation_id": conversation_id, "message_id": message_id}
             if isinstance(job_id, str):
                 terminal_refs["job_id"] = job_id
+            terminal_refs["content"] = content
             self._record_submission(request, "terminal", **terminal_refs)
             return InferenceResult(
                 request_id=request.request_id,
@@ -418,7 +419,8 @@ class PlatformChatInferenceProvider:
                     )
                     content = self._assistant_content(history, job_id=job_id)
                     self._record_submission(
-                        request, "terminal", conversation_id=conversation_id, job_id=job_id,
+                        request, "terminal", conversation_id=conversation_id,
+                        job_id=job_id, content=content,
                     )
                     return InferenceResult(
                         request_id=request.request_id,
