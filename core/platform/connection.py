@@ -231,7 +231,7 @@ class CorePlatformConnection:
         )
 
     async def resume_inference(
-        self, *, conversation_id: str, job_id: str, request_id: str,
+        self, *, conversation_id: str, job_id: str, request_id: str, task_id: str | None = None,
     ):
         """Resume polling an existing paid NanoGPT job without creating a new charge.
 
@@ -249,6 +249,7 @@ class CorePlatformConnection:
             conversation_id=conversation_id,
             job_id=job_id,
             request_id=request_id,
+            task_id=task_id,
         )
 
     @property
