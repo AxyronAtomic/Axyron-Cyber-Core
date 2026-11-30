@@ -94,22 +94,22 @@ end-to-end or enabling unattended production updates.
 ## Health-checked upgrade primitive
 
 For an existing managed installation, the lifecycle module exposes
-`upgrade_release_with_health_check(..., health_check=...)`. It refuses to
-run unless `current` points to an existing release managed beneath the
-configured release root. After signature/hash verification and staged
-activation, it calls the supplied health-check callback. A false result or an
-exception triggers a pointer rollback to the previous release. Manual rollback
-also swaps the current and previous pointers, so a later recovery can return
-to the version that was active immediately before the rollback.
+`upgrade_release_with_health_check(..., restart_service=..., health_check=...)`.
+It refuses to run unless `current` points to an existing release managed
+beneath the configured release root. After signature/hash verification and
+staged activation, it calls the injected service-restart callback and then the
+bounded health-check callback. If restart or health verification fails, it
+restores the previous release pointer and requests another restart so the old
+version is loaded. If rollback or the recovery restart cannot be confirmed, the
+helper raises an explicit operator-intervention error.
 
-The callback is intentionally injected by the host integration. It must
-perform a bounded check against the actual running application after the
-service has been restarted. The repository does not yet provide the service
-stop/start orchestration or wire this callback into the Linux/macOS/Windows
-installers. Therefore this is a reusable rollback primitive, not yet a
-complete unattended updater. Do not call the callback successful merely
-because a process-launch command returned zero; check the local service health
-endpoint and expected application version.
+Both callbacks are intentionally injected by the host integration. The
+restart callback must synchronously request a service restart; the health
+callback must check the actual running application, its local health endpoint,
+and expected application version. A successful process-launch command alone
+is not a health check. The repository does not yet provide these OS-specific
+callbacks or wire them into the Linux/macOS/Windows installers. Therefore this
+is a safer reusable rollback primitive, not yet a complete unattended updater.
 
 
 Manual recovery for a managed release root:
