@@ -157,26 +157,30 @@ class AxyronCoreApp:
             try:
                 asyncio.run(self._platform_connection.renew_if_due())
                 runtime=self._desktop_runtime()
-                context=self._authenticated_local_context(runtime)
-                task=TaskRequest(
-                    task_type="platform.inference.generate",
-                    target="NanoGPT inference",
-                    requested_by=self._requested_by,
-                    parameters={"prompt":prompt,"max_output_tokens":2048},
-                )
-                result=asyncio.run(runtime.submit_catalog_task(
-                    principal_id=self._requested_by,auth_context=context,task=task,
-                ))
-                output=result.get("output") if isinstance(result,dict) else None
-                pending=None
-                if result.get("status")=="pending" and isinstance(output,dict):
-                    required=("task_id","job_id","conversation_id","request_id")
+                runtime_store=self._platform_runtime
+                if runtime_store is None:
+                    raise RuntimeError("el runtime de plataforma no está disponible")
+                with runtime_store.operation_lock:
+                    context=self._authenticated_local_context(runtime)
+                    task=TaskRequest(
+                        task_type="platform.inference.generate",
+                        target="NanoGPT inference",
+                        requested_by=self._requested_by,
+                        parameters={"prompt":prompt,"max_output_tokens":2048},
+                    )
+                    result=asyncio.run(runtime.submit_catalog_task(
+                        principal_id=self._requested_by,auth_context=context,task=task,
+                    ))
+                    output=result.get("output") if isinstance(result,dict) else None
+                    pending=None
+                    if result.get("status")=="pending" and isinstance(output,dict):
+                        required=("task_id","job_id","conversation_id","request_id")
                     if all(isinstance(output.get(k),str) and output[k] for k in required):
                         pending={k:output[k] for k in required}
                         self._platform_runtime.pending_inferences.save(self._requested_by,pending)
                 rendered=json.dumps(result,ensure_ascii=False,indent=2,default=str)
-                status=f"Solicitud {result.get('status','desconocido')}"
-                self.root.after(0,lambda st=status,out=rendered,p=pending:self._inference_finished(st,out,p))
+                    status=f"Solicitud {result.get('status','desconocido')}"
+                    self.root.after(0,lambda st=status,out=rendered,p=pending:self._inference_finished(st,out,p))
             except Exception as exc:
                 message=str(exc)
                 auth_expired=(getattr(exc,"status_code",None)==401 or
@@ -220,58 +224,59 @@ class AxyronCoreApp:
         runtime_store=self._platform_runtime
         recovered=False
         for intent in intents:
-            try:
-                result=asyncio.run(provider.lookup_submission(intent["request_id"]))
-                status=result.get("status")
-                if status == "succeeded":
-                    content=result.get("content")
-                    if not isinstance(content,str) or not content.strip():
-                        raise RuntimeError("completed submission has no recoverable content")
-                    runtime_store.completed_inferences.save(self._requested_by,{
-                        "task_id":intent["task_id"],
-                        "request_id":intent["request_id"],
-                        "conversation_id":result["conversationId"],
-                        "content":content,
-                        **({"job_id":result["jobId"]} if isinstance(result.get("jobId"),str) else {}),
-                        **({"message_id":result["messageId"]} if isinstance(result.get("messageId"),str) else {}),
-                    })
-                    # Terminal success wins over any stale pending index left by
-                    # a concurrent recovery/resume path.
-                    runtime_store.pending_inferences.remove(self._requested_by,intent["task_id"])
-                    runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
-                    self.root.after(0,lambda text=content:self._set_inference_output(text))
-                    recovered=True
-                elif status in {"failed","canceled"}:
-                    # Terminal failures are not resumable. Remove the journal entry
-                    # so a restart does not keep presenting a dead job as pending.
-                    runtime_store.pending_inferences.remove(self._requested_by,intent["task_id"])
-                    runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
-                    self.root.after(0,lambda st=status:self.inference_status.configure(
-                        text=f"Envío recuperado en estado terminal: {st}."
-                    ))
-                    recovered=True
-                elif isinstance(result.get("jobId"),str) and result["jobId"]:
-                    record={
-                        "task_id":intent["task_id"],
-                        "job_id":result["jobId"],
-                        "conversation_id":result["conversationId"],
-                        "request_id":intent["request_id"],
-                    }
-                    runtime_store.pending_inferences.save(self._requested_by,record)
-                    # If a terminal observer won the race while this recovery
-                    # lookup was in flight, do not leave a stale pending copy.
-                    completed = runtime_store.completed_inferences.list(self._requested_by)
-                    if any(item["task_id"] == intent["task_id"] for item in completed):
+            with runtime_store.operation_lock:
+                try:
+                    result=asyncio.run(provider.lookup_submission(intent["request_id"]))
+                    status=result.get("status")
+                    if status == "succeeded":
+                        content=result.get("content")
+                        if not isinstance(content,str) or not content.strip():
+                            raise RuntimeError("completed submission has no recoverable content")
+                        runtime_store.completed_inferences.save(self._requested_by,{
+                            "task_id":intent["task_id"],
+                            "request_id":intent["request_id"],
+                            "conversation_id":result["conversationId"],
+                            "content":content,
+                            **({"job_id":result["jobId"]} if isinstance(result.get("jobId"),str) else {}),
+                            **({"message_id":result["messageId"]} if isinstance(result.get("messageId"),str) else {}),
+                        })
+                        # Terminal success wins over any stale pending index left by
+                        # a concurrent recovery/resume path.
                         runtime_store.pending_inferences.remove(self._requested_by,intent["task_id"])
-                    runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
-                    recovered=True
-                else:
-                    # The conversation exists but no paid job is recorded. Preserve
-                    # the updated stage; never reconstruct or resend the lost prompt.
-                    runtime_store.submission_intents.save(self._requested_by,{
-                        **intent,"stage":"conversation_created",
-                        "conversation_id":result["conversationId"],
-                    })
+                        runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
+                        self.root.after(0,lambda text=content:self._set_inference_output(text))
+                        recovered=True
+                    elif status in {"failed","canceled"}:
+                        # Terminal failures are not resumable. Remove the journal entry
+                        # so a restart does not keep presenting a dead job as pending.
+                        runtime_store.pending_inferences.remove(self._requested_by,intent["task_id"])
+                        runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
+                        self.root.after(0,lambda st=status:self.inference_status.configure(
+                            text=f"Envío recuperado en estado terminal: {st}."
+                        ))
+                        recovered=True
+                    elif isinstance(result.get("jobId"),str) and result["jobId"]:
+                        record={
+                            "task_id":intent["task_id"],
+                            "job_id":result["jobId"],
+                            "conversation_id":result["conversationId"],
+                            "request_id":intent["request_id"],
+                        }
+                        runtime_store.pending_inferences.save(self._requested_by,record)
+                        # If a terminal observer won the race while this recovery
+                        # lookup was in flight, do not leave a stale pending copy.
+                        completed = runtime_store.completed_inferences.list(self._requested_by)
+                        if any(item["task_id"] == intent["task_id"] for item in completed):
+                            runtime_store.pending_inferences.remove(self._requested_by,intent["task_id"])
+                        runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
+                        recovered=True
+                    else:
+                        # The conversation exists but no paid job is recorded. Preserve
+                        # the updated stage; never reconstruct or resend the lost prompt.
+                        runtime_store.submission_intents.save(self._requested_by,{
+                            **intent,"stage":"conversation_created",
+                            "conversation_id":result["conversationId"],
+                        })
             except Exception:
                 # 404 means the backend has no accepted job yet; any other failure
                 # is also non-destructive. Keep the encrypted intent for later review.
