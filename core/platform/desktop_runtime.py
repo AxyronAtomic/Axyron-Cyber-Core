@@ -19,6 +19,6 @@ def build_desktop_security_runtime(connection: CorePlatformConnection, provider)
         license_guard=connection.license_guard,
         use_default_capability_db=True,
         use_default_tool_permission_db=True,
+        inference_provider=provider,
     )
-    handle.runtime.inference_provider = provider
     return handle
