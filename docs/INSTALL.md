@@ -42,6 +42,32 @@ The local service refuses startup if the cached lease is missing, invalid, expir
 
 **Release limitation:** this is a developer/source activation path, not a finished customer installer. Signed OS installers, native credential-manager integration, trusted keyring packaging, GUI activation, automatic renewal and production acceptance are still pending. Do not sell or advertise production-ready activation until those release requirements are complete.
 
+## AXYRON ATOMIC model inference from local CORE
+
+The Python integration boundary now includes `PlatformChatInferenceProvider`. It sends Core task context through the authenticated Platform chat API and requires a specific NanoGPT catalog model ID; `auto-model` is rejected so Core requests do not fall through to the private GPU worker route. Platform remains responsible for model-provider credentials, credit reservation/settlement and inference job reconciliation.
+
+The adapter requires three dependencies from the local application composition:
+- `PlatformAPIClient("https://api.axyronatomic.com")`
+- A short-lived bearer `token_provider` callback. The callback must obtain an authenticated Platform session for the current user; the adapter does not persist bearer credentials.
+- A `license_guard` callback that verifies the locally cached signed Core lease is active before each inference request.
+
+Example composition (the application must supply real callbacks and a model ID obtained from the authenticated `GET /api/chat/models` catalog):
+
+```python
+from core.platform import PlatformAPIClient, PlatformChatInferenceProvider
+
+provider = PlatformChatInferenceProvider(
+    client=PlatformAPIClient("https://api.axyronatomic.com"),
+    token_provider=current_platform_access_token,
+    license_guard=verify_active_core_license,
+    model_id=selected_nanogpt_model_id,
+)
+```
+
+The current Platform chat API limits output to 256 tokens and message content to 16,384 characters; the adapter caps requested output at 256. It polls accepted asynchronous jobs only through Platform's authenticated sync endpoint and returns text only after a confirmed successful job. A timeout raises `PlatformInferencePending` with the job ID; callers must preserve that state and must not retry as a new paid request or release credits.
+
+**Integration status:** this adapter is implemented and exported, but the local agent-runtime/GUI composition still must supply the live session-token provider, active-license guard, model selection and explicit user-facing authorization flow. Until that composition is completed and exercised against a production account, do not claim that every Core agent is already using Platform inference. GPU.ai remains internal worker infrastructure and is not exposed as a customer model provider.
+
 ## Run service
 ```bash
 axyron-core serve --port 8765
