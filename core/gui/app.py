@@ -150,11 +150,6 @@ class AxyronCoreApp:
                 context=runtime.authenticate(self._token_provider())
                 if context is None or context.principal.principal_id != self._requested_by:
                     raise PermissionError("la credencial local no pertenece al principal solicitado")
-                manifest=AgentManifest(
-                    agent_id="platform.nanogpt.inference",
-                    name="AXYRON Platform NanoGPT Inference",
-                    supported_task_types=frozenset({"platform.inference.generate"}),
-                )
                 task=TaskRequest(
                     task_type="platform.inference.generate",
                     target="NanoGPT inference",
