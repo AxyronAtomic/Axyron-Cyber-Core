@@ -1,4 +1,6 @@
 $ErrorActionPreference = "Stop"
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
+Push-Location $RepoRoot
 $Prefix = if ($env:PREFIX) { $env:PREFIX } else { "$env:LOCALAPPDATA\Axyron-Core" }
 $Venv = Join-Path $Prefix "venv"
 $ConfigDir = Join-Path $Prefix "config"
