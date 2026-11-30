@@ -25,6 +25,8 @@ def render_systemd_user_unit(
     wd = working_directory or "%h"
     if "\n" in wd:
         raise ValueError("working_directory must be a single-line path")
+    if wd.startswith("/"):
+        wd = _unit_path(wd)
     lines = [
         "[Unit]",
         "Description=Axyron-Core local control service",
