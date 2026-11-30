@@ -17,9 +17,10 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     start = commands.add_parser("serve", help="start the loopback-only local control service")
     diag = commands.add_parser("diagnostics", help="print local diagnostics (no secrets)")
-    manifest = commands.add_parser("verify-release", help="verify a release artifact against manifest sha256")
+    manifest = commands.add_parser("verify-release", help="verify publisher signature and artifact sha256")
     manifest.add_argument("--manifest", required=True)
     manifest.add_argument("--artifact", required=True)
+    manifest.add_argument("--public-key", required=True, help="path to an independently provisioned Ed25519 publisher public key (PEM or 32 raw bytes)")
     rt = commands.add_parser("runtime-check", help="validate local runtime for installation")
     init = commands.add_parser("init", help="initialize local config and state directories")
     init.add_argument("--port", type=int, default=8765)
@@ -122,10 +123,19 @@ def main() -> int:
         print(render_diagnostics_json())
         return 0
     if args.command == "verify-release":
+        from pathlib import Path
         from core.service.update import read_manifest
-        m = read_manifest(args.manifest)
-        ok = m.verify_sha256(args.artifact)
-        print(json.dumps({"ok": ok, "version": m.version, "artifact": args.artifact}, indent=2))
+        try:
+            key = Path(args.public_key).read_bytes()
+            m = read_manifest(args.manifest)
+            signature_ok = m.verify_signature(key)
+            hash_ok = m.verify_sha256(args.artifact)
+            ok = signature_ok and hash_ok
+        except (OSError, ValueError, TypeError):
+            signature_ok = hash_ok = ok = False
+            m = None
+        print(json.dumps({"ok": ok, "signature_valid": signature_ok, "artifact_hash_valid": hash_ok,
+                          "version": m.version if m else None, "artifact": args.artifact}, indent=2))
         return 0 if ok else 4
     if args.command == "runtime-check":
         from core.service.runtime_bundle import check_runtime
