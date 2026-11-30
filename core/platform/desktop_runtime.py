@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from threading import RLock
 
 from core.platform.connection import CorePlatformConnection
 from core.platform.pending import CompletedInferenceStore, PendingInferenceStore, SubmissionIntentStore
@@ -19,6 +20,7 @@ class DesktopSecurityRuntime:
     submission_intents: SubmissionIntentStore
     completed_inferences: CompletedInferenceStore
     secret_store: EncryptedFileSecretStore
+    operation_lock: RLock
 
     @property
     def runtime(self):
@@ -26,6 +28,10 @@ class DesktopSecurityRuntime:
 
     def close(self) -> None:
         """Close every owned resource even if an earlier close operation fails."""
+        with self.operation_lock:
+            self._close_locked()
+
+    def _close_locked(self) -> None:
         first_error = None
         for resource in (
             self.pending_inferences,
@@ -111,4 +117,5 @@ def build_desktop_security_runtime(
     return DesktopSecurityRuntime(
         handle=handle, pending_inferences=pending, submission_intents=intents,
         completed_inferences=completed, secret_store=secret_store,
+        operation_lock=RLock(),
     )
