@@ -187,10 +187,16 @@ class SubmissionIntentStore:
 
 
 _RESULT_PREFIX = "axyron-core-completed-inference:"
+_MAX_COMPLETED_RECORDS = 1000
 
 
 class CompletedInferenceStore:
-    """Encrypted persistence for confirmed inference outputs after terminal success."""
+    """Encrypted persistence for confirmed inference outputs after terminal success.
+
+    Retention is bounded to the newest confirmed outputs. Invalid legacy records
+    are ignored during reads/pruning rather than being deleted or allowed to
+    break recovery of otherwise valid records.
+    """
 
     def __init__(self, store: EncryptedFileSecretStore | None = None) -> None:
         self._store = store or EncryptedFileSecretStore(
@@ -231,37 +237,64 @@ class CompletedInferenceStore:
                 if not isinstance(value, str) or not value.strip() or len(value) > 512:
                     raise ValueError(f"completed inference {key} is invalid")
                 normalized[key] = value.strip()
+        saved_at = normalized.get("saved_at")
+        if saved_at is not None:
+            if not saved_at.isdecimal():
+                raise ValueError("completed inference saved_at is invalid")
+            timestamp = int(saved_at)
+            if timestamp < 0 or timestamp > 253402300799:
+                raise ValueError("completed inference saved_at is out of range")
         return normalized
+
+    @classmethod
+    def _parse_valid_row(
+        cls, secret_id: str, raw: str,
+    ) -> dict[str, str] | None:
+        try:
+            record = cls._normalize(json.loads(raw))
+            if cls._secret_id(record["task_id"]) != secret_id:
+                return None
+            return record
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return None
 
     def save(self, owner: str, record: dict[str, Any]) -> None:
         if not isinstance(owner, str) or not owner.strip():
             raise ValueError("principal owner is required")
         normalized = self._normalize({**record, "saved_at": str(int(time.time()))})
         encoded = json.dumps(normalized, separators=(",", ":"), sort_keys=True)
+        owner = owner.strip()
         with self._lock:
             if self._closed:
                 raise RuntimeError("completed inference store is closed")
-            self._store.put_named(owner.strip(), self._secret_id(normalized["task_id"]), encoded)
+            self._store.put_named(owner, self._secret_id(normalized["task_id"]), encoded)
+            rows = self._store.list_named(owner, _RESULT_PREFIX)
+            valid: list[tuple[str, dict[str, str]]] = []
+            for secret_id, raw in rows:
+                parsed = self._parse_valid_row(secret_id, raw)
+                if parsed is not None:
+                    valid.append((secret_id, parsed))
+            if len(valid) <= _MAX_COMPLETED_RECORDS:
+                return
+            valid.sort(key=lambda item: (int(item[1].get("saved_at", "0")), item[1]["task_id"]))
+            for secret_id, _ in valid[:-_MAX_COMPLETED_RECORDS]:
+                self._store.revoke(owner, secret_id)
 
     def list(self, owner: str) -> list[dict[str, str]]:
         if not isinstance(owner, str) or not owner.strip():
             raise ValueError("principal owner is required")
+        owner = owner.strip()
         with self._lock:
             if self._closed:
                 raise RuntimeError("completed inference store is closed")
-            rows = self._store.list_named(owner.strip(), _RESULT_PREFIX)
-            records = []
+            rows = self._store.list_named(owner, _RESULT_PREFIX)
+            records: list[dict[str, str]] = []
             for secret_id, raw in rows:
-                try:
-                    record = self._normalize(json.loads(raw))
-                except (TypeError, ValueError, json.JSONDecodeError) as exc:
-                    raise RuntimeError("completed inference record is corrupt; refusing to display") from exc
-                if self._secret_id(record["task_id"]) != secret_id:
-                    raise RuntimeError("completed inference record identity mismatch")
-                records.append(record)
-                if len(records) > 1000:
-                    raise RuntimeError("completed inference count exceeds the recovery limit")
-            return sorted(records, key=lambda item: int(item.get("saved_at", "0")))
+                record = self._parse_valid_row(secret_id, raw)
+                if record is not None:
+                    records.append(record)
+            records.sort(key=lambda item: (int(item.get("saved_at", "0")), item["task_id"]))
+            return records
 
     def close(self) -> None:
         with self._lock:
