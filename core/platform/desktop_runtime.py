@@ -22,12 +22,21 @@ class DesktopSecurityRuntime:
         return self.handle.runtime
 
     def close(self) -> None:
-        try:
-            self.pending_inferences.close()
-            self.submission_intents.close()
-            self.completed_inferences.close()
-        finally:
-            self.handle.close()
+        """Close every owned resource even if an earlier close operation fails."""
+        first_error = None
+        for resource in (
+            self.pending_inferences,
+            self.submission_intents,
+            self.completed_inferences,
+            self.handle,
+        ):
+            try:
+                resource.close()
+            except Exception as exc:
+                if first_error is None:
+                    first_error = exc
+        if first_error is not None:
+            raise RuntimeError("one or more desktop runtime resources failed to close") from first_error
 
 
 def build_desktop_security_runtime(
@@ -40,19 +49,25 @@ def build_desktop_security_runtime(
         raise ValueError("the authenticated local principal ID is required")
     if not callable(getattr(provider, "generate", None)):
         raise TypeError("a selected Platform inference provider is required")
+
     handle = initialize_local_security_runtime(
         license_guard=connection.license_guard,
         use_default_capability_db=True,
         use_default_tool_permission_db=True,
         inference_provider=provider,
     )
+    opened = []
+    set_observer = getattr(provider, "set_submission_observer", None)
     try:
         pending = PendingInferenceStore()
+        opened.append(pending)
         intents = SubmissionIntentStore()
+        opened.append(intents)
         completed = CompletedInferenceStore()
-        set_observer = getattr(provider, "set_submission_observer", None)
+        opened.append(completed)
         if not callable(set_observer):
             raise TypeError("the Platform provider must support durable submission journaling")
+
         def persist_submission(record):
             if record.get("stage") == "terminal":
                 completed_record = {
@@ -66,12 +81,24 @@ def build_desktop_security_runtime(
                 intents.remove(owner_id, record["request_id"])
                 return
             intents.save(owner_id, record)
+
         # Synchronous persistence must finish before a remote side effect or
         # successful return is allowed to proceed.
         set_observer(persist_submission)
     except Exception:
+        if callable(set_observer):
+            try:
+                set_observer(None)
+            except Exception:
+                pass
+        for resource in reversed(opened):
+            try:
+                resource.close()
+            except Exception:
+                pass
         handle.close()
         raise
+
     return DesktopSecurityRuntime(
         handle=handle, pending_inferences=pending, submission_intents=intents,
         completed_inferences=completed,
