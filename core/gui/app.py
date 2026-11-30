@@ -161,26 +161,30 @@ class AxyronCoreApp:
                 if runtime_store is None:
                     raise RuntimeError("el runtime de plataforma no está disponible")
                 with runtime_store.operation_lock:
-                    context=self._authenticated_local_context(runtime)
-                    task=TaskRequest(
-                        task_type="platform.inference.generate",
-                        target="NanoGPT inference",
-                        requested_by=self._requested_by,
-                        parameters={"prompt":prompt,"max_output_tokens":2048},
-                    )
-                    result=asyncio.run(runtime.submit_catalog_task(
-                        principal_id=self._requested_by,auth_context=context,task=task,
-                    ))
-                    output=result.get("output") if isinstance(result,dict) else None
-                    pending=None
-                    if result.get("status")=="pending" and isinstance(output,dict):
-                        required=("task_id","job_id","conversation_id","request_id")
-                    if all(isinstance(output.get(k),str) and output[k] for k in required):
-                        pending={k:output[k] for k in required}
-                        self._platform_runtime.pending_inferences.save(self._requested_by,pending)
-                rendered=json.dumps(result,ensure_ascii=False,indent=2,default=str)
-                    status=f"Solicitud {result.get('status','desconocido')}"
-                    self.root.after(0,lambda st=status,out=rendered,p=pending:self._inference_finished(st,out,p))
+                    runtime_store=self._platform_runtime
+                    if runtime_store is None:
+                        raise RuntimeError("el runtime de plataforma no está disponible")
+                    with runtime_store.operation_lock:
+                        context=self._authenticated_local_context(runtime)
+                        task=TaskRequest(
+                            task_type="platform.inference.generate",
+                            target="NanoGPT inference",
+                            requested_by=self._requested_by,
+                            parameters={"prompt":prompt,"max_output_tokens":2048},
+                        )
+                        result=asyncio.run(runtime.submit_catalog_task(
+                            principal_id=self._requested_by,auth_context=context,task=task,
+                        ))
+                        output=result.get("output") if isinstance(result,dict) else None
+                        pending=None
+                        if result.get("status")=="pending" and isinstance(output,dict):
+                            required=("task_id","job_id","conversation_id","request_id")
+                        if all(isinstance(output.get(k),str) and output[k] for k in required):
+                            pending={k:output[k] for k in required}
+                            self._platform_runtime.pending_inferences.save(self._requested_by,pending)
+                    rendered=json.dumps(result,ensure_ascii=False,indent=2,default=str)
+                        status=f"Solicitud {result.get('status','desconocido')}"
+                        self.root.after(0,lambda st=status,out=rendered,p=pending:self._inference_finished(st,out,p))
             except Exception as exc:
                 message=str(exc)
                 auth_expired=(getattr(exc,"status_code",None)==401 or
