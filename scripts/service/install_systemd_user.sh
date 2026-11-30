@@ -4,6 +4,11 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
 
+if ! command -v systemctl >/dev/null 2>&1 || ! systemctl --user show-environment >/dev/null 2>&1; then
+  echo "A running systemd user manager is required; no unit was written." >&2
+  exit 2
+fi
+
 PREFIX="${PREFIX:-$HOME/.local/share/axyron-core}"
 VENV="$PREFIX/venv"
 CONFIG="$PREFIX/config/service.json"
