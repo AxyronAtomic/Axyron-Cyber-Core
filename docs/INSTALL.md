@@ -156,11 +156,19 @@ activation = await connection.connect()
 available_models = connection.models
 provider = connection.select_model(available_models[0].id)
 
-# Inject provider into LocalSecurityRuntime(inference_provider=provider).
-# On logout/account switch:
+# Compose the existing identity/capability/audit stores from the local host.
+runtime = LocalSecurityRuntime(
+    identities=identity_store,
+    capabilities=capability_set,
+    audit=audit_trail,
+    license_guard=connection.license_guard,
+    inference_provider=provider,
+)
+
+# On logout/account switch, stop dispatching tasks before disconnecting:
 connection.disconnect()
 ```
 
 `connect()` opens the system browser for explicit AXYRON ATOMIC sign-in, validates the returned session, registers/renews this installation, verifies and caches the signed lease, and loads the authenticated NanoGPT catalog. Automatic mode is excluded from the selectable Core model list. `select_model()` accepts only an ID from the current catalog and re-verifies the local signed lease before returning a provider. The token remains process-memory-only and `disconnect()` clears it. `renew_license()` renews the existing installation; it does not create a second device.
 
-**Boundary:** this is now a reusable backend composition, not proof that the Tkinter GUI launches it. The desktop GUI still needs a Connect/Disconnect control, model picker, provider injection into the runtime/session composition, and pending-job resume UI. OAuth access-token renewal/refresh is not implemented; after the 24-hour Platform session expires, the user must sign in again. Do not claim the full desktop product is connected until that UI and runtime composition are wired and manually accepted.
+**Boundary:** this is now a reusable backend composition, not proof that the Tkinter GUI launches it. The desktop GUI still needs a Connect/Disconnect control, model picker, provider injection into the runtime/session composition, and pending-job resume UI. The connection now also exposes a `VerifiedLocalLicenseGuard` compatible with `LocalSecurityRuntime`; it re-verifies the cached Ed25519 lease at startup and before authorization/dispatch. OAuth access-token renewal/refresh is not implemented; after the 24-hour Platform session expires, the user must sign in again. Do not claim the full desktop product is connected until that UI and runtime composition are wired and manually accepted.
