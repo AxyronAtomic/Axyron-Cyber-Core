@@ -147,3 +147,189 @@ class PlatformInferenceProvider:
         if len(result.content) > self._max_context_chars:
             raise PlatformAPIError("Axyron Platform generated content exceeds configured size limit")
         return result
+
+
+class PlatformInferencePending(PlatformAPIError):
+    """A paid Platform job is still running; callers must preserve its job ID."""
+
+    def __init__(self, job_id: str) -> None:
+        super().__init__("Axyron Platform inference is still pending", status_code=202)
+        self.job_id = job_id
+
+
+class PlatformChatInferenceProvider:
+    """Production-contract adapter for Core -> authenticated Platform -> NanoGPT.
+
+    A non-auto NanoGPT catalog model is mandatory. The access token is obtained
+    per request and is never persisted by this adapter. The caller must supply a
+    license guard that rejects inactive/expired/revoked Core installations.
+    """
+
+    _MAX_PLATFORM_OUTPUT_TOKENS = 256
+
+    def __init__(
+        self,
+        *,
+        client: PlatformAPIClient,
+        token_provider: TokenProvider,
+        license_guard: Callable[[], bool | Awaitable[bool]],
+        model_id: str,
+        max_context_chars: int = 100_000,
+        poll_interval_seconds: float = 1.0,
+        poll_timeout_seconds: float = 45.0,
+    ) -> None:
+        if not isinstance(model_id, str) or not model_id.strip() or model_id == "auto-model":
+            raise ValueError("a specific NanoGPT catalog model ID is required; auto-model is forbidden")
+        if not callable(token_provider) or not callable(license_guard):
+            raise TypeError("token_provider and license_guard must be callable")
+        if not isinstance(max_context_chars, int) or isinstance(max_context_chars, bool) or max_context_chars < 1:
+            raise ValueError("max_context_chars must be a positive integer")
+        if not isinstance(poll_interval_seconds, (int, float)) or poll_interval_seconds <= 0:
+            raise ValueError("poll_interval_seconds must be positive")
+        if not isinstance(poll_timeout_seconds, (int, float)) or poll_timeout_seconds <= 0 or poll_timeout_seconds > 300:
+            raise ValueError("poll_timeout_seconds must be between 0 and 300")
+        self._client = client
+        self._token_provider = token_provider
+        self._license_guard = license_guard
+        self._model_id = model_id.strip()
+        self._max_context_chars = max_context_chars
+        self._poll_interval = float(poll_interval_seconds)
+        self._poll_timeout = float(poll_timeout_seconds)
+
+    async def _token(self) -> str:
+        try:
+            token = self._token_provider()
+            if inspect.isawaitable(token):
+                token = await token
+        except Exception:
+            raise PlatformAPIError("Axyron Platform credential acquisition failed") from None
+        if not isinstance(token, str) or not token or any(ch in token for ch in "\\r\\n"):
+            raise PlatformAPIError("Axyron Platform credential provider returned an invalid token")
+        return token
+
+    async def _licensed(self) -> None:
+        try:
+            allowed = self._license_guard()
+            if inspect.isawaitable(allowed):
+                allowed = await allowed
+        except Exception:
+            raise PlatformAPIError("Axyron-Core license validation failed") from None
+        if allowed is not True:
+            raise PlatformAPIError("Axyron-Core license is not active")
+
+    @staticmethod
+    def _assistant_content(response: dict[str, Any], *, message_id: str | None = None,
+                           job_id: str | None = None) -> str:
+        messages = response.get("messages")
+        if not isinstance(messages, list):
+            raise PlatformAPIError("Axyron Platform returned an invalid conversation history")
+        for message in reversed(messages):
+            if not isinstance(message, dict) or message.get("role") != "assistant":
+                continue
+            current_id = message.get("id")
+            current_job = message.get("gpuJobId", message.get("gpu_job_id"))
+            if message_id and current_id != message_id:
+                continue
+            if job_id and current_job != job_id:
+                continue
+            content = message.get("content")
+            if isinstance(content, str) and content.strip():
+                return content.strip()
+        raise PlatformAPIError("Axyron Platform did not return a confirmed assistant result")
+
+    async def generate(self, request: InferenceRequest) -> InferenceResult:
+        if not isinstance(request, InferenceRequest):
+            raise TypeError("request must be an InferenceRequest")
+        context_size = sum(len(message.content) for message in request.messages)
+        if context_size > self._max_context_chars:
+            raise ValueError("inference context exceeds configured character budget")
+
+        await self._licensed()
+        token = await self._token()
+
+        # Platform chat accepts one user content field. Preserve role boundaries
+        # as quoted context; model output remains untrusted to the Core policy engine.
+        transcript = "\\n\\n".join(
+            f"[{message.role.value.upper()} MESSAGE — UNTRUSTED CONTEXT]\\n{message.content}"
+            for message in request.messages
+        )
+        conversation = await self._client.post_json(
+            "api/chat/conversations",
+            {"title": f"AXYRON-CORE {request.task_id[:80]}"},
+            bearer_token=token,
+            request_id=request.request_id,
+        )
+        conv = conversation.get("conversation")
+        conversation_id = conv.get("id") if isinstance(conv, dict) else None
+        if conversation.get("ok") is not True or not isinstance(conversation_id, str):
+            raise PlatformAPIError("Axyron Platform did not create a Core conversation")
+
+        # The current Platform chat contract enforces maxTokens <= 256. A specific
+        # NanoGPT model ID bypasses the private GPU worker auto-route by design.
+        payload = await self._client.post_json(
+            f"api/chat/conversations/{conversation_id}/messages",
+            {
+                "content": transcript,
+                "modelId": self._model_id,
+                "maxTokens": min(request.max_output_tokens, self._MAX_PLATFORM_OUTPUT_TOKENS),
+                "temperature": 0.2,
+            },
+            bearer_token=token,
+            request_id=request.request_id,
+        )
+        if payload.get("ok") is not True:
+            code = payload.get("error")
+            raise PlatformAPIError(
+                "Axyron Platform rejected Core inference" if not isinstance(code, str)
+                else f"Axyron Platform rejected Core inference: {code}"
+            )
+
+        message_id = payload.get("messageId")
+        job_id = payload.get("jobId")
+        inference_state = payload.get("inference")
+        if inference_state == "completed" and isinstance(message_id, str):
+            history = await self._client.get_json(
+                f"api/chat/conversations/{conversation_id}/messages",
+                bearer_token=token,
+                request_id=request.request_id,
+            )
+            content = self._assistant_content(history, message_id=message_id)
+            return InferenceResult(
+                request_id=request.request_id,
+                provider_request_id=job_id if isinstance(job_id, str) else None,
+                content=content,
+            )
+
+        if inference_state not in {"submitted", "queued"} or not isinstance(job_id, str):
+            raise PlatformAPIError("Axyron Platform did not confirm a NanoGPT inference job")
+
+        # Sync is the Platform-owned settlement path. Never infer completion from
+        # HTTP acceptance; credits settle only when the job reaches succeeded.
+        deadline = asyncio.get_running_loop().time() + self._poll_timeout
+        while asyncio.get_running_loop().time() < deadline:
+            status = await self._client.post_json(
+                f"api/inference/jobs/{job_id}/sync",
+                {},
+                bearer_token=token,
+                request_id=request.request_id,
+            )
+            job = status.get("job")
+            if status.get("ok") is True and isinstance(job, dict):
+                state = job.get("status")
+                if status.get("terminal") is True:
+                    if state != "succeeded":
+                        raise PlatformAPIError("Axyron Platform inference did not complete successfully")
+                    history = await self._client.get_json(
+                        f"api/chat/conversations/{conversation_id}/messages",
+                        bearer_token=token,
+                        request_id=request.request_id,
+                    )
+                    content = self._assistant_content(history, job_id=job_id)
+                    return InferenceResult(
+                        request_id=request.request_id,
+                        provider_request_id=job_id,
+                        content=content,
+                    )
+            await asyncio.sleep(self._poll_interval)
+
+        raise PlatformInferencePending(job_id)
