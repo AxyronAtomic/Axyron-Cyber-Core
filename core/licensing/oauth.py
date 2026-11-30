@@ -75,8 +75,24 @@ async def authorize_in_browser(
     timeout_seconds: float = 180.0,
 ) -> CoreOAuthResult:
     """Open the system browser and complete a PKCE loopback authorization."""
-    if not isinstance(web_base_url, str) or not web_base_url.startswith("https://"):
-        raise ValueError("web_base_url must be an HTTPS origin")
+    if not isinstance(web_base_url, str) or not web_base_url.strip():
+        raise ValueError("web_base_url must be the trusted AXYRON ATOMIC origin")
+    try:
+        origin = urllib.parse.urlsplit(web_base_url)
+        valid_origin = (
+            origin.scheme == "https"
+            and origin.hostname == "axyronatomic.com"
+            and origin.username is None
+            and origin.password is None
+            and origin.port in (None, 443)
+            and origin.path in ("", "/")
+            and not origin.query
+            and not origin.fragment
+        )
+    except ValueError:
+        valid_origin = False
+    if not valid_origin:
+        raise ValueError("web_base_url must be exactly https://axyronatomic.com")
     if timeout_seconds <= 0 or timeout_seconds > 600:
         raise ValueError("timeout_seconds must be between 0 and 600 seconds")
 
