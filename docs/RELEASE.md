@@ -31,3 +31,31 @@ The verifier requires the artifact to appear in the checksum manifest and valida
 ## Supported targets and current status
 
 See `docs/INSTALL_MATRIX.md`. The current scripts install from source into a Python virtual environment. They are not yet self-contained signed Windows, macOS, or Linux installers. Windows Service/launchd integration, native packaging, signing, notarization, update and rollback acceptance remain open.
+
+
+## Update metadata verification boundary
+
+`core.service.update.ReleaseManifest` now supports Ed25519 publisher-signature
+verification. The signature is standard base64 over the canonical UTF-8 JSON
+payload containing the release version and each artifact's exact declared path
+and SHA-256 digest. The canonical payload sorts artifact entries by path and
+uses sorted JSON keys with compact separators. Per-artifact signatures are not
+used as a substitute for the manifest signature.
+
+Before trusting an update, the caller must:
+
+1. Load a trusted Ed25519 public key from an independently protected,
+   out-of-band trust source (never from the downloaded release itself).
+2. Require `manifest.verify_signature(trusted_public_key)` to return true.
+3. Require `manifest.verify_sha256(artifact_path)` to return true for the
+   exact artifact path declared in the signed manifest.
+4. Reject missing keys, missing/invalid signatures, path mismatches, hash
+   mismatches, malformed manifests, and unsupported artifact formats.
+
+This is a verification primitive, **not an automatic updater**. It does not
+fetch release metadata or binaries, extract archives, replace installed files,
+restart services, run health checks, or perform rollback. No production update
+flow should be enabled until a publisher key has been provisioned securely and
+platform-specific staged install/rollback behavior has been implemented and
+validated. The repository does not contain a release private key or a baked-in
+trusted public key.
