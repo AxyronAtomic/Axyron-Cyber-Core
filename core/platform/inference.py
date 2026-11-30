@@ -317,6 +317,7 @@ class PlatformChatInferenceProvider:
             },
             bearer_token=token,
             request_id=request.request_id,
+            idempotency_key=request.request_id,
         )
         if payload.get("ok") is not True:
             code = payload.get("error")
