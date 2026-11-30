@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import time
 from hashlib import sha256
 from threading import RLock
 from typing import Any
@@ -208,7 +209,7 @@ class CompletedInferenceStore:
         if not isinstance(record, dict):
             raise TypeError("completed inference record must be an object")
         required = ("task_id", "request_id", "conversation_id", "content")
-        allowed = set(required) | {"job_id", "message_id"}
+        allowed = set(required) | {"job_id", "message_id", "saved_at"}
         if set(record) - allowed:
             raise ValueError("completed inference record contains unsupported fields")
         normalized: dict[str, str] = {}
@@ -224,7 +225,7 @@ class CompletedInferenceStore:
                 if len(value) > 512:
                     raise ValueError(f"completed inference {key} is invalid")
                 normalized[key] = value.strip()
-        for key in ("job_id", "message_id"):
+        for key in ("job_id", "message_id", "saved_at"):
             value = record.get(key)
             if value is not None:
                 if not isinstance(value, str) or not value.strip() or len(value) > 512:
@@ -235,7 +236,7 @@ class CompletedInferenceStore:
     def save(self, owner: str, record: dict[str, Any]) -> None:
         if not isinstance(owner, str) or not owner.strip():
             raise ValueError("principal owner is required")
-        normalized = self._normalize(record)
+        normalized = self._normalize({**record, "saved_at": str(int(time.time()))})
         encoded = json.dumps(normalized, separators=(",", ":"), sort_keys=True)
         with self._lock:
             if self._closed:
@@ -260,7 +261,7 @@ class CompletedInferenceStore:
                 records.append(record)
                 if len(records) > 1000:
                     raise RuntimeError("completed inference count exceeds the recovery limit")
-            return sorted(records, key=lambda item: item["task_id"])
+            return sorted(records, key=lambda item: int(item.get("saved_at", "0")))
 
     def close(self) -> None:
         with self._lock:
