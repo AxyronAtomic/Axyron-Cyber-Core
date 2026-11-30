@@ -235,12 +235,16 @@ class AxyronCoreApp:
                         **({"job_id":result["jobId"]} if isinstance(result.get("jobId"),str) else {}),
                         **({"message_id":result["messageId"]} if isinstance(result.get("messageId"),str) else {}),
                     })
+                    # Terminal success wins over any stale pending index left by
+                    # a concurrent recovery/resume path.
+                    runtime_store.pending_inferences.remove(self._requested_by,intent["task_id"])
                     runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
                     self.root.after(0,lambda text=content:self._set_inference_output(text))
                     recovered=True
                 elif status in {"failed","canceled"}:
                     # Terminal failures are not resumable. Remove the journal entry
                     # so a restart does not keep presenting a dead job as pending.
+                    runtime_store.pending_inferences.remove(self._requested_by,intent["task_id"])
                     runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
                     self.root.after(0,lambda st=status:self.inference_status.configure(
                         text=f"Envío recuperado en estado terminal: {st}."
@@ -254,6 +258,11 @@ class AxyronCoreApp:
                         "request_id":intent["request_id"],
                     }
                     runtime_store.pending_inferences.save(self._requested_by,record)
+                    # If a terminal observer won the race while this recovery
+                    # lookup was in flight, do not leave a stale pending copy.
+                    completed = runtime_store.completed_inferences.list(self._requested_by)
+                    if any(item["task_id"] == intent["task_id"] for item in completed):
+                        runtime_store.pending_inferences.remove(self._requested_by,intent["task_id"])
                     runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
                     recovered=True
                 else:
