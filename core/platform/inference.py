@@ -281,6 +281,12 @@ class PlatformChatInferenceProvider:
                 raise PlatformAPIError("Axyron Platform returned an incomplete submission recovery record")
         if result.get("jobId") is not None and not isinstance(result.get("jobId"), str):
             raise PlatformAPIError("Axyron Platform returned an invalid recovery job reference")
+        if result.get("messageId") is not None and not isinstance(result.get("messageId"), str):
+            raise PlatformAPIError("Axyron Platform returned an invalid recovery message reference")
+        if result.get("content") is not None and not isinstance(result.get("content"), str):
+            raise PlatformAPIError("Axyron Platform returned invalid recovered content")
+        if result.get("status") == "succeeded" and result.get("messageId") and not isinstance(result.get("content"), str):
+            raise PlatformAPIError("Axyron Platform did not return the completed inference content")
         return result
 
     async def _licensed(self) -> None:
