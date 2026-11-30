@@ -166,7 +166,7 @@ class PlatformChatInferenceProvider:
     license guard that rejects inactive/expired/revoked Core installations.
     """
 
-    _MAX_PLATFORM_OUTPUT_TOKENS = 256
+    _MAX_PLATFORM_OUTPUT_TOKENS = 8192
 
     def __init__(
         self,
@@ -254,8 +254,8 @@ class PlatformChatInferenceProvider:
             f"[{message.role.value.upper()} MESSAGE — UNTRUSTED CONTEXT]\\n{message.content}"
             for message in request.messages
         )
-        if len(transcript) > 16_384:
-            raise ValueError("inference transcript exceeds the Platform chat request limit")
+        if len(transcript) > 60_000:
+            raise ValueError("inference transcript exceeds the Core-to-Platform request budget")
         conversation = await self._client.post_json(
             "api/chat/conversations",
             {"title": f"AXYRON-CORE {request.task_id[:80]}"},
