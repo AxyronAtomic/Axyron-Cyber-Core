@@ -262,6 +262,25 @@ class PlatformChatInferenceProvider:
             raise PlatformAPIError("Axyron Platform credential provider returned an invalid token")
         return token
 
+    async def lookup_submission(self, idempotency_key: str) -> dict[str, Any]:
+        """Look up a previously submitted job without creating or charging another one."""
+        safe = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-"
+        if (not isinstance(idempotency_key, str) or not 8 <= len(idempotency_key) <= 128
+                or any(ch not in safe for ch in idempotency_key)):
+            raise ValueError("idempotency_key must be a safe identifier between 8 and 128 characters")
+        await self._licensed()
+        token = await self._token()
+        result = await self._client.get_json(
+            f"api/chat/submissions/{idempotency_key}", bearer_token=token,
+            request_id=idempotency_key,
+        )
+        if result.get("ok") is not True:
+            raise PlatformAPIError("Axyron Platform could not confirm the submission record")
+        for field in ("jobId", "conversationId", "status"):
+            if not isinstance(result.get(field), str) or not result[field]:
+                raise PlatformAPIError("Axyron Platform returned an incomplete submission recovery record")
+        return result
+
     async def _licensed(self) -> None:
         try:
             allowed = self._license_guard()
