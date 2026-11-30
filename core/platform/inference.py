@@ -116,7 +116,7 @@ class PlatformInferenceProvider:
         self._max_context_chars = max_context_chars
 
     async def poll_existing_job(
-        self, *, conversation_id: str, job_id: str, request_id: str,
+        self, *, conversation_id: str, job_id: str, request_id: str, task_id: str | None = None,
     ) -> InferenceResult:
         """Poll an already-paid job; this method never creates a new inference."""
         for name, value in (("conversation_id", conversation_id), ("job_id", job_id)):
@@ -126,6 +126,11 @@ class PlatformInferenceProvider:
         if (not isinstance(request_id, str) or not request_id or len(request_id) > 128
                 or any(ord(ch) < 33 or ord(ch) > 126 for ch in request_id)):
             raise ValueError("request_id must be a printable identifier of at most 128 characters")
+        if task_id is None:
+            task_id = request_id
+        if (not isinstance(task_id, str) or not task_id or len(task_id) > 512
+                or any(ord(ch) < 33 or ord(ch) > 126 for ch in task_id)):
+            raise ValueError("task_id must be a printable identifier of at most 512 characters")
         await self._licensed()
         token = await self._token()
         deadline = asyncio.get_running_loop().time() + self._poll_timeout
@@ -148,7 +153,7 @@ class PlatformInferenceProvider:
                 self._record_submission(
                     request_id=request_id,
                     stage="terminal",
-                    task_id=request_id,
+                    task_id=task_id,
                     conversation_id=conversation_id,
                     job_id=job_id,
                     content=content,
