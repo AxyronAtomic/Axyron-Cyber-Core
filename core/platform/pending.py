@@ -86,7 +86,11 @@ class PendingInferenceStore:
                 raise RuntimeError("pending inference store is closed")
             records = self._read(owner)
             records[normalized["task_id"]] = normalized
+            if len(records) > 1000:
+                raise ValueError("too many pending inference jobs")
             encoded = json.dumps(records, separators=(",", ":"), sort_keys=True)
+            if len(encoded.encode("utf-8")) > 1_048_576:
+                raise ValueError("pending inference index exceeds 1 MiB")
             self._store.put_named(owner, self._index_id(owner), encoded)
 
     def remove(self, owner: str, task_id: str) -> None:
@@ -100,7 +104,7 @@ class PendingInferenceStore:
             records.pop(task_id, None)
             if records:
                 encoded = json.dumps(records, separators=(",", ":"), sort_keys=True)
-                self._store.put_named(owner, _INDEX_ID, encoded)
+                self._store.put_named(owner, self._index_id(owner), encoded)
             else:
                 self._store.revoke(owner, self._index_id(owner))
 
