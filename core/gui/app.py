@@ -194,7 +194,42 @@ class AxyronCoreApp:
             )
             records=self._platform_runtime.pending_inferences.list(self._requested_by)
             self.root.after(0,lambda items=records:self._set_pending_inference_records(items))
+            intents=self._platform_runtime.submission_intents.list(self._requested_by)
+            if intents and callable(getattr(self._platform_provider,"lookup_submission",None)):
+                self._submission_recovery_started=True
+                threading.Thread(
+                    target=self._recover_submission_intents,args=(tuple(intents),),
+                    name="axyron-core-submission-recovery",daemon=True,
+                ).start()
         return self._platform_runtime.runtime
+
+    def _recover_submission_intents(self, intents):
+        """Reconcile encrypted pre-send intents; never blindly re-submit a missing job."""
+        provider=self._platform_provider
+        runtime_store=self._platform_runtime
+        recovered=False
+        for intent in intents:
+            try:
+                result=asyncio.run(provider.lookup_submission(intent["request_id"]))
+                record={
+                    "task_id":intent["task_id"],
+                    "job_id":result["jobId"],
+                    "conversation_id":result["conversationId"],
+                    "request_id":intent["request_id"],
+                }
+                runtime_store.pending_inferences.save(self._requested_by,record)
+                runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
+                recovered=True
+            except Exception:
+                # 404 means the backend has no accepted job yet; any other failure
+                # is also non-destructive. Keep the encrypted intent for later review.
+                continue
+        if recovered:
+            try:
+                records=runtime_store.pending_inferences.list(self._requested_by)
+                self.root.after(0,lambda items=records:self._set_pending_inference_records(items))
+            except Exception:
+                pass
 
     def _set_pending_inference_records(self, records):
         self._pending_inference_records={item["task_id"]:item for item in records}
