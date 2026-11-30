@@ -114,6 +114,40 @@ class PlatformInferenceProvider:
         self._response_decoder = response_decoder
         self._max_context_chars = max_context_chars
 
+    async def poll_existing_job(
+        self, *, conversation_id: str, job_id: str, request_id: str,
+    ) -> InferenceResult:
+        """Poll an already-paid job; this method never creates a new inference."""
+        for name, value in (("conversation_id", conversation_id), ("job_id", job_id)):
+            if (not isinstance(value, str) or not value
+                    or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-" for ch in value)):
+                raise ValueError(f"{name} must be a safe opaque identifier")
+        if (not isinstance(request_id, str) or not request_id or len(request_id) > 128
+                or any(ord(ch) < 33 or ord(ch) > 126 for ch in request_id)):
+            raise ValueError("request_id must be a printable identifier of at most 128 characters")
+        await self._licensed()
+        token = await self._token()
+        deadline = asyncio.get_running_loop().time() + self._poll_timeout
+        while asyncio.get_running_loop().time() < deadline:
+            status = await self._client.post_json(
+                f"api/inference/jobs/{job_id}/sync", {},
+                bearer_token=token, request_id=request_id,
+            )
+            job = status.get("job")
+            if status.get("ok") is True and isinstance(job, dict) and status.get("terminal") is True:
+                if job.get("status") != "succeeded":
+                    raise PlatformAPIError("Axyron Platform inference did not complete successfully")
+                history = await self._client.get_json(
+                    f"api/chat/conversations/{conversation_id}/messages",
+                    bearer_token=token, request_id=request_id,
+                )
+                content = self._assistant_content(history, job_id=job_id)
+                return InferenceResult(
+                    request_id=request_id, provider_request_id=job_id, content=content,
+                )
+            await asyncio.sleep(self._poll_interval)
+        raise PlatformInferencePending(job_id, conversation_id)
+
     async def generate(self, request: InferenceRequest) -> InferenceResult:
         if not isinstance(request, InferenceRequest):
             raise TypeError("request must be an InferenceRequest")
@@ -153,9 +187,10 @@ class PlatformInferenceProvider:
 class PlatformInferencePending(PlatformAPIError):
     """A paid Platform job is still running; callers must preserve its job ID."""
 
-    def __init__(self, job_id: str) -> None:
+    def __init__(self, job_id: str, conversation_id: str | None = None) -> None:
         super().__init__("Axyron Platform inference is still pending", status_code=202)
         self.job_id = job_id
+        self.conversation_id = conversation_id
 
 
 class PlatformChatInferenceProvider:
@@ -336,4 +371,4 @@ class PlatformChatInferenceProvider:
                     )
             await asyncio.sleep(self._poll_interval)
 
-        raise PlatformInferencePending(job_id)
+        raise PlatformInferencePending(job_id, conversation_id)
