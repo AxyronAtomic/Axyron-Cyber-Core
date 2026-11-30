@@ -1,13 +1,69 @@
 #!/usr/bin/env bash
 set -euo pipefail
-PORT="${PORT:-8765}"
-EXEC_START="${EXEC_START:-axyron-core serve --port ${PORT}}"
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT_DIR"
+
+PREFIX="${PREFIX:-$HOME/.local/share/axyron-core}"
+VENV="$PREFIX/venv"
+CONFIG="$PREFIX/config/service.json"
 UNIT_PATH="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/axyron-core.service"
-python3 - <<PY
-from core.service.systemd import write_systemd_user_unit
-write_systemd_user_unit("${UNIT_PATH}", exec_start="${EXEC_START}")
-print("${UNIT_PATH}")
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/axyron-core/state"
+
+if [[ ! -x "$VENV/bin/axyron-core" || ! -x "$VENV/bin/python" ]]; then
+  echo "Axyron-Core virtual environment is missing: run scripts/install/linux.sh first." >&2
+  exit 2
+fi
+if [[ ! -f "$CONFIG" ]]; then
+  echo "Service config is missing: $CONFIG" >&2
+  exit 2
+fi
+
+# Do not install/start a customer service without its pinned license trust file.
+KEYS_PATH="$("$VENV/bin/python" - "$CONFIG" <<'PY'
+import json
+import pathlib
+import sys
+
+config = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+if not isinstance(config, dict) or config.get("license_required") is not True:
+    raise SystemExit("service config must enforce license_required=true")
+keys = config.get("license_public_keys_path")
+if not isinstance(keys, str) or not keys.strip():
+    raise SystemExit("service config must define license_public_keys_path")
+key_path = pathlib.Path(keys).expanduser()
+if not key_path.is_file():
+    raise SystemExit(f"pinned license public-key file is missing: {key_path}")
+print(key_path)
 PY
+)"
+
+# Keep mutable state confined to the installation and documented per-user state root.
+mkdir -p "$STATE_DIR"
+chmod 700 "$PREFIX" "$PREFIX/config" "$PREFIX/trust" "$STATE_DIR"
+
+# Quote executable and config as systemd ExecStart arguments (not shell syntax).
+EXEC_START="\"$VENV/bin/axyron-core\" serve --config \"$CONFIG\""
+"$VENV/bin/python" - "$UNIT_PATH" "$EXEC_START" "$PREFIX" "$STATE_DIR" <<'PY'
+import sys
+from core.service.systemd import write_systemd_user_unit
+
+unit_path, exec_start, prefix, state_dir = sys.argv[1:]
+write_systemd_user_unit(
+    unit_path,
+    exec_start=exec_start,
+    working_directory=prefix,
+    read_write_paths=[prefix, state_dir],
+)
+print(unit_path)
+PY
+
 systemctl --user daemon-reload
 systemctl --user enable --now axyron-core.service
-systemctl --user status --no-pager axyron-core.service || true
+systemctl --user is-active --quiet axyron-core.service
+echo "Axyron-Core user service is active."
+echo "Unit: $UNIT_PATH"
+echo "Config: $CONFIG"
+echo "Pinned license key: $KEYS_PATH"
+echo "State directory: $STATE_DIR"
+echo "Check health with: $VENV/bin/axyron-core status --port \"$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("port",8765))' "$CONFIG")\""
