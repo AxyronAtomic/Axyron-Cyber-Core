@@ -1,7 +1,16 @@
-"""Render a user-scoped systemd unit for the loopback-only local service."""
+"""Render a least-privilege user-scoped systemd unit for the local service."""
 from __future__ import annotations
 
 from pathlib import Path
+
+
+def _unit_path(value: str) -> str:
+    path = Path(value).expanduser()
+    if not path.is_absolute():
+        raise ValueError("systemd writable paths must be absolute")
+    raw = str(path)
+    # systemd unit-file path escaping for whitespace and backslashes.
+    return raw.replace("\\", "\\x5c").replace(" ", "\\x20").replace("\t", "\\x09")
 
 
 def render_systemd_user_unit(
@@ -9,10 +18,13 @@ def render_systemd_user_unit(
     exec_start: str,
     working_directory: str | None = None,
     env_file: str | None = None,
+    read_write_paths: list[str] | tuple[str, ...] = (),
 ) -> str:
-    if not isinstance(exec_start, str) or not exec_start.strip():
-        raise ValueError("exec_start must be a non-empty string")
+    if not isinstance(exec_start, str) or not exec_start.strip() or "\n" in exec_start:
+        raise ValueError("exec_start must be a non-empty single-line command")
     wd = working_directory or "%h"
+    if "\n" in wd:
+        raise ValueError("working_directory must be a single-line path")
     lines = [
         "[Unit]",
         "Description=Axyron-Core local control service",
@@ -27,13 +39,17 @@ def render_systemd_user_unit(
         "NoNewPrivileges=true",
         "PrivateTmp=true",
         "ProtectSystem=strict",
-        "ProtectHome=read-only",
         "ProtectControlGroups=true",
         "ProtectKernelTunables=true",
         "ProtectKernelModules=true",
         "RestrictSUIDSGID=true",
     ]
+    if read_write_paths:
+        unique_paths = sorted({_unit_path(p) for p in read_write_paths})
+        lines.append("ReadWritePaths=" + " ".join(unique_paths))
     if env_file:
+        if "\n" in env_file:
+            raise ValueError("env_file must be a single-line path")
         lines.append(f"EnvironmentFile={env_file}")
     lines += [
         "",
@@ -48,4 +64,5 @@ def write_systemd_user_unit(path: str | Path, *, exec_start: str, **kwargs) -> P
     target = Path(path).expanduser()
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(render_systemd_user_unit(exec_start=exec_start, **kwargs), encoding="utf-8")
+    target.chmod(0o600)
     return target
