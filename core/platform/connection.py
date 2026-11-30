@@ -235,6 +235,38 @@ class CorePlatformConnection:
             request_id=request_id,
         )
 
+    async def sync_license(self) -> LicenseActivationResult:
+        """Check server-side subscription/device status, then obtain a fresh signed lease.
+
+        A transient or malformed API response never destroys the cached lease. A
+        confirmed inactive subscription or revoked/missing installation clears it.
+        Revocation is enforced at the next successful online synchronization.
+        """
+        bearer = self._session()
+        snapshot = self._state.snapshot()
+        if not snapshot.installation_id:
+            raise PlatformAPIError("this device has no active CORE installation")
+        payload = await self._api.get_json("api/core/license", bearer_token=bearer)
+        if payload.get("ok") is not True or payload.get("product") != "axyron-core":
+            raise PlatformAPIError("Platform returned an invalid CORE license status")
+        if payload.get("status") != "active":
+            self._state.clear_lease()
+            self._selected_model_id = None
+            raise PlatformAPIError("CORE subscription is inactive; the local license has been disabled")
+        installations = payload.get("installations")
+        if not isinstance(installations, list):
+            raise PlatformAPIError("Platform returned an invalid installation list")
+        current = next(
+            (item for item in installations
+             if isinstance(item, dict) and item.get("id") == snapshot.installation_id),
+            None,
+        )
+        if current is None or current.get("status") != "active":
+            self._state.clear_lease()
+            self._selected_model_id = None
+            raise PlatformAPIError("This CORE device has been revoked or is no longer registered")
+        return await self._activation.renew(bearer_token=bearer)
+
     async def renew_license(self) -> LicenseActivationResult:
         """Renew the existing installation using the current authenticated session."""
         return await self._activation.renew(bearer_token=self._session())
