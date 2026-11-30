@@ -127,7 +127,7 @@ class CorePlatformConnection:
             if self._active_operations < 0:
                 self._active_operations = 0
                 raise RuntimeError("CORE Platform operation lifecycle underflow")
-            should_close = self._close_requested and self._active_operations == 0
+            should_close = self._close_requested and self._active_operations == 0 and self._owns_state
         if should_close:
             self._state.close()
 
