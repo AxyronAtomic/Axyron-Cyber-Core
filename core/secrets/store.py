@@ -238,6 +238,29 @@ class EncryptedFileSecretStore:
                 (secret_id, owner),
             )
 
+    def list_named(self, owner: str, prefix: str) -> list[tuple[str, str]]:
+        """Return decrypted active records owned by owner and matching a stable ID prefix."""
+        owner = _normalize_owner(owner)
+        if not isinstance(prefix, str) or not prefix:
+            raise ValueError("secret identifier prefix is required")
+        rows = self._conn.execute(
+            "SELECT secret_id, nonce, ciphertext FROM secrets "
+            "WHERE owner = ? AND revoked = 0 ORDER BY secret_id",
+            (owner,),
+        ).fetchall()
+        records: list[tuple[str, str]] = []
+        for secret_id, nonce, ciphertext in rows:
+            if not isinstance(secret_id, str) or not secret_id.startswith(prefix):
+                continue
+            try:
+                plaintext = AESGCM(self._key).decrypt(
+                    bytes(nonce), bytes(ciphertext), self._aad(owner, secret_id),
+                )
+                records.append((secret_id, plaintext.decode("utf-8")))
+            except Exception as exc:
+                raise RuntimeError("encrypted secret record failed authentication") from exc
+        return records
+
     def close(self) -> None:
         self._conn.close()
 
