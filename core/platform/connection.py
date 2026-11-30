@@ -209,6 +209,27 @@ class CorePlatformConnection:
             model_id=model_id,
         )
 
+    async def resume_inference(
+        self, *, conversation_id: str, job_id: str, request_id: str,
+    ):
+        """Resume polling an existing paid NanoGPT job without creating a new charge.
+
+        The caller must retain these opaque IDs from the original pending task.
+        A currently connected session, selected catalog model, and valid local
+        license are required. The provider's poll_existing_job path only syncs
+        the existing job and retrieves its confirmed assistant response.
+        """
+        if not self._session.active:
+            raise PlatformAPIError("connect to AXYRON ATOMIC before resuming inference")
+        if not self._selected_model_id:
+            raise PlatformAPIError("select a NanoGPT catalog model before resuming inference")
+        provider = self.select_model(self._selected_model_id)
+        return await provider.poll_existing_job(
+            conversation_id=conversation_id,
+            job_id=job_id,
+            request_id=request_id,
+        )
+
     async def renew_license(self) -> LicenseActivationResult:
         """Renew the existing installation using the current authenticated session."""
         return await self._activation.renew(bearer_token=self._session())
