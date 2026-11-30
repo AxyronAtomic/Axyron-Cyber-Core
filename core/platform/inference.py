@@ -276,9 +276,11 @@ class PlatformChatInferenceProvider:
         )
         if result.get("ok") is not True:
             raise PlatformAPIError("Axyron Platform could not confirm the submission record")
-        for field in ("jobId", "conversationId", "status"):
+        for field in ("conversationId", "status"):
             if not isinstance(result.get(field), str) or not result[field]:
                 raise PlatformAPIError("Axyron Platform returned an incomplete submission recovery record")
+        if result.get("jobId") is not None and not isinstance(result.get("jobId"), str):
+            raise PlatformAPIError("Axyron Platform returned an invalid recovery job reference")
         return result
 
     async def _licensed(self) -> None:
