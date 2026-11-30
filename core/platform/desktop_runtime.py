@@ -67,6 +67,7 @@ def build_desktop_security_runtime(
         inference_provider=provider,
     )
     opened = []
+    operation_lock = RLock()
     set_observer = getattr(provider, "set_submission_observer", None)
     try:
         secret_store = EncryptedFileSecretStore(
@@ -84,18 +85,19 @@ def build_desktop_security_runtime(
             raise TypeError("the Platform provider must support durable submission journaling")
 
         def persist_submission(record):
-            if record.get("stage") == "terminal":
-                completed_record = {
+            with operation_lock:
+                if record.get("stage") == "terminal":
+                    completed_record = {
                     key: record[key] for key in (
                         "task_id", "request_id", "conversation_id", "content",
                         "job_id", "message_id",
                     ) if key in record
                 }
-                completed.save(owner_id, completed_record)
-                # Delete the intent only after the encrypted result is durable.
-                intents.remove(owner_id, record["request_id"])
-                return
-            intents.save(owner_id, record)
+                    completed.save(owner_id, completed_record)
+                    # Delete the intent only after the encrypted result is durable.
+                    intents.remove(owner_id, record["request_id"])
+                    return
+                intents.save(owner_id, record)
 
         # Synchronous persistence must finish before a remote side effect or
         # successful return is allowed to proceed.
@@ -117,5 +119,5 @@ def build_desktop_security_runtime(
     return DesktopSecurityRuntime(
         handle=handle, pending_inferences=pending, submission_intents=intents,
         completed_inferences=completed, secret_store=secret_store,
-        operation_lock=RLock(),
+        operation_lock=operation_lock,
     )
