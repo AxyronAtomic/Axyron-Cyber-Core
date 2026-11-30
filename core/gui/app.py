@@ -437,12 +437,13 @@ class AxyronCoreApp:
             return
         status=self._platform_connection.status
         if not status.licensed:
-            if self._platform_runtime is not None:
-                runtime_store=self._platform_runtime
-                with runtime_store.operation_lock:
-                    runtime_store.close()
-                self._platform_runtime=None
-            self._platform_provider=None
+            with self._platform_lifecycle_lock:
+                if self._platform_runtime is not None:
+                    runtime_store=self._platform_runtime
+                    with runtime_store.operation_lock:
+                        runtime_store.close()
+                    self._platform_runtime=None
+                self._platform_provider=None
             self.inference_button.configure(state="disabled")
             self.resume_inference_button.configure(state="disabled")
             self.platform_status.configure(text="Licencia desactivada o dispositivo revocado")
@@ -482,12 +483,13 @@ class AxyronCoreApp:
             self.platform_status.configure(text=f"Modelo seleccionado · {model_id}")
             self.platform_detail.configure(text="Proveedor preparado. La ejecución sigue sujeta al runtime y al Security Kernel local.")
         except Exception as exc:
-            if self._platform_runtime is not None:
-                runtime_store=self._platform_runtime
-                with runtime_store.operation_lock:
-                    runtime_store.close()
-                self._platform_runtime=None
-            self._platform_provider=None
+            with self._platform_lifecycle_lock:
+                if self._platform_runtime is not None:
+                    runtime_store=self._platform_runtime
+                    with runtime_store.operation_lock:
+                        runtime_store.close()
+                    self._platform_runtime=None
+                self._platform_provider=None
             self.inference_button.configure(state="disabled")
             self.resume_inference_button.configure(state="disabled")
             self.platform_status.configure(text=f"Selección rechazada: {exc}")
@@ -588,12 +590,13 @@ class AxyronCoreApp:
             self.platform_status.configure(text="Licencia renovada automáticamente")
             self.platform_detail.configure(text="Suscripción y dispositivo verificados online.")
         if not self._platform_connection.status.licensed:
-            if self._platform_runtime is not None:
-                runtime_store=self._platform_runtime
-                with runtime_store.operation_lock:
-                    runtime_store.close()
-                self._platform_runtime=None
-            self._platform_provider=None
+            with self._platform_lifecycle_lock:
+                if self._platform_runtime is not None:
+                    runtime_store=self._platform_runtime
+                    with runtime_store.operation_lock:
+                        runtime_store.close()
+                    self._platform_runtime=None
+                self._platform_provider=None
             self.inference_button.configure(state="disabled")
             self.resume_inference_button.configure(state="disabled")
 
