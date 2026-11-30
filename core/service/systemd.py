@@ -4,6 +4,11 @@ from __future__ import annotations
 from pathlib import Path
 import os
 import tempfile
+import subprocess
+import time
+from urllib.error import URLError
+from urllib.request import urlopen
+import json
 
 
 def _unit_path(value: str) -> str:
@@ -87,3 +92,63 @@ def write_systemd_user_unit(path: str | Path, *, exec_start: str, **kwargs) -> P
     finally:
         Path(temporary).unlink(missing_ok=True)
     return target
+
+
+def restart_and_check_user_service(
+    *,
+    unit_name: str = "axyron-core.service",
+    port: int = 8765,
+    timeout_seconds: float = 30.0,
+    expected_version: str | None = None,
+) -> dict[str, object]:
+    """Restart a user unit and wait for its loopback health endpoint to recover."""
+    if not unit_name.endswith(".service") or "/" in unit_name or "\\n" in unit_name:
+        raise ValueError("unit_name must be a systemd service unit name")
+    if not isinstance(port, int) or not 1 <= port <= 65535:
+        raise ValueError("port must be between 1 and 65535")
+    if not isinstance(timeout_seconds, (int, float)) or not 1 <= timeout_seconds <= 180:
+        raise ValueError("timeout_seconds must be between 1 and 180")
+    command = ["systemctl", "--user", "restart", unit_name]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=15, check=False)
+    if result.returncode:
+        raise RuntimeError(
+            "systemd restart failed: " + (result.stderr.strip() or result.stdout.strip() or "unknown error")
+        )
+
+    deadline = time.monotonic() + float(timeout_seconds)
+    last_error = "health endpoint has not responded"
+    url = f"http://127.0.0.1:{port}/health"
+    while time.monotonic() < deadline:
+        try:
+            with urlopen(url, timeout=2) as response:
+                if response.status != 200:
+                    last_error = f"health endpoint returned HTTP {response.status}"
+                else:
+                    payload = json.loads(response.read())
+                    if not isinstance(payload, dict):
+                        last_error = "health endpoint returned a non-object payload"
+                    elif payload.get("service") != "axyron-core" or payload.get("status") != "ok":
+                        last_error = "health endpoint returned an unexpected service status"
+                    elif expected_version is not None and payload.get("version") != expected_version:
+                        last_error = (
+                            f"running version mismatch: expected {expected_version}, "
+                            f"received {payload.get('version')}"
+                        )
+                    else:
+                        active = subprocess.run(
+                            ["systemctl", "--user", "is-active", "--quiet", unit_name],
+                            capture_output=True, text=True, timeout=5, check=False,
+                        )
+                        if active.returncode == 0:
+                            return {
+                                "ok": True,
+                                "unit": unit_name,
+                                "port": port,
+                                "version": payload.get("version"),
+                                "health": payload,
+                            }
+                        last_error = "health endpoint responded but systemd unit is not active"
+        except (OSError, URLError, TimeoutError, ValueError) as exc:
+            last_error = str(exc)
+        time.sleep(0.5)
+    raise RuntimeError(f"service did not become healthy within {timeout_seconds}s: {last_error}")
