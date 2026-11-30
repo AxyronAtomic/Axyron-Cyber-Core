@@ -94,3 +94,92 @@ class PendingInferenceStore:
             self._closed = True
             if self._owns_store:
                 self._store.close()
+
+
+_INTENT_PREFIX = "axyron-core-submission-intent:"
+_INTENT_REQUIRED = ("task_id", "request_id", "stage")
+
+
+class SubmissionIntentStore:
+    """Encrypted journal written before any remote inference submission."""
+
+    def __init__(self, store: EncryptedFileSecretStore | None = None) -> None:
+        self._store = store or EncryptedFileSecretStore(
+            default_secrets_db_path(), key_path=default_secret_key_path(),
+        )
+        self._owns_store = store is None
+        self._lock = RLock()
+        self._closed = False
+
+    @staticmethod
+    def _secret_id(request_id: str) -> str:
+        return _INTENT_PREFIX + sha256(request_id.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _normalize(record: dict[str, Any]) -> dict[str, str]:
+        if not isinstance(record, dict):
+            raise TypeError("submission intent must be an object")
+        normalized: dict[str, str] = {}
+        for key in _INTENT_REQUIRED:
+            value = record.get(key)
+            if not isinstance(value, str) or not value.strip() or len(value) > 512:
+                raise ValueError(f"submission intent {key} is invalid")
+            normalized[key] = value.strip()
+        allowed = {"task_id", "request_id", "stage", "conversation_id", "job_id", "message_id"}
+        if set(record) - allowed:
+            raise ValueError("submission intent contains unsupported fields")
+        for key in allowed - set(_INTENT_REQUIRED):
+            value = record.get(key)
+            if value is not None:
+                if not isinstance(value, str) or not value.strip() or len(value) > 512:
+                    raise ValueError(f"submission intent {key} is invalid")
+                normalized[key] = value.strip()
+        if normalized["stage"] not in {"conversation_requested", "conversation_created", "message_requested", "job_accepted", "terminal"}:
+            raise ValueError("submission intent stage is invalid")
+        return normalized
+
+    def list(self, owner: str) -> list[dict[str, str]]:
+        if not isinstance(owner, str) or not owner.strip():
+            raise ValueError("principal owner is required")
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("submission intent store is closed")
+            rows = self._store.list_named(owner.strip(), _INTENT_PREFIX)
+            records = []
+            for secret_id, raw in rows:
+                try:
+                    record = self._normalize(json.loads(raw))
+                except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                    raise RuntimeError("submission intent is corrupt; refusing recovery") from exc
+                if self._secret_id(record["request_id"]) != secret_id:
+                    raise RuntimeError("submission intent identity mismatch")
+                records.append(record)
+                if len(records) > 1000:
+                    raise RuntimeError("submission intent count exceeds the recovery limit")
+            return sorted(records, key=lambda item: item["request_id"])
+
+    def save(self, owner: str, record: dict[str, Any]) -> None:
+        if not isinstance(owner, str) or not owner.strip():
+            raise ValueError("principal owner is required")
+        normalized = self._normalize(record)
+        encoded = json.dumps(normalized, separators=(",", ":"), sort_keys=True)
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("submission intent store is closed")
+            self._store.put_named(owner.strip(), self._secret_id(normalized["request_id"]), encoded)
+
+    def remove(self, owner: str, request_id: str) -> None:
+        if not isinstance(owner, str) or not owner.strip() or not isinstance(request_id, str) or not request_id.strip():
+            raise ValueError("principal owner and request_id are required")
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("submission intent store is closed")
+            self._store.revoke(owner.strip(), self._secret_id(request_id.strip()))
+
+    def close(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            if self._owns_store:
+                self._store.close()
