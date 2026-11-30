@@ -94,7 +94,7 @@ The public key must be distributed through a trusted, integrity-protected CORE r
 
 Do not fetch the public key from the same unauthenticated endpoint that supplies the lease. Rotate by introducing a new `kid`, trusting old and new public keys during a bounded overlap, then removing the retired key only after all leases signed by it have expired including offline grace.
 
-**Current production blocker:** the API signing variables are not yet present in the Railway production API service. The private key must be provisioned as a Railway secret and the matching public key must be added to the trusted CORE release file before activation can issue a valid lease. Do not enable paid entitlements before this is complete.
+**Current production blocker:** Railway production exposes the expected signing-variable names, but the secret values have deliberately not been read or copied. The configured private key's validity, active `kid`, and correspondence to a public key packaged with CORE have not been verified. Provision or validate the signing key through the approved secret-management flow, independently derive and fingerprint its matching public key, then distribute that public key through the trusted CORE release channel. Do not enable paid entitlements until the key pair, client trust anchor, and end-to-end activation are verified.
 
 ## Remaining validation
 
