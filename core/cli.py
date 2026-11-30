@@ -356,13 +356,14 @@ def main() -> int:
         if args.web_url != "https://axyronatomic.com":
             print("Axyron-Core activation requires the trusted web origin https://axyronatomic.com.")
             return 2
+        state = None
         try:
             from core.licensing.activation import CoreLicenseActivationClient
             from core.licensing.keyring import load_trusted_public_keys
             from core.licensing.state import LocalLicenseStateStore
             from core.platform.client import PlatformAPIClient
-            state = LocalLicenseStateStore()
             keys = load_trusted_public_keys(args.license_public_keys)
+            state = LocalLicenseStateStore()
             client = CoreLicenseActivationClient(
                 PlatformAPIClient(args.platform_url),
                 state,
@@ -384,7 +385,9 @@ def main() -> int:
         except (OSError, ValueError, RuntimeError, TypeError) as exc:
             print(f"Axyron-Core activation failed: {exc}")
             return 1
-
+        finally:
+            if state is not None:
+                state.close()
     if args.command == "authorize":
         token = args.token or os.environ.get("AXYRON_LOCAL_TOKEN")
         if not token:
