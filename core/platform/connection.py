@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from core.licensing.activation import CoreLicenseActivationClient, LicenseActivationResult, current_platform_name
 from core.licensing.keyring import load_trusted_public_keys
@@ -24,14 +24,18 @@ from core.platform.session import EphemeralPlatformSession
 class VerifiedLocalLicenseGuard:
     """Runtime guard that re-verifies the pinned local lease on every check."""
 
-    def __init__(self, state: LocalLicenseStateStore, trusted_public_keys: Mapping[str, bytes]) -> None:
+    def __init__(
+        self, state: LocalLicenseStateStore, trusted_public_keys: Mapping[str, bytes],
+        *, platform_unreachable: Callable[[], bool] | None = None,
+    ) -> None:
         self._state = state
         self._keys = dict(trusted_public_keys)
+        self._platform_unreachable = platform_unreachable or (lambda: False)
 
     def verify(self):
         return self._state.verify_cached_lease(
             trusted_public_keys=self._keys, now=int(time.time()),
-            platform_unreachable=False,
+            platform_unreachable=self._platform_unreachable(),
         )
 
     def verify_startup(self):
@@ -101,7 +105,10 @@ class CorePlatformConnection:
     @property
     def license_guard(self) -> VerifiedLocalLicenseGuard:
         """Return the local signed-lease guard for Security Kernel composition."""
-        return VerifiedLocalLicenseGuard(self._state, self._keys)
+        return VerifiedLocalLicenseGuard(
+            self._state, self._keys,
+            platform_unreachable=lambda: self._platform_unreachable,
+        )
 
     @property
     def models(self) -> tuple[PlatformModel, ...]:
@@ -196,7 +203,7 @@ class CorePlatformConnection:
             raise ValueError("select a model from the current authenticated NanoGPT catalog")
         self._state.verify_cached_lease(
             trusted_public_keys=self._keys, now=int(time.time()),
-            platform_unreachable=False,
+            platform_unreachable=self._platform_unreachable,
         )
         self._selected_model_id = model_id
 
