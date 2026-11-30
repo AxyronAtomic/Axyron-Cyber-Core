@@ -296,10 +296,30 @@ class PlatformChatInferenceProvider:
             raise PlatformAPIError("Axyron Platform returned an invalid recovery job reference")
         if result.get("messageId") is not None and not isinstance(result.get("messageId"), str):
             raise PlatformAPIError("Axyron Platform returned an invalid recovery message reference")
-        if result.get("content") is not None and not isinstance(result.get("content"), str):
-            raise PlatformAPIError("Axyron Platform returned invalid recovered content")
-        if result.get("status") == "succeeded" and result.get("messageId") and not isinstance(result.get("content"), str):
-            raise PlatformAPIError("Axyron Platform did not return the completed inference content")
+        status = result.get("status")
+        if status not in {"conversation_created", "succeeded", "failed", "canceled"}:
+            # Non-terminal job states are accepted only when the backend gives us
+            # an opaque job reference to resume. This keeps the recovery state
+            # machine fail-closed instead of silently downgrading an unknown state.
+            if not isinstance(status, str) or not status:
+                raise PlatformAPIError("Axyron Platform returned an invalid recovery status")
+            if not isinstance(result.get("jobId"), str) or not result["jobId"]:
+                raise PlatformAPIError("Axyron Platform returned a non-terminal recovery state without a job reference")
+        if result.get("content") is not None:
+            if not isinstance(result.get("content"), str):
+                raise PlatformAPIError("Axyron Platform returned invalid recovered content")
+            if len(result["content"]) > 262144:
+                raise PlatformAPIError("Axyron Platform returned recovered content beyond the Core storage limit")
+        if status == "conversation_created":
+            if result.get("jobId") is not None or result.get("messageId") is not None:
+                raise PlatformAPIError("Axyron Platform returned inconsistent conversation-only recovery data")
+        elif not isinstance(result.get("jobId"), str) or not result["jobId"]:
+            raise PlatformAPIError("Axyron Platform returned a recovery state without a job reference")
+        if status == "succeeded":
+            if not isinstance(result.get("messageId"), str) or not result["messageId"]:
+                raise PlatformAPIError("Axyron Platform reported success without a confirmed assistant message")
+            if not isinstance(result.get("content"), str) or not result["content"].strip():
+                raise PlatformAPIError("Axyron Platform reported success without recoverable inference content")
         return result
 
     async def _licensed(self) -> None:
