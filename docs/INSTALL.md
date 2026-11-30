@@ -68,6 +68,34 @@ For an explicitly selected NanoGPT catalog model, Platform accepts up to 8,192 o
 
 **Integration status:** this adapter is implemented and exported, but the local agent-runtime/GUI composition still must supply the live session-token provider, active-license guard, model selection and explicit user-facing authorization flow. Until that composition is completed and exercised against a production account, do not claim that every Core agent is already using Platform inference. GPU.ai remains internal worker infrastructure and is not exposed as a customer model provider.
 
+### Dispatch NanoGPT through the authorized local agent runtime
+
+The provider can now be injected into `LocalSecurityRuntime`. This registers a dedicated `platform.inference.generate` agent with the existing Orchestrator; it does not bypass the Security Kernel. The application still owns the interactive sign-in flow and must supply a short-lived session-token callback, a locally verified license guard, and the selected model ID.
+
+```python
+from core.platform import PlatformAPIClient, PlatformChatInferenceProvider
+from core.service.security_runtime import LocalSecurityRuntime
+
+provider = PlatformChatInferenceProvider(
+    client=PlatformAPIClient("https://api.axyronatomic.com"),
+    token_provider=current_platform_access_token,
+    license_guard=verify_active_core_license,
+    model_id=selected_nanogpt_model_id,
+)
+
+runtime = LocalSecurityRuntime(
+    identities=identity_store,
+    capabilities=capability_set,
+    audit=audit_trail,
+    license_guard=local_core_license_guard,
+    inference_provider=provider,
+)
+```
+
+Submit inference as an ordinary authenticated task with type `platform.inference.generate`, a target/prompt, and the selected `requested_by` principal. The Orchestrator authorizes the registered agent and revalidates authorization before dispatch; the provider independently verifies the license and obtains the Platform bearer token for the request. Supply `messages` as a list of role/content objects to preserve conversation context, or use a single `prompt` string. The model output is marked untrusted and must never be passed directly to tool execution.
+
+If Platform accepts a paid job but it is not complete before the adapter polling deadline, the Orchestrator now persists the task as `pending` with its existing NanoGPT job ID. This is deliberately not marked successful or automatically retried as a new paid request. A dedicated authenticated pending-job resume/poll workflow is still required before the local UI can complete these tasks automatically.
+
 ## Run service
 ```bash
 axyron-core serve --port 8765
