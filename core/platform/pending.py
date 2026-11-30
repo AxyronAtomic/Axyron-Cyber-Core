@@ -77,7 +77,16 @@ class PendingInferenceStore:
         with self._lock:
             if self._closed:
                 raise RuntimeError("pending inference store is closed")
-            self._store.put_named(owner, self._secret_id(normalized["task_id"]), encoded)
+            secret_id = self._secret_id(normalized["task_id"])
+            existing_raw = self._store.get(owner, secret_id)
+            if existing_raw is not None:
+                try:
+                    existing = self._normalize(json.loads(existing_raw))
+                except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                    raise RuntimeError("pending inference record is corrupt; refusing replacement") from exc
+                if existing["request_id"] != normalized["request_id"]:
+                    raise RuntimeError("pending inference task identity conflict")
+            self._store.put_named(owner, secret_id, encoded)
 
     def remove(self, owner: str, task_id: str) -> None:
         owner = self._owner(owner)
@@ -267,7 +276,18 @@ class CompletedInferenceStore:
         with self._lock:
             if self._closed:
                 raise RuntimeError("completed inference store is closed")
-            self._store.put_named(owner, self._secret_id(normalized["task_id"]), encoded)
+            secret_id = self._secret_id(normalized["task_id"])
+            existing_raw = self._store.get(owner, secret_id)
+            if existing_raw is not None:
+                try:
+                    existing = self._normalize(json.loads(existing_raw))
+                except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                    raise RuntimeError("completed inference record is corrupt; refusing replacement") from exc
+                immutable_fields = ("request_id", "conversation_id", "job_id", "message_id", "content")
+                for field in immutable_fields:
+                    if existing.get(field) != normalized.get(field):
+                        raise RuntimeError(f"completed inference task identity conflict in {field}")
+            self._store.put_named(owner, secret_id, encoded)
             rows = self._store.list_named(owner, _RESULT_PREFIX)
             valid: list[tuple[str, dict[str, str]]] = []
             for secret_id, raw in rows:
