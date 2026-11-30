@@ -106,6 +106,7 @@ class AxyronCoreApp:
         actions=ttk.Frame(tab); actions.grid(row=4,column=0,columnspan=2,sticky="ew",pady=12)
         self.platform_connect_button=ttk.Button(actions,text="Conectar cuenta",command=self._connect_platform); self.platform_connect_button.pack(side="left")
         self.platform_disconnect_button=ttk.Button(actions,text="Desconectar",command=self._disconnect_platform); self.platform_disconnect_button.pack(side="left",padx=(8,0))
+        self.platform_sync_button=ttk.Button(actions,text="Sincronizar licencia",command=self._sync_platform_license); self.platform_sync_button.pack(side="left",padx=(8,0))
         self.platform_detail=ttk.Label(tab,text="La inferencia requiere una licencia local válida y un modelo del catálogo."); self.platform_detail.grid(row=5,column=0,columnspan=2,sticky="w")
         if self._platform_connection is None:
             self.platform_connect_button.configure(state="disabled"); self.platform_disconnect_button.configure(state="disabled")
@@ -289,6 +290,43 @@ class AxyronCoreApp:
     def _platform_failed(self, message):
         self.platform_connect_button.configure(state="normal"); self.platform_status.configure(text=f"Conexión no completada: {message}")
 
+    def _sync_platform_license(self):
+        if self._platform_connection is None or not self._platform_connection.token_provider.active:
+            self.platform_status.configure(text="Inicia sesión antes de sincronizar la licencia")
+            return
+        self.platform_sync_button.configure(state="disabled")
+        self.platform_status.configure(text="Comprobando suscripción y revocación del dispositivo…")
+        def worker():
+            try:
+                result=asyncio.run(self._platform_connection.sync_license())
+                self.root.after(0,lambda value=result:self._platform_license_synced(value))
+            except Exception as exc:
+                message=str(exc)
+                self.root.after(0,lambda value=message:self._platform_license_sync_failed(value))
+        threading.Thread(target=worker,name="axyron-core-license-sync",daemon=True).start()
+
+    def _platform_license_synced(self, _result):
+        status=self._platform_connection.status
+        self.platform_status.configure(text="Licencia sincronizada · dispositivo activo")
+        self.platform_detail.configure(
+            text=f"Licencia renovada y firma verificada. Cuenta: {status.account_email or 'autenticada'}"
+        )
+        self.platform_sync_button.configure(state="normal")
+
+    def _platform_license_sync_failed(self, message):
+        status=self._platform_connection.status
+        if not status.licensed:
+            self._platform_provider=None
+            if self._platform_runtime is not None:
+                self._platform_runtime.close(); self._platform_runtime=None
+            self.inference_button.configure(state="disabled")
+            self.resume_inference_button.configure(state="disabled")
+            self.platform_status.configure(text="Licencia desactivada o dispositivo revocado")
+        else:
+            self.platform_status.configure(text=f"Sincronización no completada: {message}")
+        self.platform_detail.configure(text=message)
+        self.platform_sync_button.configure(state="normal" if self._platform_connection.token_provider.active else "disabled")
+
     def _connect_platform(self):
         if self._platform_connection is not None: self._run_platform_async(self._platform_connection.connect,self._platform_connected)
 
@@ -300,6 +338,7 @@ class AxyronCoreApp:
         self._platform_model_values={f"{model.name} ({model.id})":model.id for model in models}
         self.platform_model.configure(values=tuple(self._platform_model_values)); self.platform_connect_button.configure(state="normal")
         self.platform_detail.configure(text=f"{len(models)} modelos disponibles. Selecciona uno para preparar el proveedor local.")
+        self.platform_sync_button.configure(state="normal")
 
     def _select_platform_model(self, _event=None):
         if self._platform_connection is None: return
@@ -345,6 +384,7 @@ class AxyronCoreApp:
         self.platform_account.configure(text="Cuenta: —"); self.platform_status.configure(text="Desconectado")
         self.platform_detail.configure(text="La sesión temporal se ha cerrado; la licencia local se conserva.")
         self.platform_connect_button.configure(state="normal")
+        self.platform_sync_button.configure(state="disabled")
 
     def _on_close(self):
         if self._platform_runtime is not None: self._platform_runtime.close(); self._platform_runtime=None
