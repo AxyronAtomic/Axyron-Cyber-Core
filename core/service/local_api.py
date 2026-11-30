@@ -284,6 +284,7 @@ def initialize_local_security_runtime(
     use_default_capability_db: bool = False,
     use_default_tool_permission_db: bool = False,
     license_guard=None,
+    inference_provider=None,
 ) -> LocalSecurityRuntimeHandle:
     """Compose a durable local runtime; caller must provision every capability.
 
@@ -344,6 +345,7 @@ def initialize_local_security_runtime(
             audit=audit,
             tool_permissions=active_tool_permissions,
             license_guard=license_guard,
+            inference_provider=inference_provider,
         )
         return LocalSecurityRuntimeHandle(
             identities, audit, runtime, active_capabilities,
