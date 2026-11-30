@@ -51,6 +51,7 @@ class PlatformInferenceAgent:
                     conversation_id=conversation_id,
                     job_id=job_id,
                     request_id=task.parameters.get("request_id", task.task_id),
+                    task_id=task.parameters.get("task_id", task.task_id),
                 )
             except PlatformInferencePending as exc:
                 raise TaskExecutionPending({
