@@ -116,7 +116,7 @@ Submit inference as an ordinary authenticated task with type `platform.inference
 
 If Platform accepts a paid job but it is not complete before the adapter polling deadline, the Orchestrator persists the task as `pending` in the per-user SQLite task store with its existing NanoGPT job ID and conversation ID. This is deliberately not marked successful or automatically retried as a new paid request. Submit a new authenticated task of type `platform.inference.resume` with those existing IDs to poll the same paid job; this resume path never creates a second inference. The local UI still needs to expose this resume action and retain the pending task details.
 
-The connection API can resume the same job without constructing a new chat request, but the current desktop screen does not yet expose this workflow:
+The connection API and desktop screen expose resume for the same existing job without constructing a new chat request:
 
 ```python
 result = await connection.resume_inference(
@@ -126,7 +126,7 @@ result = await connection.resume_inference(
 )
 ```
 
-This method requires an active Platform session, a currently selected catalog model, and a valid local signed lease. It calls the provider's existing-job sync path; it does not submit another message or create another paid inference. The host must persist the opaque pending identifiers with its task record and display pending/completed/failed states to the user. Do not persist bearer tokens.
+This method requires an active Platform session, a currently selected catalog model, and a valid local signed lease. It calls the provider's existing-job sync path; it does not submit another message or create another paid inference. The desktop persists only opaque pending identifiers in its encrypted local index and exposes pending/completed states. Do not persist bearer tokens.
 
 ## Run service
 ```bash
@@ -201,3 +201,10 @@ axyron-core desktop \\
 ```
 
 The AXYRON ATOMIC tab performs browser sign-in and device/license activation in a background worker, shows the authenticated model catalog, and allows selection of a specific NanoGPT model. The NanoGPT tab dispatches a prompt through the local Security Kernel. Before using inference, provision the local principal with a narrowly scoped grant for the inference agent, for example by running bootstrap for a new principal with `--agent-id platform.nanogpt.inference --supported-task-types platform.inference.generate,platform.inference.resume`, or by using the existing capability-provisioning workflow for that exact agent and task type. Do not grant unrelated task types. The local bearer credential is read from the environment and is never written by the desktop command.
+
+
+### Session-expiry warning and renewal race handling
+
+The desktop now checks the in-memory Platform session lifetime every minute. When 15 minutes or less remain, it warns the user to reconnect in the browser; when the session expires, it disables the connected inference path and asks for explicit sign-in. This is a warning/recovery aid, not OAuth refresh: no refresh token is stored and no silent renewal occurs. Pending-job references remain encrypted locally and can be loaded after reconnecting and selecting a model.
+
+During lease renewal, a device can be revoked after the initial license-status check but before the signed-lease request. If lease renewal fails, Core performs a second authenticated status read. It clears the cached lease only when that second response explicitly confirms an inactive subscription or revoked/missing installation. A failed, malformed, or transient second read does not count as revocation evidence and does not erase the previously cached lease. The next successful online sync remains authoritative.
