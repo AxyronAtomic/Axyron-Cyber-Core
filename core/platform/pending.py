@@ -183,3 +183,89 @@ class SubmissionIntentStore:
             self._closed = True
             if self._owns_store:
                 self._store.close()
+
+
+_RESULT_PREFIX = "axyron-core-completed-inference:"
+
+
+class CompletedInferenceStore:
+    """Encrypted persistence for confirmed inference outputs after terminal success."""
+
+    def __init__(self, store: EncryptedFileSecretStore | None = None) -> None:
+        self._store = store or EncryptedFileSecretStore(
+            default_secrets_db_path(), key_path=default_secret_key_path(),
+        )
+        self._owns_store = store is None
+        self._lock = RLock()
+        self._closed = False
+
+    @staticmethod
+    def _secret_id(task_id: str) -> str:
+        return _RESULT_PREFIX + sha256(task_id.encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def _normalize(record: dict[str, Any]) -> dict[str, str]:
+        if not isinstance(record, dict):
+            raise TypeError("completed inference record must be an object")
+        required = ("task_id", "request_id", "conversation_id", "content")
+        allowed = set(required) | {"job_id", "message_id"}
+        if set(record) - allowed:
+            raise ValueError("completed inference record contains unsupported fields")
+        normalized: dict[str, str] = {}
+        for key in required:
+            value = record.get(key)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"completed inference {key} is invalid")
+            if key == "content":
+                if len(value) > 262144:
+                    raise ValueError("completed inference output exceeds encrypted storage limit")
+                normalized[key] = value
+            else:
+                if len(value) > 512:
+                    raise ValueError(f"completed inference {key} is invalid")
+                normalized[key] = value.strip()
+        for key in ("job_id", "message_id"):
+            value = record.get(key)
+            if value is not None:
+                if not isinstance(value, str) or not value.strip() or len(value) > 512:
+                    raise ValueError(f"completed inference {key} is invalid")
+                normalized[key] = value.strip()
+        return normalized
+
+    def save(self, owner: str, record: dict[str, Any]) -> None:
+        if not isinstance(owner, str) or not owner.strip():
+            raise ValueError("principal owner is required")
+        normalized = self._normalize(record)
+        encoded = json.dumps(normalized, separators=(",", ":"), sort_keys=True)
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("completed inference store is closed")
+            self._store.put_named(owner.strip(), self._secret_id(normalized["task_id"]), encoded)
+
+    def list(self, owner: str) -> list[dict[str, str]]:
+        if not isinstance(owner, str) or not owner.strip():
+            raise ValueError("principal owner is required")
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("completed inference store is closed")
+            rows = self._store.list_named(owner.strip(), _RESULT_PREFIX)
+            records = []
+            for secret_id, raw in rows:
+                try:
+                    record = self._normalize(json.loads(raw))
+                except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                    raise RuntimeError("completed inference record is corrupt; refusing to display") from exc
+                if self._secret_id(record["task_id"]) != secret_id:
+                    raise RuntimeError("completed inference record identity mismatch")
+                records.append(record)
+                if len(records) > 1000:
+                    raise RuntimeError("completed inference count exceeds the recovery limit")
+            return sorted(records, key=lambda item: item["task_id"])
+
+    def close(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            if self._owns_store:
+                self._store.close()
