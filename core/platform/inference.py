@@ -376,6 +376,11 @@ class PlatformChatInferenceProvider:
                 request_id=request.request_id,
             )
             content = self._assistant_content(history, message_id=message_id)
+            self._record_submission(
+                request, "terminal", conversation_id=conversation_id,
+                **({"job_id": job_id} if isinstance(job_id, str) else {}),
+                message_id=message_id,
+            )
             return InferenceResult(
                 request_id=request.request_id,
                 provider_request_id=job_id if isinstance(job_id, str) else None,
@@ -411,6 +416,9 @@ class PlatformChatInferenceProvider:
                         request_id=request.request_id,
                     )
                     content = self._assistant_content(history, job_id=job_id)
+                    self._record_submission(
+                        request, "terminal", conversation_id=conversation_id, job_id=job_id,
+                    )
                     return InferenceResult(
                         request_id=request.request_id,
                         provider_request_id=job_id,
