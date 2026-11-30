@@ -301,6 +301,7 @@ class AxyronCoreApp:
             self._platform_provider=self._platform_connection.select_model(model_id)
             if self._platform_runtime is not None:
                 self._platform_runtime.close(); self._platform_runtime=None
+            self._desktop_runtime()
             self.inference_button.configure(state="normal")
             self.platform_status.configure(text=f"Modelo seleccionado · {model_id}")
             self.platform_detail.configure(text="Proveedor preparado. La ejecución sigue sujeta al runtime y al Security Kernel local.")
