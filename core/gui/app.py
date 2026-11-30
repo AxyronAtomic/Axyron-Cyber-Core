@@ -344,18 +344,24 @@ class AxyronCoreApp:
                     requested_by=self._requested_by,
                     parameters=dict(pending),
                 )
-                result=asyncio.run(runtime.submit_catalog_task(
-                    principal_id=self._requested_by,auth_context=context,task=task,
-                ))
-                output=result.get("output") if isinstance(result,dict) else None
+                runtime_store=self._platform_runtime
+                if runtime_store is None:
+                    raise RuntimeError("el runtime de plataforma no está disponible")
+                with runtime_store.operation_lock:
+                    result=asyncio.run(runtime.submit_catalog_task(
+                        principal_id=self._requested_by,auth_context=context,task=task,
+                    ))
+                    output=result.get("output") if isinstance(result,dict) else None
                 next_pending=None
                 if result.get("status")=="pending" and isinstance(output,dict):
                     required=("task_id","job_id","conversation_id","request_id")
                     if all(isinstance(output.get(k),str) and output[k] for k in required):
                         next_pending={k:output[k] for k in required}
-                        self._platform_runtime.pending_inferences.save(self._requested_by,next_pending)
+                        with runtime_store.operation_lock:
+                            runtime_store.pending_inferences.save(self._requested_by,next_pending)
                 elif result.get("status")=="succeeded":
-                    self._platform_runtime.pending_inferences.remove(self._requested_by,pending["task_id"])
+                    with runtime_store.operation_lock:
+                        runtime_store.pending_inferences.remove(self._requested_by,pending["task_id"])
                 rendered=json.dumps(result,ensure_ascii=False,indent=2,default=str)
                 status=f"Reanudación {result.get('status','desconocido')}"
                 self.root.after(0,lambda st=status,out=rendered,p=next_pending:self._inference_finished(st,out,p))
