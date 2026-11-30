@@ -48,10 +48,11 @@ def build_desktop_security_runtime(
         pending = PendingInferenceStore()
         intents = SubmissionIntentStore()
         set_observer = getattr(provider, "set_submission_observer", None)
-        if callable(set_observer):
-            # The callback is synchronous: encrypted persistence must finish before
-            # the provider is allowed to send the next remote side effect.
-            set_observer(lambda record: intents.save(owner_id, record))
+        if not callable(set_observer):
+            raise TypeError("the Platform provider must support durable submission journaling")
+        # The callback is synchronous: encrypted persistence must finish before
+        # the provider is allowed to send the next remote side effect.
+        set_observer(lambda record: intents.save(owner_id, record))
     except Exception:
         handle.close()
         raise
