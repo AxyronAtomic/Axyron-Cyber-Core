@@ -26,6 +26,7 @@ class AxyronCoreApp:
         self._platform_provider=None
         self._platform_runtime=None
         self._pending_inference=None
+        self._pending_inference_records={}
         self._token_provider=token_provider
         self._requested_by=requested_by
         self._view_model=AuthorizationViewModel(
@@ -121,6 +122,9 @@ class AxyronCoreApp:
         self.inference_button.pack(side="left")
         self.resume_inference_button=ttk.Button(actions,text="Reanudar trabajo pendiente",command=self._resume_inference,state="disabled")
         self.resume_inference_button.pack(side="left",padx=(8,0))
+        self.pending_inference_choice=ttk.Combobox(actions,state="readonly",width=24,values=())
+        self.pending_inference_choice.pack(side="left",padx=(8,0))
+        self.pending_inference_choice.bind("<<ComboboxSelected>>",self._select_pending_inference)
         self.inference_status=ttk.Label(actions,text="Conecta la cuenta y selecciona un modelo.")
         self.inference_status.pack(side="left",padx=10)
         self.inference_output=tk.Text(tab,height=10,wrap="word",state="disabled")
@@ -159,9 +163,10 @@ class AxyronCoreApp:
                 output=result.get("output") if isinstance(result,dict) else None
                 pending=None
                 if result.get("status")=="pending" and isinstance(output,dict):
-                    required=("job_id","conversation_id","request_id")
+                    required=("task_id","job_id","conversation_id","request_id")
                     if all(isinstance(output.get(k),str) and output[k] for k in required):
                         pending={k:output[k] for k in required}
+                        self._platform_runtime.pending_inferences.save(self._requested_by,pending)
                 rendered=json.dumps(result,ensure_ascii=False,indent=2,default=str)
                 status=f"Solicitud {result.get('status','desconocido')}"
                 self.root.after(0,lambda st=status,out=rendered,p=pending:self._inference_finished(st,out,p))
@@ -176,7 +181,33 @@ class AxyronCoreApp:
             self._platform_runtime=build_desktop_security_runtime(
                 self._platform_connection,self._platform_provider,
             )
+            records=self._platform_runtime.pending_inferences.list(self._requested_by)
+            self.root.after(0,lambda items=records:self._set_pending_inference_records(items))
         return self._platform_runtime.runtime
+
+    def _set_pending_inference_records(self, records):
+        self._pending_inference_records={item["task_id"]:item for item in records}
+        task_ids=list(self._pending_inference_records)
+        self.pending_inference_choice.configure(values=task_ids)
+        selected=self.pending_inference_choice.get()
+        if selected not in self._pending_inference_records:
+            selected=task_ids[0] if task_ids else ""
+            self.pending_inference_choice.set(selected)
+        self._pending_inference=self._pending_inference_records.get(selected)
+        self.resume_inference_button.configure(
+            state="normal" if self._pending_inference is not None and self._platform_provider is not None else "disabled"
+        )
+        if task_ids:
+            self.inference_status.configure(text=f"{len(task_ids)} trabajo(s) pendiente(s) recuperado(s) de forma cifrada.")
+        elif self._platform_provider is not None:
+            self.inference_status.configure(text="No hay trabajos pendientes guardados.")
+
+    def _select_pending_inference(self, _event=None):
+        task_id=self.pending_inference_choice.get()
+        self._pending_inference=self._pending_inference_records.get(task_id)
+        self.resume_inference_button.configure(
+            state="normal" if self._pending_inference is not None and self._platform_provider is not None else "disabled"
+        )
 
     def _authenticated_local_context(self,runtime):
         context=runtime.authenticate(self._token_provider())
@@ -211,9 +242,12 @@ class AxyronCoreApp:
                 output=result.get("output") if isinstance(result,dict) else None
                 next_pending=None
                 if result.get("status")=="pending" and isinstance(output,dict):
-                    required=("job_id","conversation_id","request_id")
+                    required=("task_id","job_id","conversation_id","request_id")
                     if all(isinstance(output.get(k),str) and output[k] for k in required):
                         next_pending={k:output[k] for k in required}
+                        self._platform_runtime.pending_inferences.save(self._requested_by,next_pending)
+                elif result.get("status")=="succeeded":
+                    self._platform_runtime.pending_inferences.remove(self._requested_by,pending["task_id"])
                 rendered=json.dumps(result,ensure_ascii=False,indent=2,default=str)
                 status=f"Reanudación {result.get('status','desconocido')}"
                 self.root.after(0,lambda st=status,out=rendered,p=next_pending:self._inference_finished(st,out,p))
@@ -226,8 +260,13 @@ class AxyronCoreApp:
         self.inference_status.configure(text=status)
         self._set_inference_output(output)
         self._pending_inference=pending
+        if self._platform_runtime is not None:
+            try:
+                records=self._platform_runtime.pending_inferences.list(self._requested_by)
+                self._set_pending_inference_records(records)
+            except Exception as exc:
+                self.inference_status.configure(text=f"No se pudo recuperar el índice cifrado: {exc}")
         self.inference_button.configure(state="normal" if self._platform_provider is not None else "disabled")
-        self.resume_inference_button.configure(state="normal" if pending is not None and self._platform_provider is not None else "disabled")
 
     def _run_platform_async(self, operation, success):
         if self._platform_connection is None: return
@@ -274,6 +313,9 @@ class AxyronCoreApp:
             self._platform_runtime.close(); self._platform_runtime=None
         self._platform_connection.disconnect(); self._platform_provider=None
         self._pending_inference=None
+        self._pending_inference_records={}
+        self.pending_inference_choice.configure(values=())
+        self.pending_inference_choice.set("")
         self.inference_button.configure(state="disabled")
         self.resume_inference_button.configure(state="disabled")
         self.platform_model.set(""); self.platform_model.configure(values=())
