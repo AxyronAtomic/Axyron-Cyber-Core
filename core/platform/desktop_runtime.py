@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from core.platform.connection import CorePlatformConnection
-from core.platform.pending import PendingInferenceStore, SubmissionIntentStore
+from core.platform.pending import CompletedInferenceStore, PendingInferenceStore, SubmissionIntentStore
 from core.service.local_api import LocalSecurityRuntimeHandle, initialize_local_security_runtime
 
 
@@ -15,6 +15,7 @@ class DesktopSecurityRuntime:
     handle: LocalSecurityRuntimeHandle
     pending_inferences: PendingInferenceStore
     submission_intents: SubmissionIntentStore
+    completed_inferences: CompletedInferenceStore
 
     @property
     def runtime(self):
@@ -24,6 +25,7 @@ class DesktopSecurityRuntime:
         try:
             self.pending_inferences.close()
             self.submission_intents.close()
+            self.completed_inferences.close()
         finally:
             self.handle.close()
 
@@ -47,15 +49,30 @@ def build_desktop_security_runtime(
     try:
         pending = PendingInferenceStore()
         intents = SubmissionIntentStore()
+        completed = CompletedInferenceStore()
         set_observer = getattr(provider, "set_submission_observer", None)
         if not callable(set_observer):
             raise TypeError("the Platform provider must support durable submission journaling")
-        # The callback is synchronous: encrypted persistence must finish before
-        # the provider is allowed to send the next remote side effect.
-        set_observer(lambda record: intents.save(owner_id, record))
+        def persist_submission(record):
+            if record.get("stage") == "terminal":
+                completed_record = {
+                    key: record[key] for key in (
+                        "task_id", "request_id", "conversation_id", "content",
+                        "job_id", "message_id",
+                    ) if key in record
+                }
+                completed.save(owner_id, completed_record)
+                # Delete the intent only after the encrypted result is durable.
+                intents.remove(owner_id, record["request_id"])
+                return
+            intents.save(owner_id, record)
+        # Synchronous persistence must finish before a remote side effect or
+        # successful return is allowed to proceed.
+        set_observer(persist_submission)
     except Exception:
         handle.close()
         raise
     return DesktopSecurityRuntime(
         handle=handle, pending_inferences=pending, submission_intents=intents,
+        completed_inferences=completed,
     )
