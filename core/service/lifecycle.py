@@ -70,10 +70,14 @@ def install_release(
     if not artifact_file.is_file() or artifact_file.is_symlink():
         raise ValueError("release artifact must be a regular, non-symlink file")
 
-    root_path = Path(root).expanduser().resolve()
-    root_path.mkdir(parents=True, exist_ok=True)
-    if root_path.is_symlink():
+    requested_root = Path(root).expanduser()
+    if requested_root.is_symlink():
         raise ValueError("release root must not be a symlink")
+    root_path = requested_root.resolve()
+    root_path.mkdir(parents=True, exist_ok=True)
+    if paths_releases := (root_path / "releases"):
+        if paths_releases.is_symlink():
+            raise ValueError("managed releases directory must not be a symlink")
     paths = LifecyclePaths(root_path)
     paths.releases.mkdir(parents=True, exist_ok=True)
     target = paths.releases / manifest.version
