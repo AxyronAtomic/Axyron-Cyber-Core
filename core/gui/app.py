@@ -415,13 +415,23 @@ class AxyronCoreApp:
         self.inference_button.configure(state="normal" if self._platform_provider is not None else "disabled")
 
     def _run_platform_async(self, operation, success):
-        if self._platform_connection is None: return
+        connection=self._platform_connection
+        if connection is None: return
         self.platform_connect_button.configure(state="disabled"); self.platform_status.configure(text="Conectando con AXYRON ATOMIC…")
         def worker():
             try:
-                result=asyncio.run(operation()); self._ui_after(0,lambda: success(result))
+                with self._platform_lifecycle_lock:
+                    if self._closing or connection is not self._platform_connection:
+                        return
+                result=asyncio.run(operation())
+                self._ui_after(0,lambda value=result,conn=connection: (
+                    success(value) if not self._closing and conn is self._platform_connection else None
+                ))
             except Exception as exc:
-                message=str(exc); self._ui_after(0,lambda m=message: self._platform_failed(m))
+                message=str(exc)
+                self._ui_after(0,lambda m=message,conn=connection: (
+                    self._platform_failed(m) if not self._closing and conn is self._platform_connection else None
+                ))
         threading.Thread(target=worker,name="axyron-platform-connection",daemon=True).start()
 
     def _platform_failed(self, message):
@@ -433,19 +443,28 @@ class AxyronCoreApp:
             return
         self.platform_sync_button.configure(state="disabled")
         self.platform_status.configure(text="Comprobando suscripción y revocación del dispositivo…")
+        connection=self._platform_connection
         def worker():
             try:
-                result=asyncio.run(self._platform_connection.sync_license())
-                self._ui_after(0,lambda value=result:self._platform_license_synced(value))
+                with self._platform_lifecycle_lock:
+                    if self._closing or connection is not self._platform_connection:
+                        return
+                result=asyncio.run(connection.sync_license())
+                self._ui_after(0,lambda value=result,conn=connection: (
+                    self._platform_license_synced(value)
+                    if not self._closing and conn is self._platform_connection else None
+                ))
             except Exception as exc:
                 message=str(exc)
                 auth_expired=(
                     getattr(exc,"status_code",None)==401
-                    or not self._platform_connection.token_provider.active
+                    or not connection.token_provider.active
                 )
                 self._ui_after(
-                    0,lambda value=message,expired=auth_expired:
-                    self._platform_license_sync_failed(value,auth_expired=expired)
+                    0,lambda value=message,expired=auth_expired,conn=connection: (
+                        self._platform_license_sync_failed(value,auth_expired=expired)
+                        if not self._closing and conn is self._platform_connection else None
+                    )
                 )
         threading.Thread(target=worker,name="axyron-core-license-sync",daemon=True).start()
 
@@ -584,21 +603,30 @@ class AxyronCoreApp:
         self._license_sync_after_id=None
         if self._closing:
             return
-        if self._platform_connection is not None and self._platform_connection.token_provider.active:
+        connection=self._platform_connection
+        if connection is not None and connection.token_provider.active:
             def worker():
                 try:
-                    changed=asyncio.run(self._platform_connection.renew_if_due())
-                    unreachable=self._platform_connection.platform_unreachable
-                    self._ui_after(0,lambda: self._auto_sync_finished(changed,unreachable,None))
+                    with self._platform_lifecycle_lock:
+                        if self._closing or connection is not self._platform_connection:
+                            return
+                    changed=asyncio.run(connection.renew_if_due())
+                    unreachable=connection.platform_unreachable
+                    self._ui_after(0,lambda conn=connection: (
+                        self._auto_sync_finished(changed,unreachable,None)
+                        if not self._closing and conn is self._platform_connection else None
+                    ))
                 except Exception as exc:
                     message=str(exc)
                     auth_expired=(
                         getattr(exc,"status_code",None)==401
-                        or not self._platform_connection.token_provider.active
+                        or not connection.token_provider.active
                     )
                     self._ui_after(
-                        0,lambda value=message,expired=auth_expired:
-                        self._auto_sync_finished(False,False,value,auth_expired=expired)
+                        0,lambda value=message,expired=auth_expired,conn=connection: (
+                            self._auto_sync_finished(False,False,value,auth_expired=expired)
+                            if not self._closing and conn is self._platform_connection else None
+                        )
                     )
             threading.Thread(target=worker,name="axyron-core-auto-license-renewal",daemon=True).start()
         self._schedule_license_sync()
