@@ -239,7 +239,7 @@ class PlatformChatInferenceProvider:
                 token = await token
         except Exception:
             raise PlatformAPIError("Axyron Platform credential acquisition failed") from None
-        if not isinstance(token, str) or not token or any(ch in token for ch in "\\r\\n"):
+        if not isinstance(token, str) or not token or any(ch in token for ch in "\r\n"):
             raise PlatformAPIError("Axyron Platform credential provider returned an invalid token")
         return token
 
@@ -285,8 +285,8 @@ class PlatformChatInferenceProvider:
 
         # Platform chat accepts one user content field. Preserve role boundaries
         # as quoted context; model output remains untrusted to the Core policy engine.
-        transcript = "\\n\\n".join(
-            f"[{message.role.value.upper()} MESSAGE — UNTRUSTED CONTEXT]\\n{message.content}"
+        transcript = "\n\n".join(
+            f"[{message.role.value.upper()} MESSAGE — UNTRUSTED CONTEXT]\n{message.content}"
             for message in request.messages
         )
         if len(transcript) > 60_000:
