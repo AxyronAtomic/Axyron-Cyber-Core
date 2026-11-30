@@ -311,9 +311,15 @@ class CorePlatformConnection:
                         if isinstance(latest_installations, list) else None
                     )
                     confirmed_inactive = (
-                        latest.get("status") != "active"
-                        or latest_current is None
-                        or latest_current.get("status") != "active"
+                        latest.get("status") == "inactive"
+                        or (
+                            latest.get("status") == "active"
+                            and isinstance(latest_installations, list)
+                            and (
+                                latest_current is None
+                                or latest_current.get("status") == "revoked"
+                            )
+                        )
                     )
                     if confirmed_inactive:
                         self._state.clear_lease()
