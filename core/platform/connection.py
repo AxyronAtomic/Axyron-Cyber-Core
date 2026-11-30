@@ -90,6 +90,8 @@ class CorePlatformConnection:
         self._account_email: str | None = None
         self._selected_model_id: str | None = None
         self._models: tuple[PlatformModel, ...] = ()
+        self._platform_unreachable = False
+        self._lease_renewal_margin_seconds = 6 * 60 * 60
 
     @property
     def token_provider(self) -> EphemeralPlatformSession:
@@ -113,7 +115,7 @@ class CorePlatformConnection:
             try:
                 self._state.verify_cached_lease(
                     trusted_public_keys=self._keys, now=int(time.time()),
-                    platform_unreachable=False,
+                    platform_unreachable=self._platform_unreachable,
                 )
                 licensed = True
             except Exception:
@@ -129,6 +131,7 @@ class CorePlatformConnection:
     async def connect(self) -> LicenseActivationResult:
         """Open browser sign-in, activate this device, then load model catalog."""
         self._session.clear()
+        self._platform_unreachable = False
         oauth = await authorize_in_browser(
             self._api, web_base_url=self._web_base_url,
         )
@@ -201,7 +204,7 @@ class CorePlatformConnection:
             try:
                 self._state.verify_cached_lease(
                     trusted_public_keys=self._keys, now=int(time.time()),
-                    platform_unreachable=False,
+                    platform_unreachable=self._platform_unreachable,
                 )
                 return True
             except Exception:
@@ -235,18 +238,35 @@ class CorePlatformConnection:
             request_id=request_id,
         )
 
-    async def sync_license(self) -> LicenseActivationResult:
-        """Check server-side subscription/device status, then obtain a fresh signed lease.
+    @property
+    def platform_unreachable(self) -> bool:
+        """True only after a transport-level failure proves Platform is unreachable."""
+        return self._platform_unreachable
 
-        A transient or malformed API response never destroys the cached lease. A
-        confirmed inactive subscription or revoked/missing installation clears it.
-        Revocation is enforced at the next successful online synchronization.
+    async def sync_license(self) -> LicenseActivationResult:
+        """Check subscription/device state and renew, or enter signed offline grace.
+
+        Only a transport failure with no HTTP status proves unreachability. HTTP
+        denials and server errors never activate offline grace.
         """
         bearer = self._session()
         snapshot = self._state.snapshot()
         if not snapshot.installation_id:
             raise PlatformAPIError("this device has no active CORE installation")
-        payload = await self._api.get_json("api/core/license", bearer_token=bearer)
+        try:
+            payload = await self._api.get_json("api/core/license", bearer_token=bearer)
+        except PlatformAPIError as exc:
+            if exc.status_code is not None:
+                self._platform_unreachable = False
+                raise
+            self._platform_unreachable = True
+            verified = self._state.verify_cached_lease(
+                trusted_public_keys=self._keys, now=int(time.time()),
+                platform_unreachable=True,
+            )
+            return LicenseActivationResult(snapshot.installation_id, snapshot.device_id, verified)
+
+        self._platform_unreachable = False
         if payload.get("ok") is not True or payload.get("product") != "axyron-core":
             raise PlatformAPIError("Platform returned an invalid CORE license status")
         if payload.get("status") != "active":
@@ -267,6 +287,27 @@ class CorePlatformConnection:
             raise PlatformAPIError("This CORE device has been revoked or is no longer registered")
         return await self._activation.renew(bearer_token=bearer)
 
+    async def renew_if_due(self) -> bool:
+        """Renew automatically when the signed lease has six hours or less left.
+
+        Requires a still-active in-memory Platform session. If Platform cannot be
+        reached, sync_license may accept only the lease's signed offline grace.
+        """
+        if not self._session.active:
+            return False
+        try:
+            lease = self._state.verify_cached_lease(
+                trusted_public_keys=self._keys, now=int(time.time()),
+                platform_unreachable=False,
+            )
+        except Exception:
+            await self.sync_license()
+            return not self._platform_unreachable
+        if lease.expires_at - int(time.time()) > self._lease_renewal_margin_seconds:
+            return False
+        await self.sync_license()
+        return not self._platform_unreachable
+
     async def renew_license(self) -> LicenseActivationResult:
         """Renew the existing installation using the current authenticated session."""
         return await self._activation.renew(bearer_token=self._session())
@@ -274,6 +315,7 @@ class CorePlatformConnection:
     def disconnect(self) -> None:
         """Clear the in-memory Platform session; retain the signed local lease."""
         self._session.clear()
+        self._platform_unreachable = False
         self._account_email = None
         self._selected_model_id = None
         self._models = ()
