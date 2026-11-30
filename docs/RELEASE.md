@@ -110,3 +110,17 @@ installers. Therefore this is a reusable rollback primitive, not yet a
 complete unattended updater. Do not call the callback successful merely
 because a process-launch command returned zero; check the local service health
 endpoint and expected application version.
+
+
+Manual recovery for a managed release root:
+
+```bash
+axyron-core rollback-release --root /path/to/axyron-core/releases-root
+```
+
+The command changes the managed release pointers only; it does not restart the
+service. The operator must restart the service using the platform's service
+manager and verify the local health endpoint and expected version. A failed
+health-checked upgrade restores the old current pointer and clears the
+automatic rollback slot so the failed release cannot accidentally become the
+next rollback target.
