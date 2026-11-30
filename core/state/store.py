@@ -60,7 +60,7 @@ class InMemoryStateStore:
 def _validate_transition(current, new) -> None:
     allowed = {
         "pending": {"running", "failed", "cancelled"},
-        "running": {"succeeded", "failed", "cancelled"},
+        "running": {"pending", "succeeded", "failed", "cancelled"},
     }
     if current == new:
         return
