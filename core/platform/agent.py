@@ -23,6 +23,7 @@ class PlatformInferenceAgent:
     """
 
     TASK_TYPE = "platform.inference.generate"
+    RESUME_TASK_TYPE = "platform.inference.resume"
     AGENT_ID = "platform.nanogpt.inference"
 
     def __init__(self, provider) -> None:
@@ -32,7 +33,7 @@ class PlatformInferenceAgent:
         self._manifest = AgentManifest(
             agent_id=self.AGENT_ID,
             name="AXYRON Platform NanoGPT Inference",
-            supported_task_types=frozenset({self.TASK_TYPE}),
+            supported_task_types=frozenset({self.TASK_TYPE, self.RESUME_TASK_TYPE}),
         )
 
     @property
@@ -40,6 +41,35 @@ class PlatformInferenceAgent:
         return self._manifest
 
     async def execute(self, task: TaskRequest) -> dict[str, Any]:
+        if task.task_type == self.RESUME_TASK_TYPE:
+            conversation_id = task.parameters.get("conversation_id")
+            job_id = task.parameters.get("job_id")
+            if not isinstance(conversation_id, str) or not isinstance(job_id, str):
+                raise ValueError("resume requires the existing conversation_id and job_id")
+            try:
+                result = await self._provider.poll_existing_job(
+                    conversation_id=conversation_id,
+                    job_id=job_id,
+                    request_id=task.task_id,
+                )
+            except PlatformInferencePending as exc:
+                raise TaskExecutionPending({
+                    "status": "pending",
+                    "provider": "nanogpt",
+                    "job_id": exc.job_id,
+                    "conversation_id": exc.conversation_id,
+                    "task_id": task.task_id,
+                    "retry_policy": "poll_existing_job_only",
+                }) from None
+            return {
+                "status": "ok",
+                "provider": "nanogpt",
+                "request_id": result.request_id,
+                "provider_request_id": result.provider_request_id,
+                "content": result.content,
+                "untrusted": True,
+                "finish_reason": result.finish_reason,
+            }
         if task.task_type != self.TASK_TYPE:
             raise ValueError("unsupported task type for Platform inference agent")
         raw_messages = task.parameters.get("messages")
@@ -80,6 +110,7 @@ class PlatformInferenceAgent:
                 "status": "pending",
                 "provider": "nanogpt",
                 "job_id": exc.job_id,
+                "conversation_id": exc.conversation_id,
                 "task_id": task.task_id,
                 "retry_policy": "poll_existing_job_only",
             }) from None
