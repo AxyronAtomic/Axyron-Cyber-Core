@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from hashlib import sha256
 from threading import RLock
 from typing import Any
 
@@ -46,8 +47,12 @@ class PendingInferenceStore:
             normalized[key] = value.strip()
         return normalized
 
+    @staticmethod
+    def _index_id(owner: str) -> str:
+        return _INDEX_ID + ':' + sha256(owner.encode('utf-8')).hexdigest()
+
     def _read(self, owner: str) -> dict[str, dict[str, str]]:
-        raw = self._store.get(owner, _INDEX_ID)
+        raw = self._store.get(owner, self._index_id(owner))
         if raw is None:
             return {}
         try:
@@ -62,6 +67,8 @@ class PendingInferenceStore:
             if normalized["task_id"] != task_id:
                 raise RuntimeError("pending inference index task identity mismatch")
             records[task_id] = normalized
+            if len(records) > 1000:
+                raise RuntimeError('pending inference index exceeds the recovery limit')
         return records
 
     def list(self, owner: str) -> list[dict[str, str]]:
@@ -80,7 +87,7 @@ class PendingInferenceStore:
             records = self._read(owner)
             records[normalized["task_id"]] = normalized
             encoded = json.dumps(records, separators=(",", ":"), sort_keys=True)
-            self._store.put_named(owner, _INDEX_ID, encoded)
+            self._store.put_named(owner, self._index_id(owner), encoded)
 
     def remove(self, owner: str, task_id: str) -> None:
         owner = self._owner(owner)
@@ -95,7 +102,7 @@ class PendingInferenceStore:
                 encoded = json.dumps(records, separators=(",", ":"), sort_keys=True)
                 self._store.put_named(owner, _INDEX_ID, encoded)
             else:
-                self._store.revoke(owner, _INDEX_ID)
+                self._store.revoke(owner, self._index_id(owner))
 
     def close(self) -> None:
         with self._lock:
