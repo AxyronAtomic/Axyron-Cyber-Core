@@ -88,11 +88,11 @@ def build_desktop_security_runtime(
             with operation_lock:
                 if record.get("stage") == "terminal":
                     completed_record = {
-                    key: record[key] for key in (
-                        "task_id", "request_id", "conversation_id", "content",
-                        "job_id", "message_id",
-                    ) if key in record
-                }
+                        key: record[key] for key in (
+                            "task_id", "request_id", "conversation_id", "content",
+                            "job_id", "message_id",
+                        ) if key in record
+                    }
                     completed.save(owner_id, completed_record)
                     # Delete the intent only after the encrypted result is durable.
                     intents.remove(owner_id, record["request_id"])
