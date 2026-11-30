@@ -28,6 +28,7 @@ class AxyronCoreApp:
         self._pending_inference=None
         self._pending_inference_records={}
         self._license_sync_after_id=None
+        self._session_watch_after_id=None
         self._closing=False
         self._token_provider=token_provider
         self._requested_by=requested_by
@@ -46,6 +47,7 @@ class AxyronCoreApp:
         self._control(); self._tasks(); self._approvals(); self._evidence(); self._settings(); self._platform(); self._inference()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self._schedule_license_sync()
+        self._schedule_session_watch()
 
     def _control(self):
         tab=ttk.Frame(self.notebook,padding=16); self.notebook.add(tab,text="Control"); tab.columnconfigure(1,weight=1)
@@ -391,6 +393,30 @@ class AxyronCoreApp:
         self.platform_connect_button.configure(state="normal")
         self.platform_sync_button.configure(state="disabled")
 
+    def _schedule_session_watch(self):
+        if self._closing:
+            return
+        self._session_watch_after_id=self.root.after(60 * 1000,self._watch_platform_session)
+
+    def _watch_platform_session(self):
+        self._session_watch_after_id=None
+        if self._closing:
+            return
+        if self._platform_connection is not None and self._platform_provider is not None:
+            remaining=self._platform_connection.token_provider.seconds_remaining
+            if remaining <= 0:
+                self._platform_auth_expired()
+            elif remaining <= 15 * 60:
+                minutes=max(1,(remaining + 59) // 60)
+                self.platform_status.configure(
+                    text=f"Sesión próxima a caducar · vuelve a iniciar sesión en {minutes} min"
+                )
+                self.platform_detail.configure(
+                    text="Por seguridad no se renueva en segundo plano. Puedes reconectar ahora; "
+                         "los trabajos pendientes permanecen cifrados en este dispositivo."
+                )
+        self._schedule_session_watch()
+
     def _schedule_license_sync(self):
         if self._closing:
             return
@@ -435,6 +461,10 @@ class AxyronCoreApp:
             try: self.root.after_cancel(self._license_sync_after_id)
             except tk.TclError: pass
             self._license_sync_after_id=None
+        if self._session_watch_after_id is not None:
+            try: self.root.after_cancel(self._session_watch_after_id)
+            except tk.TclError: pass
+            self._session_watch_after_id=None
         if self._platform_runtime is not None: self._platform_runtime.close(); self._platform_runtime=None
         if self._platform_connection is not None: self._platform_connection.close()
         self.root.destroy()
