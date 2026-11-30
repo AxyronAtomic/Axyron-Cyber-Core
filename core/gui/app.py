@@ -222,7 +222,31 @@ class AxyronCoreApp:
         for intent in intents:
             try:
                 result=asyncio.run(provider.lookup_submission(intent["request_id"]))
-                if isinstance(result.get("jobId"),str) and result["jobId"]:
+                status=result.get("status")
+                if status == "succeeded":
+                    content=result.get("content")
+                    if not isinstance(content,str) or not content.strip():
+                        raise RuntimeError("completed submission has no recoverable content")
+                    runtime_store.completed_inferences.save(self._requested_by,{
+                        "task_id":intent["task_id"],
+                        "request_id":intent["request_id"],
+                        "conversation_id":result["conversationId"],
+                        "content":content,
+                        **({"job_id":result["jobId"]} if isinstance(result.get("jobId"),str) else {}),
+                        **({"message_id":result["messageId"]} if isinstance(result.get("messageId"),str) else {}),
+                    })
+                    runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
+                    self.root.after(0,lambda text=content:self._set_inference_output(text))
+                    recovered=True
+                elif status in {"failed","canceled"}:
+                    # Terminal failures are not resumable. Remove the journal entry
+                    # so a restart does not keep presenting a dead job as pending.
+                    runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
+                    self.root.after(0,lambda st=status:self.inference_status.configure(
+                        text=f"Envío recuperado en estado terminal: {st}."
+                    ))
+                    recovered=True
+                elif isinstance(result.get("jobId"),str) and result["jobId"]:
                     record={
                         "task_id":intent["task_id"],
                         "job_id":result["jobId"],
