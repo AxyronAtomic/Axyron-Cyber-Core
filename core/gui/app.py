@@ -109,7 +109,7 @@ class AxyronCoreApp:
         self.platform_sync_button=ttk.Button(actions,text="Sincronizar licencia",command=self._sync_platform_license); self.platform_sync_button.pack(side="left",padx=(8,0))
         self.platform_detail=ttk.Label(tab,text="La inferencia requiere una licencia local válida y un modelo del catálogo."); self.platform_detail.grid(row=5,column=0,columnspan=2,sticky="w")
         if self._platform_connection is None:
-            self.platform_connect_button.configure(state="disabled"); self.platform_disconnect_button.configure(state="disabled")
+            self.platform_connect_button.configure(state="disabled"); self.platform_disconnect_button.configure(state="disabled"); self.platform_sync_button.configure(state="disabled")
             self.platform_status.configure(text="Conexión de plataforma no configurada por el host local")
 
     def _inference(self):
