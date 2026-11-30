@@ -29,11 +29,13 @@ class DesktopSecurityRuntime:
 
 
 def build_desktop_security_runtime(
-    connection: CorePlatformConnection, provider,
+    connection: CorePlatformConnection, provider, *, owner_id: str,
 ) -> DesktopSecurityRuntime:
     """Open durable local security stores and bind the selected provider."""
     if not isinstance(connection, CorePlatformConnection):
         raise TypeError("an authenticated CorePlatformConnection is required")
+    if not isinstance(owner_id, str) or not owner_id.strip():
+        raise ValueError("the authenticated local principal ID is required")
     if not callable(getattr(provider, "generate", None)):
         raise TypeError("a selected Platform inference provider is required")
     handle = initialize_local_security_runtime(
@@ -49,7 +51,7 @@ def build_desktop_security_runtime(
         if callable(set_observer):
             # The callback is synchronous: encrypted persistence must finish before
             # the provider is allowed to send the next remote side effect.
-            set_observer(lambda record: intents.save(connection.principal_id, record))
+            set_observer(lambda record: intents.save(owner_id, record))
     except Exception:
         handle.close()
         raise
