@@ -100,7 +100,6 @@ class PlatformAPIClient:
         if observer is not None and not callable(observer):
             raise TypeError("observer must be callable or None")
         self._observer = observer
-        self._opener = urllib.request.build_opener(_NoRedirect())
 
     @staticmethod
     def _endpoint_url(base_url: str, endpoint: str) -> str:
@@ -279,7 +278,7 @@ class PlatformAPIClient:
                      "Accept": "application/json"},
         )
         try:
-            with self._opener.open(request, timeout=self._timeout) as response:
+            with urllib.request.build_opener(_NoRedirect()).open(request, timeout=self._timeout)
                 status = response.status
                 content_type = response.headers.get_content_type()
                 raw = response.read(self._max_response_bytes + 1)
@@ -314,7 +313,7 @@ class PlatformAPIClient:
             headers={"Content-Type": "application/json", "Accept": "application/json"},
         )
         try:
-            with self._opener.open(request, timeout=self._timeout) as response:
+            with urllib.request.build_opener(_NoRedirect()).open(request, timeout=self._timeout)
                 status = response.status
                 content_type = response.headers.get_content_type()
                 raw = response.read(self._max_response_bytes + 1)
@@ -354,7 +353,7 @@ class PlatformAPIClient:
             },
         )
         try:
-            with self._opener.open(request, timeout=self._timeout) as response:
+            with urllib.request.build_opener(_NoRedirect()).open(request, timeout=self._timeout)
                 status = response.status
                 content_type = response.headers.get_content_type()
                 raw = response.read(self._max_response_bytes + 1)
