@@ -144,3 +144,28 @@ must not be represented as completing a signed upgrade or automatic rollback.
 The lifecycle callbacks still need a deployment layout that installs each
 verified release into an isolated runtime and switches the service to that
 runtime before the callbacks can safely orchestrate a real update.
+
+
+## Isolated Linux runtime staging
+
+The Linux release staging command is:
+
+```bash
+bash scripts/release/stage_verified_linux.sh dist/release-manifest.json dist/axyron_core-<version>-py3-none-any.whl
+```
+
+It requires the existing installation CLI and an independently provisioned
+Ed25519 publisher public key at
+`$PREFIX/trust/axyron-release-ed25519.pub` (override with
+`AXYRON_RELEASE_PUBLIC_KEY`). It verifies the signed manifest and exact wheel
+digest before invoking pip, creates a fresh version-specific virtual
+environment beneath `$PREFIX/runtimes/<version>/venv`, installs the wheel,
+checks that the installed distribution version matches the signed manifest,
+and runs the package runtime check. Existing version directories are never
+overwritten.
+
+This is **staging only**: it does not change the systemd unit, switch the live
+service, migrate user data, restart the service, or claim that the staged
+runtime is production-ready. The currently installed `$PREFIX/venv` remains
+the active runtime. Activation must be implemented as a separate guarded
+operation with a known-good rollback target and a real service health check.
