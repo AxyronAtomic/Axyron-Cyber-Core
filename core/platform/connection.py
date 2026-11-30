@@ -102,6 +102,34 @@ class CorePlatformConnection:
         self._models: tuple[PlatformModel, ...] = ()
         self._platform_unreachable = False
         self._lease_renewal_margin_seconds = 6 * 60 * 60
+        self._lifecycle_lock = threading.RLock()
+        self._active_operations = 0
+        self._lifecycle_generation = 0
+        self._close_requested = False
+
+    def _begin_operation(self) -> int:
+        """Acquire a lifecycle lease without blocking the GUI thread on I/O."""
+        with self._lifecycle_lock:
+            if self._close_requested:
+                raise PlatformAPIError("Axyron CORE Platform connection is closed")
+            self._active_operations += 1
+            return self._lifecycle_generation
+
+    def _assert_operation_active(self, generation: int) -> None:
+        with self._lifecycle_lock:
+            if self._close_requested or generation != self._lifecycle_generation:
+                raise PlatformAPIError("Axyron CORE Platform operation was canceled by a lifecycle change")
+
+    def _end_operation(self) -> None:
+        should_close = False
+        with self._lifecycle_lock:
+            self._active_operations -= 1
+            if self._active_operations < 0:
+                self._active_operations = 0
+                raise RuntimeError("CORE Platform operation lifecycle underflow")
+            should_close = self._close_requested and self._active_operations == 0
+        if should_close:
+            self._state.close()
 
     @property
     def token_provider(self) -> EphemeralPlatformSession:
@@ -143,65 +171,82 @@ class CorePlatformConnection:
 
     async def connect(self) -> LicenseActivationResult:
         """Open browser sign-in, activate this device, then load model catalog."""
-        self._session.clear()
-        self._platform_unreachable = False
-        oauth = await authorize_in_browser(
-            self._api, web_base_url=self._web_base_url,
-        )
-        self._session.activate(
-            oauth.access_token, expires_at=time.time() + oauth.expires_in,
-        )
+        generation = self._begin_operation()
         try:
-            session = await self._activation.session_info(
-                bearer_token=self._session(),
-            )
-            user = session.get("user")
-            self._account_email = user.get("email") if isinstance(user, dict) else None
-            result = await self._activation.activate(
-                bearer_token=self._session(),
-                device_name=self._device_name,
-                platform=current_platform_name(),
-                core_version=self._core_version,
-            )
-            await self.refresh_models()
-            return result
-        except Exception:
+            self._assert_operation_active(generation)
             self._session.clear()
-            self._account_email = None
-            raise
+            self._platform_unreachable = False
+            oauth = await authorize_in_browser(
+                self._api, web_base_url=self._web_base_url,
+            )
+            self._assert_operation_active(generation)
+            self._session.activate(
+                oauth.access_token, expires_at=time.time() + oauth.expires_in,
+            )
+            try:
+                self._assert_operation_active(generation)
+                session = await self._activation.session_info(
+                    bearer_token=self._session(),
+                )
+                self._assert_operation_active(generation)
+                user = session.get("user")
+                self._account_email = user.get("email") if isinstance(user, dict) else None
+                result = await self._activation.activate(
+                    bearer_token=self._session(),
+                    device_name=self._device_name,
+                    platform=current_platform_name(),
+                    core_version=self._core_version,
+                )
+                self._assert_operation_active(generation)
+                await self.refresh_models()
+                self._assert_operation_active(generation)
+                return result
+            except Exception:
+                self._session.clear()
+                self._account_email = None
+                raise
+        finally:
+            self._end_operation()
 
     async def refresh_models(self) -> tuple[PlatformModel, ...]:
         """Fetch authenticated catalog and expose selectable NanoGPT entries only."""
-        payload = await self._api.get_json(
-            "api/chat/models", bearer_token=self._session(),
-        )
-        raw_models = payload.get("models")
-        if payload.get("ok") is not True or payload.get("provider") != "nanogpt" or not isinstance(raw_models, list):
-            raise PlatformAPIError("Axyron Platform returned an invalid NanoGPT model catalog")
-        models: list[PlatformModel] = []
-        for item in raw_models:
-            if not isinstance(item, dict) or item.get("automatic") is True:
-                continue
-            model_id = item.get("id")
-            name = item.get("name")
-            if not isinstance(model_id, str) or not model_id.strip() or model_id == "auto-model":
-                continue
-            if not isinstance(name, str) or not name.strip():
-                continue
-            context = item.get("contextLength", item.get("context_length"))
-            output = item.get("maxOutputTokens", item.get("max_output_tokens"))
-            models.append(PlatformModel(
-                id=model_id,
-                name=name,
-                context_length=context if isinstance(context, int) and not isinstance(context, bool) and context > 0 else None,
-                max_output_tokens=output if isinstance(output, int) and not isinstance(output, bool) and output > 0 else None,
-            ))
-        if not models:
-            raise PlatformAPIError("Axyron Platform has no selectable NanoGPT models")
-        self._models = tuple(models)
-        if self._selected_model_id not in {model.id for model in self._models}:
-            self._selected_model_id = None
-        return self._models
+        generation = self._begin_operation()
+        try:
+            self._assert_operation_active(generation)
+            payload = await self._api.get_json(
+                "api/chat/models", bearer_token=self._session(),
+            )
+            self._assert_operation_active(generation)
+            raw_models = payload.get("models")
+            if payload.get("ok") is not True or payload.get("provider") != "nanogpt" or not isinstance(raw_models, list):
+                raise PlatformAPIError("Axyron Platform returned an invalid NanoGPT model catalog")
+            models: list[PlatformModel] = []
+            for item in raw_models:
+                if not isinstance(item, dict) or item.get("automatic") is True:
+                    continue
+                model_id = item.get("id")
+                name = item.get("name")
+                if not isinstance(model_id, str) or not model_id.strip() or model_id == "auto-model":
+                    continue
+                if not isinstance(name, str) or not name.strip():
+                    continue
+                context = item.get("contextLength", item.get("context_length"))
+                output = item.get("maxOutputTokens", item.get("max_output_tokens"))
+                models.append(PlatformModel(
+                    id=model_id,
+                    name=name,
+                    context_length=context if isinstance(context, int) and not isinstance(context, bool) and context > 0 else None,
+                    max_output_tokens=output if isinstance(output, int) and not isinstance(output, bool) and output > 0 else None,
+                ))
+            if not models:
+                raise PlatformAPIError("Axyron Platform has no selectable NanoGPT models")
+            self._assert_operation_active(generation)
+            self._models = tuple(models)
+            if self._selected_model_id not in {model.id for model in self._models}:
+                self._selected_model_id = None
+            return self._models
+        finally:
+            self._end_operation()
 
     def select_model(self, model_id: str) -> PlatformChatInferenceProvider:
         """Select a model shown by the authenticated catalog and create its provider."""
@@ -233,24 +278,25 @@ class CorePlatformConnection:
     async def resume_inference(
         self, *, conversation_id: str, job_id: str, request_id: str, task_id: str | None = None,
     ):
-        """Resume polling an existing paid NanoGPT job without creating a new charge.
-
-        The caller must retain these opaque IDs from the original pending task.
-        A currently connected session, selected catalog model, and valid local
-        license are required. The provider's poll_existing_job path only syncs
-        the existing job and retrieves its confirmed assistant response.
-        """
-        if not self._session.active:
-            raise PlatformAPIError("connect to AXYRON ATOMIC before resuming inference")
-        if not self._selected_model_id:
-            raise PlatformAPIError("select a NanoGPT catalog model before resuming inference")
-        provider = self.select_model(self._selected_model_id)
-        return await provider.poll_existing_job(
-            conversation_id=conversation_id,
-            job_id=job_id,
-            request_id=request_id,
-            task_id=task_id,
-        )
+        """Resume polling an existing paid NanoGPT job without creating a new charge."""
+        generation = self._begin_operation()
+        try:
+            self._assert_operation_active(generation)
+            if not self._session.active:
+                raise PlatformAPIError("connect to AXYRON ATOMIC before resuming inference")
+            if not self._selected_model_id:
+                raise PlatformAPIError("select a NanoGPT catalog model before resuming inference")
+            provider = self.select_model(self._selected_model_id)
+            result = await provider.poll_existing_job(
+                conversation_id=conversation_id,
+                job_id=job_id,
+                request_id=request_id,
+                task_id=task_id,
+            )
+            self._assert_operation_active(generation)
+            return result
+        finally:
+            self._end_operation()
 
     @property
     def platform_unreachable(self) -> bool:
@@ -258,124 +304,154 @@ class CorePlatformConnection:
         return self._platform_unreachable
 
     async def sync_license(self) -> LicenseActivationResult:
-        """Check subscription/device state and renew, or enter signed offline grace.
-
-        Only a transport failure with no HTTP status proves unreachability. HTTP
-        denials and server errors never activate offline grace.
-        """
-        bearer = self._session()
-        snapshot = self._state.snapshot()
-        if not snapshot.installation_id:
-            raise PlatformAPIError("this device has no active CORE installation")
+        """Check subscription/device state and renew, or enter signed offline grace."""
+        generation = self._begin_operation()
         try:
-            payload = await self._api.get_json("api/core/license", bearer_token=bearer)
-        except PlatformAPIError as exc:
-            if exc.status_code is not None:
-                self._platform_unreachable = False
-                raise
-            self._platform_unreachable = True
-            verified = self._state.verify_cached_lease(
-                trusted_public_keys=self._keys, now=int(time.time()),
-                platform_unreachable=True,
-            )
-            return LicenseActivationResult(snapshot.installation_id, snapshot.device_id, verified)
-
-        self._platform_unreachable = False
-        if payload.get("ok") is not True or payload.get("product") != "axyron-core":
-            raise PlatformAPIError("Platform returned an invalid CORE license status")
-        if payload.get("status") != "active":
-            self._state.clear_lease()
-            self._selected_model_id = None
-            raise PlatformAPIError("CORE subscription is inactive; the local license has been disabled")
-        installations = payload.get("installations")
-        if not isinstance(installations, list):
-            raise PlatformAPIError("Platform returned an invalid installation list")
-        current = next(
-            (item for item in installations
-             if isinstance(item, dict) and item.get("id") == snapshot.installation_id),
-            None,
-        )
-        if current is None or current.get("status") != "active":
-            self._state.clear_lease()
-            self._selected_model_id = None
-            raise PlatformAPIError("This CORE device has been revoked or is no longer registered")
-        try:
-            return await self._activation.renew(bearer_token=bearer)
-        except CoreLicenseActivationError:
-            # The installation can be revoked after the status GET but before
-            # the lease POST. Re-read authoritative status before deciding
-            # whether to discard the cached lease; transient failures preserve it.
+            self._assert_operation_active(generation)
+            bearer = self._session()
+            snapshot = self._state.snapshot()
+            if not snapshot.installation_id:
+                raise PlatformAPIError("this device has no active CORE installation")
             try:
-                latest = await self._api.get_json(
-                    "api/core/license", bearer_token=bearer,
+                payload = await self._api.get_json("api/core/license", bearer_token=bearer)
+            except PlatformAPIError as exc:
+                self._assert_operation_active(generation)
+                if exc.status_code is not None:
+                    self._platform_unreachable = False
+                    raise
+                self._platform_unreachable = True
+                verified = self._state.verify_cached_lease(
+                    trusted_public_keys=self._keys, now=int(time.time()),
+                    platform_unreachable=True,
                 )
-                if latest.get("ok") is True and latest.get("product") == "axyron-core":
-                    latest_installations = latest.get("installations")
-                    latest_current = (
-                        next((item for item in latest_installations
-                              if isinstance(item, dict)
-                              and item.get("id") == snapshot.installation_id), None)
-                        if isinstance(latest_installations, list) else None
+                self._assert_operation_active(generation)
+                return LicenseActivationResult(snapshot.installation_id, snapshot.device_id, verified)
+
+            self._assert_operation_active(generation)
+            self._platform_unreachable = False
+            if payload.get("ok") is not True or payload.get("product") != "axyron-core":
+                raise PlatformAPIError("Platform returned an invalid CORE license status")
+            if payload.get("status") != "active":
+                self._state.clear_lease()
+                self._selected_model_id = None
+                raise PlatformAPIError("CORE subscription is inactive; the local license has been disabled")
+            installations = payload.get("installations")
+            if not isinstance(installations, list):
+                raise PlatformAPIError("Platform returned an invalid installation list")
+            current = next(
+                (item for item in installations
+                 if isinstance(item, dict) and item.get("id") == snapshot.installation_id),
+                None,
+            )
+            if current is None or current.get("status") != "active":
+                self._state.clear_lease()
+                self._selected_model_id = None
+                raise PlatformAPIError("This CORE device has been revoked or is no longer registered")
+            try:
+                result = await self._activation.renew(bearer_token=bearer)
+                self._assert_operation_active(generation)
+                return result
+            except CoreLicenseActivationError:
+                self._assert_operation_active(generation)
+                try:
+                    latest = await self._api.get_json(
+                        "api/core/license", bearer_token=bearer,
                     )
-                    confirmed_inactive = (
-                        latest.get("status") == "inactive"
-                        or (
-                            latest.get("status") == "active"
-                            and isinstance(latest_installations, list)
-                            and (
-                                latest_current is None
-                                or latest_current.get("status") == "revoked"
+                    self._assert_operation_active(generation)
+                    if latest.get("ok") is True and latest.get("product") == "axyron-core":
+                        latest_installations = latest.get("installations")
+                        latest_current = (
+                            next((item for item in latest_installations
+                                  if isinstance(item, dict)
+                                  and item.get("id") == snapshot.installation_id), None)
+                            if isinstance(latest_installations, list) else None
+                        )
+                        confirmed_inactive = (
+                            latest.get("status") == "inactive"
+                            or (
+                                latest.get("status") == "active"
+                                and isinstance(latest_installations, list)
+                                and (
+                                    latest_current is None
+                                    or latest_current.get("status") == "revoked"
+                                )
                             )
                         )
-                    )
-                    if confirmed_inactive:
-                        self._state.clear_lease()
-                        self._selected_model_id = None
-                        raise PlatformAPIError(
-                            "CORE subscription or this device became inactive during renewal; "
-                            "the local license has been disabled"
-                        )
-            except PlatformAPIError:
+                        if confirmed_inactive:
+                            self._state.clear_lease()
+                            self._selected_model_id = None
+                            raise PlatformAPIError(
+                                "CORE subscription or this device became inactive during renewal; "
+                                "the local license has been disabled"
+                            )
+                except PlatformAPIError:
+                    raise
+                except Exception:
+                    pass
                 raise
-            except Exception:
-                # A failed or malformed second read is not proof of revocation.
-                pass
-            raise
+        finally:
+            self._end_operation()
 
     async def renew_if_due(self) -> bool:
-        """Renew automatically when the signed lease has six hours or less left.
-
-        Requires a still-active in-memory Platform session. If Platform cannot be
-        reached, sync_license may accept only the lease's signed offline grace.
-        """
-        if not self._session.active:
-            return False
+        """Renew automatically when the signed lease has six hours or less left."""
+        generation = self._begin_operation()
         try:
-            lease = self._state.verify_cached_lease(
-                trusted_public_keys=self._keys, now=int(time.time()),
-                platform_unreachable=False,
-            )
-        except Exception:
+            self._assert_operation_active(generation)
+            if not self._session.active:
+                return False
+            try:
+                lease = self._state.verify_cached_lease(
+                    trusted_public_keys=self._keys, now=int(time.time()),
+                    platform_unreachable=False,
+                )
+            except Exception:
+                await self.sync_license()
+                self._assert_operation_active(generation)
+                return not self._platform_unreachable
+            if lease.expires_at - int(time.time()) > self._lease_renewal_margin_seconds:
+                return False
             await self.sync_license()
+            self._assert_operation_active(generation)
             return not self._platform_unreachable
-        if lease.expires_at - int(time.time()) > self._lease_renewal_margin_seconds:
-            return False
-        await self.sync_license()
-        return not self._platform_unreachable
+        finally:
+            self._end_operation()
 
     async def renew_license(self) -> LicenseActivationResult:
         """Renew the existing installation using the current authenticated session."""
-        return await self._activation.renew(bearer_token=self._session())
+        generation = self._begin_operation()
+        try:
+            self._assert_operation_active(generation)
+            result = await self._activation.renew(bearer_token=self._session())
+            self._assert_operation_active(generation)
+            return result
+        finally:
+            self._end_operation()
 
     def disconnect(self) -> None:
-        """Clear the in-memory Platform session; retain the signed local lease."""
-        self._session.clear()
-        self._platform_unreachable = False
-        self._account_email = None
-        self._selected_model_id = None
-        self._models = ()
+        """Invalidate the in-memory session and cancel lifecycle-owned operations."""
+        with self._lifecycle_lock:
+            if self._close_requested:
+                return
+            self._lifecycle_generation += 1
+            self._session.clear()
+            self._platform_unreachable = False
+            self._account_email = None
+            self._selected_model_id = None
+            self._models = ()
 
     def close(self) -> None:
-        self.disconnect()
-        if self._owns_state:
+        """Close immediately when idle; otherwise defer durable-state close to the last worker."""
+        should_close = False
+        with self._lifecycle_lock:
+            if self._close_requested:
+                return
+            self._close_requested = True
+            self._lifecycle_generation += 1
+            self._session.clear()
+            self._platform_unreachable = False
+            self._account_email = None
+            self._selected_model_id = None
+            self._models = ()
+            should_close = self._active_operations == 0
+        if should_close and self._owns_state:
             self._state.close()
