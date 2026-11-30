@@ -190,7 +190,7 @@ class AxyronCoreApp:
         if self._platform_runtime is None:
             from core.platform.desktop_runtime import build_desktop_security_runtime
             self._platform_runtime=build_desktop_security_runtime(
-                self._platform_connection,self._platform_provider,
+                self._platform_connection,self._platform_provider,owner_id=self._requested_by,
             )
             records=self._platform_runtime.pending_inferences.list(self._requested_by)
             self.root.after(0,lambda items=records:self._set_pending_inference_records(items))
