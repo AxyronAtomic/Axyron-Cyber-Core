@@ -20,6 +20,28 @@ axyron-core bootstrap-admin --principal-id operator --agent-id local-admin --sup
 ```
 Store the returned credential in an OS-protected secret manager. It is displayed once.
 
+## Connect this local installation to AXYRON ATOMIC
+
+Obtain the matching Ed25519 public-key trust file from a separately trusted, signed AXYRON-CORE release package. Do not download a trust key from an arbitrary URL, accept one from an account response, or generate a replacement key locally.
+
+After installing the developer package and provisioning that trusted key file:
+
+```bash
+axyron-core core-activate --license-public-keys /trusted/path/axyron-core-license-keys.json
+```
+
+The command opens the system browser. Sign in to AXYRON ATOMIC and approve the CORE authorization request. The local client uses OAuth authorization-code + PKCE, registers this computer against the signed-in account, obtains a lease, verifies the signature and device binding, then stores the verified lease in encrypted local state. The bearer session is not persisted by the activation client.
+
+Start the local service with license enforcement enabled:
+
+```bash
+axyron-core serve --require-license --license-public-keys /trusted/path/axyron-core-license-keys.json
+```
+
+The local service refuses startup if the cached lease is missing, invalid, expired, or signed by an untrusted key. The current runtime does not yet auto-renew leases, poll online revocation, or enforce offline grace. The public-key trust file must remain pinned and must be distributed through the trusted release channel.
+
+**Release limitation:** this is a developer/source activation path, not a finished customer installer. Signed OS installers, native credential-manager integration, trusted keyring packaging, GUI activation, automatic renewal and production acceptance are still pending. Do not sell or advertise production-ready activation until those release requirements are complete.
+
 ## Run service
 ```bash
 axyron-core serve --port 8765
