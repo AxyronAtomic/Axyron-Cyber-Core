@@ -25,6 +25,7 @@ class AxyronCoreApp:
         self._platform_connection=platform_connection
         self._platform_provider=None
         self._platform_runtime=None
+        self._platform_lifecycle_lock=threading.RLock()
         self._pending_inference=None
         self._pending_inference_records={}
         self._license_sync_after_id=None
@@ -191,34 +192,35 @@ class AxyronCoreApp:
         threading.Thread(target=worker,name="axyron-core-inference",daemon=True).start()
 
     def _desktop_runtime(self):
-        if self._platform_runtime is None:
-            from core.platform.desktop_runtime import build_desktop_security_runtime
-            self._platform_runtime=build_desktop_security_runtime(
-                self._platform_connection,self._platform_provider,owner_id=self._requested_by,
-            )
-            runtime_store=self._platform_runtime
-            with runtime_store.operation_lock:
-                records=runtime_store.pending_inferences.list(self._requested_by)
-                completed=runtime_store.completed_inferences.list(self._requested_by)
-                intents=runtime_store.submission_intents.list(self._requested_by)
-            self.root.after(0,lambda items=records:self._set_pending_inference_records(items))
-            if completed:
-                latest=completed[-1]
-                self.root.after(0,lambda item=latest:(
-                    self._set_inference_output(item["content"]),
-                    self.inference_status.configure(text="Último resultado confirmado recuperado del almacenamiento cifrado.")
-                ))
-            if intents:
-                self.root.after(0,lambda count=len(intents):self.inference_status.configure(
-                    text=f"{count} envío(s) por reconciliar; no se reenviarán automáticamente."
-                ))
-            if intents and callable(getattr(self._platform_provider,"lookup_submission",None)):
-                self._submission_recovery_started=True
-                threading.Thread(
-                    target=self._recover_submission_intents,args=(tuple(intents),),
-                    name="axyron-core-submission-recovery",daemon=True,
-                ).start()
-        return self._platform_runtime.runtime
+        with self._platform_lifecycle_lock:
+            if self._platform_runtime is None:
+                from core.platform.desktop_runtime import build_desktop_security_runtime
+                self._platform_runtime=build_desktop_security_runtime(
+                    self._platform_connection,self._platform_provider,owner_id=self._requested_by,
+                )
+                runtime_store=self._platform_runtime
+                with runtime_store.operation_lock:
+                    records=runtime_store.pending_inferences.list(self._requested_by)
+                    completed=runtime_store.completed_inferences.list(self._requested_by)
+                    intents=runtime_store.submission_intents.list(self._requested_by)
+                self.root.after(0,lambda items=records:self._set_pending_inference_records(items))
+                if completed:
+                    latest=completed[-1]
+                    self.root.after(0,lambda item=latest:(
+                        self._set_inference_output(item["content"]),
+                        self.inference_status.configure(text="Último resultado confirmado recuperado del almacenamiento cifrado.")
+                    ))
+                if intents:
+                    self.root.after(0,lambda count=len(intents):self.inference_status.configure(
+                        text=f"{count} envío(s) por reconciliar; no se reenviarán automáticamente."
+                    ))
+                if intents and callable(getattr(self._platform_provider,"lookup_submission",None)):
+                    self._submission_recovery_started=True
+                    threading.Thread(
+                        target=self._recover_submission_intents,args=(tuple(intents),),
+                        name="axyron-core-submission-recovery",daemon=True,
+                    ).start()
+            return self._platform_runtime.runtime
 
     def _recover_submission_intents(self, intents):
         """Reconcile encrypted pre-send intents; never blindly re-submit a missing job."""
@@ -468,14 +470,15 @@ class AxyronCoreApp:
         model_id=getattr(self,"_platform_model_values",{}).get(self.platform_model.get())
         if not model_id: self.platform_status.configure(text="Selecciona un modelo válido del catálogo actual"); return
         try:
-            if self._platform_runtime is not None:
-                runtime_store=self._platform_runtime
-                with runtime_store.operation_lock:
-                    runtime_store.close()
-                self._platform_runtime=None
-            provider=self._platform_connection.select_model(model_id)
-            self._platform_provider=provider
-            self._desktop_runtime()
+            with self._platform_lifecycle_lock:
+                if self._platform_runtime is not None:
+                    runtime_store=self._platform_runtime
+                    with runtime_store.operation_lock:
+                        runtime_store.close()
+                    self._platform_runtime=None
+                provider=self._platform_connection.select_model(model_id)
+                self._platform_provider=provider
+                self._desktop_runtime()
             self.inference_button.configure(state="normal")
             self.platform_status.configure(text=f"Modelo seleccionado · {model_id}")
             self.platform_detail.configure(text="Proveedor preparado. La ejecución sigue sujeta al runtime y al Security Kernel local.")
