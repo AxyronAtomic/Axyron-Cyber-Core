@@ -59,3 +59,33 @@ flow should be enabled until a publisher key has been provisioned securely and
 platform-specific staged install/rollback behavior has been implemented and
 validated. The repository does not contain a release private key or a baked-in
 trusted public key.
+
+
+## Local release activation safeguards
+
+The local lifecycle helper now requires a trusted Ed25519 publisher public key
+before it stages a release. It validates the signed manifest and artifact hash
+before changing the active pointer, copies the artifact into a temporary
+directory, rechecks the staged bytes, and only then switches the `current`
+symlink. Existing version directories are never overwritten. The former
+managed `current` target is retained as `previous`, and rollback switches
+`current` back to that managed target.
+
+The CLI verification command now requires the independently provisioned key:
+
+```bash
+axyron-core verify-release --manifest dist/release-manifest.json \
+  --artifact dist/axyron_core-<version>-py3-none-any.whl \
+  --public-key /secure/path/axyron-release-ed25519.pub
+```
+
+The public-key file must contain either PEM-encoded Ed25519 public-key bytes
+or the 32 raw Ed25519 public-key bytes. Protect its provenance and integrity;
+do not download the key from the same release location as the manifest.
+
+**Important remaining boundary:** lifecycle activation stores the verified
+artifact; it does not unpack/install the wheel, migrate data, stop/start the
+OS service, perform an application health check, or automatically invoke
+rollback after a failed health check. The symlink activation helper is not a
+Windows installer. These are still required before describing updates as
+end-to-end or enabling unattended production updates.
