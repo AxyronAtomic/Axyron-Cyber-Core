@@ -10,7 +10,7 @@ The CORE repository now contains:
 - A local runtime gate that verifies the cached lease at service startup and again at protected operation boundaries.
 - Linux, macOS, and Windows installers that create a license-required service configuration and identify the trusted public-key file location.
 
-The ATOMIC API has corresponding OAuth, installation-registration, revocation, and Ed25519 lease-issuance routes. Its latest API deployment has succeeded. Production signing keys are not yet provisioned, and no complete end-to-end activation has been performed against a paid account. Do not enable paid CORE entitlements or claim production activation is fully validated until key provisioning and end-to-end tests are complete.
+The ATOMIC API has corresponding OAuth, installation-registration, revocation, and Ed25519 lease-issuance routes. Its latest API deployment has succeeded. Railway production configuration exposes the expected signing-variable names, but their secret values have not been read or independently validated; this does not prove that the active private key matches a client-distributed public key. No complete end-to-end activation has been performed against a paid account. Do not enable paid CORE entitlements or claim production activation is fully validated until the signing-key pair and client trust anchor are verified.
 
 ## Token format
 
@@ -48,7 +48,7 @@ Run the following from an installed CORE environment after the trusted public ke
 axyron-core core-activate --license-public-keys /path/to/core-license-keys.json
 ```
 
-The CLI opens the system browser at `https://axyronatomic.com/core/authorize`. The user authenticates to ATOMIC and approves the authorization request. CORE uses a loopback callback, state validation, and PKCE; the bearer token is used only for the activation requests and is not persisted.
+The CLI opens the system browser at `https://axyronatomic.com/core/authorize`. The native client accepts only the exact HTTPS origin `https://axyronatomic.com` for this browser flow; arbitrary HTTPS hosts, embedded credentials, alternate ports, paths, queries, and fragments are rejected. The user authenticates to ATOMIC and approves the authorization request. CORE uses a loopback callback, state validation, and PKCE; the bearer token is used only for the activation requests and is not persisted.
 
 The activation client then:
 1. Requests a short-lived ATOMIC session using the OAuth authorization code and PKCE verifier.
