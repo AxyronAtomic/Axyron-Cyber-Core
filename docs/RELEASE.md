@@ -124,3 +124,23 @@ manager and verify the local health endpoint and expected version. A failed
 health-checked upgrade restores the old current pointer and clears the
 automatic rollback slot so the failed release cannot accidentally become the
 next rollback target.
+
+## Linux systemd restart and health verification primitive
+
+The Linux user-service integration now exposes
+`axyron-core systemd-restart-check`. It requests a restart through
+`systemctl --user`, then polls the loopback `/health` endpoint for a bounded
+period and confirms that the systemd unit is active. The health response
+includes the installed Python distribution version; callers may pass
+`--expected-version` to reject a healthy response from an unexpected version.
+A source-tree run without installed package metadata reports version
+`unknown`, which intentionally fails an explicit version assertion.
+
+This is an operational restart-and-health command, not yet an updater
+integration. The current signed lifecycle stores a verified artifact in its
+managed release directory but does not install/extract that artifact into the
+virtual environment used by the systemd unit. Therefore the restart command
+must not be represented as completing a signed upgrade or automatic rollback.
+The lifecycle callbacks still need a deployment layout that installs each
+verified release into an isolated runtime and switches the service to that
+runtime before the callbacks can safely orchestrate a real update.
