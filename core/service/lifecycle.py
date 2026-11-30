@@ -1,9 +1,20 @@
-"""Local lifecycle helpers for update/rollback/uninstall using filesystem switches."""
+"""Local release activation with signature checks and atomic pointer switching.
+
+This stores verified artifacts only; it deliberately does not execute or extract
+packages. The caller must provide an independently provisioned publisher key.
+"""
 from __future__ import annotations
-import json, shutil, os
+
+import os
+import re
+import shutil
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+
 from core.service.update import read_manifest
+
+_VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$")
 
 
 @dataclass(frozen=True)
@@ -11,42 +22,98 @@ class LifecyclePaths:
     root: Path
 
     @property
-    def releases(self) -> Path: return self.root / "releases"
+    def releases(self) -> Path:
+        return self.root / "releases"
+
     @property
-    def current(self) -> Path: return self.root / "current"
+    def current(self) -> Path:
+        return self.root / "current"
+
     @property
-    def previous(self) -> Path: return self.root / "previous"
+    def previous(self) -> Path:
+        return self.root / "previous"
 
 
-def install_release(manifest_path: str | Path, artifact_path: str | Path, *, root: str | Path) -> Path:
-    m = read_manifest(manifest_path)
-    if not m.verify_sha256(artifact_path):
-        raise ValueError("release sha256 mismatch")
-    lp = LifecyclePaths(Path(root))
-    lp.releases.mkdir(parents=True, exist_ok=True)
-    target = lp.releases / m.version
-    if target.exists():
-        shutil.rmtree(target)
-    target.mkdir(parents=True)
-    shutil.copy2(artifact_path, target / Path(artifact_path).name)
-    (target / "manifest.json").write_text(Path(manifest_path).read_text(encoding="utf-8"), encoding="utf-8")
-    if lp.current.exists() or lp.current.is_symlink():
-        prev_target = lp.current.resolve() if lp.current.exists() else None
-        if lp.previous.exists() or lp.previous.is_symlink():
-            lp.previous.unlink()
-        if prev_target is not None:
-            lp.previous.symlink_to(prev_target)
-        lp.current.unlink()
-    lp.current.symlink_to(target)
-    return target
+def _replace_symlink(link: Path, target: Path) -> None:
+    """Atomically replace a pointer without following an existing symlink."""
+    temp_link = link.with_name(f".{link.name}.{os.getpid()}.tmp")
+    try:
+        temp_link.unlink(missing_ok=True)
+        temp_link.symlink_to(target)
+        os.replace(temp_link, link)
+    finally:
+        temp_link.unlink(missing_ok=True)
+
+
+def install_release(
+    manifest_path: str | Path,
+    artifact_path: str | Path,
+    *,
+    root: str | Path,
+    trusted_public_key: bytes | str,
+) -> Path:
+    """Stage a publisher-authenticated artifact and atomically activate its directory.
+
+    The trusted key is mandatory. Existing release directories are never
+    overwritten, and current/previous pointers are changed only after all
+    metadata and artifact checks pass.
+    """
+    manifest_file = Path(manifest_path)
+    artifact_file = Path(artifact_path)
+    manifest = read_manifest(manifest_file)
+    if not manifest.verify_signature(trusted_public_key):
+        raise ValueError("release publisher signature is missing or invalid")
+    if not manifest.verify_sha256(artifact_file):
+        raise ValueError("release artifact path or sha256 mismatch")
+    if not _VERSION_RE.fullmatch(manifest.version) or manifest.version in {".", ".."}:
+        raise ValueError("release version is not a safe directory name")
+    if not artifact_file.is_file() or artifact_file.is_symlink():
+        raise ValueError("release artifact must be a regular, non-symlink file")
+
+    root_path = Path(root).expanduser().resolve()
+    root_path.mkdir(parents=True, exist_ok=True)
+    if root_path.is_symlink():
+        raise ValueError("release root must not be a symlink")
+    paths = LifecyclePaths(root_path)
+    paths.releases.mkdir(parents=True, exist_ok=True)
+    target = paths.releases / manifest.version
+    if target.exists() or target.is_symlink():
+        raise FileExistsError(f"release {manifest.version} already exists; refusing to overwrite")
+
+    staging = Path(tempfile.mkdtemp(prefix=".staging-", dir=paths.releases))
+    try:
+        shutil.copy2(artifact_file, staging / artifact_file.name)
+        shutil.copy2(manifest_file, staging / "manifest.json")
+        # Ensure staged bytes still match what was authenticated before switching.
+        if not manifest.verify_sha256(staging / artifact_file.name):
+            raise ValueError("staged release artifact failed sha256 re-verification")
+        os.replace(staging, target)
+
+        if paths.current.is_symlink():
+            old_current = paths.current.resolve(strict=True)
+            if old_current.parent != paths.releases.resolve():
+                raise RuntimeError("current release pointer resolves outside managed releases")
+            _replace_symlink(paths.previous, old_current)
+        elif paths.current.exists():
+            raise RuntimeError("current release path exists but is not a managed symlink")
+
+        _replace_symlink(paths.current, target)
+        return target
+    except Exception:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
+        raise
 
 
 def rollback_release(*, root: str | Path) -> Path:
-    lp = LifecyclePaths(Path(root))
-    if not lp.previous.exists():
-        raise RuntimeError("no previous release")
-    prev = lp.previous.resolve()
-    if lp.current.exists() or lp.current.is_symlink():
-        lp.current.unlink()
-    lp.current.symlink_to(prev)
-    return prev
+    """Atomically switch current to the previous managed release."""
+    paths = LifecyclePaths(Path(root).expanduser().resolve())
+    if not paths.previous.is_symlink():
+        raise RuntimeError("no previous managed release")
+    previous = paths.previous.resolve(strict=True)
+    if previous.parent != paths.releases.resolve() or not previous.is_dir():
+        raise RuntimeError("previous release pointer is outside managed releases")
+    if paths.current.exists() and not paths.current.is_symlink():
+        raise RuntimeError("current release path exists but is not a managed symlink")
+    _replace_symlink(paths.current, previous)
+    return previous
