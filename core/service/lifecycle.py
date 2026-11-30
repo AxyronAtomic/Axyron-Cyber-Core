@@ -75,9 +75,9 @@ def install_release(
         raise ValueError("release root must not be a symlink")
     root_path = requested_root.resolve()
     root_path.mkdir(parents=True, exist_ok=True)
-    if paths_releases := (root_path / "releases"):
-        if paths_releases.is_symlink():
-            raise ValueError("managed releases directory must not be a symlink")
+    releases_path = root_path / "releases"
+    if releases_path.is_symlink():
+        raise ValueError("managed releases directory must not be a symlink")
     paths = LifecyclePaths(root_path)
     paths.releases.mkdir(parents=True, exist_ok=True)
     target = paths.releases / manifest.version
