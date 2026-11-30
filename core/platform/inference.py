@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import hashlib
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Awaitable, Callable, Protocol
@@ -298,6 +299,7 @@ class PlatformChatInferenceProvider:
             {"title": f"AXYRON-CORE {request.task_id[:80]}"},
             bearer_token=token,
             request_id=request.request_id,
+            idempotency_key="conv-" + hashlib.sha256(request.request_id.encode("utf-8")).hexdigest(),
         )
         conv = conversation.get("conversation")
         conversation_id = conv.get("id") if isinstance(conv, dict) else None
