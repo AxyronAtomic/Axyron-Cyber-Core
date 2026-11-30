@@ -378,9 +378,11 @@ class AxyronCoreApp:
         self.inference_status.configure(text=status)
         self._set_inference_output(output)
         self._pending_inference=pending
-        if self._platform_runtime is not None:
+        runtime_store=self._platform_runtime
+        if runtime_store is not None:
             try:
-                records=self._platform_runtime.pending_inferences.list(self._requested_by)
+                with runtime_store.operation_lock:
+                    records=runtime_store.pending_inferences.list(self._requested_by)
                 self._set_pending_inference_records(records)
             except Exception as exc:
                 self.inference_status.configure(text=f"No se pudo recuperar el índice cifrado: {exc}")
