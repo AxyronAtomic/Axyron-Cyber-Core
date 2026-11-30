@@ -129,6 +129,8 @@ class PlatformInferenceProvider:
         token = await self._token()
         deadline = asyncio.get_running_loop().time() + self._poll_timeout
         while asyncio.get_running_loop().time() < deadline:
+            # Re-check the local signed lease during polling, not only at start.
+            await self._licensed()
             status = await self._client.post_json(
                 f"api/inference/jobs/{job_id}/sync", {},
                 bearer_token=token, request_id=request_id,
@@ -346,6 +348,8 @@ class PlatformChatInferenceProvider:
         # HTTP acceptance; credits settle only when the job reaches succeeded.
         deadline = asyncio.get_running_loop().time() + self._poll_timeout
         while asyncio.get_running_loop().time() < deadline:
+            # A job may outlive a local entitlement change; fail closed per poll.
+            await self._licensed()
             status = await self._client.post_json(
                 f"api/inference/jobs/{job_id}/sync",
                 {},
