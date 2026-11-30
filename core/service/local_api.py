@@ -167,7 +167,20 @@ class _Handler(BaseHTTPRequestHandler):
         if self.path != "/health":
             self.send_error(404)
             return
-        body = json.dumps({"service": "axyron-core", "status": "ok", "api": "v1"}).encode()
+        try:
+            from importlib.metadata import PackageNotFoundError, version
+            try:
+                running_version = version("axyron-core")
+            except PackageNotFoundError:
+                running_version = "unknown"
+        except Exception:
+            running_version = "unknown"
+        body = json.dumps({
+            "service": "axyron-core",
+            "status": "ok",
+            "api": "v1",
+            "version": running_version,
+        }).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
