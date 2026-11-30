@@ -161,30 +161,26 @@ class AxyronCoreApp:
                 if runtime_store is None:
                     raise RuntimeError("el runtime de plataforma no está disponible")
                 with runtime_store.operation_lock:
-                    runtime_store=self._platform_runtime
-                    if runtime_store is None:
-                        raise RuntimeError("el runtime de plataforma no está disponible")
-                    with runtime_store.operation_lock:
-                        context=self._authenticated_local_context(runtime)
-                        task=TaskRequest(
-                            task_type="platform.inference.generate",
-                            target="NanoGPT inference",
-                            requested_by=self._requested_by,
-                            parameters={"prompt":prompt,"max_output_tokens":2048},
-                        )
-                        result=asyncio.run(runtime.submit_catalog_task(
-                            principal_id=self._requested_by,auth_context=context,task=task,
-                        ))
-                        output=result.get("output") if isinstance(result,dict) else None
-                        pending=None
-                        if result.get("status")=="pending" and isinstance(output,dict):
-                            required=("task_id","job_id","conversation_id","request_id")
+                    context=self._authenticated_local_context(runtime)
+                    task=TaskRequest(
+                        task_type="platform.inference.generate",
+                        target="NanoGPT inference",
+                        requested_by=self._requested_by,
+                        parameters={"prompt":prompt,"max_output_tokens":2048},
+                    )
+                    result=asyncio.run(runtime.submit_catalog_task(
+                        principal_id=self._requested_by,auth_context=context,task=task,
+                    ))
+                    output=result.get("output") if isinstance(result,dict) else None
+                    pending=None
+                    if result.get("status")=="pending" and isinstance(output,dict):
+                        required=("task_id","job_id","conversation_id","request_id")
                         if all(isinstance(output.get(k),str) and output[k] for k in required):
                             pending={k:output[k] for k in required}
-                            self._platform_runtime.pending_inferences.save(self._requested_by,pending)
-                    rendered=json.dumps(result,ensure_ascii=False,indent=2,default=str)
-                        status=f"Solicitud {result.get('status','desconocido')}"
-                        self.root.after(0,lambda st=status,out=rendered,p=pending:self._inference_finished(st,out,p))
+                            runtime_store.pending_inferences.save(self._requested_by,pending)
+                rendered=json.dumps(result,ensure_ascii=False,indent=2,default=str)
+                status=f"Solicitud {result.get('status','desconocido')}"
+                self.root.after(0,lambda st=status,out=rendered,p=pending:self._inference_finished(st,out,p))
             except Exception as exc:
                 message=str(exc)
                 auth_expired=(getattr(exc,"status_code",None)==401 or
@@ -200,16 +196,18 @@ class AxyronCoreApp:
             self._platform_runtime=build_desktop_security_runtime(
                 self._platform_connection,self._platform_provider,owner_id=self._requested_by,
             )
-            records=self._platform_runtime.pending_inferences.list(self._requested_by)
+            runtime_store=self._platform_runtime
+            with runtime_store.operation_lock:
+                records=runtime_store.pending_inferences.list(self._requested_by)
+                completed=runtime_store.completed_inferences.list(self._requested_by)
+                intents=runtime_store.submission_intents.list(self._requested_by)
             self.root.after(0,lambda items=records:self._set_pending_inference_records(items))
-            completed=self._platform_runtime.completed_inferences.list(self._requested_by)
             if completed:
                 latest=completed[-1]
                 self.root.after(0,lambda item=latest:(
                     self._set_inference_output(item["content"]),
                     self.inference_status.configure(text="Último resultado confirmado recuperado del almacenamiento cifrado.")
                 ))
-            intents=self._platform_runtime.submission_intents.list(self._requested_by)
             if intents:
                 self.root.after(0,lambda count=len(intents):self.inference_status.configure(
                     text=f"{count} envío(s) por reconciliar; no se reenviarán automáticamente."
@@ -440,7 +438,10 @@ class AxyronCoreApp:
         if not status.licensed:
             self._platform_provider=None
             if self._platform_runtime is not None:
-                self._platform_runtime.close(); self._platform_runtime=None
+                runtime_store=self._platform_runtime
+                with runtime_store.operation_lock:
+                    runtime_store.close()
+                self._platform_runtime=None
             self.inference_button.configure(state="disabled")
             self.resume_inference_button.configure(state="disabled")
             self.platform_status.configure(text="Licencia desactivada o dispositivo revocado")
@@ -476,7 +477,10 @@ class AxyronCoreApp:
             self.platform_detail.configure(text="Proveedor preparado. La ejecución sigue sujeta al runtime y al Security Kernel local.")
         except Exception as exc:
             if self._platform_runtime is not None:
-                self._platform_runtime.close(); self._platform_runtime=None
+                runtime_store=self._platform_runtime
+                with runtime_store.operation_lock:
+                    runtime_store.close()
+                self._platform_runtime=None
             self._platform_provider=None
             self.inference_button.configure(state="disabled")
             self.resume_inference_button.configure(state="disabled")
@@ -494,7 +498,10 @@ class AxyronCoreApp:
     def _disconnect_platform(self):
         if self._platform_connection is None: return
         if self._platform_runtime is not None:
-            self._platform_runtime.close(); self._platform_runtime=None
+            runtime_store=self._platform_runtime
+            with runtime_store.operation_lock:
+                runtime_store.close()
+            self._platform_runtime=None
         self._platform_connection.disconnect(); self._platform_provider=None
         self._pending_inference=None
         self._pending_inference_records={}
@@ -590,7 +597,11 @@ class AxyronCoreApp:
             try: self.root.after_cancel(self._session_watch_after_id)
             except tk.TclError: pass
             self._session_watch_after_id=None
-        if self._platform_runtime is not None: self._platform_runtime.close(); self._platform_runtime=None
+        if self._platform_runtime is not None:
+            runtime_store=self._platform_runtime
+            with runtime_store.operation_lock:
+                runtime_store.close()
+            self._platform_runtime=None
         if self._platform_connection is not None: self._platform_connection.close()
         self.root.destroy()
 
