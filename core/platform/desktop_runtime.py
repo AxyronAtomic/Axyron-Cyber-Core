@@ -5,6 +5,8 @@ from dataclasses import dataclass
 
 from core.platform.connection import CorePlatformConnection
 from core.platform.pending import CompletedInferenceStore, PendingInferenceStore, SubmissionIntentStore
+from core.secrets.store import EncryptedFileSecretStore
+from core.state.paths import default_secret_key_path, default_secrets_db_path
 from core.service.local_api import LocalSecurityRuntimeHandle, initialize_local_security_runtime
 
 
@@ -16,6 +18,7 @@ class DesktopSecurityRuntime:
     pending_inferences: PendingInferenceStore
     submission_intents: SubmissionIntentStore
     completed_inferences: CompletedInferenceStore
+    secret_store: EncryptedFileSecretStore
 
     @property
     def runtime(self):
@@ -28,6 +31,7 @@ class DesktopSecurityRuntime:
             self.pending_inferences,
             self.submission_intents,
             self.completed_inferences,
+            self.secret_store,
             self.handle,
         ):
             try:
@@ -59,12 +63,17 @@ def build_desktop_security_runtime(
     opened = []
     set_observer = getattr(provider, "set_submission_observer", None)
     try:
-        pending = PendingInferenceStore()
-        opened.append(pending)
-        intents = SubmissionIntentStore()
-        opened.append(intents)
-        completed = CompletedInferenceStore()
-        opened.append(completed)
+        secret_store = EncryptedFileSecretStore(
+            default_secrets_db_path(), key_path=default_secret_key_path(),
+        )
+        opened.append(secret_store)
+        # Share one SQLite connection across the three durable indexes. This
+        # avoids independent connections racing through the same local DB and
+        # gives the runtime one explicit lifecycle owner for the encrypted store.
+        pending = PendingInferenceStore(secret_store)
+        intents = SubmissionIntentStore(secret_store)
+        completed = CompletedInferenceStore(secret_store)
+        opened.extend((pending, intents, completed))
         if not callable(set_observer):
             raise TypeError("the Platform provider must support durable submission journaling")
 
@@ -101,5 +110,5 @@ def build_desktop_security_runtime(
 
     return DesktopSecurityRuntime(
         handle=handle, pending_inferences=pending, submission_intents=intents,
-        completed_inferences=completed,
+        completed_inferences=completed, secret_store=secret_store,
     )
