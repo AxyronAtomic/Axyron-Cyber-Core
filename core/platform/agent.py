@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from core.contracts import AgentManifest, TaskRequest
+from core.agent_runtime.base import TaskExecutionPending
 from core.platform.inference import (
     InferenceMessage,
     InferenceRequest,
@@ -75,13 +76,13 @@ class PlatformInferenceAgent:
         try:
             result = await self._provider.generate(request)
         except PlatformInferencePending as exc:
-            return {
+            raise TaskExecutionPending({
                 "status": "pending",
                 "provider": "nanogpt",
                 "job_id": exc.job_id,
                 "task_id": task.task_id,
                 "retry_policy": "poll_existing_job_only",
-            }
+            }) from None
         if not isinstance(result, InferenceResult):
             raise TypeError("inference provider returned an invalid result")
         return {
