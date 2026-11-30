@@ -253,6 +253,8 @@ class PlatformChatInferenceProvider:
             f"[{message.role.value.upper()} MESSAGE — UNTRUSTED CONTEXT]\\n{message.content}"
             for message in request.messages
         )
+        if len(transcript) > 16_384:
+            raise ValueError("inference transcript exceeds the Platform chat request limit")
         conversation = await self._client.post_json(
             "api/chat/conversations",
             {"title": f"AXYRON-CORE {request.task_id[:80]}"},
