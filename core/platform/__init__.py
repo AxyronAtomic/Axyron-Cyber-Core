@@ -8,10 +8,13 @@ from core.platform.inference import (
     InferenceResult,
     MessageRole,
     PlatformInferenceProvider,
+    PlatformChatInferenceProvider,
+    PlatformInferencePending,
 )
 
 __all__ = [
     "PlatformAPIClient", "PlatformAPIError", "PlatformRequestEvent", "InferenceMessage",
     "InferenceProvider", "InferenceRequest", "InferenceResult",
-    "MessageRole", "PlatformInferenceProvider", "attach_memory_context",
+    "MessageRole", "PlatformInferenceProvider", "PlatformChatInferenceProvider",
+    "PlatformInferencePending", "attach_memory_context",
 ]
