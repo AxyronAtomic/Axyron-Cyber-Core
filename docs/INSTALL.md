@@ -183,4 +183,21 @@ connection.disconnect()
 
 `connect()` opens the system browser for explicit AXYRON ATOMIC sign-in, validates the returned session, registers/renews this installation, verifies and caches the signed lease, and loads the authenticated NanoGPT catalog. Automatic mode is excluded from the selectable Core model list. `select_model()` accepts only an ID from the current catalog and re-verifies the local signed lease before returning a provider. The token remains process-memory-only and `disconnect()` clears it. `renew_license()` renews the existing installation; it does not create a second device.
 
-**Boundary:** this is now a reusable backend composition, not proof that the Tkinter GUI launches it. The desktop GUI still needs a Connect/Disconnect control, model picker, provider injection into the runtime/session composition, and pending-job resume UI. The connection now also exposes a `VerifiedLocalLicenseGuard` compatible with `LocalSecurityRuntime`; it re-verifies the cached Ed25519 lease at startup and before authorization/dispatch. OAuth access-token renewal/refresh is not implemented; after the 24-hour Platform session expires, the user must sign in again. Do not claim the full desktop product is connected until that UI and runtime composition are wired and manually accepted.
+**Boundary:** the Tkinter desktop now has an optional AXYRON ATOMIC tab with browser Connect, Disconnect, authenticated NanoGPT catalog loading, and model selection. The selected provider is prepared by the GUI, but it is not yet injected into a live `LocalSecurityRuntime` owned by the desktop host; task execution and pending-job resume are therefore not exposed as GUI actions. OAuth access-token renewal/refresh is not implemented; after the 24-hour Platform session expires, the user must sign in again. Do not claim end-to-end desktop inference is complete until runtime composition, task execution, and pending-job resume are connected and manually accepted.
+
+
+### Launch the connected desktop shell
+
+Start the local control service first, then export its local bearer credential into the current process environment. Launch the desktop with the pinned Core license public-key file and the local principal/agent identity:
+
+```bash
+export AXYRON_LOCAL_TOKEN="<credential-issued-by-local-bootstrap>"
+axyron-core desktop \\
+  --license-public-keys "/trusted/path/axyron-core-license-keys.json" \\
+  --requested-by "local-principal-id" \\
+  --agent-id "your-registered-agent-id" \\
+  --agent-name "Axyron-Core Desktop" \\
+  --supported-task-types "your.registered.task"
+```
+
+The AXYRON ATOMIC tab performs browser sign-in and device/license activation in a background worker, shows the authenticated model catalog, and allows selection of a specific NanoGPT model. The model selection prepares a provider but does not execute a task; execution must still be composed through `LocalSecurityRuntime` and the Security Kernel. The local bearer credential is read from the environment and is never written by the desktop command.
