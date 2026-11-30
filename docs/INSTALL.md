@@ -177,7 +177,7 @@ The helper refuses to install/start the service unless the existing service
 config explicitly has `license_required: true` and its pinned public-key file
 exists. It starts the installed virtual-environment executable with the
 existing `config/service.json`; it does not replace that config or reset the
-license, trust file, or local databases. The unit uses systemd hardening and
+license, trust file, or local databases. The unit uses systemd hardening (including private devices, namespace and realtime restrictions, a restricted address-family set, and a private umask) and
 allows writes only under the installation prefix and the default per-user
 state directory (`$XDG_STATE_HOME/axyron-core/state`, or
 `~/.local/state/axyron-core/state`). If the config explicitly places a database or alert sink elsewhere, the
