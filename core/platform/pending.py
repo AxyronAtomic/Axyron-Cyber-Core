@@ -1,0 +1,106 @@
+"""Encrypted, owner-scoped persistence for opaque pending inference references."""
+from __future__ import annotations
+
+import json
+from threading import RLock
+from typing import Any
+
+from core.secrets.store import EncryptedFileSecretStore
+from core.state.paths import default_secret_key_path, default_secrets_db_path
+
+_INDEX_ID = "axyron-core-pending-inference-v1"
+_REQUIRED = ("task_id", "job_id", "conversation_id", "request_id")
+
+
+class PendingInferenceStore:
+    """Persist only opaque provider/task identifiers, never prompts or outputs.
+
+    The index is encrypted by EncryptedFileSecretStore (AES-256-GCM). Its
+    encryption key is held in the user's local state directory with the
+    permissions enforced by that store. This is not a hardware-backed vault.
+    """
+
+    def __init__(self, store: EncryptedFileSecretStore | None = None) -> None:
+        self._store = store or EncryptedFileSecretStore(
+            default_secrets_db_path(), key_path=default_secret_key_path(),
+        )
+        self._owns_store = store is None
+        self._lock = RLock()
+        self._closed = False
+
+    @staticmethod
+    def _owner(owner: str) -> str:
+        if not isinstance(owner, str) or not owner.strip():
+            raise ValueError("principal owner is required")
+        return owner.strip()
+
+    @staticmethod
+    def _normalize(record: dict[str, Any]) -> dict[str, str]:
+        if not isinstance(record, dict):
+            raise TypeError("pending inference record must be an object")
+        normalized: dict[str, str] = {}
+        for key in _REQUIRED:
+            value = record.get(key)
+            if not isinstance(value, str) or not value.strip() or len(value) > 512:
+                raise ValueError(f"pending inference {key} is invalid")
+            normalized[key] = value.strip()
+        return normalized
+
+    def _read(self, owner: str) -> dict[str, dict[str, str]]:
+        raw = self._store.get(owner, _INDEX_ID)
+        if raw is None:
+            return {}
+        try:
+            data = json.loads(raw)
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise RuntimeError("pending inference index is corrupt; refusing recovery") from exc
+        if not isinstance(data, dict):
+            raise RuntimeError("pending inference index has invalid structure")
+        records: dict[str, dict[str, str]] = {}
+        for task_id, record in data.items():
+            normalized = self._normalize(record)
+            if normalized["task_id"] != task_id:
+                raise RuntimeError("pending inference index task identity mismatch")
+            records[task_id] = normalized
+        return records
+
+    def list(self, owner: str) -> list[dict[str, str]]:
+        owner = self._owner(owner)
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("pending inference store is closed")
+            return sorted(self._read(owner).values(), key=lambda item: item["task_id"])
+
+    def save(self, owner: str, record: dict[str, Any]) -> None:
+        owner = self._owner(owner)
+        normalized = self._normalize(record)
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("pending inference store is closed")
+            records = self._read(owner)
+            records[normalized["task_id"]] = normalized
+            encoded = json.dumps(records, separators=(",", ":"), sort_keys=True)
+            self._store.put_named(owner, _INDEX_ID, encoded)
+
+    def remove(self, owner: str, task_id: str) -> None:
+        owner = self._owner(owner)
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise ValueError("task_id is required")
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("pending inference store is closed")
+            records = self._read(owner)
+            records.pop(task_id, None)
+            if records:
+                encoded = json.dumps(records, separators=(",", ":"), sort_keys=True)
+                self._store.put_named(owner, _INDEX_ID, encoded)
+            else:
+                self._store.revoke(owner, _INDEX_ID)
+
+    def close(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            if self._owns_store:
+                self._store.close()
