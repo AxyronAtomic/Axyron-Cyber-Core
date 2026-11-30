@@ -155,9 +155,10 @@ existing `config/service.json`; it does not replace that config or reset the
 license, trust file, or local databases. The unit uses systemd hardening and
 allows writes only under the installation prefix and the default per-user
 state directory (`$XDG_STATE_HOME/axyron-core/state`, or
-`~/.local/state/axyron-core/state`). If the config explicitly places a
-database or alert sink elsewhere, its parent directory must be added to the
-unit's `ReadWritePaths` before service startup.
+`~/.local/state/axyron-core/state`). If the config explicitly places a database or alert sink elsewhere, the
+helper resolves its path relative to the installation prefix (unless
+absolute), creates its parent directory, and adds that directory to the
+unit's `ReadWritePaths`.
 
 This is a systemd **user** service: it runs with the logged-in user's
 permissions and normally starts when that user session is active. The helper
