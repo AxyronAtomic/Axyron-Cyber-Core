@@ -91,6 +91,13 @@ def main() -> int:
     bootstrap.add_argument("--agent-id", default=None, help="optional agent id for bootstrap task.execute grants")
     bootstrap.add_argument("--agent-name", default="Bootstrap Agent")
     bootstrap.add_argument("--supported-task-types", default="", help="comma-separated task types to grant as task:<type>:*")
+    desktop = commands.add_parser("desktop", help="open the local desktop control panel and AXYRON ATOMIC connection")
+    desktop.add_argument("--license-public-keys", required=True, help="path to the pinned Ed25519 CORE license public-key JSON file")
+    desktop.add_argument("--requested-by", required=True, help="local principal ID used for authorization requests")
+    desktop.add_argument("--agent-id", required=True)
+    desktop.add_argument("--agent-name", default="Axyron-Core Desktop")
+    desktop.add_argument("--supported-task-types", required=True, help="comma-separated task types")
+    desktop.add_argument("--agent-version", default="0.1.0")
     core_activate = commands.add_parser("core-activate", help="authenticate in the browser and activate this CORE installation")
     core_activate.add_argument("--platform-url", default=os.environ.get("AXYRON_PLATFORM_URL", "https://api.axyronatomic.com"))
     core_activate.add_argument("--web-url", default=os.environ.get("AXYRON_WEB_URL", "https://axyronatomic.com"))
@@ -285,6 +292,40 @@ def main() -> int:
             "warning": "Credential displayed once; store it in an OS-protected secret manager.",
         }, indent=2))
         return 0
+    if args.command == "desktop":
+        token = os.environ.get("AXYRON_LOCAL_TOKEN")
+        if not token:
+            print("Axyron-Core desktop requires AXYRON_LOCAL_TOKEN for the local control service")
+            return 2
+        try:
+            from core.platform.connection import CorePlatformConnection
+            from core.gui.app import launch
+            manifest = AgentManifest(
+                agent_id=args.agent_id,
+                name=args.agent_name,
+                supported_task_types=frozenset(
+                    item.strip() for item in args.supported_task_types.split(",") if item.strip()
+                ),
+                version=args.agent_version,
+            )
+            if not manifest.supported_task_types:
+                raise ValueError("at least one supported task type is required")
+            connection = CorePlatformConnection(
+                api_base_url=os.environ.get("AXYRON_PLATFORM_URL", "https://api.axyronatomic.com"),
+                web_base_url=os.environ.get("AXYRON_WEB_URL", "https://axyronatomic.com"),
+                license_public_keys_path=args.license_public_keys,
+            )
+            launch(
+                token_provider=lambda: token,
+                requested_by=args.requested_by,
+                agent_manifest=manifest,
+                platform_connection=connection,
+            )
+            return 0
+        except (OSError, ValueError, RuntimeError, TypeError) as exc:
+            print(f"Axyron-Core desktop could not start: {exc}")
+            return 1
+
     if args.command == "core-activate":
         import asyncio
         try:
