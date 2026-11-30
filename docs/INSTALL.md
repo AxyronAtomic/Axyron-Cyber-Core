@@ -116,6 +116,18 @@ Submit inference as an ordinary authenticated task with type `platform.inference
 
 If Platform accepts a paid job but it is not complete before the adapter polling deadline, the Orchestrator persists the task as `pending` in the per-user SQLite task store with its existing NanoGPT job ID and conversation ID. This is deliberately not marked successful or automatically retried as a new paid request. Submit a new authenticated task of type `platform.inference.resume` with those existing IDs to poll the same paid job; this resume path never creates a second inference. The local UI still needs to expose this resume action and retain the pending task details.
 
+The desktop host can now resume the same job through the composed connection without constructing a new chat request:
+
+```python
+result = await connection.resume_inference(
+    conversation_id=pending_conversation_id,
+    job_id=pending_job_id,
+    request_id=pending_request_id,
+)
+```
+
+This method requires an active Platform session, a currently selected catalog model, and a valid local signed lease. It calls the provider's existing-job sync path; it does not submit another message or create another paid inference. The host must persist the opaque pending identifiers with its task record and display pending/completed/failed states to the user. Do not persist bearer tokens.
+
 ## Run service
 ```bash
 axyron-core serve --port 8765
