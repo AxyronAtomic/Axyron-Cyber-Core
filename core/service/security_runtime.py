@@ -51,6 +51,7 @@ class LocalSecurityRuntime:
         approvals: ApprovalGate | None = None,
         tool_permissions: ToolPermissionSet | None = None,
         license_guard=None,
+        inference_provider=None,
     ) -> None:
         if identities is None or capabilities is None or audit is None:
             raise TypeError("identity store, capabilities and audit trail are required")
@@ -59,6 +60,9 @@ class LocalSecurityRuntime:
             or not callable(getattr(license_guard, "verify_startup", None))
         ):
             raise TypeError("license_guard must provide verify() and verify_startup()")
+        if inference_provider is not None and not callable(getattr(inference_provider, "generate", None)):
+            raise TypeError("inference_provider must implement async generate(InferenceRequest)")
+        self.inference_provider = inference_provider
         self.license_guard = license_guard
         self.identities = identities
         self.audit = audit
@@ -157,6 +161,10 @@ class LocalSecurityRuntime:
         from core.orchestrator.engine import Orchestrator
         from core.state.store import InMemoryStateStore
         orch=Orchestrator(authorizer=self.authorizer, state=InMemoryStateStore(), events=EventBus())
-        wire_catalog(orchestrator=orch, authorizer=self.authorizer)
+        wire_catalog(
+            orchestrator=orch,
+            authorizer=self.authorizer,
+            inference_provider=self.inference_provider,
+        )
         res=await orch.submit(task, auth_context=auth_context, approval_id=approval_id)
         return {"task_id": res.task_id, "status": res.status.value, "output": res.output, "error": res.error}
