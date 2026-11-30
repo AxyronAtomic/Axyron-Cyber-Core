@@ -36,12 +36,12 @@ VERSION="$(python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("ok
   exit 4
 }
 
-mkdir -p "$RUNTIME_ROOT"
-chmod 700 "$PREFIX" "$RUNTIME_ROOT"
-[[ ! -L "$RUNTIME_ROOT" ]] || {
-  echo "Runtime root must not be a symlink." >&2
+[[ ! -L "$PREFIX" && ! -L "$RUNTIME_ROOT" ]] || {
+  echo "Installation prefix and runtime root must not be symlinks." >&2
   exit 2
 }
+mkdir -p "$RUNTIME_ROOT"
+chmod 700 "$PREFIX" "$RUNTIME_ROOT"
 TARGET="$RUNTIME_ROOT/$VERSION"
 [[ ! -e "$TARGET" && ! -L "$TARGET" ]] || {
   echo "Runtime already exists for version $VERSION; refusing to overwrite." >&2
