@@ -137,3 +137,30 @@ systemctl --user enable --now axyron-core.service
 
 ## Still missing for production
 Signed installers, SBOM/dependency scanning in CI release, OS-native service managers for macOS/Windows, update/rollback/uninstall, OS-protected credential/key stores, backup/restore/key rotation runbooks, and production acceptance review. See `ROADMAP.md`.
+
+
+### Composed desktop-to-Platform connection
+
+The Core package now provides `CorePlatformConnection` to compose the already-implemented PKCE browser login, device/license activation, in-memory session, authenticated NanoGPT catalog, and locally verified license guard. The host application must call this from its explicit Connect action and provide the trusted public-key file from the signed release channel.
+
+```python
+import asyncio
+from core.platform import CorePlatformConnection
+
+connection = CorePlatformConnection(
+    license_public_keys_path="/trusted/path/axyron-core-license-keys.json",
+)
+
+# Run from the desktop application's async integration layer.
+activation = await connection.connect()
+available_models = connection.models
+provider = connection.select_model(available_models[0].id)
+
+# Inject provider into LocalSecurityRuntime(inference_provider=provider).
+# On logout/account switch:
+connection.disconnect()
+```
+
+`connect()` opens the system browser for explicit AXYRON ATOMIC sign-in, validates the returned session, registers/renews this installation, verifies and caches the signed lease, and loads the authenticated NanoGPT catalog. Automatic mode is excluded from the selectable Core model list. `select_model()` accepts only an ID from the current catalog and re-verifies the local signed lease before returning a provider. The token remains process-memory-only and `disconnect()` clears it. `renew_license()` renews the existing installation; it does not create a second device.
+
+**Boundary:** this is now a reusable backend composition, not proof that the Tkinter GUI launches it. The desktop GUI still needs a Connect/Disconnect control, model picker, provider injection into the runtime/session composition, and pending-job resume UI. OAuth access-token renewal/refresh is not implemented; after the 24-hour Platform session expires, the user must sign in again. Do not claim the full desktop product is connected until that UI and runtime composition are wired and manually accepted.
