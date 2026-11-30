@@ -25,6 +25,7 @@ class AxyronCoreApp:
         self._platform_connection=platform_connection
         self._platform_provider=None
         self._platform_runtime=None
+        self._pending_inference=None
         self._token_provider=token_provider
         self._requested_by=requested_by
         self._view_model=AuthorizationViewModel(
@@ -118,6 +119,8 @@ class AxyronCoreApp:
         actions=ttk.Frame(tab); actions.grid(row=3,column=0,sticky="ew",pady=8)
         self.inference_button=ttk.Button(actions,text="Ejecutar solicitud autorizada",command=self._submit_inference,state="disabled")
         self.inference_button.pack(side="left")
+        self.resume_inference_button=ttk.Button(actions,text="Reanudar trabajo pendiente",command=self._resume_inference,state="disabled")
+        self.resume_inference_button.pack(side="left",padx=(8,0))
         self.inference_status=ttk.Label(actions,text="Conecta la cuenta y selecciona un modelo.")
         self.inference_status.pack(side="left",padx=10)
         self.inference_output=tk.Text(tab,height=10,wrap="word",state="disabled")
@@ -138,18 +141,12 @@ class AxyronCoreApp:
             self.inference_status.configure(text="Conecta la cuenta y selecciona un modelo.")
             return
         self.inference_button.configure(state="disabled")
+        self.resume_inference_button.configure(state="disabled")
         self.inference_status.configure(text="Validando identidad, licencia y permisos…")
         def worker():
             try:
-                if self._platform_runtime is None:
-                    from core.platform.desktop_runtime import build_desktop_security_runtime
-                    self._platform_runtime=build_desktop_security_runtime(
-                        self._platform_connection,self._platform_provider,
-                    )
-                runtime=self._platform_runtime.runtime
-                context=runtime.authenticate(self._token_provider())
-                if context is None or context.principal.principal_id != self._requested_by:
-                    raise PermissionError("la credencial local no pertenece al principal solicitado")
+                runtime=self._desktop_runtime()
+                context=self._authenticated_local_context(runtime)
                 task=TaskRequest(
                     task_type="platform.inference.generate",
                     target="NanoGPT inference",
@@ -159,18 +156,78 @@ class AxyronCoreApp:
                 result=asyncio.run(runtime.submit_catalog_task(
                     principal_id=self._requested_by,auth_context=context,task=task,
                 ))
+                output=result.get("output") if isinstance(result,dict) else None
+                pending=None
+                if result.get("status")=="pending" and isinstance(output,dict):
+                    required=("job_id","conversation_id","request_id")
+                    if all(isinstance(output.get(k),str) and output[k] for k in required):
+                        pending={k:output[k] for k in required}
                 rendered=json.dumps(result,ensure_ascii=False,indent=2,default=str)
-                status=f"Solicitud finalizada: {result.get('status','unknown')}"
-                self.root.after(0,lambda:self._inference_finished(status,rendered))
+                status=f"Solicitud {result.get('status','desconocido')}"
+                self.root.after(0,lambda st=status,out=rendered,p=pending:self._inference_finished(st,out,p))
             except Exception as exc:
                 message=str(exc)
-                self.root.after(0,lambda m=message:self._inference_finished("Solicitud rechazada o no disponible",m))
+                self.root.after(0,lambda m=message:self._inference_finished("Solicitud rechazada o no disponible",m,None))
         threading.Thread(target=worker,name="axyron-core-inference",daemon=True).start()
 
-    def _inference_finished(self,status,output):
+    def _desktop_runtime(self):
+        if self._platform_runtime is None:
+            from core.platform.desktop_runtime import build_desktop_security_runtime
+            self._platform_runtime=build_desktop_security_runtime(
+                self._platform_connection,self._platform_provider,
+            )
+        return self._platform_runtime.runtime
+
+    def _authenticated_local_context(self,runtime):
+        context=runtime.authenticate(self._token_provider())
+        if context is None or context.principal.principal_id != self._requested_by:
+            raise PermissionError("la credencial local no pertenece al principal solicitado")
+        return context
+
+    def _resume_inference(self):
+        pending=self._pending_inference
+        if not pending:
+            self.inference_status.configure(text="No hay ningún trabajo pendiente para reanudar.")
+            return
+        if self._platform_connection is None or self._platform_provider is None:
+            self.inference_status.configure(text="Reconecta la cuenta y selecciona un modelo.")
+            return
+        self.inference_button.configure(state="disabled")
+        self.resume_inference_button.configure(state="disabled")
+        self.inference_status.configure(text="Consultando el trabajo existente; no se enviará otra inferencia…")
+        def worker():
+            try:
+                runtime=self._desktop_runtime()
+                context=self._authenticated_local_context(runtime)
+                task=TaskRequest(
+                    task_type="platform.inference.resume",
+                    target="Resume existing NanoGPT job",
+                    requested_by=self._requested_by,
+                    parameters=dict(pending),
+                )
+                result=asyncio.run(runtime.submit_catalog_task(
+                    principal_id=self._requested_by,auth_context=context,task=task,
+                ))
+                output=result.get("output") if isinstance(result,dict) else None
+                next_pending=None
+                if result.get("status")=="pending" and isinstance(output,dict):
+                    required=("job_id","conversation_id","request_id")
+                    if all(isinstance(output.get(k),str) and output[k] for k in required):
+                        next_pending={k:output[k] for k in required}
+                rendered=json.dumps(result,ensure_ascii=False,indent=2,default=str)
+                status=f"Reanudación {result.get('status','desconocido')}"
+                self.root.after(0,lambda st=status,out=rendered,p=next_pending:self._inference_finished(st,out,p))
+            except Exception as exc:
+                message=str(exc)
+                self.root.after(0,lambda m=message:self._inference_finished("No se pudo reanudar el trabajo",m,pending))
+        threading.Thread(target=worker,name="axyron-core-resume",daemon=True).start()
+
+    def _inference_finished(self,status,output,pending=None):
         self.inference_status.configure(text=status)
         self._set_inference_output(output)
+        self._pending_inference=pending
         self.inference_button.configure(state="normal" if self._platform_provider is not None else "disabled")
+        self.resume_inference_button.configure(state="normal" if pending is not None and self._platform_provider is not None else "disabled")
 
     def _run_platform_async(self, operation, success):
         if self._platform_connection is None: return
