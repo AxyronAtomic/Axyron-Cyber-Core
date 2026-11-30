@@ -137,6 +137,10 @@ class PlatformAPIClient:
                 or not request_id or len(request_id) > 128
                 or any(ord(ch) < 33 or ord(ch) > 126 for ch in request_id)):
             raise ValueError("request_id must be a printable identifier of at most 128 characters")
+        if idempotency_key is not None and (
+                not isinstance(idempotency_key, str) or not 8 <= len(idempotency_key) <= 128
+                or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-" for ch in idempotency_key)):
+            raise ValueError("idempotency_key must be a safe identifier between 8 and 128 characters")
         if not isinstance(payload, dict):
             raise TypeError("payload must be a JSON object")
         try:
@@ -179,7 +183,8 @@ class PlatformAPIClient:
             ))
 
     async def post_json(self, endpoint: str, payload: dict[str, Any], *,
-                        bearer_token: str, request_id: str | None = None) -> dict[str, Any]:
+                        bearer_token: str, request_id: str | None = None,
+                        idempotency_key: str | None = None) -> dict[str, Any]:
         """POST JSON to an explicitly supplied Platform endpoint over HTTPS."""
         url = self._endpoint_url(self._base_url, endpoint)
         if request_id is not None and (not isinstance(request_id, str)
@@ -199,7 +204,7 @@ class PlatformAPIClient:
         if len(body) > self._max_request_bytes:
             raise ValueError("Platform request exceeds configured size limit")
         return await asyncio.to_thread(
-            self._post_sync, url, endpoint, body, bearer_token, request_id
+            self._post_sync, url, endpoint, body, bearer_token, request_id, idempotency_key
         )
 
     def _emit(self, event: PlatformRequestEvent) -> None:
@@ -211,13 +216,13 @@ class PlatformAPIClient:
             return
 
     def _post_sync(self, url: str, endpoint: str, body: bytes, bearer_token: str,
-                   request_id: str | None) -> dict[str, Any]:
+                   request_id: str | None, idempotency_key: str | None) -> dict[str, Any]:
         started = time.monotonic()
         status: int | None = None
         response_bytes = 0
         outcome = "transport_error"
         try:
-            result, status, response_bytes = self._perform_request(url, body, bearer_token)
+            result, status, response_bytes = self._perform_request(url, body, bearer_token, idempotency_key)
             outcome = "success"
             return result
         except PlatformAPIError as exc:
@@ -337,13 +342,16 @@ class PlatformAPIClient:
             raise PlatformAPIError("Axyron Platform response must be a JSON object", status_code=status)
         return decoded, status, len(raw)
 
-    def _perform_request(self, url: str, body: bytes, bearer_token: str
-                         ) -> tuple[dict[str, Any], int, int]:
+    def _perform_request(self, url: str, body: bytes, bearer_token: str,
+                         idempotency_key: str | None = None) -> tuple[dict[str, Any], int, int]:
         request = urllib.request.Request(
             url, data=body, method="POST",
-            headers={"Authorization": f"Bearer {bearer_token}",
-                     "Content-Type": "application/json",
-                     "Accept": "application/json"},
+            headers={
+                "Authorization": f"Bearer {bearer_token}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                **({"Idempotency-Key": idempotency_key} if idempotency_key is not None else {}),
+            },
         )
         try:
             with self._opener.open(request, timeout=self._timeout) as response:
