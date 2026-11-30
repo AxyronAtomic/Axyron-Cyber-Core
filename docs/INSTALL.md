@@ -94,7 +94,7 @@ runtime = LocalSecurityRuntime(
 
 Submit inference as an ordinary authenticated task with type `platform.inference.generate`, a target/prompt, and the selected `requested_by` principal. The Orchestrator authorizes the registered agent and revalidates authorization before dispatch; the provider independently verifies the license and obtains the Platform bearer token for the request. Supply `messages` as a list of role/content objects to preserve conversation context, or use a single `prompt` string. The model output is marked untrusted and must never be passed directly to tool execution.
 
-If Platform accepts a paid job but it is not complete before the adapter polling deadline, the Orchestrator now persists the task as `pending` with its existing NanoGPT job ID. This is deliberately not marked successful or automatically retried as a new paid request. A dedicated authenticated pending-job resume/poll workflow is still required before the local UI can complete these tasks automatically.
+If Platform accepts a paid job but it is not complete before the adapter polling deadline, the Orchestrator persists the task as `pending` in the per-user SQLite task store with its existing NanoGPT job ID and conversation ID. This is deliberately not marked successful or automatically retried as a new paid request. Submit a new authenticated task of type `platform.inference.resume` with those existing IDs to poll the same paid job; this resume path never creates a second inference. The local UI still needs to expose this resume action and retain the pending task details.
 
 ## Run service
 ```bash
