@@ -27,6 +27,8 @@ class AxyronCoreApp:
         self._platform_runtime=None
         self._pending_inference=None
         self._pending_inference_records={}
+        self._license_sync_after_id=None
+        self._closing=False
         self._token_provider=token_provider
         self._requested_by=requested_by
         self._view_model=AuthorizationViewModel(
@@ -43,6 +45,7 @@ class AxyronCoreApp:
         self.notebook=ttk.Notebook(frame); self.notebook.grid(row=1,column=0,sticky="nsew")
         self._control(); self._tasks(); self._approvals(); self._evidence(); self._settings(); self._platform(); self._inference()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+        self._schedule_license_sync()
 
     def _control(self):
         tab=ttk.Frame(self.notebook,padding=16); self.notebook.add(tab,text="Control"); tab.columnconfigure(1,weight=1)
@@ -150,6 +153,7 @@ class AxyronCoreApp:
         self.inference_status.configure(text="Validando identidad, licencia y permisos…")
         def worker():
             try:
+                asyncio.run(self._platform_connection.renew_if_due())
                 runtime=self._desktop_runtime()
                 context=self._authenticated_local_context(runtime)
                 task=TaskRequest(
@@ -233,6 +237,7 @@ class AxyronCoreApp:
         self.inference_status.configure(text="Consultando el trabajo existente; no se enviará otra inferencia…")
         def worker():
             try:
+                asyncio.run(self._platform_connection.renew_if_due())
                 runtime=self._desktop_runtime()
                 context=self._authenticated_local_context(runtime)
                 task=TaskRequest(
@@ -307,7 +312,7 @@ class AxyronCoreApp:
 
     def _platform_license_synced(self, _result):
         status=self._platform_connection.status
-        self.platform_status.configure(text="Licencia sincronizada · dispositivo activo")
+        self.platform_status.configure(text="Modo sin conexión · gracia firmada activa" if self._platform_connection.platform_unreachable else "Licencia sincronizada · dispositivo activo")
         self.platform_detail.configure(
             text=f"Licencia renovada y firma verificada. Cuenta: {status.account_email or 'autenticada'}"
         )
@@ -386,7 +391,50 @@ class AxyronCoreApp:
         self.platform_connect_button.configure(state="normal")
         self.platform_sync_button.configure(state="disabled")
 
+    def _schedule_license_sync(self):
+        if self._closing:
+            return
+        self._license_sync_after_id=self.root.after(15 * 60 * 1000,self._auto_sync_license)
+
+    def _auto_sync_license(self):
+        self._license_sync_after_id=None
+        if self._closing:
+            return
+        if self._platform_connection is not None and self._platform_connection.token_provider.active:
+            def worker():
+                try:
+                    changed=asyncio.run(self._platform_connection.renew_if_due())
+                    unreachable=self._platform_connection.platform_unreachable
+                    self.root.after(0,lambda: self._auto_sync_finished(changed,unreachable,None))
+                except Exception as exc:
+                    message=str(exc)
+                    self.root.after(0,lambda: self._auto_sync_finished(False,False,message))
+            threading.Thread(target=worker,name="axyron-core-auto-license-renewal",daemon=True).start()
+        self._schedule_license_sync()
+
+    def _auto_sync_finished(self,renewed,unreachable,error):
+        if self._closing:
+            return
+        if error:
+            self.platform_detail.configure(text=f"Renovación automática no completada: {error}")
+        elif unreachable:
+            self.platform_status.configure(text="Platform no disponible · comprobación mediante gracia firmada")
+        elif renewed:
+            self.platform_status.configure(text="Licencia renovada automáticamente")
+            self.platform_detail.configure(text="Suscripción y dispositivo verificados online.")
+        if not self._platform_connection.status.licensed:
+            self._platform_provider=None
+            if self._platform_runtime is not None:
+                self._platform_runtime.close(); self._platform_runtime=None
+            self.inference_button.configure(state="disabled")
+            self.resume_inference_button.configure(state="disabled")
+
     def _on_close(self):
+        self._closing=True
+        if self._license_sync_after_id is not None:
+            try: self.root.after_cancel(self._license_sync_after_id)
+            except tk.TclError: pass
+            self._license_sync_after_id=None
         if self._platform_runtime is not None: self._platform_runtime.close(); self._platform_runtime=None
         if self._platform_connection is not None: self._platform_connection.close()
         self.root.destroy()
