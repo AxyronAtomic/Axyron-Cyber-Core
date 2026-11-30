@@ -305,8 +305,13 @@ class AxyronCoreApp:
             self.inference_button.configure(state="normal")
             self.platform_status.configure(text=f"Modelo seleccionado · {model_id}")
             self.platform_detail.configure(text="Proveedor preparado. La ejecución sigue sujeta al runtime y al Security Kernel local.")
-        except (PermissionError,RuntimeError,TypeError,ValueError) as exc:
-            self._platform_provider=None; self.platform_status.configure(text=f"Selección rechazada: {exc}")
+        except Exception as exc:
+            if self._platform_runtime is not None:
+                self._platform_runtime.close(); self._platform_runtime=None
+            self._platform_provider=None
+            self.inference_button.configure(state="disabled")
+            self.resume_inference_button.configure(state="disabled")
+            self.platform_status.configure(text=f"Selección rechazada: {exc}")
 
     def _disconnect_platform(self):
         if self._platform_connection is None: return
