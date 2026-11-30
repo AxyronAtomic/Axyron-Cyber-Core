@@ -39,21 +39,32 @@ PY
 )"
 
 # Keep mutable state confined to the installation and documented per-user state root.
-mkdir -p "$STATE_DIR"
+mkdir -p "$STATE_DIR" "$PREFIX/trust"
 chmod 700 "$PREFIX" "$PREFIX/config" "$PREFIX/trust" "$STATE_DIR"
 
 # Quote executable and config as systemd ExecStart arguments (not shell syntax).
 EXEC_START="\"$VENV/bin/axyron-core\" serve --config \"$CONFIG\""
-"$VENV/bin/python" - "$UNIT_PATH" "$EXEC_START" "$PREFIX" "$STATE_DIR" <<'PY'
+"$VENV/bin/python" - "$UNIT_PATH" "$EXEC_START" "$PREFIX" "$STATE_DIR" "$CONFIG" <<'PY'
+import json
+import pathlib
 import sys
 from core.service.systemd import write_systemd_user_unit
 
-unit_path, exec_start, prefix, state_dir = sys.argv[1:]
+unit_path, exec_start, prefix, state_dir, config_path = sys.argv[1:]
+config = json.loads(pathlib.Path(config_path).read_text(encoding="utf-8"))
+writable = {pathlib.Path(prefix), pathlib.Path(state_dir)}
+for name in (
+    "state_db", "identity_db", "audit_db", "capability_db",
+    "tool_permission_db", "assessment_outbox_alert_path",
+):
+    configured = config.get(name)
+    if configured:
+        writable.add(pathlib.Path(configured).expanduser().parent)
 write_systemd_user_unit(
     unit_path,
     exec_start=exec_start,
     working_directory=prefix,
-    read_write_paths=[prefix, state_dir],
+    read_write_paths=[str(path) for path in writable],
 )
 print(unit_path)
 PY
