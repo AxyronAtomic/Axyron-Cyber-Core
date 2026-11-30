@@ -134,6 +134,20 @@ def rollback_release(*, root: str | Path) -> Path:
     return previous
 
 
+def _restore_after_failed_upgrade(paths: LifecyclePaths) -> Path:
+    """Restore the previous release and clear the failed release from rollback slot."""
+    if not paths.previous.is_symlink():
+        raise RuntimeError("previous release pointer is missing during automatic rollback")
+    previous = paths.previous.resolve(strict=True)
+    if previous.parent != paths.releases.resolve() or not previous.is_dir():
+        raise RuntimeError("previous release pointer is outside managed releases")
+    if paths.current.exists() and not paths.current.is_symlink():
+        raise RuntimeError("current release path exists but is not a managed symlink")
+    _replace_symlink(paths.current, previous)
+    paths.previous.unlink(missing_ok=True)
+    return previous
+
+
 def upgrade_release_with_health_check(
     manifest_path: str | Path,
     artifact_path: str | Path,
@@ -164,9 +178,9 @@ def upgrade_release_with_health_check(
     try:
         healthy = health_check()
     except Exception:
-        rollback_release(root=paths.root)
+        _restore_after_failed_upgrade(paths)
         raise
     if healthy is not True:
-        rollback_release(root=paths.root)
+        _restore_after_failed_upgrade(paths)
         raise RuntimeError("new release failed health check; previous release restored")
     return activated
