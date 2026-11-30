@@ -273,7 +273,9 @@ class AxyronCoreApp:
         if self._platform_runtime is not None:
             self._platform_runtime.close(); self._platform_runtime=None
         self._platform_connection.disconnect(); self._platform_provider=None
+        self._pending_inference=None
         self.inference_button.configure(state="disabled")
+        self.resume_inference_button.configure(state="disabled")
         self.platform_model.set(""); self.platform_model.configure(values=())
         self.platform_account.configure(text="Cuenta: —"); self.platform_status.configure(text="Desconectado")
         self.platform_detail.configure(text="La sesión temporal se ha cerrado; la licencia local se conserva.")
