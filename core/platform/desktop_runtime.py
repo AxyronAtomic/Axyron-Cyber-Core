@@ -1,16 +1,35 @@
-"""Desktop-only composition for licensed, kernel-governed Platform inference."""
+"""Desktop composition for licensed inference and encrypted pending-job recovery."""
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from core.platform.connection import CorePlatformConnection
-from core.service.local_api import initialize_local_security_runtime
+from core.platform.pending import PendingInferenceStore
+from core.service.local_api import LocalSecurityRuntimeHandle, initialize_local_security_runtime
 
 
-def build_desktop_security_runtime(connection: CorePlatformConnection, provider):
-    """Open the user's durable local security stores and bind the selected provider.
+@dataclass(slots=True)
+class DesktopSecurityRuntime:
+    """Own the local Security Kernel stores and encrypted pending-job index."""
 
-    No identity or capability is created here. Existing local grants remain
-    mandatory, and every inference task is dispatched by LocalSecurityRuntime.
-    """
+    handle: LocalSecurityRuntimeHandle
+    pending_inferences: PendingInferenceStore
+
+    @property
+    def runtime(self):
+        return self.handle.runtime
+
+    def close(self) -> None:
+        try:
+            self.pending_inferences.close()
+        finally:
+            self.handle.close()
+
+
+def build_desktop_security_runtime(
+    connection: CorePlatformConnection, provider,
+) -> DesktopSecurityRuntime:
+    """Open durable local security stores and bind the selected provider."""
     if not isinstance(connection, CorePlatformConnection):
         raise TypeError("an authenticated CorePlatformConnection is required")
     if not callable(getattr(provider, "generate", None)):
@@ -21,4 +40,9 @@ def build_desktop_security_runtime(connection: CorePlatformConnection, provider)
         use_default_tool_permission_db=True,
         inference_provider=provider,
     )
-    return handle
+    try:
+        pending = PendingInferenceStore()
+    except Exception:
+        handle.close()
+        raise
+    return DesktopSecurityRuntime(handle=handle, pending_inferences=pending)
