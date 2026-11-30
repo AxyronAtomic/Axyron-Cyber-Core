@@ -21,6 +21,8 @@ def main() -> int:
     manifest.add_argument("--manifest", required=True)
     manifest.add_argument("--artifact", required=True)
     manifest.add_argument("--public-key", required=True, help="path to an independently provisioned Ed25519 publisher public key (PEM or 32 raw bytes)")
+    rollback = commands.add_parser("rollback-release", help="switch the managed installation to its previous release")
+    rollback.add_argument("--root", required=True, help="managed release root containing current/previous pointers")
     rt = commands.add_parser("runtime-check", help="validate local runtime for installation")
     init = commands.add_parser("init", help="initialize local config and state directories")
     init.add_argument("--port", type=int, default=8765)
@@ -137,6 +139,15 @@ def main() -> int:
         print(json.dumps({"ok": ok, "signature_valid": signature_ok, "artifact_hash_valid": hash_ok,
                           "version": m.version if m else None, "artifact": args.artifact}, indent=2))
         return 0 if ok else 4
+    if args.command == "rollback-release":
+        from core.service.lifecycle import rollback_release
+        try:
+            restored = rollback_release(root=args.root)
+            print(json.dumps({"ok": True, "current_release": str(restored)}, indent=2))
+            return 0
+        except (OSError, RuntimeError, ValueError) as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
+            return 6
     if args.command == "runtime-check":
         from core.service.runtime_bundle import check_runtime
         r = check_runtime()
