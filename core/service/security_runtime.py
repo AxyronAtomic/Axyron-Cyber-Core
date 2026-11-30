@@ -159,12 +159,17 @@ class LocalSecurityRuntime:
         from core.catalog.service import wire_catalog
         from core.event_bus.bus import EventBus
         from core.orchestrator.engine import Orchestrator
-        from core.state.store import InMemoryStateStore
-        orch=Orchestrator(authorizer=self.authorizer, state=InMemoryStateStore(), events=EventBus())
-        wire_catalog(
-            orchestrator=orch,
-            authorizer=self.authorizer,
-            inference_provider=self.inference_provider,
-        )
-        res=await orch.submit(task, auth_context=auth_context, approval_id=approval_id)
-        return {"task_id": res.task_id, "status": res.status.value, "output": res.output, "error": res.error}
+        from core.state.paths import default_state_db_path, prepare_state_directory
+        from core.state.sqlite_store import SQLiteStateStore
+        state_store = SQLiteStateStore(prepare_state_directory(default_state_db_path()))
+        try:
+            orch=Orchestrator(authorizer=self.authorizer, state=state_store, events=EventBus())
+            wire_catalog(
+                orchestrator=orch,
+                authorizer=self.authorizer,
+                inference_provider=self.inference_provider,
+            )
+            res=await orch.submit(task, auth_context=auth_context, approval_id=approval_id)
+            return {"task_id": res.task_id, "status": res.status.value, "output": res.output, "error": res.error}
+        finally:
+            state_store.close()
