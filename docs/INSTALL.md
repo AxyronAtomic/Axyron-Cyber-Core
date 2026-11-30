@@ -148,6 +148,13 @@ systemctl --user status axyron-core.service
 ~/.local/share/axyron-core/venv/bin/axyron-core status --port 8765
 ```
 
+To remove only the systemd unit while preserving the installation, config,
+trusted license keys, license state, and databases:
+
+```bash
+bash scripts/service/uninstall_systemd_user.sh
+```
+
 The helper refuses to install/start the service unless the existing service
 config explicitly has `license_required: true` and its pinned public-key file
 exists. It starts the installed virtual-environment executable with the
