@@ -137,10 +137,6 @@ class PlatformAPIClient:
                 or not request_id or len(request_id) > 128
                 or any(ord(ch) < 33 or ord(ch) > 126 for ch in request_id)):
             raise ValueError("request_id must be a printable identifier of at most 128 characters")
-        if idempotency_key is not None and (
-                not isinstance(idempotency_key, str) or not 8 <= len(idempotency_key) <= 128
-                or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-" for ch in idempotency_key)):
-            raise ValueError("idempotency_key must be a safe identifier between 8 and 128 characters")
         if not isinstance(payload, dict):
             raise TypeError("payload must be a JSON object")
         try:
@@ -191,6 +187,10 @@ class PlatformAPIClient:
                 or not request_id or len(request_id) > 128
                 or any(ord(ch) < 33 or ord(ch) > 126 for ch in request_id)):
             raise ValueError("request_id must be a printable identifier of at most 128 characters")
+        if idempotency_key is not None and (
+                not isinstance(idempotency_key, str) or not 8 <= len(idempotency_key) <= 128
+                or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-" for ch in idempotency_key)):
+            raise ValueError("idempotency_key must be a safe identifier between 8 and 128 characters")
         if not isinstance(payload, dict):
             raise TypeError("payload must be a JSON object")
         if (not isinstance(bearer_token, str) or not bearer_token
