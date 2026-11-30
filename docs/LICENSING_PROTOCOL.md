@@ -48,7 +48,7 @@ Run the following from an installed CORE environment after the trusted public ke
 axyron-core core-activate --license-public-keys /path/to/core-license-keys.json
 ```
 
-The CLI opens the system browser at `https://axyronatomic.com/core/authorize`. The native client accepts only the exact HTTPS origin `https://axyronatomic.com` for this browser flow; arbitrary HTTPS hosts, embedded credentials, alternate ports, paths, queries, and fragments are rejected. The user authenticates to ATOMIC and approves the authorization request. CORE uses a loopback callback, state validation, and PKCE; the bearer token is used only for the activation requests and is not persisted.
+The CLI opens the system browser at `https://axyronatomic.com/core/authorize`. The native client accepts only the exact HTTPS origin `https://axyronatomic.com` for this browser flow; arbitrary HTTPS hosts, embedded credentials, alternate ports, paths, queries, and fragments are rejected. The `core-activate` CLI also pins the Platform API origin to exactly `https://api.axyronatomic.com` and rejects `--platform-url` overrides, preventing authorization codes, PKCE verifiers, or bearer tokens from being sent to an operator-supplied host. The user authenticates to ATOMIC and approves the authorization request. CORE uses a loopback callback, state validation, and PKCE; the bearer token is used only for the activation requests and is not persisted.
 
 The activation client then:
 1. Requests a short-lived ATOMIC session using the OAuth authorization code and PKCE verifier.
