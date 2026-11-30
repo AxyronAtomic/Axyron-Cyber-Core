@@ -9,16 +9,15 @@ from typing import Any
 from core.secrets.store import EncryptedFileSecretStore
 from core.state.paths import default_secret_key_path, default_secrets_db_path
 
-_INDEX_ID = "axyron-core-pending-inference-v1"
+_RECORD_PREFIX = "axyron-core-pending-inference:"
 _REQUIRED = ("task_id", "job_id", "conversation_id", "request_id")
 
 
 class PendingInferenceStore:
-    """Persist only opaque provider/task identifiers, never prompts or outputs.
+    """Persist opaque job references, never prompts, outputs, or bearer tokens.
 
-    The index is encrypted by EncryptedFileSecretStore (AES-256-GCM). Its
-    encryption key is held in the user's local state directory with the
-    permissions enforced by that store. This is not a hardware-backed vault.
+    Each pending job is an independent AES-256-GCM encrypted record, scoped to
+    the local principal. Separate records avoid a shared-index lost-update race.
     """
 
     def __init__(self, store: EncryptedFileSecretStore | None = None) -> None:
@@ -48,50 +47,36 @@ class PendingInferenceStore:
         return normalized
 
     @staticmethod
-    def _index_id(owner: str) -> str:
-        return _INDEX_ID + ':' + sha256(owner.encode('utf-8')).hexdigest()
-
-    def _read(self, owner: str) -> dict[str, dict[str, str]]:
-        raw = self._store.get(owner, self._index_id(owner))
-        if raw is None:
-            return {}
-        try:
-            data = json.loads(raw)
-        except (TypeError, ValueError, json.JSONDecodeError) as exc:
-            raise RuntimeError("pending inference index is corrupt; refusing recovery") from exc
-        if not isinstance(data, dict):
-            raise RuntimeError("pending inference index has invalid structure")
-        records: dict[str, dict[str, str]] = {}
-        for task_id, record in data.items():
-            normalized = self._normalize(record)
-            if normalized["task_id"] != task_id:
-                raise RuntimeError("pending inference index task identity mismatch")
-            records[task_id] = normalized
-            if len(records) > 1000:
-                raise RuntimeError('pending inference index exceeds the recovery limit')
-        return records
+    def _secret_id(task_id: str) -> str:
+        return _RECORD_PREFIX + sha256(task_id.encode("utf-8")).hexdigest()
 
     def list(self, owner: str) -> list[dict[str, str]]:
         owner = self._owner(owner)
         with self._lock:
             if self._closed:
                 raise RuntimeError("pending inference store is closed")
-            return sorted(self._read(owner).values(), key=lambda item: item["task_id"])
+            rows = self._store.list_named(owner, _RECORD_PREFIX)
+            records: list[dict[str, str]] = []
+            for secret_id, raw in rows:
+                try:
+                    record = self._normalize(json.loads(raw))
+                except (TypeError, ValueError, json.JSONDecodeError) as exc:
+                    raise RuntimeError("pending inference record is corrupt; refusing recovery") from exc
+                if self._secret_id(record["task_id"]) != secret_id:
+                    raise RuntimeError("pending inference record identity mismatch")
+                records.append(record)
+                if len(records) > 1000:
+                    raise RuntimeError("pending inference count exceeds the recovery limit")
+            return sorted(records, key=lambda item: item["task_id"])
 
     def save(self, owner: str, record: dict[str, Any]) -> None:
         owner = self._owner(owner)
         normalized = self._normalize(record)
+        encoded = json.dumps(normalized, separators=(",", ":"), sort_keys=True)
         with self._lock:
             if self._closed:
                 raise RuntimeError("pending inference store is closed")
-            records = self._read(owner)
-            records[normalized["task_id"]] = normalized
-            if len(records) > 1000:
-                raise ValueError("too many pending inference jobs")
-            encoded = json.dumps(records, separators=(",", ":"), sort_keys=True)
-            if len(encoded.encode("utf-8")) > 1_048_576:
-                raise ValueError("pending inference index exceeds 1 MiB")
-            self._store.put_named(owner, self._index_id(owner), encoded)
+            self._store.put_named(owner, self._secret_id(normalized["task_id"]), encoded)
 
     def remove(self, owner: str, task_id: str) -> None:
         owner = self._owner(owner)
@@ -100,13 +85,7 @@ class PendingInferenceStore:
         with self._lock:
             if self._closed:
                 raise RuntimeError("pending inference store is closed")
-            records = self._read(owner)
-            records.pop(task_id, None)
-            if records:
-                encoded = json.dumps(records, separators=(",", ":"), sort_keys=True)
-                self._store.put_named(owner, self._index_id(owner), encoded)
-            else:
-                self._store.revoke(owner, self._index_id(owner))
+            self._store.revoke(owner, self._secret_id(task_id.strip()))
 
     def close(self) -> None:
         with self._lock:
