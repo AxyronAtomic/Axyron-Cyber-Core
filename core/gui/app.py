@@ -195,6 +195,10 @@ class AxyronCoreApp:
             records=self._platform_runtime.pending_inferences.list(self._requested_by)
             self.root.after(0,lambda items=records:self._set_pending_inference_records(items))
             intents=self._platform_runtime.submission_intents.list(self._requested_by)
+            if intents:
+                self.root.after(0,lambda count=len(intents):self.inference_status.configure(
+                    text=f"{count} envío(s) por reconciliar; no se reenviarán automáticamente."
+                ))
             if intents and callable(getattr(self._platform_provider,"lookup_submission",None)):
                 self._submission_recovery_started=True
                 threading.Thread(
