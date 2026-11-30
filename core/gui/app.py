@@ -211,15 +211,23 @@ class AxyronCoreApp:
         for intent in intents:
             try:
                 result=asyncio.run(provider.lookup_submission(intent["request_id"]))
-                record={
-                    "task_id":intent["task_id"],
-                    "job_id":result["jobId"],
-                    "conversation_id":result["conversationId"],
-                    "request_id":intent["request_id"],
-                }
-                runtime_store.pending_inferences.save(self._requested_by,record)
-                runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
-                recovered=True
+                if isinstance(result.get("jobId"),str) and result["jobId"]:
+                    record={
+                        "task_id":intent["task_id"],
+                        "job_id":result["jobId"],
+                        "conversation_id":result["conversationId"],
+                        "request_id":intent["request_id"],
+                    }
+                    runtime_store.pending_inferences.save(self._requested_by,record)
+                    runtime_store.submission_intents.remove(self._requested_by,intent["request_id"])
+                    recovered=True
+                else:
+                    # The conversation exists but no paid job is recorded. Preserve
+                    # the updated stage; never reconstruct or resend the lost prompt.
+                    runtime_store.submission_intents.save(self._requested_by,{
+                        **intent,"stage":"conversation_created",
+                        "conversation_id":result["conversationId"],
+                    })
             except Exception:
                 # 404 means the backend has no accepted job yet; any other failure
                 # is also non-destructive. Keep the encrypted intent for later review.
