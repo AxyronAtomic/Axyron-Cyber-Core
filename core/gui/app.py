@@ -436,12 +436,12 @@ class AxyronCoreApp:
             return
         status=self._platform_connection.status
         if not status.licensed:
-            self._platform_provider=None
             if self._platform_runtime is not None:
                 runtime_store=self._platform_runtime
                 with runtime_store.operation_lock:
                     runtime_store.close()
                 self._platform_runtime=None
+            self._platform_provider=None
             self.inference_button.configure(state="disabled")
             self.resume_inference_button.configure(state="disabled")
             self.platform_status.configure(text="Licencia desactivada o dispositivo revocado")
@@ -468,12 +468,13 @@ class AxyronCoreApp:
         model_id=getattr(self,"_platform_model_values",{}).get(self.platform_model.get())
         if not model_id: self.platform_status.configure(text="Selecciona un modelo válido del catálogo actual"); return
         try:
-            self._platform_provider=self._platform_connection.select_model(model_id)
             if self._platform_runtime is not None:
                 runtime_store=self._platform_runtime
                 with runtime_store.operation_lock:
                     runtime_store.close()
                 self._platform_runtime=None
+            provider=self._platform_connection.select_model(model_id)
+            self._platform_provider=provider
             self._desktop_runtime()
             self.inference_button.configure(state="normal")
             self.platform_status.configure(text=f"Modelo seleccionado · {model_id}")
@@ -584,12 +585,12 @@ class AxyronCoreApp:
             self.platform_status.configure(text="Licencia renovada automáticamente")
             self.platform_detail.configure(text="Suscripción y dispositivo verificados online.")
         if not self._platform_connection.status.licensed:
-            self._platform_provider=None
             if self._platform_runtime is not None:
                 runtime_store=self._platform_runtime
                 with runtime_store.operation_lock:
                     runtime_store.close()
                 self._platform_runtime=None
+            self._platform_provider=None
             self.inference_button.configure(state="disabled")
             self.resume_inference_button.configure(state="disabled")
 
