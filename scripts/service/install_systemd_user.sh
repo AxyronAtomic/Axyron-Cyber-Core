@@ -32,6 +32,8 @@ keys = config.get("license_public_keys_path")
 if not isinstance(keys, str) or not keys.strip():
     raise SystemExit("service config must define license_public_keys_path")
 key_path = pathlib.Path(keys).expanduser()
+if not key_path.is_absolute():
+    raise SystemExit("license_public_keys_path must be absolute")
 if not key_path.is_file():
     raise SystemExit(f"pinned license public-key file is missing: {key_path}")
 print(key_path)
@@ -69,6 +71,7 @@ write_systemd_user_unit(
     unit_path,
     exec_start=exec_start,
     working_directory=prefix,
+    environment={"XDG_STATE_HOME": str(pathlib.Path(state_dir).parent.parent)},
     read_write_paths=[str(path) for path in writable],
 )
 print(unit_path)
@@ -82,4 +85,5 @@ echo "Unit: $UNIT_PATH"
 echo "Config: $CONFIG"
 echo "Pinned license key: $KEYS_PATH"
 echo "State directory: $STATE_DIR"
-echo "Check health with: $VENV/bin/axyron-core status --port \"$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("port",8765))' "$CONFIG")\""
+PORT="$("$VENV/bin/python" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("port",8765))' "$CONFIG")"
+echo "Check health with: $VENV/bin/axyron-core status --port $PORT"
