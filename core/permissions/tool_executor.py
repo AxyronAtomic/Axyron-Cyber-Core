@@ -76,7 +76,7 @@ class AuthorizedToolExecutor:
                     agent_id=invocation.agent_id,
                     skill_id=invocation.skill_id,
                     tool_id=invocation.tool_id,
-                    action=invocation.action,
+                    action="tool.execute",
                     resource=invocation.resource,
                 )
                 tool_risk = self._risk(invocation.tool_id)
