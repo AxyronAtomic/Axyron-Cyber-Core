@@ -1,6 +1,11 @@
-#define _GNU_SOURCE
+#define _GNU_SOURCE 1
 /*
  * Axyron Linux namespace launcher.
+ *
+ * LANDLOCK_ACCESS_FS_IOCTL_DEV ships with Landlock ABI 5 (Linux 6.10+ headers).
+ * Older toolchain headers do not define it; define it explicitly so the
+ * fail-closed ABI query at runtime (LANDLOCK_ABI_REQUIRED = 5) stays the only
+ * gate and this file compiles identically across header versions.
  *
  * This binary is a trusted local supervisor primitive, not a setuid helper.
  * The caller must already have selected an allowlisted command and a dedicated
@@ -18,10 +23,15 @@
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <linux/landlock.h>
+#ifndef LANDLOCK_ACCESS_FS_IOCTL_DEV
+#define LANDLOCK_ACCESS_FS_IOCTL_DEV ((1ULL) << 15)
+#endif
 #include <sys/syscall.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <sys/sysmacros.h>
 #include <linux/audit.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
@@ -835,6 +845,7 @@ BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, PR_SET_DUMPABLE, 0, 1),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, PR_SET_SECUREBITS, 0, 1),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EPERM),
+#endif
 #ifdef __NR_setrlimit
         /*
          * RLIMIT_CORE=0 is part of the persistent dump boundary. Deny only
@@ -1210,7 +1221,7 @@ int main(int argc, char **argv) {
     char *rootfs_end = NULL;
     errno = 0;
     long rootfs_fd_long = strtol(argv[2], &rootfs_end, 10);
-    if (errno != 0 || rootfs_end == argv[2] || *rootfs_end != '\\0' ||
+    if (errno != 0 || rootfs_end == argv[2] || *rootfs_end != '\0' ||
         rootfs_fd_long < 0 || rootfs_fd_long > INT_MAX)
         return 64;
     int rootfs_fd = (int)rootfs_fd_long;
@@ -1218,7 +1229,7 @@ int main(int argc, char **argv) {
     char *attest_end = NULL;
     errno = 0;
     long attest_fd_long = strtol(argv[10], &attest_end, 10);
-    if (errno != 0 || attest_end == argv[10] || *attest_end != '\\0' ||
+    if (errno != 0 || attest_end == argv[10] || *attest_end != '\0' ||
         attest_fd_long < 0 || attest_fd_long > INT_MAX)
         return 64;
     int attest_fd = (int)attest_fd_long;
@@ -1226,7 +1237,7 @@ int main(int argc, char **argv) {
     char *release_end = NULL;
     errno = 0;
     long release_fd_long = strtol(argv[12], &release_end, 10);
-    if (errno != 0 || release_end == argv[12] || *release_end != '\\0' ||
+    if (errno != 0 || release_end == argv[12] || *release_end != '\0' ||
         release_fd_long < 0 || release_fd_long > INT_MAX)
         return 64;
     int release_fd = (int)release_fd_long;
@@ -1237,8 +1248,8 @@ int main(int argc, char **argv) {
     unsigned long uid = strtoul(argv[4], &uid_end, 10);
     unsigned long gid = strtoul(argv[6], &gid_end, 10);
     if (errno != 0 || uid == 0 || gid == 0 ||
-        uid_end == argv[4] || *uid_end != '\\0' ||
-        gid_end == argv[6] || *gid_end != '\\0')
+        uid_end == argv[4] || *uid_end != '\0' ||
+        gid_end == argv[6] || *gid_end != '\0')
         return 64;
 
     struct stat root_meta;
