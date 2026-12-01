@@ -68,7 +68,7 @@ class EvidenceStore(Protocol):
                evidence_id: str | None = None) -> EvidenceRecord: ...
     def get(self, evidence_id: str, task_id: str, *, principal_id: str) -> EvidenceRecord | None: ...
     def list_for_task(self, task_id: str, *, principal_id: str,
-                      limit: int = MAX_EVIDENCE_LIST_ITEMS + 1, kind_prefix: str | None = None) -> tuple[EvidenceRecord, ...]: ...
+                      limit: int = MAX_EVIDENCE_LIST_ITEMS + 1, offset: int = 0, kind_prefix: str | None = None) -> tuple[EvidenceRecord, ...]: ...
 
 
 class InMemoryEvidenceStore:
@@ -150,13 +150,22 @@ class InMemoryEvidenceStore:
             raise ValueError("principal_id must be a non-empty string")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
             raise ValueError("limit must be between 1 and 1000")
+        if isinstance(offset, bool) or not isinstance(offset, int) or not 0 <= offset <= 10000000:
+            raise ValueError("offset must be between 0 and 10000000")
         if kind_prefix is not None and (not isinstance(kind_prefix, str) or not kind_prefix):
             raise ValueError("kind_prefix must be a non-empty string")
         with self._lock:
             matches = (x for x in self._records
                        if x.task_id == task_id and x.principal_id == principal_id
                        and (kind_prefix is None or x.kind.startswith(kind_prefix)))
-            return tuple(list(matches)[:limit])
+            page = []
+            for index, item in enumerate(matches):
+                if index < offset:
+                    continue
+                if len(page) >= limit:
+                    break
+                page.append(item)
+            return tuple(page)
 
     def verify(self) -> bool:
         with self._lock:
