@@ -117,7 +117,10 @@ class CatalogRuntimeRegistrationTests(unittest.IsolatedAsyncioTestCase):
             auth_context=self.ctx,
         )
         self.assertEqual(result.status.value,'failed')
-        self.assertIn('skill target must exactly match',result.error)
+        self.assertIn(
+            'skill target must exactly match',
+            result.output['result']['errors'][0]['reason'],
+        )
 
     async def test_catalog_agent_executes_authorized_skill(self):
         register_catalog_tools(self.tool_registry,self.tools)
