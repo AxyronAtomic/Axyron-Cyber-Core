@@ -221,5 +221,42 @@ class SkillToolRequirementTests(unittest.TestCase):
             self.assertNotIn(skill_id, FALLBACK_REVIEW_REQUIRED)
 
 
+    def test_training_configuration_uses_validation_only_tool(self):
+        from core.catalog.skill_tool_requirements import FALLBACK_REVIEW_REQUIRED
+        from core.catalog.tools import h_training_config_validator
+
+        skill_id = "skill.model_fine_tuning.training_configuration"
+        self.assertEqual(SKILL_REQUIRED_TOOLS[skill_id], ["training_config_validator"])
+        self.assertNotIn(skill_id, FALLBACK_REVIEW_REQUIRED)
+
+        result = h_training_config_validator({"config": {
+            "framework": "PyTorch",
+            "epochs": 4,
+            "batch_size": 16,
+            "learning_rate": 0.0003,
+            "optimizer": "AdamW",
+            "precision": "bf16",
+            "checkpoint_every": 2,
+            "dataset_ref": "dataset:approved-001",
+        }})
+        self.assertTrue(result["valid"])
+        self.assertFalse(result["execution_started"])
+        self.assertEqual(result["normalized"]["framework"], "pytorch")
+
+        with self.assertRaises(ValueError):
+            h_training_config_validator({"config": {
+                "framework": "pytorch", "epochs": 0, "batch_size": 16,
+                "learning_rate": 0.001, "optimizer": "adam",
+                "dataset_ref": "dataset:approved-001",
+            }})
+        with self.assertRaises(ValueError):
+            h_training_config_validator({"config": {
+                "framework": "pytorch", "epochs": 4, "batch_size": 16,
+                "learning_rate": 0.001, "optimizer": "adam",
+                "dataset_ref": "dataset:approved-001", "shell_command": "rm -rf /",
+            }})
+
+
+
 if __name__ == "__main__":
     unittest.main()
