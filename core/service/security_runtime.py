@@ -11,6 +11,7 @@ from core.policy_engine.approval import ApprovalGate
 from core.policy_engine.decision import PolicyDecision
 from core.policy_engine.kernel import SecurityKernelAuthorizer
 from core.policy_engine.risk import RiskClassifier
+from core.platform.capabilities import PlatformCapabilitySet
 
 
 class _LicenseGuardedAuthorizer:
@@ -52,6 +53,7 @@ class LocalSecurityRuntime:
         tool_permissions: ToolPermissionSet | None = None,
         license_guard=None,
         inference_provider=None,
+        platform_capabilities: PlatformCapabilitySet | None = None,
     ) -> None:
         if identities is None or capabilities is None or audit is None:
             raise TypeError("identity store, capabilities and audit trail are required")
@@ -63,6 +65,7 @@ class LocalSecurityRuntime:
         if inference_provider is not None and not callable(getattr(inference_provider, "generate", None)):
             raise TypeError("inference_provider must implement async generate(InferenceRequest)")
         self.inference_provider = inference_provider
+        self.platform_capabilities = platform_capabilities
         self.license_guard = license_guard
         self.identities = identities
         self.audit = audit
@@ -168,6 +171,7 @@ class LocalSecurityRuntime:
                 orchestrator=orch,
                 authorizer=self.authorizer,
                 inference_provider=self.inference_provider,
+                platform_capabilities=self.platform_capabilities,
             )
             res=await orch.submit(task, auth_context=auth_context, approval_id=approval_id)
             return {"task_id": res.task_id, "status": res.status.value, "output": res.output, "error": res.error}
