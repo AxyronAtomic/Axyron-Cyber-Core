@@ -132,12 +132,7 @@ The count includes handlers with unavailable branches. A provider-injected handl
 
 ### Local service and API
 
-The local service currently exposes:
-- `GET /health`
-- authenticated `POST /v1/authorize`
-- authenticated `POST /v1/catalog/submit`
-
-The POST paths bind the task principal to the authenticated bearer session, apply request-size/rate bounds and require audit writes. The local service remains loopback-oriented. Identity administration is deliberately not exposed as a general HTTP/CLI operation.
+The local service exposes `GET /health` and authenticated `POST /v1/authorize`. Authenticated `POST /v1/catalog/submit` is enabled only when the service is started with the explicit `catalog=True` option. The POST paths bind the task principal to the authenticated bearer session, apply request-size/rate bounds and require audit writes. The local service remains loopback-oriented. Identity administration is deliberately not exposed as a general HTTP/CLI operation.
 
 The catalog submission path composes local SQLite state, evidence and operational-memory stores, wires catalog agents/tools, and submits through the orchestrator. It creates and closes these store objects per submission. Long-running service-owned orchestration, concurrent submission/recovery behavior and full production lifecycle need explicit acceptance evidence.
 
