@@ -314,9 +314,7 @@ SKILL_REQUIRED_TOOLS = {
     "skill.rag_engineering.context_re_ranking": ["memory_manager"],
     "skill.rag_engineering.retrieval_evaluation": ["test_generator"],
     "skill.machine_learning.dataset_preparation": ["data_transformer"],
-    "skill.machine_learning.model_training": ["reasoning_engine"],
     "skill.machine_learning.model_evaluation": ["model_evaluator"],
-    "skill.machine_learning.hyperparameter_optimization": ["reasoning_engine"],
     "skill.machine_learning.model_deployment": ["deployment_manager"],
     "skill.model_fine_tuning.fine_tuning_dataset_engineering": ["data_transformer"],
     "skill.model_fine_tuning.training_configuration": ["training_config_validator"],
@@ -396,12 +394,8 @@ SKILL_REQUIRED_TOOLS = {
     "skill.data_science.exploratory_data_analysis": ["reasoning_engine"],
     "skill.data_science.feature_engineering": ["data_transformer"],
     "skill.data_science.statistical_modeling": ["analytics_engine"],
-    "skill.data_science.data_visualization": ["data_validator"],
     "skill.data_science.experiment_analysis": ["reasoning_engine"],
-    "skill.business_intelligence.kpi_engineering": ["data_validator"],
-    "skill.business_intelligence.dashboard_generation": ["data_validator"],
     "skill.business_intelligence.business_metrics_analysis": ["monitoring_client"],
-    "skill.business_intelligence.operational_reporting": ["data_validator"],
     "skill.business_intelligence.performance_intelligence": ["profiler"],
     "skill.workflow_automation.workflow_design": ["task_scheduler"],
     "skill.workflow_automation.event_driven_automation": ["task_scheduler"],
@@ -420,10 +414,15 @@ EXPECTED_SKILL_COUNT = 400
 FALLBACK_REVIEW_REQUIRED = frozenset(["skill.machine_learning.model_training","skill.machine_learning.hyperparameter_optimization","skill.data_science.data_visualization","skill.business_intelligence.kpi_engineering","skill.business_intelligence.dashboard_generation","skill.business_intelligence.operational_reporting"])
 
 def validate_skill_tool_declarations(skill_ids: set[str]) -> None:
-    missing = sorted(skill_ids - SKILL_REQUIRED_TOOLS.keys())
-    unknown = sorted(set(SKILL_REQUIRED_TOOLS) - skill_ids)
-    if missing or unknown or len(SKILL_REQUIRED_TOOLS) != EXPECTED_SKILL_COUNT:
+    mapped = set(SKILL_REQUIRED_TOOLS)
+    fallback = set(FALLBACK_REVIEW_REQUIRED)
+    missing = sorted(skill_ids - mapped - fallback)
+    unknown = sorted(mapped - skill_ids)
+    unknown_fallback = sorted(fallback - skill_ids)
+    overlap = sorted(mapped & fallback)
+    if missing or unknown or unknown_fallback or overlap or len(mapped) + len(fallback) != EXPECTED_SKILL_COUNT:
         raise RuntimeError(
             f"invalid skill tool declarations: missing={missing[:10]} "
-            f"unknown={unknown[:10]} count={len(SKILL_REQUIRED_TOOLS)}"
+            f"unknown={unknown[:10]} unknown_fallback={unknown_fallback[:10]} "
+            f"overlap={overlap[:10]} mapped={len(mapped)} fallback={len(fallback)}"
         )
