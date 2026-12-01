@@ -371,6 +371,24 @@ def h_analytics_engine(args=None, **kwargs):
         x=[float(i) for i in range(n)]; x_mean=sum(x)/n; den=sum((v-x_mean)**2 for v in x)
         slope=sum((x[i]-x_mean)*(xs[i]-mean) for i in range(n))/den if den else 0.0; intercept=mean-slope*x_mean
         return _ok("analytics_engine",operation=operation,method="linear_trend",forecast=[slope*(n+i)+intercept for i in range(horizon)])
+    if operation=="scenario_simulation":
+        scenarios=args.get("scenarios")
+        if not isinstance(scenarios,list) or not scenarios or len(scenarios)>50:
+            raise ValueError("scenarios must be a non-empty list with at most 50 items")
+        results=[]
+        for scenario in scenarios:
+            if not isinstance(scenario,dict): raise ValueError("each scenario must be an object")
+            name=_text(scenario.get("name"),"scenario.name")
+            try:
+                multiplier=float(scenario.get("multiplier",1.0))
+                additive=float(scenario.get("additive",0.0))
+            except (TypeError,ValueError) as exc:
+                raise ValueError("scenario multiplier/additive must be numeric") from exc
+            if not math.isfinite(multiplier) or not math.isfinite(additive):
+                raise ValueError("scenario multiplier/additive must be finite")
+            projected=[v*multiplier+additive for v in xs]
+            results.append({"name":name,"mean":sum(projected)/n,"min":min(projected),"max":max(projected)})
+        return _ok("analytics_engine",operation=operation,scenarios=results)
     if operation=="probability_estimation":
         threshold=args.get("threshold")
         if threshold is None: raise ValueError("threshold required")
@@ -636,7 +654,7 @@ S("document_parser","Document Parser","Parse docs",{"type":"object","required":[
 S("data_transformer","Data Transformer","Transform data",{"type":"object","required":["data","operation"],"properties":{"data":{},"operation":{"type":"string"}},"additionalProperties":False},anyobj,("data.transform",),handler=h_data_transformer),
 S("knowledge_graph","Knowledge Graph","KG ops",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("data.kg",),handler=h_knowledge_graph),
 S("data_validator","Data Validator","Validate data",{"type":"object","required":["schema","data"],"properties":{"schema":{"type":"object"},"data":{}},"additionalProperties":False},anyobj,("data.validate",),handler=h_data_validator),
-S("analytics_engine","Analytics Engine","Deterministic numeric analytics",{"type":"object","required":["operation","values"],"properties":{"operation":{"type":"string"},"values":{"type":"array"},"x":{"type":"array"},"horizon":{"type":"integer"},"threshold":{"type":"number"}}, "additionalProperties":False},anyobj,("data.analytics",),handler=h_analytics_engine),
+S("analytics_engine","Analytics Engine","Deterministic numeric analytics",{"type":"object","required":["operation","values"],"properties":{"operation":{"type":"string"},"values":{"type":"array"},"x":{"type":"array"},"horizon":{"type":"integer"},"threshold":{"type":"number"},"scenarios":{"type":"array"}}, "additionalProperties":False},anyobj,("data.analytics",),handler=h_analytics_engine),
 S("llm_inference","LLM Inference","LLM inference",{"type":"object","required":["prompt"],"properties":{"prompt":{"type":"string"}},"additionalProperties":True},anyobj,("ai.infer",),handler=h_llm_inference),
 S("model_registry","Model Registry","Models",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("ai.model",),handler=h_model_registry),
 S("model_evaluator","Model Evaluator","Evaluate model",{"type":"object","required":["model"],"properties":{"model":{"type":"string"}},"additionalProperties":True},anyobj,("ai.eval",),handler=h_model_evaluator),
