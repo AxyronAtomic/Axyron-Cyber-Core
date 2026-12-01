@@ -249,6 +249,11 @@ class PlatformChatInferenceProvider:
         self._poll_timeout = float(poll_timeout_seconds)
         self._submission_observer: Callable[[dict[str, str]], None] | None = None
 
+    @property
+    def model_id(self) -> str:
+        """Specific Platform catalog model selected for this provider."""
+        return self._model_id
+
     def set_submission_observer(self, observer: Callable[[dict[str, str]], None] | None) -> None:
         """Attach a synchronous durable journal callback; failures abort submission."""
         if observer is not None and not callable(observer):
