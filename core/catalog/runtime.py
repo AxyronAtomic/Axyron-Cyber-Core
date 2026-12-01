@@ -64,7 +64,7 @@ class CatalogRuntime:
         if tool_id=="log_analyzer": return {"logs":p.get("logs","INFO ok\nERROR failed")}
         if tool_id=="yara_scanner": return {"content":p.get("content",target),"rules":p.get("rules","rule r { condition: false }")}
         if tool_id=="code_reader": return {"path":p.get("path","README.md")}
-        if tool_id=="code_writer": return {"path":p.get("path","/tmp/axyron-out.txt"),"content":p.get("content",target)}
+        if tool_id=="code_writer": return {"path":p.get("path","artifacts/axyron-out.txt"),"content":p.get("content",target)}
         if tool_id=="code_search": return {"pattern":p.get("pattern","TODO"),"root":p.get("root",".")}
         if tool_id=="code_analyzer": return {"code":p.get("code","print('ok')")}
         if tool_id in {"static_analyzer","dependency_analyzer"}: return {"path":p.get("path",".")}
