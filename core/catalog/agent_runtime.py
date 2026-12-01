@@ -89,8 +89,9 @@ class CatalogTaskAgent:
 
             args = self._map_args(tool_id, target, params, payload)
             if args is None:
-                errors.append({"tool": tool_id, "error": "tool_argument_mapping_unavailable"})
-                continue
+                # Generic catalog tools may define their own object schema; the executor
+                # remains the mandatory authorization and schema-validation boundary.
+                args = {"target": target, **params}
 
             try:
                 if self._platform_capabilities is not None:
