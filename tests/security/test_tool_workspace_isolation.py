@@ -1,0 +1,63 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from core.catalog.tools import (
+    h_code_search,
+    h_dependency_analyzer,
+    h_memory_manager,
+    h_static_analyzer,
+)
+
+
+class ToolWorkspaceIsolationTests(unittest.TestCase):
+    def setUp(self):
+        self.workspace = Path.cwd().resolve()
+        self.temp = tempfile.TemporaryDirectory(dir=self.workspace)
+        self.root = Path(self.temp.name)
+        (self.root / "inside.txt").write_text("safe marker\n", encoding="utf-8")
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_code_search_rejects_outside_workspace(self):
+        with tempfile.TemporaryDirectory() as outside:
+            with self.assertRaises(PermissionError):
+                h_code_search({"root": outside, "pattern": "secret"})
+
+    def test_code_search_skips_symlink_outside_workspace(self):
+        with tempfile.TemporaryDirectory() as outside:
+            secret = Path(outside) / "secret.txt"
+            secret.write_text("outside-secret-marker\n", encoding="utf-8")
+            link = self.root / "external-link.txt"
+            try:
+                link.symlink_to(secret)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks are unavailable")
+            result = h_code_search({"root": str(self.root), "pattern": "outside-secret-marker"})
+            self.assertEqual(result["hits"], [])
+
+    def test_code_search_returns_workspace_matches(self):
+        result = h_code_search({"root": str(self.root), "pattern": "safe marker"})
+        self.assertEqual(len(result["hits"]), 1)
+        self.assertEqual(result["hits"][0]["path"], str((self.root / "inside.txt").resolve()))
+
+    def test_static_analyzer_rejects_outside_workspace(self):
+        with tempfile.TemporaryDirectory() as outside:
+            with self.assertRaises(PermissionError):
+                h_static_analyzer({"path": outside})
+
+    def test_dependency_analyzer_rejects_outside_workspace(self):
+        with tempfile.TemporaryDirectory() as outside:
+            with self.assertRaises(PermissionError):
+                h_dependency_analyzer({"path": outside})
+
+    def test_memory_manager_rejects_outside_workspace_database_path(self):
+        with tempfile.TemporaryDirectory() as outside:
+            db_path = str(Path(outside) / "memory.sqlite")
+            with self.assertRaises(PermissionError):
+                h_memory_manager({"action": "stats", "db_path": db_path})
+
+
+if __name__ == "__main__":
+    unittest.main()
