@@ -674,7 +674,7 @@ def h_incident_manager(args=None, **kwargs):
     action=_text(args.get("action"),"action"); return _ok("incident_manager",action=action,executed=False)
 
 
-def build_tool_specs() -> list[ToolSpec]:
+def build_tool_specs(*, evidence_handler=None) -> list[ToolSpec]:
     S=ToolSpec; obj={"type":"object"}; anyobj={"type":"object","additionalProperties":True}
     specs=[
 S("web_search","Web Search","Search web/index",{"type":"object","required":["query"],"properties":{"query":{"type":"string"}},"additionalProperties":False},anyobj,("web.research",),handler=h_web_search),
@@ -743,7 +743,7 @@ S("policy_engine","Policy Engine","Policy decisions",{"type":"object","required"
 S("permission_manager","Permission Manager","Permissions",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("control.permission",),handler=h_permission_manager),
 S("secret_vault","Secret Vault","Secrets",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("control.secret",),handler=h_secret_vault),
 S("audit_logger","Audit Logger","Audit log",{"type":"object","required":["event"],"properties":{"event":{"type":"string"}},"additionalProperties":True},anyobj,("control.audit",),handler=h_audit_logger),
-S("evidence_store","Evidence Store","Evidence",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("control.evidence",),handler=h_evidence_store),
+S("evidence_store","Evidence Store","Case-scoped evidence storage",{"type":"object","required":["action","case_id"],"properties":{"action":{"type":"string","enum":["store","get","list"]},"case_id":{"type":"string"},"evidence_id":{"type":"string"},"content_base64":{"type":"string"},"media_type":{"type":"string"}},"additionalProperties":False},anyobj,("control.evidence",),handler=evidence_handler or h_evidence_store),
 S("approval_manager","Approval Manager","Approvals",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("control.approval",),handler=h_approval_manager),
 S("sandbox_executor","Sandbox Executor","Sandbox exec",{"type":"object","required":["command"],"properties":{"command":{"type":"string"}},"additionalProperties":True},anyobj,("control.sandbox",),sandboxed=True,handler=h_sandbox_executor),
 S("incident_manager","Incident Manager","Incidents",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("control.incident",),handler=h_incident_manager),
