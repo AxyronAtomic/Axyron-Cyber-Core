@@ -109,6 +109,7 @@ class CatalogTaskAgent:
                     resource=target,
                     task_id=task.task_id,
                     principal_id=task.requested_by,
+                    skill_id=skill.skill_id,
                     arguments=args,
                 )
                 result = self._executor.execute(invocation)
