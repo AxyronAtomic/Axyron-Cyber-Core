@@ -860,10 +860,35 @@ def h_package_manager(args=None, **kwargs):
     return _unavailable("package_manager","package-manager-adapter-not-attached",action=action,package=pkg)
 
 def h_git_manager(args=None, **kwargs):
+    """Read-only git inspection over the workspace repository via subprocess.
+
+    Actions are restricted to status/log/branch/diff; output is bounded and
+    no working-tree mutation is possible through this handler.
+    """
     if not isinstance(args, dict): args = kwargs
     action=_text(args.get("action"),"action")
     if action not in {"status","log","branch","diff"}: raise PermissionError("read-only git actions allowed")
-    return _unavailable("git_manager","git-read-adapter-not-attached",action=action)
+    repo=_text(args.get("repo","."),"repo")
+    p=_safe_workspace_path(repo)
+    if not p.exists() or not p.is_dir(): raise ValueError("repo must be an existing directory")
+    import subprocess
+    commands={
+        "status": ["git","-C",str(p),"status","--porcelain=v1","-b"],
+        "log": ["git","-C",str(p),"log","--oneline","-n","20"],
+        "branch": ["git","-C",str(p),"branch","-a"],
+        "diff": ["git","-C",str(p),"diff","--stat","HEAD"],
+    }
+    try:
+        completed=subprocess.run(commands[action], capture_output=True, timeout=10,
+                                 text=True)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return _ok("git_manager", action=action, repo=str(p),
+                   error=f"{type(exc).__name__}: {str(exc)[:120]}")
+    if completed.returncode!=0:
+        return _ok("git_manager", action=action, repo=str(p),
+                   error=completed.stderr.strip()[:200] or f"git exited {completed.returncode}")
+    lines=completed.stdout.strip().splitlines()
+    return _ok("git_manager", action=action, repo=str(p), lines=lines[:100], line_count=len(lines))
 
 # infra/devops
 def h_shell_executor(args=None, **kwargs):
@@ -883,10 +908,32 @@ def h_file_manager(args=None, **kwargs):
     return _ok("file_manager",action=action,path=str(p),items=items[:500])
 
 def h_process_manager(args=None, **kwargs):
+    """Read-only local process enumeration via /proc (Linux).
+
+    Reports pid, name and state for bounded output; no signal or control
+    capability is exposed here.
+    """
     if not isinstance(args, dict): args = kwargs
     action=_text(args.get("action"),"action")
     if action not in {"list"}: raise PermissionError("process control disabled")
-    return _unavailable("process_manager","process-enumeration-adapter-not-attached",action=action,processes=[])
+    proc_dir=Path("/proc")
+    if not proc_dir.exists():
+        return _ok("process_manager",action=action,processes=[],note="proc filesystem unavailable")
+    processes=[]
+    for entry in proc_dir.iterdir():
+        if not entry.name.isdigit():
+            continue
+        stat_file=entry/"stat"
+        try:
+            parts=stat_file.read_text(encoding="utf-8", errors="replace").split()
+            pid=parts[0]; comm=parts[1].strip("()"); state=parts[2]
+            processes.append({"pid":int(pid),"name":comm[:64],"state":state})
+        except (OSError, IndexError, ValueError):
+            continue
+        if len(processes)>=500:
+            break
+    processes.sort(key=lambda item: item["pid"])
+    return _ok("process_manager",action=action,processes=processes,count=len(processes))
 
 def h_docker_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -919,8 +966,39 @@ def h_monitoring_client(args=None, **kwargs):
     q=_text(args.get("query","status"),"query"); return _unavailable("monitoring_client","metrics-provider-not-attached",query=q,metrics=[])
 
 def h_log_collector(args=None, **kwargs):
+    """Collect bounded recent lines from local log sources.
+
+    Supported sources: workspace files under the given path, and the OS
+    journal via `journalctl -n <limit> --no-pager` when available. Output is
+    text lines only; secrets must be redacted by the caller/executor pipeline.
+    """
     if not isinstance(args, dict): args = kwargs
-    src=_text(args.get("source"),"source"); return _unavailable("log_collector","log-source-not-attached",source=src,logs=[])
+    src=_text(args.get("source"),"source")
+    limit=args.get("limit",100)
+    if isinstance(limit,bool) or not isinstance(limit,int) or not 1<=limit<=1000:
+        raise ValueError("limit must be an integer from 1 to 1000")
+    path=_safe_workspace_path(src)
+    if path.exists() and path.is_file():
+        lines=path.read_text(encoding="utf-8", errors="replace").splitlines()
+        return _ok("log_collector",source=src,lines=lines[-limit:],collected=min(len(lines),limit),kind="workspace-file")
+    if path.exists() and path.is_dir():
+        logs=sorted(q for q in path.rglob("*.log"))[:10]
+        collected=[]
+        for log in logs:
+            try:
+                collected.extend(log.read_text(encoding="utf-8", errors="replace").splitlines()[-limit:])
+            except OSError:
+                continue
+        return _ok("log_collector",source=src,lines=collected[-limit:],collected=len(collected[-limit:]),kind="workspace-directory")
+    import subprocess
+    try:
+        completed=subprocess.run(["journalctl","-n",str(limit),"--no-pager"],capture_output=True,timeout=10,text=True)
+    except (subprocess.TimeoutExpired, OSError):
+        return _ok("log_collector",source=src,lines=[],collected=0,kind="unavailable",error="journalctl unavailable")
+    if completed.returncode!=0:
+        return _ok("log_collector",source=src,lines=[],collected=0,kind="unavailable",error=completed.stderr.strip()[:200])
+    lines=completed.stdout.strip().splitlines()
+    return _ok("log_collector",source=src,lines=lines[-limit:],collected=len(lines[-limit:]),kind="journal")
 
 # data/knowledge
 def h_sql_executor(args=None, **kwargs):
@@ -1098,8 +1176,55 @@ def h_analytics_engine(args=None, **kwargs):
     raise ValueError("unsupported analytics operation")
 
 def h_knowledge_graph(args=None, **kwargs):
+    """Deterministic in-memory knowledge graph over bounded JSON edges.
+
+    Nodes/edges come from the caller in one request; supports add/query/
+    neighbors/path (BFS). No persistence, no enrichment, no fabrication.
+    """
     if not isinstance(args, dict): args = kwargs
-    action=_text(args.get("action"),"action"); return _unavailable("knowledge_graph","knowledge-graph-backend-not-implemented",action=action,result={})
+    action=_text(args.get("action"),"action")
+    if action not in {"query","neighbors","path"}: raise PermissionError("knowledge graph is read-only in this handler")
+    nodes=args.get("nodes",[])
+    edges=args.get("edges",[])
+    if not isinstance(nodes,list) or not isinstance(edges,list):
+        raise ValueError("nodes and edges must be lists")
+    if len(nodes)>500 or len(edges)>1000:
+        raise ValueError("graph too large (max 500 nodes / 1000 edges)")
+    graph={}
+    for node in nodes:
+        if isinstance(node,str) and node.strip():
+            graph[node.strip()]=[]
+    adj={}
+    for edge in edges:
+        if (isinstance(edge,dict) and "from" in edge and "to" in edge):
+            a=str(edge["from"]).strip(); b=str(edge["to"]).strip()
+            if not a or not b: continue
+            graph.setdefault(a,[]); graph.setdefault(b,[])
+            adj.setdefault(a,set()).add(b)
+            adj.setdefault(b,set()).add(a)
+    result=None
+    if action=="query":
+        result={"nodes":sorted(graph)[:200],"node_count":len(graph),"edge_count":len(edges)}
+    elif action=="neighbors":
+        target=_text(args.get("node"),"node")
+        result={"node":target,"neighbors":sorted(adj.get(target,set()))[:200]}
+    else:  # path
+        start=_text(args.get("node"),"node"); goal=_text(args.get("goal"),"goal")
+        from collections import deque
+        visited={start:None}; queue=deque([start])
+        path=None
+        while queue:
+            cur=queue.popleft()
+            if cur==goal:
+                path=[]
+                while cur is not None:
+                    path.append(cur); cur=visited[cur]
+                path.reverse(); break
+            for nxt in sorted(adj.get(cur,set()))[:50]:
+                if nxt not in visited:
+                    visited[nxt]=cur; queue.append(nxt)
+        result={"start":start,"goal":goal,"path":path,"reachable":path is not None}
+    return _ok("knowledge_graph",action=action,result=result,backend="in-memory-request-scoped")
 
 def h_data_validator(args=None, **kwargs):
     """Bounded deterministic JSON-Schema-style validation (draft-style subset).

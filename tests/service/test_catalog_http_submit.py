@@ -5,11 +5,21 @@ from core.service.local_api import serve
 class CatalogHttpSubmitTests(unittest.TestCase):
     def test_health_and_catalog_submit_auth_required(self):
         with tempfile.TemporaryDirectory() as td:
+            import socket
+            probe=socket.socket(); probe.bind(("127.0.0.1",0)); port=probe.getsockname()[1]; probe.close()
             state=Path(td)/'state.db'
-            t=threading.Thread(target=serve, kwargs={'host':'127.0.0.1','port':8766,'state_db':str(state),'catalog':True}, daemon=True)
+            t=threading.Thread(target=serve, kwargs={'host':'127.0.0.1','port':port,'state_db':str(state),'catalog':True}, daemon=True)
             t.start()
-            import time; time.sleep(0.3)
-            c=http.client.HTTPConnection('127.0.0.1',8766,timeout=2)
+            import time
+            deadline=time.time()+5
+            while time.time()<deadline:
+                try:
+                    probe=http.client.HTTPConnection('127.0.0.1',port,timeout=1)
+                    probe.request('GET','/health'); probe.getresponse().read(); probe.close()
+                    break
+                except Exception:
+                    time.sleep(0.1)
+            c=http.client.HTTPConnection('127.0.0.1',port,timeout=2)
             c.request('GET','/health')
             r=c.getresponse(); body=r.read(); self.assertEqual(r.status,200)
             c.request('POST','/v1/catalog/submit', body=json.dumps({'task':{'task_type':'agent.execute.agent.ai_architect_agent','target':'x','requested_by':'alice','parameters':{}}}), headers={'Content-Type':'application/json'})
@@ -25,8 +35,11 @@ class CatalogHttpSubmitSessionTests(unittest.TestCase):
 
     def test_authenticated_catalog_submit_executes_authorized_task(self):
         import time
+        import socket as socket_module
         import tempfile as tempfile_module
         with tempfile_module.TemporaryDirectory() as td:
+            probe=socket_module.socket(); probe.bind(("127.0.0.1",0))
+            port8767=probe.getsockname()[1]; probe.close()
             directory = Path(td)
             state = directory / "state.db"
             from core.permissions.sqlite_store import SQLiteCapabilityStore
@@ -51,15 +64,22 @@ class CatalogHttpSubmitSessionTests(unittest.TestCase):
                 audit_db=audit_db,
             )
             t = threading.Thread(target=serve, kwargs={
-                "host": "127.0.0.1", "port": 8767, "state_db": str(state),
+                "host": "127.0.0.1", "port": port8767, "state_db": str(state),
                 "catalog": True,
                 "identity_db": str(identity_db), "audit_db": str(audit_db),
                 "capability_db": str(capability_db),
                 "tool_permission_db": str(tool_db),
             }, daemon=True)
             t.start()
-            time.sleep(0.4)
-            c = http.client.HTTPConnection("127.0.0.1", 8767, timeout=5)
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                try:
+                    probe = http.client.HTTPConnection("127.0.0.1", port8767, timeout=1)
+                    probe.request("GET", "/health"); probe.getresponse().read(); probe.close()
+                    break
+                except Exception:
+                    time.sleep(0.1)
+            c = http.client.HTTPConnection("127.0.0.1", port8767, timeout=5)
             headers = {
                 "Authorization": f"Bearer {admin.credential}",
                 "Content-Type": "application/json",
