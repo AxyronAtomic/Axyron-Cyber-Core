@@ -34,6 +34,11 @@ def default_identity_db_path() -> Path:
     return _state_root() / "identity.sqlite3"
 
 
+def default_evidence_db_path() -> Path:
+    """Return the OS-native per-user evidence database path."""
+    return _state_root() / "evidence.sqlite3"
+
+
 def default_audit_db_path() -> Path:
     """Return the separate OS-native per-user security audit database path."""
     return _state_root() / "audit.sqlite3"
