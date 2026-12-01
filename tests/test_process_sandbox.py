@@ -415,6 +415,10 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
             ProcessIdentity(65534, 0)
 
     def test_cgroup_child_is_attached_before_allowlisted_command_executes(self):
+        # This test requires a genuinely privileged runner because production
+        # ownership switching cannot be safely simulated by mocking os.chown.
+        if os.geteuid() != 0:
+            self.skipTest("cgroup workload-identity execution requires a privileged runner")
         async def run():
             with tempfile.TemporaryDirectory() as directory:
                 marker = Path(directory) / "executed"
