@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from core.contracts import AgentManifest
+from core.identity.models import AuthContext
 from core.policy_engine.decision import PolicyDecision
 from core.permissions.tool_registry import ToolRegistry
 from core.permissions.tool_schema import ToolSchemaError, sanitize_output, validate_schema
@@ -23,6 +24,7 @@ class ToolInvocation:
     principal_id: str | None = None
     skill_id: str | None = None
     approval_id: str | None = None
+    auth_context: AuthContext | None = None
     arguments: dict[str, Any] | None = None
 
 class AuthorizedToolExecutor:
@@ -66,6 +68,7 @@ class AuthorizedToolExecutor:
             principal_id=invocation.principal_id,
             task_id=invocation.task_id,
             approval_id=invocation.approval_id,
+            auth_context=invocation.auth_context,
             approval_required=approval_required,
         )
 
