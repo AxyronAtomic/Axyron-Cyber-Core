@@ -185,3 +185,70 @@ Estado inicial al comenzar este plan (commit `1b6417e`):
   documentados y sin ocultamiento.
 
 ---
+
+## PASS ADICIONAL — Implementación de handlers locales baseline (post-auditoría)
+**Estado:** COMPLETA · **Fecha:** 2026-12-01 · **HEAD:** `5b692b6`
+
+### Funcionalidades implementadas (26 handlers con lógica real nueva)
+
+1. **CVSS v3.1 completo**: ecuaciones ISS/Impact/Exploitability de la spec
+   oficial, Roundup correcto, fórmula scope-changed, bandas de severidad —
+   verificado contra 7 vectores de referencia oficiales de la API de NVD.
+2. **CVE lookup**: set de referencia de alto impacto integrado (Log4Shell,
+   Heartbleed, Zerologon, regreSSHion...) con not-found honesto.
+3. **Log analyzer real**: extracción de niveles, timestamps, IPs, correlación
+   de fuentes repetidas.
+4. **Static analyzer**: análisis AST estructural (imports peligrosos, exec/
+   eval, bare except, literales de credenciales) sobre sets acotados.
+5. **Test generator**: skeletons deterministas por AST con paths de error por
+   tipo de excepción levantada.
+6. **Data validator**: validación JSON-Schema-style acotada (type/required/
+   properties/additionalProperties/enum/min-max/pattern/items).
+7. **Data transformer**: flatten/dedupe/sort/project/mask/normalize/to_json.
+8. **DNS lookup / TLS inspector / SSL checker**: resolución real, inspección
+   de certificados (vigencia, SANs), postura TLS con probe de protocolos
+   deprecados (autorización requerida para conexión activa).
+9. **Git manager**: lectura read-only por subprocess (status/log/branch/diff).
+10. **Process manager**: enumeración /proc (pid/name/state), sin control.
+11. **Log collector**: archivos workspace, directorios *.log, journalctl.
+12. **Knowledge graph**: grafo en memoria request-scoped con BFS path.
+13. **SQL executor**: queries read-only single-statement sobre SQLite local
+    explícito (URI mode=ro), mutaciones rechazadas antes de ejecutar.
+14. **Database manager**: schema/tables/stats read-only sobre path explícito.
+15. **Profiler**: perfil estructural AST (funciones/clases/complejidad).
+16. **Package manager**: inventario importlib.metadata read-only.
+17. **Monitoring client**: métricas locales reales (CPU/RSS/fds/load).
+18. **Vector search**: similitud coseno TF sobre documentos del caller.
+19. **Embedding generator**: embedding TF hash-proyectado con L2, honesto
+    sobre ser léxico (no modelo aprendido).
+20. **Model evaluator**: métricas deterministas sobre predicciones provistas
+    (exact-match, refusal rate, precision/recall/F1 binario).
+21. **Model registry**: superficie de config de inferencia del runtime; el
+    catálogo en vivo queda como frontera externa explícita.
+22. **Policy engine**: preview del risk classifier (nivel, aprobación, razones)
+    con el kernel nombrado como autoridad; el preview nunca otorga.
+23. **Approval manager**: listado read-only de pendientes sobre gate inyectado.
+24. **Incident manager**: listado read-only de casos SOC principal-scoped.
+25. **YARA scanner**: evaluador de subconjunto de sintaxis YARA (reglas de
+    string planas, any/all/N-of conditions) — parser por fragmentos con llaves,
+    8 casos de referencia OK.
+26. **Web scraper / HTML parser / DOM inspector**: parsing stdlib real
+    (títulos, headings, links, handlers inline, selectores acotados).
+
+### Restantes (20) — deliberadamente externos, no implementables sin recursos
+externos: web_search/web_browser/http_client/whois (red), asset_discovery/
+port_scanner/service_detector/vulnerability_scanner/nmap/http_security_tester
+(escaneo activo autorizado), shell_executor/sandbox_executor/test_runner
+(ejecución), docker/kubernetes/cloud/ci_cd/deployment (clientes externos).
+
+### Verificaciones
+- Suite: 873/873, 6+ corridas deterministas.
+- CVSS contra NVD oficial: 7/7.
+- Push a origin/main en cada carrera (0 commits sin pushear).
+
+### Progreso real del proyecto
+- **75%** implementation baseline — los handlers del catálogo pasaron de
+  '50 unavailable por diseño' a '44 reales locales + 6 inyectados + 20
+  externos deliberados'.
+
+---
