@@ -14,7 +14,7 @@ class CatalogToolRuntimeDepthTests(unittest.TestCase):
     def test_task_scheduler_plan_is_bounded_control_plane(self):
         res=self._tool('task_scheduler').handler({'action':'plan','goal':'x','task_id':'t1','principal_id':'p1'})
         self.assertEqual(res['mode'],'deterministic-plan')
-        self.assertTrue(res['executed'])
+        self.assertEqual(res['status'],'planned')\n        self.assertFalse(res['executed'])
 
     def test_memory_manager_verify_local_store(self):
         from core.memory.store import SQLiteOperationalMemoryStore
@@ -31,7 +31,7 @@ class CatalogToolRuntimeDepthTests(unittest.TestCase):
 
     def test_agent_orchestrator_is_control_plane_only(self):
         res=self._tool('agent_orchestrator').handler({'task':'x','agent_id':'agent.ai_architect_agent'})
-        self.assertEqual(res['mode'],'control-plane-only')
+        self.assertEqual(res['status'],'unavailable')
         self.assertFalse(res['authorized_execution'])
 
 if __name__ == '__main__':
