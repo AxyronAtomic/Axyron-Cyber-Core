@@ -48,7 +48,9 @@ class PlatformInferenceAgentCapabilityTests(unittest.TestCase):
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
         )
         agent = PlatformInferenceAgent(
-            _Provider(), platform_capabilities=PlatformCapabilitySet((grant,))
+            _Provider(), platform_capabilities=PlatformCapabilitySet(
+                (grant,), principal_id="principal-1",
+            )
         )
         result = asyncio.run(agent.execute(self._task()))
         self.assertEqual(result["status"], "ok")

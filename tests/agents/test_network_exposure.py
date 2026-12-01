@@ -6,6 +6,14 @@ from pathlib import Path
 from core.audit import InMemoryAuditTrail
 from core.contracts import AgentManifest, TaskRequest
 from core.identity import InMemoryIdentityStore
+
+
+def _ctx(context):
+    """Minimal orchestrator execution context carrying the authenticated identity."""
+    class _C:
+        auth_context = context
+    return _C()
+
 from core.permissions import CapabilitySet
 from core.permissions.tool import ToolPermission, ToolPermissionSet
 from core.permissions.tool_executor import AuthorizedToolExecutor
@@ -25,8 +33,12 @@ class NetworkExposureTests(unittest.IsolatedAsyncioTestCase):
             "network-exposure-permission", "network-exposure",
             "network.exposure.inspect", "inspect", "*", True, "1.0.0", digest,
         ))
+        identities = InMemoryIdentityStore()
+        from core.identity import PrincipalType, SecurityPrincipal
+        identities.register(SecurityPrincipal("operator", PrincipalType.LOCAL_USER))
+        self.context = identities.authenticate(identities.issue_credential("operator"))
         kernel = SecurityKernelAuthorizer(
-            identities=InMemoryIdentityStore(), capabilities=CapabilitySet(),
+            identities=identities, capabilities=CapabilitySet(),
             audit=InMemoryAuditTrail(), tool_permissions=permissions,
         )
         manifest = AgentManifest("network-exposure", "Network Exposure",
@@ -45,10 +57,10 @@ class NetworkExposureTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_assesses_only_authorized_exact_endpoints(self):
         agent, calls = self.make_agent()
-        result = await agent.execute(TaskRequest(
+        result = await agent.execute_with_context(TaskRequest(
             "network.exposure", "assessment", "operator",
             {"targets": ["EXAMPLE.com", "192.0.2.10"], "ports": [443, 22]},
-        ))
+        ), _ctx(self.context))
         self.assertEqual(calls, [
             ("example.com", 443), ("example.com", 22),
             ("192.0.2.10", 443), ("192.0.2.10", 22),
@@ -62,7 +74,7 @@ class NetworkExposureTests(unittest.IsolatedAsyncioTestCase):
             {"targets": ["example.com"], "ports": [8080]},
         ):
             with self.assertRaises(PermissionError):
-                await agent.execute(TaskRequest("network.exposure", "x", "operator", parameters))
+                await agent.execute_with_context(TaskRequest("network.exposure", "x", "operator", parameters), _ctx(self.context))
         self.assertEqual(calls, [])
 
     async def test_rejects_ranges_urls_duplicates_and_invalid_ports(self):
@@ -77,7 +89,7 @@ class NetworkExposureTests(unittest.IsolatedAsyncioTestCase):
         )
         for parameters in invalid:
             with self.assertRaises((ValueError, PermissionError)):
-                await agent.execute(TaskRequest("network.exposure", "x", "operator", parameters))
+                await agent.execute_with_context(TaskRequest("network.exposure", "x", "operator", parameters), _ctx(self.context))
         self.assertEqual(calls, [])
 
     async def test_caps_endpoint_product_and_result_size(self):
@@ -97,15 +109,15 @@ class NetworkExposureTests(unittest.IsolatedAsyncioTestCase):
         agent, calls = self.make_agent()
         for target in ("fe80::1%eth0", "exämple.com", "example.com.."):
             with self.assertRaises(ValueError):
-                await agent.execute(TaskRequest("network.exposure", "x", "operator",
-                                                  {"targets": [target], "ports": [443]}))
+                await agent.execute_with_context(TaskRequest("network.exposure", "x", "operator",
+                                                  {"targets": [target], "ports": [443]}), _ctx(self.context))
         self.assertEqual(calls, [])
 
     async def test_rejects_wrong_task_and_resource_overflow(self):
         agent, calls = self.make_agent()
         with self.assertRaises(ValueError):
-            await agent.execute(TaskRequest("asset.discovery", "x", "operator",
-                                             {"targets": ["example.com"], "ports": [443]}))
+            await agent.execute_with_context(TaskRequest("asset.discovery", "x", "operator",
+                                             {"targets": ["example.com"], "ports": [443]}), _ctx(self.context))
         limited = NetworkExposureAgent(
             executor=agent._executor, manifest=agent.manifest,
             authorized_targets=frozenset({"example.com"}),
@@ -120,19 +132,19 @@ class NetworkExposureTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             store = SQLiteAssetInventoryStore(Path(directory) / "inventory.sqlite3")
             agent, calls = self.make_agent(store)
-            first = await agent.execute(TaskRequest(
+            first = await agent.execute_with_context(TaskRequest(
                 "network.exposure", "run-1", "operator",
                 {"targets": ["example.com"], "ports": [443]},
-            ))
+            ), _ctx(self.context))
             first_finding = first["findings"][0]
             self.assertEqual(first_finding["change_status"], "new")
             self.assertEqual(first_finding["inventory_key"], "example.com:443/tcp")
             self.assertEqual(len(store.list_for_target("example.com:443/tcp")), 1)
 
-            second = await agent.execute(TaskRequest(
+            second = await agent.execute_with_context(TaskRequest(
                 "network.exposure", "run-2", "operator",
                 {"targets": ["example.com"], "ports": [443]},
-            ))
+            ), _ctx(self.context))
             second_finding = second["findings"][0]
             self.assertEqual(second_finding["change_status"], "unchanged")
             self.assertEqual(second_finding["baseline_observation_id"],

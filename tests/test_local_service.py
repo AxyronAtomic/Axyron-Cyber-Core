@@ -249,12 +249,13 @@ class LocalServiceSafetyTests(unittest.TestCase):
     def test_serve_accepts_explicit_security_runtime_and_closes_owned_stores(self):
         from core.permissions.capability import CapabilitySet
         with tempfile.TemporaryDirectory() as directory:
+            state_path = Path(directory) / "state.sqlite3"
             handle = initialize_local_security_runtime(
                 capabilities=CapabilitySet(),
                 identity_db=Path(directory) / "identity.sqlite3",
                 audit_db=Path(directory) / "audit.sqlite3",
+                state_db=state_path,
             )
-            state_path = Path(directory) / "state.sqlite3"
             class FakeServer:
                 def __init__(self, *args, **kwargs): self.closed = False
                 def serve_forever(self): return

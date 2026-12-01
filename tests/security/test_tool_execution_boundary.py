@@ -33,25 +33,26 @@ class AuthorizedToolExecutorTests(unittest.TestCase):
         calls = []
         executor = AuthorizedToolExecutor(authorizer=kernel)
         handler = lambda target: calls.append(target) or "ok"
-        executor.register(ToolManifest("portscan", "portscan", "1.0.0", "test", handler_digest(handler)), handler)
+        executor.register(ToolManifest("code_reader", "portscan", "1.0.0", "test", handler_digest(handler)), handler)
 
         with self.assertRaises(PermissionError):
             executor.execute(
-                ToolInvocation("scanner", manifest, "portscan", "execute", "host-1", principal_id="alice", auth_context=context),
+                ToolInvocation("scanner", manifest, "code_reader", "execute", "host-1", principal_id="alice", auth_context=context),
                 "host-1",
             )
         self.assertEqual(calls, [])
 
-        permissions.grant(ToolPermission("p1", "scanner", "portscan", "execute", "host-1"))
+        permissions.grant(ToolPermission("p1", "scanner", "code_reader", "execute", "host-1"))
+        # A grant without a live authenticated context must never reach the handler.
         with self.assertRaises(PermissionError):
             executor.execute(
-                ToolInvocation("scanner", manifest, "portscan", "execute", "host-1"),
+                ToolInvocation("scanner", manifest, "code_reader", "execute", "host-1"),
                 "host-1",
             )
         self.assertEqual(calls, [])
         self.assertEqual(
             executor.execute(
-                ToolInvocation("scanner", manifest, "portscan", "execute", "host-1"),
+                ToolInvocation("scanner", manifest, "code_reader", "execute", "host-1", principal_id="alice", auth_context=context),
                 "host-1",
             ),
             "ok",
@@ -78,10 +79,10 @@ class AuthorizedToolExecutorTests(unittest.TestCase):
         executor = AuthorizedToolExecutor(authorizer=BlockingAuthorizer())
         manifest = AgentManifest("scanner", "scanner", frozenset({"scan"}))
         executor.register(
-            ToolManifest("race-tool", "race-tool", "1.0.0", "test", handler_digest(handler)),
+            ToolManifest("code_reader", "race-tool", "1.0.0", "test", handler_digest(handler)),
             handler,
         )
-        invocation = ToolInvocation("scanner", manifest, "race-tool", "execute")
+        invocation = ToolInvocation("scanner", manifest, "code_reader", "execute")
         outcome = []
 
         invocation_thread = threading.Thread(
@@ -94,7 +95,7 @@ class AuthorizedToolExecutorTests(unittest.TestCase):
 
         def revoke_tool():
             revoke_started.set()
-            executor.revoke("race-tool")
+            executor.revoke("code_reader")
 
         revoke_thread = threading.Thread(target=revoke_tool)
         revoke_thread.start()
@@ -113,16 +114,16 @@ class AuthorizedToolExecutorTests(unittest.TestCase):
             executor.execute(invocation)
 
     def test_revoked_agent_cannot_reach_handler(self):
-        kernel, permissions = self.make()
-        permissions.grant(ToolPermission("p1", "scanner", "portscan", "execute"))
+        kernel, permissions, context = self.make()
+        permissions.grant(ToolPermission("p1", "scanner", "code_reader", "execute"))
         manifest = AgentManifest("scanner", "scanner", frozenset({"scan"}))
         kernel.register_agent(manifest)
         calls = []
         executor = AuthorizedToolExecutor(authorizer=kernel)
         handler = lambda: calls.append("called")
-        executor.register(ToolManifest("portscan", "portscan", "1.0.0", "test", handler_digest(handler)), handler)
+        executor.register(ToolManifest("code_reader", "portscan", "1.0.0", "test", handler_digest(handler)), handler)
 
         kernel.revoke_agent("scanner")
         with self.assertRaises(PermissionError):
-            executor.execute(ToolInvocation("scanner", manifest, "portscan", "execute", principal_id="alice", auth_context=context))
+            executor.execute(ToolInvocation("scanner", manifest, "code_reader", "execute", principal_id="alice", auth_context=context))
         self.assertEqual(calls, [])

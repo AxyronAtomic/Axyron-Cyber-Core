@@ -78,6 +78,8 @@ class ExecutionBudgetRegressionTests(unittest.IsolatedAsyncioTestCase):
         class AllowAll:
             async def authorize(self, task, agent_id, **kwargs):
                 return PolicyDecision(True, "test")
+            async def revalidate(self, task, agent_id, **kwargs):
+                return PolicyDecision(True, "test")
             def validate_auth_context(self, context, principal_id):
                 return True
         state=InMemoryStateStore()
@@ -126,6 +128,10 @@ class StructuredAgentOutcomeTests(unittest.IsolatedAsyncioTestCase):
         class AllowAll:
             async def authorize(self, task, agent_id, **kwargs):
                 return PolicyDecision(True, "test-authorized")
+            async def revalidate(self, task, agent_id, **kwargs):
+                return PolicyDecision(True, "test-authorized")
+            def validate_auth_context(self, context, principal_id):
+                return True
 
         for agent_status in ("unavailable", "partial", "planned", "blocked", "error"):
             with self.subTest(agent_status=agent_status):

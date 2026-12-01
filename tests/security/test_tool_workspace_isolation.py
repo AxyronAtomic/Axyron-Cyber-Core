@@ -104,8 +104,12 @@ class ToolWorkspaceIsolationTests(unittest.TestCase):
     def test_memory_manager_rejects_outside_workspace_database_path(self):
         with tempfile.TemporaryDirectory() as outside:
             db_path = str(Path(outside) / "memory.sqlite")
-            with self.assertRaises(PermissionError):
-                h_memory_manager({"action": "stats", "db_path": db_path})
+            # The default handler refuses caller-controlled paths in an explicit
+            # unavailable envelope; it must never execute or accept the path.
+            result = h_memory_manager({"action": "stats", "db_path": db_path})
+            self.assertEqual(result["status"], "unavailable")
+            self.assertFalse(result.get("executed", True))
+            self.assertIn("rejected", result["reason"])
 
 
 if __name__ == "__main__":

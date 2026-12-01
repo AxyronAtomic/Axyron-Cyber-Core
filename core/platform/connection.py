@@ -77,6 +77,7 @@ class CorePlatformConnection:
         license_public_keys_path: str,
         device_name: str = "Axyron-Core",
         core_version: str = "0.1.0",
+        principal_binder: Callable[[], str | None] | None = None,
         state: LocalLicenseStateStore | None = None,
     ) -> None:
         if not isinstance(license_public_keys_path, str) or not license_public_keys_path.strip():
@@ -103,6 +104,10 @@ class CorePlatformConnection:
         self._account_email: str | None = None
         self._selected_model_id: str | None = None
         self._models: tuple[PlatformModel, ...] = ()
+        # Platform grants are entitlements for ONE authenticated local principal.
+        # The caller supplies a binder that resolves the currently authenticated
+        # principal ID; the snapshot denies every unbound or foreign principal.
+        self._principal_binder: Callable[[], str | None] | None = principal_binder
         self._capabilities = PlatformCapabilitySet()
         self._capability_installation_id: str | None = None
         self._platform_unreachable = False
@@ -155,7 +160,27 @@ class CorePlatformConnection:
 
     @property
     def capabilities(self) -> PlatformCapabilitySet:
-        """Return the current Platform-issued capability snapshot."""
+        """Return the current Platform-issued capability snapshot.
+
+        The snapshot is re-bound to the currently authenticated local
+        principal on every read so a revoked or switched identity can never
+        keep using grants fetched under a previous principal.
+        """
+        bound = self._bound_capabilities()
+        return bound
+
+    def _bound_capabilities(self) -> PlatformCapabilitySet:
+        """Resolve the snapshot principal each time it is requested."""
+        if getattr(self, "_principal_binder", None) is None:
+            return self._capabilities
+        principal_id = self._principal_binder()
+        if not isinstance(principal_id, str) or not principal_id.strip():
+            # An unauthenticated host must not see usable Platform grants.
+            return PlatformCapabilitySet()
+        if self._capabilities.principal_id != principal_id:
+            return PlatformCapabilitySet(
+                self._capabilities.grants, principal_id=principal_id,
+            )
         return self._capabilities
 
     async def refresh_capabilities(self) -> PlatformCapabilitySet:

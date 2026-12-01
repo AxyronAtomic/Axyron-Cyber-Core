@@ -58,7 +58,13 @@ def build_agent_specs() -> list[AgentSpec]:
     specs=[]
     for agent in AGENT_CATALOG:
         skills=tuple(s["id"] for s in agent["skills"])
-        tools=tuple(DOMAIN_TOOLS[agent["domain"]])
+        # The agent allowlist must cover every tool its skills are allowed to
+        # invoke; otherwise a declared skill/tool mapping is dead and the
+        # runtime correctly rejects it as tool_not_allowed_by_agent_manifest.
+        skill_tools=set()
+        for skill in agent["skills"]:
+            skill_tools.update(SKILL_REQUIRED_TOOLS.get(skill["id"], ()))
+        tools=tuple(sorted(set(DOMAIN_TOOLS[agent["domain"]]) | skill_tools))
         perms=tuple(DOMAIN_PERMS[agent["domain"]])
         specs.append(AgentSpec(
             agent_id=agent["id"], name=agent["name"], domain=agent["domain"],

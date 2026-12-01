@@ -14,6 +14,14 @@ import tempfile
 from pathlib import Path
 
 
+def _ctx(context):
+    """Minimal orchestrator execution context carrying the authenticated identity."""
+    class _C:
+        auth_context = context
+    return _C()
+
+
+
 class AssetDiscoveryTests(unittest.IsolatedAsyncioTestCase):
     def make_agent(self, scope=frozenset({"example.com", "192.0.2.10"})):
         calls = []
@@ -24,8 +32,12 @@ class AssetDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             "asset-inspect-permission", "asset-discovery", "asset.inspect",
             "inspect", "*", True, "1.0.0", digest,
         ))
+        identities = InMemoryIdentityStore()
+        from core.identity import PrincipalType, SecurityPrincipal
+        identities.register(SecurityPrincipal("operator", PrincipalType.LOCAL_USER))
+        self.context = identities.authenticate(identities.issue_credential("operator"))
         kernel = SecurityKernelAuthorizer(
-            identities=InMemoryIdentityStore(), capabilities=CapabilitySet(),
+            identities=identities, capabilities=CapabilitySet(),
             audit=InMemoryAuditTrail(), tool_permissions=permissions,
         )
         manifest = AgentManifest("asset-discovery", "Asset Discovery",
@@ -41,7 +53,7 @@ class AssetDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         agent, calls = self.make_agent()
         task = TaskRequest("asset.discovery", "inventory", "operator",
                            {"targets": ["EXAMPLE.com", "192.0.2.10"]})
-        result = await agent.execute(task)
+        result = await agent.execute_with_context(task, _ctx(self.context))
         self.assertEqual(calls, ["example.com", "192.0.2.10"])
         self.assertEqual(result["targets_inspected"], 2)
 
@@ -50,7 +62,7 @@ class AssetDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         task = TaskRequest("asset.discovery", "inventory", "operator",
                            {"targets": ["example.net"]})
         with self.assertRaises(PermissionError):
-            await agent.execute(task)
+            await agent.execute_with_context(task, _ctx(self.context))
         self.assertEqual(calls, [])
 
     async def test_rejects_cidr_url_and_duplicate_targets(self):
@@ -58,8 +70,8 @@ class AssetDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         for target in ("192.0.2.0/24", "https://example.com", "example.com"):
             targets = [target, target] if target == "example.com" else [target]
             with self.assertRaises((ValueError, PermissionError)):
-                await agent.execute(TaskRequest("asset.discovery", "inventory", "operator",
-                                                 {"targets": targets}))
+                await agent.execute_with_context(TaskRequest("asset.discovery", "inventory", "operator",
+                                                 {"targets": targets}), _ctx(self.context))
         self.assertEqual(calls, [])
 
 
@@ -74,8 +86,12 @@ class AssetDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                 "asset-inspect-permission", "asset-discovery", "asset.inspect",
                 "inspect", "*", True, "1.0.0", digest,
             ))
+            identities = InMemoryIdentityStore()
+            from core.identity import PrincipalType, SecurityPrincipal
+            identities.register(SecurityPrincipal("operator", PrincipalType.LOCAL_USER))
+            self.context = identities.authenticate(identities.issue_credential("operator"))
             kernel = SecurityKernelAuthorizer(
-                identities=InMemoryIdentityStore(), capabilities=CapabilitySet(),
+                identities=identities, capabilities=CapabilitySet(),
                 audit=InMemoryAuditTrail(), tool_permissions=permissions,
             )
             manifest = AgentManifest("asset-discovery", "Asset Discovery",
@@ -89,7 +105,7 @@ class AssetDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                                         inventory_store=inventory)
             task = TaskRequest("asset.discovery", "inventory", "operator",
                                {"targets": ["example.com"]})
-            result = await agent.execute(task)
+            result = await agent.execute_with_context(task, _ctx(self.context))
             observations = inventory.list_for_task(task.task_id)
             self.assertEqual(len(observations), 1)
             self.assertEqual(observations[0].target, "example.com")
@@ -101,9 +117,9 @@ class AssetDiscoveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_wrong_task_type_and_target_overflow(self):
         agent, calls = self.make_agent()
         with self.assertRaises(ValueError):
-            await agent.execute(TaskRequest("port.scan", "x", "operator",
-                                             {"targets": ["example.com"]}))
+            await agent.execute_with_context(TaskRequest("port.scan", "x", "operator",
+                                             {"targets": ["example.com"]}), _ctx(self.context))
         with self.assertRaises(ValueError):
-            await agent.execute(TaskRequest("asset.discovery", "x", "operator",
-                                             {"targets": ["example.com"] * 26}))
+            await agent.execute_with_context(TaskRequest("asset.discovery", "x", "operator",
+                                             {"targets": ["example.com"] * 26}), _ctx(self.context))
         self.assertEqual(calls, [])

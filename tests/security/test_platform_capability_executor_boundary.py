@@ -76,7 +76,7 @@ class PlatformCapabilityExecutorBoundaryTests(unittest.TestCase):
         )
         executor = AuthorizedToolExecutor(
             authorizer=_AllowAuthorizer(),
-            platform_capabilities=PlatformCapabilitySet((grant,)),
+            platform_capabilities=PlatformCapabilitySet((grant,), principal_id="alice"),
         )
         manifest = AgentManifest(
             agent_id="agent.test",
@@ -105,6 +105,7 @@ class PlatformCapabilityExecutorBoundaryTests(unittest.TestCase):
                 resource="file:example:config",
                 skill_id="skill.test",
                 approval_id="forged-or-unknown",
+                principal_id="alice",
             ))
         self.assertEqual(calls, [])
 
@@ -116,6 +117,7 @@ class PlatformCapabilityExecutorBoundaryTests(unittest.TestCase):
             resource="file:example:config",
             skill_id="skill.test",
             approval_id="approval-verified-upstream",
+            principal_id="alice",
         ))
         self.assertEqual(result, {"ok": True})
         self.assertEqual(calls, ["executed"])
@@ -133,7 +135,7 @@ class PlatformCapabilityExecutorBoundaryTests(unittest.TestCase):
         identities.register(SecurityPrincipal("admin", PrincipalType.LOCAL_USER))
         caps = CapabilitySet()
         caps.grant(Capability(
-            "approve", "admin", "task.approve", "approval:*"
+            "approve", "admin", "task.approve", "tool:code_writer:file:example:*"
         ))
         tool_permissions = ToolPermissionSet()
         tool_permissions.grant(ToolPermission(
@@ -177,7 +179,7 @@ class PlatformCapabilityExecutorBoundaryTests(unittest.TestCase):
                     limits={},
                     expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
                 ),
-            )),
+            ), principal_id="alice"),
         )
         executor.register(
             ToolManifest(
@@ -256,21 +258,23 @@ class PlatformCapabilityExecutorBoundaryTests(unittest.TestCase):
             calls.append("executed")
             return {"ok": True}
 
+        # A read-only tool keeps local policy from demanding a human approval;
+        # mutating/active-external tools always require one on top of grants.
         grant = PlatformCapabilityGrant(
             grant_id="grant-1",
             agent_id="agent.test",
             skill_id="skill.test",
-            tool_id="code_writer",
+            tool_id="code_reader",
             action="tool.execute",
             resource="file:example:*",
-            risk_level="controlled_write",
+            risk_level="read_only",
             approval_required=False,
             limits={},
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
         )
         executor = AuthorizedToolExecutor(
             authorizer=_AllowAuthorizer(),
-            platform_capabilities=PlatformCapabilitySet((grant,)),
+            platform_capabilities=PlatformCapabilitySet((grant,), principal_id="alice"),
         )
         manifest = AgentManifest(
             agent_id="agent.test",
@@ -279,8 +283,8 @@ class PlatformCapabilityExecutorBoundaryTests(unittest.TestCase):
         )
         executor.register(
             ToolManifest(
-                tool_id="code_writer",
-                name="Writer",
+                tool_id="code_reader",
+                name="Reader",
                 version="1.0.0",
                 provenance="test",
                 handler_digest=handler_digest(allowed_handler),
@@ -292,10 +296,11 @@ class PlatformCapabilityExecutorBoundaryTests(unittest.TestCase):
         result = executor.execute(ToolInvocation(
             agent_id="agent.test",
             agent_manifest=manifest,
-            tool_id="code_writer",
+            tool_id="code_reader",
             action="tool.execute",
             resource="file:example:host",
             skill_id="skill.test",
+            principal_id="alice",
         ))
         self.assertEqual(result, {"ok": True})
         self.assertEqual(calls, ["executed"])

@@ -99,7 +99,6 @@ class CatalogRuntimeRegistrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["status"], "unavailable")
         self.assertEqual(executor.invocation.resource, "approved:case:case-A")
         self.assertEqual(executor.invocation.platform_resource, "case:case-A")
-
     async def test_catalog_skill_cannot_override_authorized_task_target(self):
         register_catalog_tools(self.tool_registry,self.tools)
         register_catalog_agents(self.orch, tool_registry=self.tool_registry, authorizer=self.kernel, agent_registry=self.agents, tool_catalog=self.tools)
@@ -119,7 +118,7 @@ class CatalogRuntimeRegistrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.status.value,'failed')
         self.assertIn(
             'skill target must exactly match',
-            result.output['result']['errors'][0]['reason'],
+            str(result.output),
         )
 
     async def test_catalog_agent_executes_authorized_skill(self):

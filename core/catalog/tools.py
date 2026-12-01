@@ -543,8 +543,16 @@ def h_planner_engine(args=None, **kwargs):
     return _ok("planner_engine",goal=goal,plan_id=plan.plan_id,plan_digest=plan.digest,steps=[{"step_id":s.step_id,"task_type":s.task_type,"target":s.target,"agent_id":s.agent_id,"depends_on":list(s.depends_on),"handoff_required":s.handoff_required} for s in plan.steps])
 
 def h_memory_manager(args=None, **kwargs):
-    # The default catalog has no trusted memory-store injection. User-supplied
-    # db_path/principal_id must never select another user's memory records.
+    # The default catalog has no trusted memory-store injection. Caller-supplied
+    # db_path/principal_id must never select another user's memory records: the
+    # default handler reports them as rejected in an explicit unavailable
+    # envelope instead of executing or silently ignoring them.
+    if isinstance(args, dict) and ("db_path" in args or "principal_id" in args):
+        return _unavailable(
+            "memory_manager",
+            "caller-controlled-path-or-principal-rejected-workspace-isolation",
+            rejected_keys=sorted({"db_path", "principal_id"} & set(args)),
+        )
     return _unavailable(
         "memory_manager",
         "authorized-principal-scoped-memory-adapter-not-attached",

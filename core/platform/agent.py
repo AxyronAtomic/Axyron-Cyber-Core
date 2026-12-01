@@ -87,6 +87,10 @@ class PlatformInferenceAgent:
             tool_id="llm_inference",
             action="tool.execute",
             resource="model:nanogpt:*",
+            # The Platform snapshot is bound to one authenticated principal;
+            # the orchestrator has already validated requested_by against the
+            # live AuthContext, so this call consumes quota under that identity.
+            principal_id=task.requested_by,
         )
         raw_messages = task.parameters.get("messages")
         if raw_messages is None:

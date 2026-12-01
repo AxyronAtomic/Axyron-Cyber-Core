@@ -1,5 +1,7 @@
 """Bounded async task orchestrator with mandatory Security Kernel authorization."""
 from __future__ import annotations
+
+import inspect
 import asyncio
 import math
 import hashlib
@@ -146,7 +148,10 @@ class Orchestrator:
             async def _run_step(step):
                 last=None
                 for attempt in range(1,max_step_attempts+1):
-                    base = task_factory(step) if task_factory else TaskRequest(step.task_type, step.target, plan.principal_id, dict(step.parameters))
+                    if task_factory is not None:
+                        base = await task_factory(step) if inspect.iscoroutinefunction(task_factory) else task_factory(step)
+                    else:
+                        base = TaskRequest(step.task_type, step.target, plan.principal_id, dict(step.parameters))
                     params = {**dict(base.parameters), "plan_id": plan.plan_id, "plan_digest": plan.digest, "step_id": step.step_id}
                     req = TaskRequest(base.task_type, base.target, base.requested_by, params, task_id=base.task_id)
                     last = await self.submit(req, auth_context=auth_context)

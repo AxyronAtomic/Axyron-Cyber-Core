@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from threading import RLock
 
+from core.platform.capabilities import PlatformCapabilitySet
 from core.platform.connection import CorePlatformConnection
 from core.platform.pending import CompletedInferenceStore, PendingInferenceStore, SubmissionIntentStore
 from core.secrets.store import EncryptedFileSecretStore
@@ -65,7 +66,11 @@ def build_desktop_security_runtime(
         use_default_capability_db=True,
         use_default_tool_permission_db=True,
         inference_provider=provider,
-        platform_capabilities=connection.capabilities,
+        # Bind Platform grants to exactly this authenticated local principal:
+        # the connection snapshot re-resolves the binder on every read.
+        platform_capabilities=PlatformCapabilitySet(
+            connection.capabilities.grants, principal_id=owner_id,
+        ),
     )
     opened = []
     operation_lock = RLock()

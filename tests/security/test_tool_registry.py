@@ -21,18 +21,22 @@ class ToolRegistryTests(unittest.TestCase):
         self.assertFalse(registry.verify("t"))
 
     def test_permission_pins_tool_version_and_digest(self):
+        from core.identity import PrincipalType, SecurityPrincipal
         permissions=ToolPermissionSet()
         handler=lambda: "ok"
         digest=handler_digest(handler)
-        permissions.grant(ToolPermission("p","scanner","t","execute","*",True,"1.0.0",digest))
-        kernel=SecurityKernelAuthorizer(identities=InMemoryIdentityStore(),capabilities=CapabilitySet(),audit=InMemoryAuditTrail(),tool_permissions=permissions)
+        permissions.grant(ToolPermission("p","scanner","code_reader","execute","*",True,"1.0.0",digest))
+        ids=InMemoryIdentityStore()
+        ids.register(SecurityPrincipal("operator", PrincipalType.LOCAL_USER))
+        context=ids.authenticate(ids.issue_credential("operator"))
+        kernel=SecurityKernelAuthorizer(identities=ids,capabilities=CapabilitySet(),audit=InMemoryAuditTrail(),tool_permissions=permissions)
         agent=AgentManifest("scanner","scanner",frozenset({"scan"}))
         kernel.register_agent(agent)
         executor=AuthorizedToolExecutor(authorizer=kernel)
-        executor.register(ToolManifest("t","test","1.0.0","builtin:test",digest),handler)
-        invocation=ToolInvocation("scanner",agent,"t","execute")
+        executor.register(ToolManifest("code_reader","test","1.0.0","builtin:test",digest),handler)
+        invocation=ToolInvocation("scanner",agent,"code_reader","execute",principal_id="operator",auth_context=context)
         self.assertEqual(executor.execute(invocation),"ok")
-        executor.revoke("t")
+        executor.revoke("code_reader")
         with self.assertRaises(PermissionError): executor.execute(invocation)
 
     def test_changed_tool_version_or_digest_denied(self):

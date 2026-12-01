@@ -17,6 +17,12 @@ class _Agent:
 class _Allow:
     async def authorize(self, task: TaskRequest, agent_id: str, **kwargs) -> PolicyDecision:
         return PolicyDecision(True, "test-only authorization")
+    async def revalidate(self, task: TaskRequest, agent_id: str, **kwargs) -> PolicyDecision:
+        return PolicyDecision(True, "test-only revalidation")
+    def validate_auth_context(self, context, principal_id) -> bool:
+        # The test stub issues no credentials, so there is no live context to
+        # validate; returning True keeps the orchestration path exercised.
+        return True
 
 class RuntimeFoundationTests(unittest.TestCase):
     def test_task_rejects_blank_target(self):

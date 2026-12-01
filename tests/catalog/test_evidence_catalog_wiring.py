@@ -93,7 +93,9 @@ class EvidenceCatalogWiringTests(unittest.TestCase):
             }},
         )
         self.assertEqual(result["tool_result"]["status"], "ok")
-        self.assertEqual(executor.invocation.resource, "case:case-A")
+        # Mutating evidence tool is provisioned under the approved: namespace
+        # locally while the Platform capability stays on the bare case scope.
+        self.assertEqual(executor.invocation.resource, "approved:case:case-A")
         self.assertEqual(executor.invocation.platform_resource, "case:case-A")
 
     def test_default_catalog_does_not_claim_evidence_storage_available(self):

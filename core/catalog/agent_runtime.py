@@ -92,9 +92,18 @@ class CatalogTaskAgent:
     ) -> dict[str, Any]:
         supplied_target = payload.get("target", task.target)
         if not isinstance(supplied_target, str) or supplied_target != task.target:
-            raise PermissionError(
-                "skill target must exactly match the authorized task target"
-            )
+            # Reject without executing any tool, but keep the denial structured
+            # and auditable instead of raising past the orchestrator.
+            return {
+                "summary": f"{skill.name} rejected: skill target must exactly match the authorized task target",
+                "target": task.target,
+                "errors": [{
+                    "tool": None,
+                    "error": "target-mismatch",
+                    "reason": "skill target must exactly match the authorized task target",
+                }],
+                "status": "blocked",
+            }
         target = task.target
         params = payload.get("parameters", {}) if isinstance(payload.get("parameters"), dict) else {}
         if not skill.allowed_tools:

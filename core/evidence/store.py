@@ -143,6 +143,7 @@ class InMemoryEvidenceStore:
 
     def list_for_task(self, task_id: str, *, principal_id: str,
                       limit: int = MAX_EVIDENCE_LIST_ITEMS + 1,
+                      offset: int = 0,
                       kind_prefix: str | None = None) -> tuple[EvidenceRecord, ...]:
         if not isinstance(task_id, str) or not task_id.strip():
             raise ValueError("task_id must be a non-empty string")

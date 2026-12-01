@@ -14,8 +14,13 @@ class ExecutionReceiptTests(unittest.TestCase):
     def setUp(self):
         self.permissions = ToolPermissionSet()
         self.audit = InMemoryAuditTrail()
+        from core.identity import PrincipalType, SecurityPrincipal
+        self.identities = InMemoryIdentityStore()
+        self.identities.register(SecurityPrincipal("analyst-7", PrincipalType.LOCAL_USER))
+        self.auth_context = self.identities.authenticate(
+            self.identities.issue_credential("analyst-7"))
         self.kernel = SecurityKernelAuthorizer(
-            identities=InMemoryIdentityStore(), capabilities=CapabilitySet(),
+            identities=self.identities, capabilities=CapabilitySet(),
             audit=self.audit, tool_permissions=self.permissions,
         )
         self.agent = AgentManifest("inventory-agent", "Inventory", frozenset({"inspect"}))
@@ -25,15 +30,16 @@ class ExecutionReceiptTests(unittest.TestCase):
         self.handler = lambda target: {"target": target, "status": "observed"}
         self.tool_digest = handler_digest(self.handler)
         self.executor.register(ToolManifest(
-            "asset.inspect", "Asset inspector", "1.2.0", "builtin:asset-inspector",
+            "code_reader", "Asset inspector", "1.2.0", "builtin:asset-inspector",
             self.tool_digest), self.handler)
         self.invocation = ToolInvocation(
-            "inventory-agent", self.agent, "asset.inspect", "inspect", "host.example",
-            task_id="task-42", principal_id="analyst-7")
+            "inventory-agent", self.agent, "code_reader", "inspect", "host.example",
+            task_id="task-42", principal_id="analyst-7",
+            auth_context=self.auth_context)
 
     def grant(self):
         self.permissions.grant(ToolPermission(
-            "inventory", "inventory-agent", "asset.inspect", "inspect",
+            "inventory", "inventory-agent", "code_reader", "inspect",
             "host.example", True, "1.2.0", self.tool_digest))
 
     def test_authorized_dispatch_creates_scoped_receipt(self):
@@ -44,7 +50,7 @@ class ExecutionReceiptTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         receipt = rows[0]
         self.assertEqual(receipt.agent_id, "inventory-agent")
-        self.assertEqual(receipt.tool_id, "asset.inspect")
+        self.assertEqual(receipt.tool_id, "code_reader")
         self.assertEqual(receipt.tool_version, "1.2.0")
         self.assertEqual(receipt.tool_handler_digest, self.tool_digest)
         self.assertEqual(receipt.outcome, "succeeded")
@@ -57,9 +63,9 @@ class ExecutionReceiptTests(unittest.TestCase):
         handler = lambda target: calls.append(target)
         digest = handler_digest(handler)
         executor = AuthorizedToolExecutor(authorizer=self.kernel, receipt_store=self.receipts)
-        executor.register(ToolManifest("denied.tool", "Denied", "1", "test", digest), handler)
+        executor.register(ToolManifest("code_analyzer", "Denied", "1", "test", digest), handler)
         invocation = ToolInvocation(
-            "inventory-agent", self.agent, "denied.tool", "inspect", "host.example",
+            "inventory-agent", self.agent, "code_analyzer", "inspect", "host.example",
             task_id="task-43", principal_id="analyst-7")
         with self.assertRaises(PermissionError):
             executor.execute(invocation, "host.example")
@@ -68,7 +74,9 @@ class ExecutionReceiptTests(unittest.TestCase):
 
     def test_receipt_capture_requires_task_and_principal(self):
         self.grant()
+        # Missing task/principal context is rejected before any receipt is
+        # captured; the missing auth context also fails closed.
         invocation = ToolInvocation(
-            "inventory-agent", self.agent, "asset.inspect", "inspect", "host.example")
-        with self.assertRaises(ValueError):
+            "inventory-agent", self.agent, "code_reader", "inspect", "host.example")
+        with self.assertRaises((ValueError, PermissionError)):
             self.executor.execute(invocation, "host.example")

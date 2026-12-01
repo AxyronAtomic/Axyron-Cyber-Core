@@ -18,7 +18,7 @@ class PlatformCapabilityTests(unittest.TestCase):
             limits={"maxTargets": 1},
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),
         )
-        self.capabilities = PlatformCapabilitySet((self.grant,))
+        self.capabilities = PlatformCapabilitySet((self.grant,), principal_id="principal-1")
 
     def test_exact_agent_skill_tool_scope_is_required(self):
         self.assertTrue(self.capabilities.allows(
@@ -27,6 +27,7 @@ class PlatformCapabilityTests(unittest.TestCase):
             tool_id=self.grant.tool_id,
             action="tool.execute",
             resource="asset:example.com:host",
+            principal_id="principal-1",
         ))
         self.assertFalse(self.capabilities.allows(
             agent_id="agent.other",
@@ -34,6 +35,7 @@ class PlatformCapabilityTests(unittest.TestCase):
             tool_id=self.grant.tool_id,
             action="tool.execute",
             resource="asset:example.com:host",
+            principal_id="principal-1",
         ))
         self.assertFalse(self.capabilities.allows(
             agent_id=self.grant.agent_id,
@@ -41,6 +43,7 @@ class PlatformCapabilityTests(unittest.TestCase):
             tool_id=self.grant.tool_id,
             action="tool.execute",
             resource="asset:example.com:host",
+            principal_id="principal-1",
         ))
         self.assertFalse(self.capabilities.allows(
             agent_id=self.grant.agent_id,
@@ -48,6 +51,7 @@ class PlatformCapabilityTests(unittest.TestCase):
             tool_id="shell_executor",
             action="tool.execute",
             resource="asset:example.com:host",
+            principal_id="principal-1",
         ))
 
     def test_expired_grant_denies(self):
@@ -63,13 +67,14 @@ class PlatformCapabilityTests(unittest.TestCase):
             limits={},
             expires_at=datetime.now(timezone.utc) - timedelta(seconds=1),
         )
-        capabilities = PlatformCapabilitySet((expired,))
+        capabilities = PlatformCapabilitySet((expired,), principal_id="principal-1")
         self.assertFalse(capabilities.allows(
             agent_id=self.grant.agent_id,
             skill_id=self.grant.skill_id,
             tool_id=self.grant.tool_id,
             action="tool.execute",
             resource="asset:example.com:host",
+            principal_id="principal-1",
         ))
 
     def test_max_calls_limit_is_fail_closed(self):
@@ -85,13 +90,14 @@ class PlatformCapabilityTests(unittest.TestCase):
             limits={"max_calls": 1},
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),
         )
-        capabilities = PlatformCapabilitySet((limited,))
+        capabilities = PlatformCapabilitySet((limited,), principal_id="principal-1")
         capabilities.require(
             agent_id=limited.agent_id,
             skill_id=limited.skill_id,
             tool_id=limited.tool_id,
             action="tool.execute",
             resource="asset:example.com:host",
+            principal_id="principal-1",
         )
         with self.assertRaises(PermissionError):
             capabilities.require(
@@ -104,13 +110,14 @@ class PlatformCapabilityTests(unittest.TestCase):
 
     def test_replacing_snapshot_with_revoked_empty_state_denies(self):
         grant = self.grant
-        capabilities = PlatformCapabilitySet((grant,))
+        capabilities = PlatformCapabilitySet((grant,), principal_id="principal-1")
         capabilities.require(
             agent_id=grant.agent_id,
             skill_id=grant.skill_id,
             tool_id=grant.tool_id,
             action=grant.action,
             resource="asset:example.com:host",
+            principal_id="principal-1",
         )
         capabilities.replace(())
         with self.assertRaises(PermissionError):
@@ -130,6 +137,7 @@ class PlatformCapabilityTests(unittest.TestCase):
             tool_id=self.grant.tool_id,
             action="tool.execute",
             resource="asset:example.com:host",
+            principal_id="principal-1",
         ))
         with self.assertRaises(PermissionError):
             empty.require(

@@ -69,6 +69,9 @@ class AssetDiscoveryAgent:
         return host
 
     async def execute(self, task: TaskRequest) -> dict[str, object]:
+        return await self.execute_with_context(task, None)
+
+    async def execute_with_context(self, task: TaskRequest, context) -> dict[str, object]:
         if task.task_type != self.TASK_TYPE:
             raise ValueError("unsupported task type")
         requested = task.parameters.get("targets")
@@ -93,6 +96,8 @@ class AssetDiscoveryAgent:
                     tool_id=self.TOOL_ID,
                     action="inspect",
                     resource=target,
+                    principal_id=task.requested_by,
+                    auth_context=getattr(context, "auth_context", None),
                 ),
                 target,
             )

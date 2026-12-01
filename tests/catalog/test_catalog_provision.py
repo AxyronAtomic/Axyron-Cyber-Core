@@ -11,7 +11,7 @@ class CatalogProvisionTests(unittest.TestCase):
             r=provision_catalog_access(principal_id='alice', agent_ids=['agent.ai_architect_agent'], capability_db=cap, tool_permission_db=tool, audit_db=audit)
             self.assertEqual(r.agent_ids, ('agent.ai_architect_agent',))
             self.assertEqual(len(r.capability_ids),1)
-            self.assertEqual(len(r.tool_permission_ids),8)
+            self.assertEqual(len(r.tool_permission_ids),9)
             cs=SQLiteCapabilityStore(cap)
             self.assertTrue(cs.allows('alice','task.execute','task:agent.execute.agent.ai_architect_agent:xyz', agent_id='agent.ai_architect_agent'))
             cs.close()

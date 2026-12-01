@@ -87,6 +87,9 @@ class NetworkExposureAgent:
         return self._manifest
 
     async def execute(self, task: TaskRequest) -> dict[str, object]:
+        return await self.execute_with_context(task, None)
+
+    async def execute_with_context(self, task: TaskRequest, context) -> dict[str, object]:
         if task.task_type != self.TASK_TYPE:
             raise ValueError("unsupported task type")
         raw_targets = task.parameters.get("targets")
@@ -125,6 +128,8 @@ class NetworkExposureAgent:
                         tool_id=self.TOOL_ID,
                         action="inspect",
                         resource=resource,
+                        principal_id=task.requested_by,
+                        auth_context=getattr(context, "auth_context", None),
                     ),
                     target,
                     port,

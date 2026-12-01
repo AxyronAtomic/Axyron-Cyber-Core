@@ -24,6 +24,7 @@ def invocation(tool_id="code_reader"):
         tool_id=tool_id,
         platform_resource="example.invalid",
         resource="example.invalid",
+        principal_id="alice",
     )
 
 
