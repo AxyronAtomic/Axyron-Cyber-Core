@@ -318,10 +318,10 @@ SKILL_REQUIRED_TOOLS = {
     "skill.machine_learning.model_evaluation": ["model_evaluator"],
     "skill.machine_learning.hyperparameter_optimization": ["reasoning_engine"],
     "skill.machine_learning.model_deployment": ["deployment_manager"],
-    "skill.model_fine_tuning.fine_tuning_dataset_engineering": ["reasoning_engine"],
+    "skill.model_fine_tuning.fine_tuning_dataset_engineering": ["data_transformer"],
     "skill.model_fine_tuning.training_configuration": ["reasoning_engine"],
     "skill.model_fine_tuning.training_diagnostics": ["debugger"],
-    "skill.model_fine_tuning.checkpoint_evaluation": ["reasoning_engine"],
+    "skill.model_fine_tuning.checkpoint_evaluation": ["model_evaluator"],
     "skill.model_fine_tuning.model_regression_testing": ["test_generator"],
     "skill.ai_evaluation.benchmark_engineering": ["profiler"],
     "skill.ai_evaluation.hallucination_assessment": ["reasoning_engine"],
@@ -417,7 +417,7 @@ SKILL_REQUIRED_TOOLS = {
 
 EXPECTED_SKILL_COUNT = 400
 
-FALLBACK_REVIEW_REQUIRED = frozenset(["skill.machine_learning.model_training","skill.machine_learning.hyperparameter_optimization","skill.model_fine_tuning.fine_tuning_dataset_engineering","skill.model_fine_tuning.training_configuration","skill.model_fine_tuning.checkpoint_evaluation","skill.predictive_intelligence.forecasting","skill.predictive_intelligence.scenario_simulation","skill.predictive_intelligence.probability_estimation","skill.data_science.statistical_modeling","skill.data_science.data_visualization","skill.business_intelligence.kpi_engineering","skill.business_intelligence.dashboard_generation","skill.business_intelligence.operational_reporting"])
+FALLBACK_REVIEW_REQUIRED = frozenset(["skill.machine_learning.model_training","skill.machine_learning.hyperparameter_optimization","skill.model_fine_tuning.training_configuration","skill.predictive_intelligence.forecasting","skill.predictive_intelligence.scenario_simulation","skill.predictive_intelligence.probability_estimation","skill.data_science.statistical_modeling","skill.data_science.data_visualization","skill.business_intelligence.kpi_engineering","skill.business_intelligence.dashboard_generation","skill.business_intelligence.operational_reporting"])
 
 def validate_skill_tool_declarations(skill_ids: set[str]) -> None:
     missing = sorted(skill_ids - SKILL_REQUIRED_TOOLS.keys())
