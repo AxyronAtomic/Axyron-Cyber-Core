@@ -6,6 +6,7 @@ from pathlib import Path
 from core.catalog.service import wire_catalog
 from core.memory.store import SQLiteOperationalMemoryStore
 from core.memory.tool import AuthorizedMemoryManagerTool
+from core.audit.trail import InMemoryAuditTrail
 from core.permissions.tool_registry import ToolRegistry
 
 
@@ -28,6 +29,7 @@ class CatalogServiceWiringTests(unittest.TestCase):
                     authorizer=object(),
                     tool_registry=registry,
                     memory_store=store,
+                    audit_trail=InMemoryAuditTrail(),
                 )
                 registered = registry.get("memory_manager")
                 self.assertIsNotNone(registered)
