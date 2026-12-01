@@ -5,7 +5,7 @@
 - Catalog definitions: 80 agents / 400 skills / 70 tool specifications.
 - Skill mappings: 394 skills have an explicit tool mapping; 6 remain intentionally non-executable pending capability review.
 - Tool risk classification: all 70 registered tools have a known risk class.
-- Default handler maturity: 10 bounded local/utility handlers, 10 partial/heuristic handlers, and 50 handlers with unavailable/default-unavailable behavior. Some unavailable handlers have explicit provider injection paths (Platform inference and evidence storage); memory access also requires a configured store.
+- Default handler maturity: 10 bounded local/utility handlers, 10 partial/heuristic handlers, and 50 handlers with unavailable/default-unavailable behavior. Some unavailable handlers have explicit provider injection paths (Platform inference and evidence storage); memory access requires the service-injected principal-scoped adapter and trusted per-user store.
 - Handler execution: not exercised by this static inventory.
 - Authorization: real execution must pass through AuthorizedToolExecutor and the Security Kernel with exact grants and required approval.
 - Production status: NOT PRODUCTION VERIFIED.
