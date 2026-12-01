@@ -137,6 +137,16 @@ class SkillToolRequirementTests(unittest.TestCase):
             self.assertEqual(SKILL_REQUIRED_TOOLS[skill_id], [tool_id])
             self.assertNotIn(skill_id, FALLBACK_REVIEW_REQUIRED)
 
+    def test_sixth_review_batch_is_locked(self):
+        expected = {
+            "skill.python_engineering.type_safety": "static_analyzer",
+            "skill.web_research.information_extraction": "html_parser",
+        }
+        from core.catalog.skill_tool_requirements import FALLBACK_REVIEW_REQUIRED
+        for skill_id, tool_id in expected.items():
+            self.assertEqual(SKILL_REQUIRED_TOOLS[skill_id], [tool_id])
+            self.assertNotIn(skill_id, FALLBACK_REVIEW_REQUIRED)
+
 
 if __name__ == "__main__":
     unittest.main()
