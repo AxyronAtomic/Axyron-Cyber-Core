@@ -25,26 +25,21 @@ def load_platform_runtime_config() -> PlatformRuntimeConfig | None:
 
 
 def build_platform_inference_provider(cfg: PlatformRuntimeConfig | None = None) -> PlatformInferenceProvider | None:
-    cfg = cfg or load_platform_runtime_config()
-    if cfg is None:
-        return None
-    token=os.environ.get(cfg.token_env,'')
-    if not token:
-        return None
-    client=PlatformAPIClient(cfg.base_url, timeout_seconds=cfg.timeout_seconds)
-    return PlatformInferenceProvider(
-        client=client,
-        endpoint=cfg.inference_endpoint,
-        token_provider=lambda: token,
-        request_encoder=encode_inference_request,
-        response_decoder=decode_inference_response,
-    )
+    """Legacy environment-configured inference path is permanently disabled.
+
+    Production inference must originate from CorePlatformConnection, which
+    owns the authenticated Platform session, installation, license and model
+    selection. Keeping this function as a fail-closed compatibility surface
+    prevents old callers from silently reintroducing a credential/endpoint
+    bypass.
+    """
+    return None
 
 
 async def generate_text(prompt: str, *, task_id: str = 'catalog', correlation_id: str = 'catalog') -> dict[str, object]:
     provider=build_platform_inference_provider()
     if provider is None:
-        return {"status":"unavailable","output":"","mode":"model-runtime-not-attached","reason":"missing AXYRON_PLATFORM_BASE_URL/AXYRON_PLATFORM_INFERENCE_ENDPOINT/token"}
+        return {"status":"unavailable","output":"","mode":"legacy-platform-runtime-disabled","reason":"use CorePlatformConnection.select_model() for authenticated Platform inference"}
     req=InferenceRequest(task_id=task_id, correlation_id=correlation_id, messages=(InferenceMessage(MessageRole.USER,prompt),))
     res=await provider.generate(req)
     return {"status":"ok","output":res.content,"mode":"platform","provider_request_id":res.provider_request_id,"untrusted":res.untrusted}
