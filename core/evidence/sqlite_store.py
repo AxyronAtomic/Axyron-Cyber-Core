@@ -210,7 +210,7 @@ class SQLiteEvidenceStore:
                     "source_label_unverified,classification,media_type,origin_verified "
                     "FROM evidence_records WHERE task_id=? AND principal_id=? AND kind LIKE ? "
                     "ORDER BY created_at,evidence_id LIMIT ?",
-                    (task_id, principal_id, kind_prefix.replace("%", "\\%").replace("_", "\\_") + "%", limit),
+                    (task_id, principal_id, len(kind_prefix), kind_prefix, limit),
                 ).fetchall()
         return tuple(self._decode(row) for row in rows)
 
