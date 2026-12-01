@@ -6,7 +6,7 @@ from core.catalog.runtime import CatalogRuntime
 class CatalogRuntimeFailClosedTests(unittest.TestCase):
     def setUp(self):
         self.runtime = CatalogRuntime()
-        self.agent_id = "cybersecurity_agent"
+        self.agent_id = "agent.asset_discovery_agent"
         self.skill_id = "skill.asset_discovery.network_asset_discovery"
 
     def test_direct_skill_execution_is_denied_without_kernel(self):
@@ -28,7 +28,7 @@ class CatalogRuntimeFailClosedTests(unittest.TestCase):
     def test_skill_cannot_be_used_by_another_agent(self):
         with self.assertRaisesRegex(ValueError, "unknown skill for agent"):
             self.runtime.execute_skill(
-                agent_id="software_engineering_agent",
+                agent_id="agent.network_security_agent",
                 skill_id=self.skill_id,
                 payload={"target": "example.invalid", "parameters": {}},
             )
