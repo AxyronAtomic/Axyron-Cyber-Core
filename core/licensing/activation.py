@@ -14,6 +14,10 @@ from uuid import UUID
 
 from core.licensing.lease import VerifiedLicenseLease, LicenseLeaseError
 from core.licensing.state import LocalLicenseStateStore
+# Import the platform client module directly instead of through the
+# core.platform package __init__: that __init__ re-exports connection, which
+# imports this module, creating a circular import when licensing is loaded
+# first. The submodule import keeps the dependency one-directional.
 from core.platform.client import PlatformAPIClient, PlatformAPIError
 
 _CORE_VERSION = re.compile(

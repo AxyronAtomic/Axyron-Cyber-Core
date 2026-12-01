@@ -12,7 +12,6 @@ from datetime import datetime, timezone
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
 
-from core.licensing.activation import CoreLicenseActivationClient, CoreLicenseActivationError, LicenseActivationResult, current_platform_name
 from core.licensing.keyring import load_trusted_public_keys
 from core.licensing.state import LocalLicenseStateStore
 from core.platform.client import PlatformAPIClient, PlatformAPIError
@@ -44,6 +43,14 @@ class VerifiedLocalLicenseGuard:
     def verify_startup(self):
         return self.verify()
 
+
+
+def _activation_module():
+    """Resolve the activation client lazily to break the licensing/platform
+    package import cycle: activation needs core.platform.client, whose package
+    __init__ re-exports this connection module."""
+    from core.licensing import activation as _activation
+    return _activation
 
 @dataclass(frozen=True, slots=True)
 class PlatformModel:
@@ -98,7 +105,7 @@ class CorePlatformConnection:
         self._session = EphemeralPlatformSession()
         self._device_name = device_name
         self._core_version = core_version
-        self._activation = CoreLicenseActivationClient(
+        self._activation = _activation_module().CoreLicenseActivationClient(
             self._api, self._state, trusted_public_keys=self._keys,
         )
         self._account_email: str | None = None
@@ -293,7 +300,7 @@ class CorePlatformConnection:
             selected_model_id=self._selected_model_id,
         )
 
-    async def connect(self) -> LicenseActivationResult:
+    async def connect(self) -> "LicenseActivationResult":
         """Open browser sign-in, activate this device, then load model catalog."""
         generation = self._begin_operation()
         try:
@@ -429,7 +436,7 @@ class CorePlatformConnection:
         """True only after a transport-level failure proves Platform is unreachable."""
         return self._platform_unreachable
 
-    async def sync_license(self) -> LicenseActivationResult:
+    async def sync_license(self) -> "LicenseActivationResult":
         """Check subscription/device state and renew, or enter signed offline grace."""
         generation = self._begin_operation()
         try:
@@ -458,7 +465,7 @@ class CorePlatformConnection:
                     platform_unreachable=True,
                 )
                 self._assert_operation_active(generation)
-                return LicenseActivationResult(snapshot.installation_id, snapshot.device_id, verified)
+                return _activation_module().LicenseActivationResult(snapshot.installation_id, snapshot.device_id, verified)
 
             self._assert_operation_active(generation)
             self._platform_unreachable = False
@@ -490,7 +497,7 @@ class CorePlatformConnection:
                 await self.refresh_capabilities()
                 self._assert_operation_active(generation)
                 return result
-            except CoreLicenseActivationError:
+            except _activation_module().CoreLicenseActivationError:
                 self._assert_operation_active(generation)
                 try:
                     latest = await self._api.get_json(
@@ -555,7 +562,7 @@ class CorePlatformConnection:
         finally:
             self._end_operation()
 
-    async def renew_license(self) -> LicenseActivationResult:
+    async def renew_license(self) -> "LicenseActivationResult":
         """Renew the existing installation using the current authenticated session."""
         generation = self._begin_operation()
         try:
