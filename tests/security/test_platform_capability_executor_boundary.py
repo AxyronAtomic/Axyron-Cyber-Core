@@ -131,7 +131,7 @@ class PlatformCapabilityExecutorBoundaryTests(unittest.TestCase):
             tool_id="restricted_tool",
             action="tool.execute",
             resource="asset:example:*",
-            risk_level="read_only",
+            risk_level="mutating",
             approval_required=False,
             limits={},
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
