@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from core.catalog.registries import AgentRegistry, ToolCatalogRegistry
 from core.catalog.tool_policy import tool_risk
+from core.catalog.skill_tool_requirements import FALLBACK_REVIEW_REQUIRED
 
 
 def build_runtime_matrix() -> dict:
@@ -23,7 +24,14 @@ def build_runtime_matrix() -> dict:
         declared = set(skill.allowed_tools)
         missing_tools = sorted(tool_id for tool_id in declared if tool_id not in tool_by_id)
         agent_mismatches = sorted(declared - allowed_by_agent)
-        status = "DECLARED" if agent is not None and declared and not missing_tools and not agent_mismatches else "FAIL"
+        is_review_fallback = skill.skill_id in FALLBACK_REVIEW_REQUIRED and not declared
+        status = (
+            "FALLBACK_REVIEW"
+            if is_review_fallback
+            else "DECLARED"
+            if agent is not None and declared and not missing_tools and not agent_mismatches
+            else "FAIL"
+        )
         skill_rows.append({
             "skill_id": skill.skill_id,
             "agent_id": skill.agent_id,
@@ -52,6 +60,7 @@ def build_runtime_matrix() -> dict:
             "skills": {
                 "total": len(skill_rows),
                 "DECLARED": sum(row["status"] == "DECLARED" for row in skill_rows),
+                "FALLBACK_REVIEW": sum(row["status"] == "FALLBACK_REVIEW" for row in skill_rows),
                 "FAIL": sum(row["status"] == "FAIL" for row in skill_rows),
                 "execution_not_run": len(skill_rows),
             },
