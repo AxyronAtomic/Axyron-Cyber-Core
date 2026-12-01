@@ -76,6 +76,12 @@ The other 394 skills retain explicit mappings. Explicit mapping is necessary but
 
 **Correction:** the catalog tests and inventory were aligned to 70. Tests that attempted to execute `CatalogRuntime.execute_skill()` directly were replaced with checks that direct catalog execution remains disabled and that all 400 skill manifests have explicit registered tool scopes or an explicit fallback-review state.
 
+### 2.7 Caller-controlled operational-memory identity
+
+**Defect:** the default `memory_manager` handler accepted `db_path` and `principal_id` from tool arguments. If a memory database were configured, a caller could select another principal ID and attempt to read that principal's records. The path was confined to the workspace but was still caller-selected.
+
+**Correction:** the default handler now always reports unavailable. The local service injects `AuthorizedMemoryManagerTool`, which derives principal and task identity from the authenticated `ToolInvocation`, selects only the trusted per-user operational-memory database, scopes searches to the principal and current task/case, verifies the local hash chain, redacts returned content and rejects caller-supplied identity/path fields.
+
 ## 3. Current tool maturity inventory
 
 The 70 default handler definitions fall into three broad source-level categories. These are code-review classifications, not results of executed tests.
@@ -93,7 +99,7 @@ The 70 default handler definitions fall into three broad source-level categories
 - `planner_engine` — produces a bounded plan; it does not authorize or execute it
 - `secret_vault` — status-only surface; it does not expose secret values
 
-`memory_manager` has a real local SQLite path when an approved database path is supplied, but returns unavailable when it is not configured or does not exist. It is therefore conditional, not unconditionally operational.
+`memory_manager` is available only through the service-injected `AuthorizedMemoryManagerTool`; the default catalog handler remains unavailable. It derives identity from the authenticated invocation and never accepts a caller-selected database path or principal ID.
 
 ### 3.2 Partial/heuristic helpers — 10 handlers
 
@@ -118,7 +124,7 @@ These tools must return partial results and must not be marketed as complete sec
 - **Infrastructure/operations:** `process_manager`, `docker_manager`, `kubernetes_manager`, `cloud_manager`, `deployment_manager`, `ci_cd_manager`, `monitoring_client`, `log_collector`.
 - **Data services:** `sql_executor`, `database_manager`, `vector_search`, `embedding_generator`, `knowledge_graph`.
 - **AI/control plane:** `model_registry`, `model_evaluator`, `agent_orchestrator`, `policy_engine`, `permission_manager`, `audit_logger`, `approval_manager`, `sandbox_executor`, `incident_manager`.
-- **Provider/configuration-dependent:** `llm_inference` requires the authenticated Platform provider; `evidence_store` requires the authorized evidence adapter; `memory_manager` requires a configured local store; `task_scheduler` can produce a plan but does not create/dispatch a durable scheduled job.
+- **Provider/configuration-dependent:** `llm_inference` requires the authenticated Platform provider; `evidence_store` requires the authorized evidence adapter; `memory_manager` requires the service-injected principal-scoped adapter and trusted local store; `task_scheduler` can produce a plan but does not create/dispatch a durable scheduled job.
 
 The count includes handlers with unavailable branches. A provider-injected handler can have a working path, but the default handler is not proof that the provider is connected.
 
@@ -133,7 +139,7 @@ The local service currently exposes:
 
 The POST paths bind the task principal to the authenticated bearer session, apply request-size/rate bounds and require audit writes. The local service remains loopback-oriented. Identity administration is deliberately not exposed as a general HTTP/CLI operation.
 
-The catalog submission path composes a local SQLite state store and evidence store, wires catalog agents/tools, and submits through the orchestrator. It creates and closes these store objects per submission. Long-running service-owned orchestration, concurrent submission/recovery behavior and full production lifecycle need explicit acceptance evidence.
+The catalog submission path composes local SQLite state, evidence and operational-memory stores, wires catalog agents/tools, and submits through the orchestrator. It creates and closes these store objects per submission. Long-running service-owned orchestration, concurrent submission/recovery behavior and full production lifecycle need explicit acceptance evidence.
 
 ### Authorization and execution
 
