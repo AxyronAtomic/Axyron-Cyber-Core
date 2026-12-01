@@ -596,6 +596,7 @@ def serve(
     owns_security = security_runtime is None
     security = None
     server = None
+    catalog_evidence_store = None
     try:
         security = security_runtime or initialize_local_security_runtime(
             identity_db=identity_db,
@@ -616,9 +617,19 @@ def serve(
             from core.service.catalog_wiring import build_catalog_runtime
             from core.orchestrator.engine import Orchestrator
             from core.event_bus.bus import EventBus
-            # catalog endpoints are not exposed over HTTP; wiring is explicit programmatic composition
+            from core.evidence.sqlite_store import SQLiteEvidenceStore
+            from core.state.paths import default_evidence_db_path, prepare_state_directory
+            # Catalog endpoints are not exposed over HTTP; wiring is explicit programmatic composition.
+            catalog_evidence_store = SQLiteEvidenceStore(
+                prepare_state_directory(default_evidence_db_path())
+            )
             _catalog_orchestrator = Orchestrator(authorizer=security.runtime.authorizer, state=store, events=EventBus())
-            build_catalog_runtime(orchestrator=_catalog_orchestrator, authorizer=security.runtime.authorizer)
+            build_catalog_runtime(
+                orchestrator=_catalog_orchestrator,
+                authorizer=security.runtime.authorizer,
+                evidence_store=catalog_evidence_store,
+                audit_trail=security.runtime.audit,
+            )
         server = ThreadingHTTPServer((host, port), _Handler)
         if assessment_outbox_service is not None:
             assessment_outbox_service.start()
@@ -630,6 +641,8 @@ def serve(
         finally:
             if server is not None:
                 server.server_close()
+            if catalog_evidence_store is not None:
+                catalog_evidence_store.close()
             if owns_security and security is not None:
                 security.close()
             store.close()
