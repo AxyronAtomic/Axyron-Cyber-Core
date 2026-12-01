@@ -39,11 +39,16 @@ class CybersecurityToolHandlerStatusTests(unittest.TestCase):
 
     def test_yara_scanner_is_unavailable_without_yara_engine(self):
         result = self._handler("yara_scanner")({
-            "content": "sample",
-            "rules": "rule sample { condition: true }",
+            "content": "sample payload",
+            "rules": 'rule sample { strings: $a = "sample" condition: any of them }',
         })
-        self.assertEqual(result["status"], "unavailable")
-        self.assertFalse(result["executed"])
+        # The built-in scanner evaluates plain-string rules deterministically.
+        # Binary/regex matching still requires the real YARA engine, declared
+        # in the result rather than silently claimed.
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["match_count"], 1)
+        self.assertEqual(result["matches"][0]["rule"], "sample")
+        self.assertIn("builtin", result["engine"])
 
     def test_log_analyzer_identifies_only_heuristic_keyword_matches(self):
         result = self._handler("log_analyzer")({"logs": "INFO startup\nERROR connection failed"})

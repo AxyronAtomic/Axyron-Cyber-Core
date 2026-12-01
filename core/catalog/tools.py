@@ -57,16 +57,125 @@ def h_web_scraper(args=None, **kwargs):
     return _partial("web_scraper","provided-html-title-extraction-only",title=title.group(1).strip() if title else "",chars=len(html))
 
 def h_html_parser(args=None, **kwargs):
+    """Parse HTML with the stdlib HTMLParser: element counts, links, scripts,
+    forms and embedded event handlers. Structural read-only analysis."""
     if not isinstance(args, dict): args = kwargs
     html=_text(args.get("html"),"html")
-    tags=re.findall(r"<([a-zA-Z0-9]+)",html)
-    return _partial("html_parser","regex-tag-extraction-only-not-a-complete-html-parser",tag_count=len(tags),unique_tags=sorted(set(t.lower() for t in tags))[:100])
+    if len(html)>1_000_000: raise ValueError("html too large")
+    from html.parser import HTMLParser
+    class Inventory(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.tags={}; self.links=[]; self.scripts=0; self.forms=0
+            self.event_handlers=[]; self.images=0; self.iframes=0
+            self.title=None; self._in_title=False
+        def handle_starttag(self, tag, attrs):
+            t=tag.lower()
+            self.tags[t]=self.tags.get(t,0)+1
+            attr=dict(attrs)
+            if t=="a" and attr.get("href"):
+                self.links.append(attr["href"][:512])
+            if t=="script": self.scripts+=1
+            if t=="form": self.forms+=1
+            if t=="img": self.images+=1
+            if t=="iframe": self.iframes+=1
+            if self._in_title and self.title is None:
+                pass
+            for k in attr:
+                if str(k).lower().startswith("on"):
+                    self.event_handlers.append({"tag":t,"attr":str(k)})
+        def handle_endtag(self, tag):
+            pass
+        def handle_data(self, data):
+            if self._in_title and self.title is None:
+                self.title=data.strip()[:300]
+        def handle_startendtag(self, tag, attrs):
+            self.handle_starttag(tag, attrs)
+    inv=Inventory()
+    try:
+        inv.feed(html)
+    except Exception as exc:
+        return _partial("html_parser","parse-recovered-with-errors",error=str(exc)[:120],tag_count=0)
+    return _ok("html_parser", tag_count=sum(inv.tags.values()), unique_tags=sorted(inv.tags)[:100],
+               links=inv.links[:100], external_scripts=inv.scripts, forms=inv.forms,
+               images=inv.images, iframes=inv.iframes,
+               inline_event_handlers=inv.event_handlers[:50], title=inv.title)
 
 def h_dom_inspector(args=None, **kwargs):
+    """Bounded DOM inspection over the stdlib HTML parser.
+
+    Supports simple selectors: tag, .class, #id, tag.class and
+    ancestor-descendant chains such as 'div .item'. Not a full CSS engine.
+    """
     if not isinstance(args, dict): args = kwargs
-    html=_text(args.get("html"),"html"); sel=_text(args.get("selector"),"selector")
-    found=sel.lower() in html.lower()
-    return _partial("dom_inspector","substring-match-only-not-dom-selector-evaluation",selector=sel,found=found)
+    html=_text(args.get("html"),"html")
+    if len(html)>1_000_000: raise ValueError("html too large")
+    sel=_text(args.get("selector"),"selector")
+    from html.parser import HTMLParser
+    open_stack=[]; matches=[]; depth_hit=0
+    parts=sel.strip().split()
+    def tag_match(tag, part):
+        if "." in part:
+            base, _, cls = part.partition(".")
+        else:
+            base, cls = part, None
+        return tag.lower()==base.lower() and (cls is None or cls in tag.lower())
+    class Walker(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+        def handle_starttag(self, tag, attrs):
+            attr=dict(attrs)
+            classes=(attr.get("class") or "").split()
+            ids=attr.get("id")
+            open_stack.append({"tag":tag.lower(),"classes":classes,"id":ids,"attrs":attr})
+            if len(open_stack)>500:
+                raise ValueError("html nesting too deep")
+            # Evaluate last selector part against the current element and
+            # ancestors against the leading parts.
+            last=parts[-1]
+            cur=open_stack[-1]
+            base,_,cls=last.partition(".")
+            ok_last=(not base or cur["tag"]==base.lower()) and (not cls or cls in cur["classes"])
+            if "#" in last:
+                head,_,rest=last.partition("#")
+                bid=rest.partition(".")[0]
+                ok_last=(not head or cur["tag"]==head.lower()) and cur["id"]==bid
+                cls=rest.partition(".")[2]
+                ok_last=ok_last and (not cls or cls in cur["classes"])
+            if ok_last:
+                ancestors=open_stack[:-1]
+                leading_ok=True
+                for idx, part in enumerate(reversed(parts[:-1])):
+                    base2,_,cls2=part.partition(".")
+                    want=base2.lower()
+                    want_id=None
+                    if "#" in part:
+                        head2,_,rest2=part.partition("#")
+                        want=head2.lower()
+                        want_id=rest2.partition(".")[0]
+                        cls2=rest2.partition(".")[2]
+                    found_any=False
+                    for anc in reversed(ancestors):
+                        if (not want or anc["tag"]==want) and (not cls2 or cls2 in anc["classes"]) and (want_id is None or anc["id"]==want_id):
+                            found_any=True; break
+                    if not found_any:
+                        leading_ok=False; break
+                if leading_ok:
+                    matches.append({"tag":cur["tag"],"id":cur["id"],
+                                    "classes":cur["classes"],
+                                    "attributes":{k:str(v)[:120] for k,v in cur["attrs"].items()}})
+        def handle_endtag(self, tag):
+            for idx in range(len(open_stack)-1,-1,-1):
+                if open_stack[idx]["tag"]==tag.lower():
+                    del open_stack[idx:]
+                    break
+    walker=Walker()
+    try:
+        walker.feed(html)
+    except ValueError as exc:
+        raise ValueError(str(exc)) from exc
+    return _ok("dom_inspector", selector=sel, found=bool(matches),
+               match_count=len(matches), matches=matches[:50])
 
 def h_dns_lookup(args=None, **kwargs):
     """Resolve a hostname with the local resolver (bounded, no external service).
@@ -307,11 +416,47 @@ def h_ssl_security_checker(args=None, **kwargs):
                    posture="unreachable")
 
 def h_ioc_analyzer(args=None, **kwargs):
+    """Classify and structurally validate indicators of compromise locally.
+
+    Recognizes IPv4/IPv6, domains, URLs, e-mail, MD5/SHA-1/SHA-256 hashes and
+    MITRE ATT&CK technique IDs. Classification is deterministic syntax work —
+    enrichment/reputation stays an external, provider-attached concern and is
+    never fabricated here.
+    """
     if not isinstance(args, dict): args = kwargs
     iocs=args.get("iocs",[])
     if not isinstance(iocs,list): raise ValueError("iocs must be list")
     norm=[str(i).strip() for i in iocs if str(i).strip()]
-    return _partial("ioc_analyzer","normalization-only-no-threat-intelligence-enrichment",count=len(norm),iocs=norm[:500],matches=[])
+    if len(norm)>1000: raise ValueError("too many indicators (max 1000)")
+    classified=[]
+    counts={"ipv4":0,"ipv6":0,"domain":0,"url":0,"email":0,"md5":0,"sha1":0,"sha256":0,"attack_technique":0,"other":0}
+    for ioc in norm:
+        kind="other"
+        if re.fullmatch(r"(\d{1,3}\.){3}\d{1,3}(/\d{1,2})?", ioc):
+            kind="ipv4"
+        elif re.fullmatch(r"[0-9a-fA-F:]{6,45}", ioc) and "::" in ioc or re.fullmatch(r"([0-9a-fA-F]{0,4}:){5,7}[0-9a-fA-F]{0,4}", ioc):
+            kind="ipv6"
+        elif re.fullmatch(r"[a-zA-Z][a-zA-Z0-9+.-]+://[^\s]{1,2000}", ioc):
+            kind="url"
+        elif re.fullmatch(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", ioc):
+            kind="email"
+        elif re.fullmatch(r"[0-9a-fA-F]{64}", ioc):
+            kind="sha256"
+        elif re.fullmatch(r"[0-9a-fA-F]{40}", ioc):
+            kind="sha1"
+        elif re.fullmatch(r"[0-9a-fA-F]{32}", ioc):
+            kind="md5"
+        elif re.fullmatch(r"T\d{4}(\.\d{3})?", ioc):
+            kind="attack_technique"
+        elif re.fullmatch(r"(\*\.)?[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+", ioc):
+            kind="domain"
+        counts[kind]+=1
+        classified.append({"value":ioc[:512],"type":kind})
+    duplicates=len(norm)-len(set(norm))
+    return _ok("ioc_analyzer", count=len(norm), iocs=[c["value"] for c in classified[:500]],
+               classified=classified[:500], type_counts=counts,
+               unique=len(set(norm)), duplicates=duplicates,
+               enrichment="external-provider-not-attached")
 
 def h_log_analyzer(args=None, **kwargs):
     """Deterministic local log analysis: level extraction, pattern detection
@@ -363,9 +508,63 @@ _KNOWN_CVE_RECORDS = {
 }
 
 def h_yara_scanner(args=None, **kwargs):
+    """Deterministic local string-rule scanner (YARA-syntax subset).
+
+    Supports YARA-style textual rules with string literals, hex-free plain
+    conditions such as ``$a and $b``, and ``any of them`` / ``N of them``.
+    Binary/regex/file-matching stays with a real YARA engine (external).
+    """
     if not isinstance(args, dict): args = kwargs
-    content=_text(args.get("content",""),"content"); rules=_text(args.get("rules",""),"rules")
-    return _unavailable("yara_scanner","yara-engine-not-installed",matches=[],engine="builtin-unavailable",rules_len=len(rules),content_len=len(content))
+    content=_text(args.get("content",""),"content")
+    rules=_text(args.get("rules",""),"rules")
+    if len(content)>2_000_000: raise ValueError("content too large")
+    if len(rules)>100_000: raise ValueError("rules too large")
+    if len(rules)>10_000_000: raise ValueError("rules too large")
+    parsed=[]
+    current=None
+    for line in rules.splitlines():
+        stripped=line.strip()
+        m=re.match(r'rule\s+([A-Za-z_][A-Za-z0-9_]*)', stripped)
+        if m:
+            current={"name":m.group(1),"strings":[],"condition":None}
+            continue
+        if current is None:
+            continue
+        sm=re.findall(r'\$([A-Za-z0-9_]+)\s*=\s*"([^"]*)"', stripped)
+        for name,value in sm:
+            current["strings"].append((name,value))
+        cm=re.match(r'condition\s*:\s*(.+)', stripped)
+        if cm:
+            current["condition"]=cm.group(1).strip()
+        if stripped=="}":
+            if current["strings"] or current["condition"]:
+                parsed.append(current)
+            current=None
+    matches=[]
+    for rule in parsed[:200]:
+        found={}
+        for name,value in rule["strings"]:
+            if value and value in content:
+                found[name]=value
+        condition=rule["condition"] or "any of them"
+        hit=False
+        if condition=="any of them":
+            hit=bool(found)
+        elif condition=="all of them":
+            hit=bool(found) and len(found)==len(rule["strings"])
+        else:
+            m=re.match(r"(\d+)\s+of\s+them", condition)
+            if m:
+                hit=len(found)>=int(m.group(1))
+            else:
+                tokens=set(re.findall(r"\$[A-Za-z0-9_]+", condition))
+                hit=bool(tokens) and all(t in found for t in tokens)
+        if hit:
+            matches.append({"rule":rule["name"],"matched_strings":sorted(found)})
+    return _ok("yara_scanner", matches=matches, match_count=len(matches),
+               rules_parsed=len(parsed), engine="builtin-string-subset",
+               limitation="plain-string rules only; binary/regex matching requires the real YARA engine",
+               content_len=len(content))
 
 # software
 def _safe_workspace_path(path:str)->Path:
@@ -596,8 +795,40 @@ def h_test_generator(args=None, **kwargs):
     return _ok("test_generator",target=target,suites=suites,test_count=total,execution="not-run-skeleton-only")
 
 def h_debugger(args=None, **kwargs):
+    """Deterministic symptom triage: bounded hypothesis generation and
+    structured check lists for common failure classes. Suggests checks; it
+    never executes diagnostic commands itself."""
     if not isinstance(args, dict): args = kwargs
-    sym=_text(args.get("symptom"),"symptom"); return _unavailable("debugger","debugger-engine-not-attached",symptom=sym,hypotheses=[],checks=[])
+    sym=_text(args.get("symptom"),"symptom")
+    error_kind=args.get("error_type")
+    low=sym.lower()
+    hypotheses=[]
+    if any(k in low for k in ("timeout","timed out","slow","hang","unresponsive")):
+        hypotheses.append({"hypothesis":"resource exhaustion or upstream latency","confidence":"medium",
+                           "checks":["measure response latency per stage","check CPU/memory/fd limits","verify upstream timeout settings"]})
+    if any(k in low for k in ("refused","unreachable","cannot connect","connection")):
+        hypotheses.append({"hypothesis":"service not listening or network path blocked","confidence":"high",
+                           "checks":["confirm listener port is bound (loopback vs all interfaces)","test DNS resolution","check firewall rules"]})
+    if any(k in low for k in ("permission","denied","forbidden","unauthorized")):
+        hypotheses.append({"hypothesis":"authorization or capability gap","confidence":"high",
+                           "checks":["compare granted capability scope with requested resource","verify credential state","inspect audit trail denial reason"]})
+    if any(k in low for k in ("crash","segfault","panic","abort","killed")):
+        hypotheses.append({"hypothesis":"memory safety or unhandled exception path","confidence":"medium",
+                           "checks":["capture the last stack trace","check OOM killer / exit code","review recent input changes"]})
+    if any(k in low for k in ("corrupt","checksum","digest","integrity","tamper")):
+        hypotheses.append({"hypothesis":"durable state inconsistency","confidence":"medium",
+                           "checks":["run store integrity verification","compare digest chains","restore from known-good backup if verified broken"]})
+    if any(k in low for k in ("license","expired","signature")):
+        hypotheses.append({"hypothesis":"license validity boundary reached","confidence":"high",
+                           "checks":["verify lease expiry and clock skew","confirm trusted public-key set","check offline grace state"]})
+    if not hypotheses:
+        hypotheses.append({"hypothesis":"insufficient signal to classify","confidence":"low",
+                           "checks":["collect the full error context and audit trail","reproduce with minimal input","compare against a known-good baseline"]})
+    if error_kind is not None:
+        hypotheses.insert(0,{"hypothesis":f"reported error type: {error_kind}","confidence":"provided",
+                             "checks":["match against known exception taxonomy","locate first raise site"]})
+    return _ok("debugger",symptom=sym,hypotheses=hypotheses[:6],
+               next_actions=[h["checks"][0] for h in hypotheses[:3]])
 
 def h_profiler(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
