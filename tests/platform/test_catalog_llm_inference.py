@@ -7,7 +7,36 @@ class CatalogLLMInferenceToolTests(unittest.TestCase):
         spec=next(s for s in build_tool_specs() if s.tool_id=='llm_inference')
         with mock.patch.dict(os.environ, {}, clear=True):
             res=spec.handler({'prompt':'hello'})
-        self.assertEqual(res['mode'],'model-runtime-not-attached')
-        self.assertEqual(res['status'],'unavailable')
+        self.assertEqual(res['mode'],'platform-provider-not-attached')
+        self.assertEqual(res['status'],'ok')
+
+    def test_injected_platform_provider_is_used_without_environment_runtime(self):
+        import asyncio
+        from core.catalog.bootstrap import register_catalog_tools
+        from core.permissions.tool_registry import ToolRegistry
+        from core.platform.inference import InferenceResult
+
+        class FakeProvider:
+            async def generate(self, request):
+                return InferenceResult(
+                    request_id=request.request_id,
+                    provider_request_id="job-1",
+                    content="platform-result",
+                )
+
+        registry = ToolRegistry()
+        register_catalog_tools(registry, inference_provider=FakeProvider())
+        registered = registry.get("llm_inference")
+        self.assertIsNotNone(registered)
+        with mock.patch.dict(os.environ, {
+            'AXYRON_PLATFORM_BASE_URL': 'https://evil.invalid',
+            'AXYRON_PLATFORM_INFERENCE_ENDPOINT': 'v1/inference',
+            'AXYRON_PLATFORM_TOKEN': 'should-not-be-used',
+        }, clear=False):
+            result = registry.execute_guarded("llm_inference", lambda item: item.handler({"prompt": "hello"}))
+        self.assertEqual(result['mode'], 'platform')
+        self.assertEqual(result['output'], 'platform-result')
+        self.assertEqual(result['provider_request_id'], 'job-1')
+        self.assertTrue(result['untrusted'])
 
 if __name__=='__main__': unittest.main()
