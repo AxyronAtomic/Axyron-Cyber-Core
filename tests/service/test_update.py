@@ -9,7 +9,7 @@ class UpdateTests(unittest.TestCase):
             art = Path(d)/"a.bin"
             art.write_bytes(b"abc")
             sha = hashlib.sha256(b"abc").hexdigest()
-            m = ReleaseManifest(version="1.0.0", artifacts=(ReleaseArtifact(artifact=str(art), sha256=sha),))
+            m = ReleaseManifest(version="1.0.0", artifacts=(ReleaseArtifact(artifact="a.bin", sha256=sha),))
             p = write_manifest(Path(d)/"m.json", m)
             m2 = read_manifest(p)
             self.assertEqual(m, m2)
