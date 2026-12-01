@@ -651,7 +651,15 @@ def h_audit_logger(args=None, **kwargs):
 
 def h_evidence_store(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    action=_text(args.get("action"),"action"); return _ok("evidence_store",action=action,executed=False)
+    action=_text(args.get("action"),"action")
+    return _unavailable(
+        "evidence_store",
+        "tamper-evident-evidence-backend-not-attached",
+        action=action,
+        executed=False,
+        integrity_protected=False,
+        note="no evidence is stored by this handler",
+    )
 
 def h_approval_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
