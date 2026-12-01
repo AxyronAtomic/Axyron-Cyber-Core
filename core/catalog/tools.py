@@ -152,12 +152,25 @@ def h_yara_scanner(args=None, **kwargs):
 
 # software
 def _safe_workspace_path(path:str)->Path:
-    p=Path(path).expanduser().resolve()
     root=Path.cwd().resolve()
-    try: p.relative_to(root)
-    except Exception as exc: raise PermissionError("path outside workspace") from exc
-    if any(part in {'.git'} for part in p.parts): raise ValueError("unsafe path")
-    return p
+    candidate=Path(os.path.abspath(Path(path).expanduser()))
+    try:
+        relative=candidate.relative_to(root)
+    except ValueError as exc:
+        raise PermissionError("path outside workspace") from exc
+    current=root
+    for part in relative.parts:
+        current=current/part
+        if current.is_symlink():
+            raise PermissionError("symbolic links are not allowed in workspace paths")
+    if any(part==".git" for part in relative.parts):
+        raise ValueError("unsafe path")
+    resolved=candidate.resolve()
+    try:
+        resolved.relative_to(root)
+    except ValueError as exc:
+        raise PermissionError("path outside workspace") from exc
+    return resolved
 
 def h_code_reader(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
