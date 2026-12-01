@@ -27,6 +27,13 @@ def wire_catalog(
     tool_registry = tool_registry or ToolRegistry()
     ar = AgentRegistry()
     tr = ToolCatalogRegistry(evidence_handler=evidence_handler)
+    if evidence_handler is not None:
+        existing_evidence = tool_registry.get("evidence_store")
+        if existing_evidence is not None and existing_evidence.handler is not evidence_handler:
+            raise RuntimeError(
+                "tool registry already contains a different evidence_store handler; "
+                "refusing to silently retain an unavailable or stale backend"
+            )
     tools_registered = register_catalog_tools(tool_registry, tr, inference_provider=inference_provider)
     agents = register_catalog_agents(
         orchestrator,
