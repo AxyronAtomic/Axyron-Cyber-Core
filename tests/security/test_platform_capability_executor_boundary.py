@@ -201,6 +201,7 @@ class PlatformCapabilityExecutorBoundaryTests(unittest.TestCase):
             task_id="tool-approval-task",
             principal_id="alice",
             skill_id="skill.test",
+            auth_context=ctx,
         )
 
         with self.assertRaisesRegex(PermissionError, "Human approval required:"):
@@ -218,6 +219,7 @@ class PlatformCapabilityExecutorBoundaryTests(unittest.TestCase):
                 principal_id=base.principal_id,
                 skill_id=base.skill_id,
                 approval_id="unknown-approval",
+                auth_context=ctx,
             ))
 
         pending = authorizer._approvals.find_pending(
@@ -239,6 +241,7 @@ class PlatformCapabilityExecutorBoundaryTests(unittest.TestCase):
             principal_id=base.principal_id,
             skill_id=base.skill_id,
             approval_id=pending.approval_id,
+            auth_context=ctx,
         )
         self.assertEqual(executor.execute(approved), {"ok": True})
         self.assertEqual(calls, ["executed"])
