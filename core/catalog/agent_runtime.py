@@ -97,6 +97,13 @@ class CatalogTaskAgent:
             )
         target = task.target
         params = payload.get("parameters", {}) if isinstance(payload.get("parameters"), dict) else {}
+        if not skill.allowed_tools:
+            return {
+                "status": "unavailable",
+                "summary": f"{skill.name} has no approved executable tool mapping",
+                "target": target,
+                "reason": "skill-tool-mapping-requires-capability-review",
+            }
 
         # No direct skill-handler execution is permitted here. Every effective
         # capability must cross AuthorizedToolExecutor -> Policy Engine.
