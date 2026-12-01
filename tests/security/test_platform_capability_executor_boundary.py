@@ -8,8 +8,10 @@ from core.platform.capabilities import PlatformCapabilityGrant, PlatformCapabili
 
 
 class _AllowAuthorizer:
-    def authorize_tool(self, **_kwargs):
+    def authorize_tool(self, **kwargs):
         from core.policy_engine.decision import PolicyDecision
+        if kwargs.get("approval_required") and kwargs.get("approval_id") != "approval-verified-upstream":
+            return PolicyDecision(False, "approval-decision-missing")
         return PolicyDecision(True, "allowed")
 
 
@@ -102,6 +104,7 @@ class PlatformCapabilityExecutorBoundaryTests(unittest.TestCase):
                 action="tool.execute",
                 resource="file:example:config",
                 skill_id="skill.test",
+                approval_id="forged-or-unknown",
             ))
         self.assertEqual(calls, [])
 
