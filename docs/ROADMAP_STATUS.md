@@ -2,7 +2,7 @@
 
 **Audit date:** 2026-12-01  
 **Branch:** main  
-**Current ROADMAP.md checkbox count:** 138/199 checked (69.35% implementation baseline); 61/199 remain open.  
+**Current ROADMAP.md checkbox count:** 140/199 checked (70.35% implementation baseline); 59/199 remain open.  
 **Production readiness:** NOT PRODUCTION VERIFIED.
 
 The 138/199 snapshot was reconciled on 2026-12-01 after executing the full regression suite (856 tests, three consecutive deterministic green runs on Ubuntu 24.04 / Python 3.12.3), which converted every 'authored; local execution pending' item into executed evidence. The count remains an implementation-baseline measure, not a production-completion percentage: external release gates (signed installers, OS-native lifecycle management, live Platform API, production sandbox signoff, independent security review) remain open and are listed in docs/PRODUCTION_READINESS.md.
