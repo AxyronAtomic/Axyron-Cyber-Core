@@ -20,3 +20,11 @@ or model output.
 
 The Platform capability contract is documented in the AXYRON ATOMIC repository
 at `docs/CORE_CAPABILITIES.md`.
+
+
+## Enforced grant controls
+
+- `max_calls` in a grant's limits is enforced at the Platform capability boundary and fails closed when exhausted.
+- `approval_required=true` requires an approval identifier to reach the tool handler; task authorization remains responsible for validating the human approval through the existing ApprovalGate.
+- `risk_level=read_only` cannot authorize a tool classified as mutating or active_external.
+- `risk_level=controlled_write` cannot authorize an unknown/read-only tool.
