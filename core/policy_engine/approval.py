@@ -19,7 +19,7 @@ class ApprovalDecision:
 
 class ApprovalGate:
     def __init__(self, store: ApprovalStore, default_ttl_seconds: float = 300.0, audit=None) -> None:
-        if isinstance(default_ttl_seconds,bool) or default_ttl_seconds<=0: raise ValueError("default_ttl_seconds must be positive")
+        if isinstance(default_ttl_seconds, bool) or not math.isfinite(float(default_ttl_seconds)) or default_ttl_seconds <= 0: raise ValueError("default_ttl_seconds must be finite and positive")
         self._store=store; self._ttl=float(default_ttl_seconds); self._audit=audit
 
     def request(self, task_id, principal_id, action, resource, risk_level, ttl_seconds=None):
