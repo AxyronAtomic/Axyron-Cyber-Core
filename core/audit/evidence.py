@@ -152,10 +152,24 @@ class SQLiteEvidenceStore:
             raise PermissionError("evidence blob must be a regular file")
         if info.st_size != expected_size:
             raise RuntimeError("evidence blob size mismatch")
-        hasher = hashlib.sha256()
-        with path.open("rb") as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                hasher.update(chunk)
+        flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
+        if os.name == "posix":
+            flags |= getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(path, flags)
+        try:
+            opened = os.fstat(fd)
+            if not stat.S_ISREG(opened.st_mode) or opened.st_size != expected_size:
+                raise RuntimeError("evidence blob changed during verification")
+            hasher = hashlib.sha256()
+            with os.fdopen(fd, "rb", closefd=True) as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    hasher.update(chunk)
+        except Exception:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            raise
         if hasher.hexdigest() != digest:
             raise RuntimeError("evidence blob integrity verification failed")
 
