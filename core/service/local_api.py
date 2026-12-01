@@ -33,6 +33,16 @@ from core.state.sqlite_store import SQLiteStateStore
 _LOG = logging.getLogger(__name__)
 
 
+def _strict_json_object(pairs):
+    """Reject duplicate JSON keys so security-sensitive fields are unambiguous."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON object key: {key}")
+        result[key] = value
+    return result
+
+
 class _Handler(BaseHTTPRequestHandler):
     server_version = "AxyronCoreLocal/0.1"
     runtime: LocalSecurityRuntime | None = None
@@ -128,7 +138,7 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(413, {"error": "request-body-too-large"})
             return
         try:
-            payload = json.loads(self.rfile.read(size))
+            payload = json.loads(self.rfile.read(size), object_pairs_hook=_strict_json_object)
             if not isinstance(payload, dict):
                 raise ValueError("request must be an object")
             task_data = payload.get("task")
