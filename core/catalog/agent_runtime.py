@@ -115,6 +115,7 @@ class CatalogTaskAgent:
                     tool_id=tool_id,
                     action="execute",
                     resource=target,
+                    platform_resource=capability_resource,
                     task_id=task.task_id,
                     principal_id=task.requested_by,
                     skill_id=skill.skill_id,
