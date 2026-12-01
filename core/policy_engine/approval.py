@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
+import math
 from .approval_store import ApprovalStore
 from .approval_audit import ApprovalAuditEvent
 
@@ -23,7 +24,8 @@ class ApprovalGate:
 
     def request(self, task_id, principal_id, action, resource, risk_level, ttl_seconds=None):
         ttl=self._ttl if ttl_seconds is None else float(ttl_seconds)
-        if ttl<=0: raise ValueError("ttl_seconds must be positive")
+        if not math.isfinite(ttl) or ttl <= 0:
+            raise ValueError("ttl_seconds must be finite and positive")
         now=datetime.now(timezone.utc)
         r=ApprovalRequest(str(uuid4()),task_id,principal_id,action,resource,risk_level,now,now+timedelta(seconds=ttl))
         event = ApprovalAuditEvent.create(
@@ -40,8 +42,10 @@ class ApprovalGate:
         return r
 
     def decide(self, approval_id, decided_by, approved, reason):
-        if not isinstance(decided_by,str) or not decided_by.strip() or not isinstance(reason,str) or not reason.strip():
+        if not isinstance(decided_by, str) or not decided_by.strip() or not isinstance(reason, str) or not reason.strip():
             raise ValueError("decided_by and reason are required")
+        if not isinstance(approved, bool):
+            raise TypeError("approved must be a boolean")
         r=self._store.get_request(approval_id)
         if r is None: raise ValueError("approval unknown or already decided")
         now=datetime.now(timezone.utc)
