@@ -358,6 +358,44 @@ class Orchestrator:
                 try:
                     contextual=getattr(agent,"execute_with_context",None); operation=contextual(task,context) if callable(contextual) else agent.execute(task)
                     output=await asyncio.wait_for(operation,timeout=self._timeout)
+                    # Revocation may race with a long-running agent operation.
+                    # Re-check identity, trust, capability and registration before
+                    # accepting its output. This cannot undo external side effects
+                    # already performed by an in-flight handler.
+                    post_dispatch_check = getattr(self._authorizer, "revalidate", None)
+                    if not callable(post_dispatch_check):
+                        self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=True)
+                        revoke_checkpoint()
+                        return await self._persist_final(TaskResult(
+                            task.task_id, TaskStatus.FAILED,
+                            error="Post-execution authorization revalidation is unavailable; output rejected.",
+                            started_at=started,
+                        ))
+                    try:
+                        post_check = await post_dispatch_check(
+                            task, manifest.agent_id,
+                            agent_manifest=manifest,
+                            auth_context=auth_context,
+                        )
+                    except Exception:
+                        post_check = None
+                    if (
+                        post_check is None
+                        or not post_check.allowed
+                        or self._agents.get(manifest.agent_id) is not registration
+                        or agent.manifest != manifest
+                    ):
+                        self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=True)
+                        revoke_checkpoint()
+                        reason = (
+                            post_check.reason if post_check is not None
+                            else "post-execution authorization could not be verified"
+                        )
+                        return await self._persist_final(TaskResult(
+                            task.task_id, TaskStatus.FAILED,
+                            error=f"Agent identity or capability was revoked during execution; output rejected: {reason}",
+                            started_at=started,
+                        ))
                     if not isinstance(output,dict):
                         self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=True)
                         revoke_checkpoint()
