@@ -120,6 +120,132 @@ class PlatformCapabilityExecutorBoundaryTests(unittest.TestCase):
         self.assertEqual(result, {"ok": True})
         self.assertEqual(calls, ["executed"])
 
+    def test_real_approval_gate_rejects_unknown_id_and_accepts_single_use(self):
+        from core.policy_engine.approval import ApprovalGate
+        from core.policy_engine.approval_store_impl import InMemoryApprovalStore
+        from core.identity import AuthContext, InMemoryIdentityStore, PrincipalType, SecurityPrincipal
+        from core.permissions import Capability, CapabilitySet, ToolPermission, ToolPermissionSet
+        from core.policy_engine.kernel import SecurityKernelAuthorizer
+        from core.agent_runtime.trust import AgentTrustRecord, InMemoryAgentTrustRegistry, manifest_digest
+
+        identities = InMemoryIdentityStore()
+        identities.register(SecurityPrincipal("alice", PrincipalType.LOCAL_USER))
+        identities.register(SecurityPrincipal("admin", PrincipalType.LOCAL_USER))
+        caps = CapabilitySet()
+        caps.grant(Capability(
+            "approve", "admin", "task.approve", "approval:*"
+        ))
+        tool_permissions = ToolPermissionSet()
+        tool_permissions.grant(ToolPermission(
+            "tool-perm", "agent.test", "code_writer", "execute", "file:example:config"
+        ))
+        audit = __import__("core.audit", fromlist=["InMemoryAuditTrail"]).InMemoryAuditTrail()
+        trust = InMemoryAgentTrustRegistry()
+        manifest = AgentManifest(
+            "agent.test", "Test", frozenset({"tool.invoke"})
+        )
+        trust.register(AgentTrustRecord(
+            "agent.test", manifest_digest(manifest), "test"
+        ))
+        gate = ApprovalGate(InMemoryApprovalStore())
+        authorizer = SecurityKernelAuthorizer(
+            identities=identities,
+            capabilities=caps,
+            audit=audit,
+            approvals=gate,
+            agent_trust=trust,
+            tool_permissions=tool_permissions,
+        )
+
+        calls = []
+        def writer(**_kwargs):
+            calls.append("executed")
+            return {"ok": True}
+
+        executor = AuthorizedToolExecutor(
+            authorizer=authorizer,
+            platform_capabilities=PlatformCapabilitySet((
+                PlatformCapabilityGrant(
+                    grant_id="grant-real-approval",
+                    agent_id="agent.test",
+                    skill_id="skill.test",
+                    tool_id="code_writer",
+                    action="tool.execute",
+                    resource="file:example:*",
+                    risk_level="controlled_write",
+                    approval_required=True,
+                    limits={},
+                    expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+                ),
+            )),
+        )
+        executor.register(
+            ToolManifest(
+                tool_id="code_writer",
+                name="Writer",
+                version="1.0.0",
+                provenance="test",
+                handler_digest=handler_digest(writer),
+                input_schema=None,
+                output_schema=None,
+            ),
+            writer,
+        )
+        ctx = identities.authenticate(identities.issue_credential("alice"))
+        base = ToolInvocation(
+            agent_id="agent.test",
+            agent_manifest=manifest,
+            tool_id="code_writer",
+            action="execute",
+            resource="file:example:config",
+            task_id="tool-approval-task",
+            principal_id="alice",
+            skill_id="skill.test",
+        )
+
+        with self.assertRaisesRegex(PermissionError, "Human approval required:"):
+            executor.execute(base)
+        self.assertEqual(calls, [])
+
+        with self.assertRaisesRegex(PermissionError, "approval-decision-missing"):
+            executor.execute(ToolInvocation(
+                agent_id=base.agent_id,
+                agent_manifest=base.agent_manifest,
+                tool_id=base.tool_id,
+                action=base.action,
+                resource=base.resource,
+                task_id=base.task_id,
+                principal_id=base.principal_id,
+                skill_id=base.skill_id,
+                approval_id="unknown-approval",
+            ))
+
+        pending = authorizer._approvals.find_pending(
+            task_id=base.task_id,
+            principal_id="alice",
+            action="tool.execute",
+            resource="tool:code_writer:file:example:config",
+        )
+        self.assertIsNotNone(pending)
+        authorizer._approvals.decide(pending.approval_id, "admin", True, "approved exact tool scope")
+
+        approved = ToolInvocation(
+            agent_id=base.agent_id,
+            agent_manifest=base.agent_manifest,
+            tool_id=base.tool_id,
+            action=base.action,
+            resource=base.resource,
+            task_id=base.task_id,
+            principal_id=base.principal_id,
+            skill_id=base.skill_id,
+            approval_id=pending.approval_id,
+        )
+        self.assertEqual(executor.execute(approved), {"ok": True})
+        self.assertEqual(calls, ["executed"])
+
+        with self.assertRaisesRegex(PermissionError, "approval-decision-missing|approval denied"):
+            executor.execute(approved)
+
     def test_matching_platform_grant_allows_tool_after_local_policy(self):
         calls = []
 
