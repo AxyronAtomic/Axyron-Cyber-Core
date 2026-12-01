@@ -9,7 +9,7 @@ from core.platform.capabilities import PlatformCapabilitySet
 def wire_catalog(*, orchestrator, authorizer, tool_registry: ToolRegistry | None = None, inference_provider=None, platform_capabilities: PlatformCapabilitySet | None = None):
     tool_registry = tool_registry or ToolRegistry()
     ar=AgentRegistry(); tr=ToolCatalogRegistry()
-    t=register_catalog_tools(tool_registry, tr)
+    t=register_catalog_tools(tool_registry, tr, inference_provider=inference_provider)
     a=register_catalog_agents(orchestrator, tool_registry=tool_registry, authorizer=authorizer, agent_registry=ar, tool_catalog=tr, platform_capabilities=platform_capabilities)
     inference_registered = False
     if inference_provider is not None:
