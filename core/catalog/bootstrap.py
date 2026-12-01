@@ -23,7 +23,7 @@ def register_catalog_agents(orchestrator, *, tool_registry: ToolRegistry, author
     tool_catalog = tool_catalog or ToolCatalogRegistry()
     executor = AuthorizedToolExecutor(authorizer=authorizer, registry=tool_registry, platform_capabilities=platform_capabilities)
     ids=[]
-    for agent in build_catalog_runtime_agents(agents=agent_registry, tools=tool_catalog, executor=executor):
+    for agent in build_catalog_runtime_agents(agents=agent_registry, tools=tool_catalog, executor=executor, platform_capabilities=platform_capabilities):
         try:
             orchestrator.register(agent)
         except ValueError:
