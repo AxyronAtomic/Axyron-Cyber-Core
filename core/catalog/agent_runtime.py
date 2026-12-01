@@ -67,8 +67,10 @@ class CatalogTaskAgent:
             raise ValueError(f"skill input invalid: {exc}") from exc
 
         result = self._execute_skill(task, skill, payload, auth_context=auth_context)
+        result_status = result.get("status") if isinstance(result, dict) else None
+        outer_status = result_status if result_status in {"blocked", "planned"} else "ok"
         out = {
-            "status": "ok",
+            "status": outer_status,
             "agent_id": self._spec.agent_id,
             "skill_id": skill.skill_id,
             "result": result,
