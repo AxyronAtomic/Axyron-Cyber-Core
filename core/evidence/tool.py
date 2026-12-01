@@ -129,8 +129,9 @@ class AuthorizedEvidenceTool:
 
         records = self.store.list_for_task(
             task_id, principal_id=owner, limit=MAX_EVIDENCE_LIST_ITEMS + 1,
+            kind_prefix=prefix,
         )
-        scoped = tuple(item for item in records if item.kind.startswith(prefix))
+        scoped = records
         truncated = len(scoped) > MAX_EVIDENCE_LIST_ITEMS
         visible = scoped[:MAX_EVIDENCE_LIST_ITEMS]
         self.audit_trail.append(AuditEvent.create(
