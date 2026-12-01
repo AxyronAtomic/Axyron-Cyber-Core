@@ -107,6 +107,28 @@ class PlatformCapabilitySet:
             for grant in self._grants
         )
 
+    def matching_grant(
+        self,
+        *,
+        agent_id: str,
+        skill_id: str,
+        tool_id: str,
+        action: str,
+        resource: str,
+        now: datetime | None = None,
+    ) -> PlatformCapabilityGrant | None:
+        for grant in self._grants:
+            if grant.allows(
+                agent_id=agent_id,
+                skill_id=skill_id,
+                tool_id=tool_id,
+                action=action,
+                resource=resource,
+                now=now,
+            ):
+                return grant
+        return None
+
     def require(
         self,
         *,
@@ -115,12 +137,14 @@ class PlatformCapabilitySet:
         tool_id: str,
         action: str,
         resource: str,
-    ) -> None:
-        if not self.allows(
+    ) -> PlatformCapabilityGrant:
+        grant = self.matching_grant(
             agent_id=agent_id,
             skill_id=skill_id,
             tool_id=tool_id,
             action=action,
             resource=resource,
-        ):
+        )
+        if grant is None:
             raise PermissionError("platform-capability-denied")
+        return grant
