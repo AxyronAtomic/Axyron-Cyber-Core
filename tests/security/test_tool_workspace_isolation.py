@@ -10,6 +10,7 @@ from core.catalog.tools import (
     h_port_scanner,
     h_vulnerability_scanner,
     h_yara_scanner,
+    h_evidence_store,
     h_memory_manager,
     h_static_analyzer,
 )
@@ -92,6 +93,13 @@ class ToolWorkspaceIsolationTests(unittest.TestCase):
         self.assertFalse(port_result["executed"])
         self.assertFalse(vuln_result["executed"])
         self.assertFalse(yara_result["executed"])
+
+    def test_unattached_evidence_store_reports_unavailable(self):
+        result = h_evidence_store({"action": "record"})
+        self.assertEqual(result["status"], "unavailable")
+        self.assertFalse(result["executed"])
+        self.assertFalse(result["integrity_protected"])
+        self.assertIn("no evidence is stored", result["note"])
 
     def test_memory_manager_rejects_outside_workspace_database_path(self):
         with tempfile.TemporaryDirectory() as outside:
