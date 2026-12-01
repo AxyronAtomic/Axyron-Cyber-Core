@@ -79,6 +79,25 @@ class SkillToolRequirementTests(unittest.TestCase):
             self.assertEqual(SKILL_REQUIRED_TOOLS[skill_id], [tool_id])
             self.assertNotIn(skill_id, FALLBACK_REVIEW_REQUIRED)
 
+    def test_fourth_review_batch_is_locked(self):
+        expected = {
+            "skill.content_intelligence.content_classification": "reasoning_engine",
+            "skill.content_intelligence.entity_extraction": "knowledge_graph",
+            "skill.content_intelligence.semantic_content_search": "vector_search",
+            "skill.content_intelligence.knowledge_organization": "knowledge_graph",
+            "skill.ai_architect.model_selection": "model_registry",
+            "skill.ai_architect.ai_resource_optimization": "cloud_manager",
+            "skill.ai_architect.ai_system_evaluation": "model_evaluator",
+            "skill.machine_learning.dataset_preparation": "data_transformer",
+            "skill.ai_evaluation.tool_use_evaluation": "model_evaluator",
+            "skill.ai_evaluation.model_quality_reporting": "model_evaluator",
+            "skill.data_science.feature_engineering": "data_transformer",
+        }
+        from core.catalog.skill_tool_requirements import FALLBACK_REVIEW_REQUIRED
+        for skill_id, tool_id in expected.items():
+            self.assertEqual(SKILL_REQUIRED_TOOLS[skill_id], [tool_id])
+            self.assertNotIn(skill_id, FALLBACK_REVIEW_REQUIRED)
+
 
 if __name__ == "__main__":
     unittest.main()
