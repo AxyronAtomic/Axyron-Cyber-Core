@@ -161,9 +161,12 @@ class SQLiteEvidenceStore:
             if not stat.S_ISREG(opened.st_mode) or opened.st_size != expected_size:
                 raise RuntimeError("evidence blob changed during verification")
             hasher = hashlib.sha256()
+            chunks = []
             with os.fdopen(fd, "rb", closefd=True) as stream:
                 for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                     hasher.update(chunk)
+                    chunks.append(chunk)
+            data = b"".join(chunks)
         except Exception:
             try:
                 os.close(fd)
@@ -172,6 +175,7 @@ class SQLiteEvidenceStore:
             raise
         if hasher.hexdigest() != digest:
             raise RuntimeError("evidence blob integrity verification failed")
+        return data
 
     def get(self, owner: str, evidence_id: str) -> tuple[EvidenceRecord, bytes] | None:
         owner = _required_text(owner, "owner")
@@ -185,10 +189,7 @@ class SQLiteEvidenceStore:
             return None
         record = EvidenceRecord(*row)
         blob = self._blob_path(record.sha256)
-        self._verify_blob(blob, record.sha256, record.size)
-        data = blob.read_bytes()
-        if hashlib.sha256(data).hexdigest() != record.sha256:
-            raise RuntimeError("evidence blob integrity verification failed")
+        data = self._verify_blob(blob, record.sha256, record.size)
         return record, data
 
     def list(self, owner: str, *, limit: int = 100) -> tuple[EvidenceRecord, ...]:
