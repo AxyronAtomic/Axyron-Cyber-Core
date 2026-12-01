@@ -410,7 +410,7 @@ def h_llm_inference(args=None, **kwargs):
     # No environment-configured provider is accepted here. Production catalog
     # wiring must replace this handler with build_platform_llm_inference_handler()
     # using the authenticated CorePlatformConnection provider.
-    return _ok("llm_inference",prompt_chars=len(prompt),output="",mode="platform-provider-not-attached",reason="authenticated Platform provider required")
+    return {"tool_id":"llm_inference","status":"unavailable","prompt_chars":len(prompt),"output":"","mode":"platform-provider-not-attached","reason":"authenticated Platform provider required"}
 
 def h_model_registry(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
