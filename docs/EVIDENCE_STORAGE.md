@@ -8,7 +8,7 @@ The catalog uses the canonical `core.evidence.SQLiteEvidenceStore` implementatio
 - The same runtime's audit trail is injected into the adapter.
 - `wire_catalog` passes the adapter to `ToolCatalogRegistry`, which injects it into the `evidence_store` ToolSpec.
 - `AuthorizedToolExecutor` invokes `execute_authorized(invocation, arguments)` only after Platform grant checks and Security Kernel authorization.
-- The store binds each record to the executor-provided task ID and authenticated principal ID. Case IDs are namespaced in the record kind; they are not accepted as owner or task identity.
+- The store binds each record to the executor-provided task ID and authenticated principal ID. Case IDs are namespaced in the record kind and also become the exact local/Platform authorization resource (`case:<case_id>`); they are not accepted as owner or task identity.
 - The local API's explicit catalog composition uses the same persistent evidence store and closes it during shutdown.
 
 ## Supported operations
