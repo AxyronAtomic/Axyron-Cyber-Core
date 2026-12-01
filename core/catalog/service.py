@@ -16,6 +16,7 @@ def wire_catalog(
     platform_capabilities: PlatformCapabilitySet | None = None,
     evidence_store=None,
     audit_trail=None,
+    memory_store=None,
 ):
     if (evidence_store is None) != (audit_trail is None):
         raise ValueError("evidence_store and audit_trail must be provided together")
@@ -43,8 +44,29 @@ def wire_catalog(
     elif evidence_store is not None:
         evidence_handler = adapter_type(evidence_store, audit_trail)
 
+    memory_handler = None
+    memory_adapter_type = None
+    if memory_store is not None:
+        from core.memory.tool import AuthorizedMemoryManagerTool
+        memory_adapter_type = AuthorizedMemoryManagerTool
+    existing_memory = tool_registry.get("memory_manager")
+    if existing_memory is not None and memory_store is not None:
+        current = existing_memory.handler
+        if isinstance(current, memory_adapter_type) and current.store is memory_store:
+            memory_handler = current
+        else:
+            raise RuntimeError(
+                "tool registry already contains a different memory_manager handler; "
+                "refusing to silently retain an unavailable or stale backend"
+            )
+    elif memory_store is not None:
+        memory_handler = memory_adapter_type(memory_store)
+
     ar = AgentRegistry()
-    tr = ToolCatalogRegistry(evidence_handler=evidence_handler)
+    tr = ToolCatalogRegistry(
+        evidence_handler=evidence_handler,
+        memory_handler=memory_handler,
+    )
     tools_registered = register_catalog_tools(tool_registry, tr, inference_provider=inference_provider)
     agents = register_catalog_agents(
         orchestrator,
@@ -69,4 +91,5 @@ def wire_catalog(
         "agent_registry": ar,
         "tool_catalog": tr,
         "evidence_enabled": evidence_handler is not None,
+        "memory_enabled": memory_handler is not None,
     }
