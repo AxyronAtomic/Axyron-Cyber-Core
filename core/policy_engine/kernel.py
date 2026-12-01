@@ -79,25 +79,197 @@ class SecurityKernelAuthorizer:
             )
         )
 
-    def authorize_tool(self, *, agent_id: str, agent_manifest: AgentManifest, tool_id: str, action: str, resource: str = "*", tool_version: str | None = None, tool_digest: str | None = None, principal_id: str | None = None, auth_context: AuthContext | None = None) -> PolicyDecision:
-        """Authorize a tool invocation only for the trusted agent and manifest."""
-        task = TaskRequest(task_type="tool.invoke", target=resource, requested_by=agent_id)
+    def authorize_tool(
+        self,
+        *,
+        agent_id: str,
+        agent_manifest: AgentManifest,
+        tool_id: str,
+        action: str,
+        resource: str = "*",
+        tool_version: str | None = None,
+        tool_digest: str | None = None,
+        principal_id: str | None = None,
+        auth_context: AuthContext | None = None,
+        task_id: str | None = None,
+        approval_id: str | None = None,
+        approval_required: bool = False,
+    ) -> PolicyDecision:
+        """Authorize one tool call, including an exact single-use human approval when required."""
+        if not isinstance(task_id, str) or not task_id.strip():
+            task_id = f"tool:{agent_id}:{tool_id}:{resource}"
+        task = TaskRequest(
+            task_type="tool.invoke",
+            target=resource,
+            requested_by=principal_id or agent_id,
+            task_id=task_id,
+        )
         tool_resource = f"tool:{tool_id}:{resource}"
         if principal_id is not None or auth_context is not None:
-            if (principal_id is None or auth_context is None
-                    or not self.validate_auth_context(auth_context, principal_id)):
-                return self._deny(task, "tool.invoke", tool_resource, "tool-auth-context-invalid")
+            if (
+                principal_id is None
+                or auth_context is None
+                or not self.validate_auth_context(auth_context, principal_id)
+            ):
+                return self._deny(
+                    task, "tool.invoke", tool_resource, "tool-auth-context-invalid"
+                )
         if not self._trusted_agent(agent_id):
-            return self._deny(task, "tool.invoke", tool_resource, "unknown-or-revoked-agent")
+            return self._deny(
+                task, "tool.invoke", tool_resource, "unknown-or-revoked-agent"
+            )
         if not self._agent_manifest_trusted(agent_id, agent_manifest):
-            return self._deny(task, "tool.invoke", tool_resource, "agent-manifest-integrity-failed")
-        allows=getattr(self._tool_permissions,'allows')
+            return self._deny(
+                task, "tool.invoke", tool_resource, "agent-manifest-integrity-failed"
+            )
+        allows = getattr(self._tool_permissions, "allows")
         try:
-            ok=allows(agent_id, tool_id, action, resource, tool_version, tool_digest, now=datetime.now().astimezone())
+            ok = allows(
+                agent_id,
+                tool_id,
+                action,
+                resource,
+                tool_version,
+                tool_digest,
+                now=datetime.now().astimezone(),
+            )
         except TypeError:
-            ok=allows(agent_id, tool_id, action, resource, tool_version, tool_digest)
+            ok = allows(
+                agent_id, tool_id, action, resource, tool_version, tool_digest
+            )
         if not ok:
-            return self._deny(task, "tool.invoke", tool_resource, "tool-permission-denied")
+            return self._deny(
+                task, "tool.invoke", tool_resource, "tool-permission-denied"
+            )
+
+        if approval_required:
+            if self._approvals is None:
+                return self._deny(
+                    task, "tool.execute", tool_resource, "human-approval-required"
+                )
+            if principal_id is None or not principal_id.strip():
+                return self._deny(
+                    task, "tool.execute", tool_resource, "approval-principal-required"
+                )
+
+            if approval_id is None:
+                pending = self._approvals.find_pending(
+                    task_id=task.task_id,
+                    principal_id=principal_id,
+                    action="tool.execute",
+                    resource=tool_resource,
+                )
+                if pending is None:
+                    pending = self._approvals.request(
+                        task.task_id,
+                        principal_id,
+                        "tool.execute",
+                        tool_resource,
+                        "platform-capability",
+                    )
+                    self._record(
+                        task,
+                        "tool.execute",
+                        tool_resource,
+                        False,
+                        f"human-approval-requested:{pending.approval_id}",
+                    )
+                    return PolicyDecision(
+                        False,
+                        f"Human approval required: {pending.approval_id}",
+                    )
+                return self._deny(
+                    task,
+                    "tool.execute",
+                    tool_resource,
+                    f"human-approval-pending:{pending.approval_id}",
+                )
+
+            decision = self._approvals.decision(approval_id)
+            if decision is None:
+                return self._deny(
+                    task,
+                    "tool.execute",
+                    tool_resource,
+                    "approval-decision-missing",
+                )
+
+            approver_id = decision.decided_by
+            approver = self._identities.get(approver_id) if isinstance(approver_id, str) else None
+            if approver is None or not approver.enabled:
+                return self._deny(
+                    task,
+                    "tool.execute",
+                    tool_resource,
+                    "approval-approver-unknown-or-disabled",
+                )
+            if approver_id == principal_id:
+                return self._deny(
+                    task,
+                    "tool.execute",
+                    tool_resource,
+                    "approver-must-differ-from-requester",
+                )
+            if not self._capabilities.allows(
+                approver_id,
+                "task.approve",
+                f"approval:{approval_id}",
+            ) and not self._capabilities.allows(
+                approver_id,
+                "task.approve",
+                tool_resource,
+            ):
+                return self._deny(
+                    task,
+                    "tool.execute",
+                    tool_resource,
+                    "approver-lacks-approval-capability",
+                )
+            if decision.expires_at <= datetime.now(decision.expires_at.tzinfo):
+                return self._deny(
+                    task,
+                    "tool.execute",
+                    tool_resource,
+                    "approval-expired",
+                )
+            if (
+                decision.action != "tool.execute"
+                or decision.resource != tool_resource
+                or decision.task_id != task.task_id
+                or decision.principal_id != principal_id
+            ):
+                return self._deny(
+                    task,
+                    "tool.execute",
+                    tool_resource,
+                    "approval-scope-mismatch",
+                )
+            if not decision.approved:
+                return self._deny(
+                    task,
+                    "tool.execute",
+                    tool_resource,
+                    "approval-not-approved",
+                )
+            try:
+                self._approvals.consume(
+                    approval_id,
+                    task_id=task.task_id,
+                    principal_id=principal_id,
+                    action="tool.execute",
+                    resource=tool_resource,
+                    approver_id=approver_id,
+                )
+            except ValueError as exc:
+                return self._deny(task, "tool.execute", tool_resource, str(exc))
+            return self._record(
+                task,
+                "tool.execute",
+                tool_resource,
+                True,
+                "authorized-after-human-approval",
+            )
+
         return self._record(task, "tool.invoke", tool_resource, True, "tool-authorized")
 
     def validate_auth_context(self, context: AuthContext, principal_id: str) -> bool:
