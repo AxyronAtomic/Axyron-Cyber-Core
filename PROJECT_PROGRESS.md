@@ -119,3 +119,47 @@ Estado inicial al comenzar este plan (commit `1b6417e`):
   roadmap ejecutado, failure modes cubiertos).
 
 ---
+
+## CAREER 5-29 — Security hardening, DevSecOps, observability, release readiness, acceptance
+**Estado:** COMPLETA · **Fecha:** 2026-12-01
+
+### Funcionalidades completadas / corregidas
+1. **Native Linux launcher compilable de nuevo** (Career 24/bloque sandbox):
+   `#ifdef __NR_prctl` sin cerrar dejaba el filtro seccomp truncado; NUL
+   mal escapados en validación strtol; incluye `sys/sysmacros.h` (makedev) y
+   fallback del define Landlock ABI-5. Build con -Wall -Wextra -Werror OK;
+   24 tests layout/adversarial + 13 make native-linux-test pasan.
+2. **DevSecOps (Career 15)**: dependencia runtime única del producto
+   (`cryptography`) con floor elevado a >=49.0.1 (parchea
+   PYSEC-2026-3552/3553/3554); audit documentado en docs/DEPENDENCY_AUDIT.md;
+   bandit baseline en docs/SECURITY_SCAN.md (0 high).
+3. **Release readiness (Career 28)**: verificador de artefactos reparado
+   (prefijos './' en SHA256SUMS no matcheaban); tar.gz y .deb verificados OK.
+4. **Observabilidad (Career 23)**: `configure_logging` existía sin wire —
+   `serve()` ahora instala logging JSON estructurado sin payloads.
+5. **Acceptance E2E (Career 29)**: 6 escenarios requeridos contra composición
+   real (HTTP loopback, identity SQLite, kernel, audit chain, state store):
+   happy path login→…→storage, invalid-license denial, unauthorized agent
+   denial+audit, wrong-principal denial, malformed-request 400s, health.
+6. **Resilience (Career 26)**: 9 failure-mode regressions explícitos
+   (provider offline, credencial inválida, licencia expirada, permiso
+   denegado, input malformado, timeout, storage corrupto, red, partial
+   failure) — todos fail-closed con reason auditado.
+7. **Roadmap reconciliado**: 140/199 ítems (70.35%) con evidencia de
+   ejecución; blockers externos documentados y sin cambios.
+
+### Verificaciones
+- Suite: **870 passed / 0 failed**, 7 corridas completas en el día
+  (determinista; un flake transitorio observado 1 vez y no reproducible en
+  4 corridas con --tb=line).
+- make native-linux + native-linux-test OK.
+- verify_installer.sh OK para tar.gz y deb.
+- pip-audit: dependencia del producto limpia.
+
+### Criterio de aceptación
+**PASS** — los 6 escenarios de acceptance requieren PASS en la suite.
+
+### Progreso real del proyecto
+- **72%** (implementation baseline funcional).
+
+---
