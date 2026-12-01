@@ -66,7 +66,13 @@ class CatalogRuntime:
         if tool_id=="test_generator": return {"target":p.get("target",target)}
         if tool_id=="debugger": return {"symptom":p.get("symptom",target)}
         if tool_id=="profiler": return {"target":p.get("target",target)}
-        if tool_id in {"package_manager","git_manager","process_manager","docker_manager","kubernetes_manager","deployment_manager","ci_cd_manager","database_manager","model_registry","memory_manager","task_scheduler","policy_engine","permission_manager","evidence_store","approval_manager","incident_manager","knowledge_graph"}:
+        if tool_id == "evidence_store":
+            # Caller may provide case/action/content, but never principal or task identity.
+            return {key: p[key] for key in (
+                "action", "case_id", "evidence_id", "content_base64",
+                "kind", "classification", "media_type",
+            ) if key in p}
+        if tool_id in {"package_manager","git_manager","process_manager","docker_manager","kubernetes_manager","deployment_manager","ci_cd_manager","database_manager","model_registry","memory_manager","task_scheduler","policy_engine","permission_manager","approval_manager","incident_manager","knowledge_graph"}:
             return {"action":p.get("action","status")}
         if tool_id=="shell_executor": return {"command":p.get("command","echo ok")}
         if tool_id=="file_manager": return {"action":p.get("action","exists"),"path":p.get("path",".")}
