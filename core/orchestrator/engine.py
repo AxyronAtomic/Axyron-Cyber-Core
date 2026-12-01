@@ -415,6 +415,18 @@ class Orchestrator:
                         self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=True)
                         revoke_checkpoint()
                         return await self._persist_final(TaskResult(task.task_id,TaskStatus.FAILED,error="Agent output must be a dictionary.",started_at=started))
+                    # An agent returning a structured non-success outcome is not a
+                    # successful task. Preserve its diagnostic output but never let
+                    # unavailable, partial, planned or blocked work become SUCCEEDED.
+                    agent_status = output.get("status")
+                    if agent_status in {"blocked", "unavailable", "partial", "planned", "error"}:
+                        self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=True)
+                        revoke_checkpoint()
+                        return await self._persist_final(TaskResult(
+                            task.task_id, TaskStatus.FAILED,
+                            error=f"Agent did not complete successfully (status={agent_status}).",
+                            output=output, started_at=started,
+                        ))
                     if await self._state.is_cancel_requested(task.task_id):
                         self._lifecycle.finish_execution(manifest.agent_id, resource_started, failed=False)
                         revoke_checkpoint(); return await self._persist_final(TaskResult(task.task_id,TaskStatus.FAILED,error="Cancellation became pending before success; external side effects require human review.",started_at=started))
