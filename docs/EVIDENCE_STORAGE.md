@@ -13,7 +13,7 @@ The catalog uses the canonical `core.evidence.SQLiteEvidenceStore` implementatio
 
 ## Supported operations
 
-`store`, `get`, and `list` are supported. Evidence content is accepted as strict base64 with a 1 MiB limit. Records carry a classification label and an explicitly unverified source label. `origin_verified` remains false; a source label or local digest is not proof of origin.
+`store`, `get`, and `list` are supported. Evidence content is accepted as strict base64 with a 1 MiB limit. Listing is database-filtered by principal, task, and case before a 50-record response cap; the response reports whether more records exist. Individual retrieval uses an indexed evidence ID lookup. Records carry a classification label and an explicitly unverified source label. `origin_verified` remains false; a source label or local digest is not proof of origin.
 
 The adapter requires the principal in `auth_context` to match `ToolInvocation.principal_id`, requires an enabled principal and a task ID, and rejects direct calls without executor context. It appends an audit request before touching evidence storage. Audit failure therefore prevents a write or read.
 
