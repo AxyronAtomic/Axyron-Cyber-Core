@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 from core.memory.store import SQLiteOperationalMemoryStore
 from core.memory.tool import AuthorizedMemoryManagerTool
+from core.audit.trail import InMemoryAuditTrail
 
 
 def invocation(principal_id="alice", task_id="task-A"):
@@ -18,7 +19,8 @@ class AuthorizedMemoryManagerTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.store = SQLiteOperationalMemoryStore(Path(self.temp.name) / "memory.sqlite3")
-        self.tool = AuthorizedMemoryManagerTool(self.store)
+        self.audit = InMemoryAuditTrail()
+        self.tool = AuthorizedMemoryManagerTool(self.store, self.audit)
         asyncio.run(self.store.append(
             case_id="case-A", task_id="task-A", principal_id="alice",
             source="incident-note", content="needle alice api_key=supersecret",
@@ -77,6 +79,28 @@ class AuthorizedMemoryManagerTests(unittest.TestCase):
         })
         self.assertEqual(result["status"], "error")
         self.assertEqual(result["reason"], "operational-memory-integrity-check-failed")
+
+    def test_memory_access_is_audited_before_returning_records(self):
+        result = self.tool.execute_authorized(invocation(), {
+            "action": "search", "query": "needle",
+        })
+        self.assertEqual(result["status"], "ok")
+        events = self.audit.events()
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].event_type, "memory.operation.requested")
+        self.assertEqual(events[0].action, "memory.search")
+        self.assertEqual(events[0].principal_id, "alice")
+
+    def test_audit_failure_aborts_memory_read(self):
+        class FailingAudit:
+            def append(self, _event):
+                raise RuntimeError("audit unavailable")
+
+        tool = AuthorizedMemoryManagerTool(self.store, FailingAudit())
+        with self.assertRaisesRegex(RuntimeError, "audit unavailable"):
+            tool.execute_authorized(invocation(), {
+                "action": "search", "query": "needle",
+            })
 
     def test_direct_invocation_is_denied(self):
         with self.assertRaisesRegex(PermissionError, "AuthorizedToolExecutor"):
