@@ -87,7 +87,11 @@ class CatalogRuntime:
         if tool_id=="embedding_generator": return {"text":p.get("text",target)}
         if tool_id=="data_transformer": return {"data":p.get("data",{"target":target}),"operation":p.get("operation","keys")}
         if tool_id=="data_validator": return {"schema":p.get("schema",{"type":"object","required":["target"]}),"data":p.get("data",{"target":target})}
-        if tool_id=="llm_inference": return {"prompt":p.get("prompt",target)}
+        if tool_id=="llm_inference":
+            return {
+                "prompt": p.get("prompt", target),
+                "max_output_tokens": p.get("max_output_tokens", 2048),
+            }
         if tool_id=="model_evaluator": return {"model":p.get("model","local")}
         if tool_id=="reasoning_engine": return {"problem":p.get("problem",target)}
         if tool_id=="planner_engine": return {"goal":p.get("goal",target)}
