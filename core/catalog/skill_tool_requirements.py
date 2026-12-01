@@ -136,7 +136,7 @@ SKILL_REQUIRED_TOOLS = {
     "skill.python_engineering.python_application_development": ["code_writer"],
     "skill.python_engineering.async_programming": ["code_writer"],
     "skill.python_engineering.python_package_engineering": ["dependency_analyzer"],
-    "skill.python_engineering.type_safety": ["code_analyzer"],
+    "skill.python_engineering.type_safety": ["static_analyzer"],
     "skill.python_engineering.python_performance_optimization": ["profiler"],
     "skill.javascript_and_typescript.typescript_architecture": ["reasoning_engine"],
     "skill.javascript_and_typescript.javascript_runtime_analysis": ["reasoning_engine"],
@@ -190,7 +190,7 @@ SKILL_REQUIRED_TOOLS = {
     "skill.documentation_engineering.documentation_consistency_audit": ["audit_logger"],
     "skill.web_research.multi_source_research": ["web_search"],
     "skill.web_research.source_verification": ["test_generator"],
-    "skill.web_research.information_extraction": ["web_scraper"],
+    "skill.web_research.information_extraction": ["html_parser"],
     "skill.web_research.research_synthesis": ["reasoning_engine"],
     "skill.web_research.evidence_based_reporting": ["evidence_store"],
     "skill.web_automation.browser_automation": ["task_scheduler"],
@@ -417,7 +417,7 @@ SKILL_REQUIRED_TOOLS = {
 
 EXPECTED_SKILL_COUNT = 400
 
-FALLBACK_REVIEW_REQUIRED = frozenset(["skill.threat_hunting.hypothesis_driven_hunting","skill.threat_hunting.behavioral_anomaly_detection","skill.threat_hunting.lateral_movement_detection","skill.python_engineering.type_safety","skill.web_research.information_extraction","skill.ai_security.ai_data_leakage_prevention","skill.ai_security.model_abuse_detection","skill.machine_learning.model_training","skill.machine_learning.hyperparameter_optimization","skill.model_fine_tuning.fine_tuning_dataset_engineering","skill.model_fine_tuning.training_configuration","skill.model_fine_tuning.checkpoint_evaluation","skill.predictive_intelligence.forecasting","skill.predictive_intelligence.scenario_simulation","skill.predictive_intelligence.probability_estimation","skill.data_science.statistical_modeling","skill.data_science.data_visualization","skill.business_intelligence.kpi_engineering","skill.business_intelligence.dashboard_generation","skill.business_intelligence.operational_reporting"])
+FALLBACK_REVIEW_REQUIRED = frozenset(["skill.threat_hunting.hypothesis_driven_hunting","skill.threat_hunting.behavioral_anomaly_detection","skill.threat_hunting.lateral_movement_detection","skill.ai_security.ai_data_leakage_prevention","skill.ai_security.model_abuse_detection","skill.machine_learning.model_training","skill.machine_learning.hyperparameter_optimization","skill.model_fine_tuning.fine_tuning_dataset_engineering","skill.model_fine_tuning.training_configuration","skill.model_fine_tuning.checkpoint_evaluation","skill.predictive_intelligence.forecasting","skill.predictive_intelligence.scenario_simulation","skill.predictive_intelligence.probability_estimation","skill.data_science.statistical_modeling","skill.data_science.data_visualization","skill.business_intelligence.kpi_engineering","skill.business_intelligence.dashboard_generation","skill.business_intelligence.operational_reporting"])
 
 def validate_skill_tool_declarations(skill_ids: set[str]) -> None:
     missing = sorted(skill_ids - SKILL_REQUIRED_TOOLS.keys())
