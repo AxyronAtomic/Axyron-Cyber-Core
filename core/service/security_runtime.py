@@ -67,6 +67,8 @@ class LocalSecurityRuntime:
             raise TypeError("license_guard must provide verify() and verify_startup()")
         if inference_provider is not None and not callable(getattr(inference_provider, "generate", None)):
             raise TypeError("inference_provider must implement async generate(InferenceRequest)")
+        if inference_provider is not None and platform_capabilities is None:
+            raise TypeError("platform_capabilities are required when inference_provider is configured")
         if state_db_path is not None and not isinstance(state_db_path, (str, Path)):
             raise TypeError("state_db_path must be a string or Path")
         self.state_db_path = Path(state_db_path).expanduser() if state_db_path is not None else None
