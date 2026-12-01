@@ -88,6 +88,12 @@ The other 394 skills retain explicit mappings. Explicit mapping is necessary but
 
 **Correction:** the configured state path is now passed into `LocalSecurityRuntime` and used for catalog submissions. When an externally supplied security runtime is used, a conflicting `state_db` argument is rejected rather than silently writing to a different database.
 
+### 2.9 Ambiguous local HTTP request framing
+
+**Defect:** the local HTTP API accepted duplicate JSON object keys and did not reject duplicate `Content-Length` or `Transfer-Encoding` framing headers.
+
+**Correction:** request JSON parsing now rejects duplicate keys, and POST requests reject ambiguous body framing before reading the body. The rate limit is applied before auditing a disabled catalog route to avoid unbounded audit writes.
+
 ## 3. Current tool maturity inventory
 
 The 70 default handler definitions fall into three broad source-level categories. These are code-review classifications, not results of executed tests.
