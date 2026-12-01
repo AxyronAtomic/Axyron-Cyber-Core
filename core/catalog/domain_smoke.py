@@ -15,8 +15,15 @@ async def run_domain_smoke(*, domains:list[str]|None=None, limit_per_domain:int=
         for a in agents[:max(1,min(limit_per_domain,10))]:
             try:
                 r=await run_catalog_smoke(a.agent_id)
-                status="PASS" if r.get("status")=="succeeded" else "FAIL"
-                # any denied active tool auth => PARTIAL (expected when not approved)
+                output = r.get("output") if isinstance(r.get("output"), dict) else {}
+                agent_status = output.get("status")
+                if agent_status == "partial":
+                    status = "PARTIAL"
+                elif r.get("status") == "succeeded" and agent_status in {None, "ok"}:
+                    status = "PASS"
+                else:
+                    status = "FAIL"
+                # Any denied active-tool authorization downgrades a nominal pass.
                 auth=r.get("tool_auth",{})
                 if status=="PASS" and any((not v.get("authorized")) for v in auth.values()):
                     status="PARTIAL"
