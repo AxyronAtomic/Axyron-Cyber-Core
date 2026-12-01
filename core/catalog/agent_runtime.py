@@ -133,12 +133,19 @@ class CatalogTaskAgent:
             try:
                 tool_resource = target
                 capability_resource = target
+                from core.catalog.tool_policy import tool_risk
+                risk = tool_risk(tool_id)
+                if risk in {"mutating", "active_external"}:
+                    # Local tool permissions are provisioned under the approved:
+                    # namespace; the exact target remains part of the resource
+                    # and is separately bound by task scope and human approval.
+                    tool_resource = f"approved:{target}"
                 if tool_id == "evidence_store":
                     case_id = args.get("case_id")
                     if not isinstance(case_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", case_id):
                         raise PermissionError("evidence-case-scope-required")
-                    tool_resource = f"case:{case_id}"
-                    capability_resource = tool_resource
+                    tool_resource = f"approved:case:{case_id}"
+                    capability_resource = f"case:{case_id}"
                 if self._platform_capabilities is not None and tool_id == "llm_inference":
                     provider = getattr(self._executor, "_inference_provider", None)
                     model_id = getattr(provider, "model_id", None)
