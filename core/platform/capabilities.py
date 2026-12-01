@@ -76,10 +76,24 @@ class PlatformCapabilityGrant:
 class PlatformCapabilitySet:
     """Fail-closed in-memory snapshot of Platform grants."""
 
-    def __init__(self, grants: tuple[PlatformCapabilityGrant, ...] = ()) -> None:
+    def __init__(
+        self,
+        grants: tuple[PlatformCapabilityGrant, ...] = (),
+        *,
+        principal_id: str | None = None,
+    ) -> None:
+        if principal_id is not None and (
+            not isinstance(principal_id, str) or not principal_id.strip()
+        ):
+            raise ValueError("principal_id must be a non-empty string when bound")
+        self._principal_id = principal_id
         self._grants = grants
         self._usage: dict[str, int] = {}
         self._lock = RLock()
+
+    @property
+    def principal_id(self) -> str | None:
+        return self._principal_id
 
     @property
     def grants(self) -> tuple[PlatformCapabilityGrant, ...]:
@@ -100,7 +114,10 @@ class PlatformCapabilitySet:
         tool_id: str,
         action: str,
         resource: str,
+        principal_id: str | None = None,
     ) -> bool:
+        if self._principal_id is None or principal_id != self._principal_id:
+            return False
         return any(
             grant.allows(
                 agent_id=agent_id,
@@ -120,8 +137,11 @@ class PlatformCapabilitySet:
         tool_id: str,
         action: str,
         resource: str,
+        principal_id: str | None = None,
         now: datetime | None = None,
     ) -> PlatformCapabilityGrant | None:
+        if self._principal_id is None or principal_id != self._principal_id:
+            return None
         for grant in self._grants:
             if grant.allows(
                 agent_id=agent_id,
@@ -142,6 +162,7 @@ class PlatformCapabilitySet:
         tool_id: str,
         action: str,
         resource: str,
+        principal_id: str | None = None,
     ) -> PlatformCapabilityGrant:
         grant = self.matching_grant(
             agent_id=agent_id,
@@ -149,6 +170,7 @@ class PlatformCapabilitySet:
             tool_id=tool_id,
             action=action,
             resource=resource,
+            principal_id=principal_id,
         )
         if grant is None:
             raise PermissionError("platform-capability-denied")
