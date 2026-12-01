@@ -126,10 +126,16 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             self._json(401, {"error": "bearer-authentication-required"})
             return
-        length = self.headers.get("Content-Length")
+        content_lengths = self.headers.get_all("Content-Length", [])
+        if self.headers.get("Transfer-Encoding") is not None or len(content_lengths) != 1:
+            if not self._audit_http(runtime, principal_id=None, action="http.authorize", resource=path, allowed=False, reason="invalid-request-framing"):
+                self._json(503, {"error": "audit-unavailable"})
+                return
+            self._json(400, {"error": "invalid-request-framing"})
+            return
         try:
-            size = int(length) if length is not None else -1
-        except ValueError:
+            size = int(content_lengths[0])
+        except (TypeError, ValueError):
             size = -1
         if size < 0 or size > 64 * 1024:
             if not self._audit_http(runtime, principal_id=None, action="http.authorize", resource=path, allowed=False, reason="request-body-too-large"):
