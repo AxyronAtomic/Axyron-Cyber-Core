@@ -1,5 +1,6 @@
 """"Runtime adapter: expose catalog agents through the core Agent protocol."""
 from __future__ import annotations
+import re
 from typing import Any
 from core.contracts import AgentManifest, TaskRequest
 from core.permissions.tool_executor import AuthorizedToolExecutor, ToolInvocation
@@ -120,7 +121,14 @@ class CatalogTaskAgent:
                 args = {"target": target, **params}
 
             try:
+                tool_resource = target
                 capability_resource = target
+                if tool_id == "evidence_store":
+                    case_id = args.get("case_id")
+                    if not isinstance(case_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", case_id):
+                        raise PermissionError("evidence-case-scope-required")
+                    tool_resource = f"case:{case_id}"
+                    capability_resource = tool_resource
                 if self._platform_capabilities is not None and tool_id == "llm_inference":
                     provider = getattr(self._executor, "_inference_provider", None)
                     model_id = getattr(provider, "model_id", None)
@@ -135,7 +143,7 @@ class CatalogTaskAgent:
                     agent_manifest=self._manifest,
                     tool_id=tool_id,
                     action="execute",
-                    resource=target,
+                    resource=tool_resource,
                     platform_resource=capability_resource,
                     task_id=task.task_id,
                     principal_id=task.requested_by,
