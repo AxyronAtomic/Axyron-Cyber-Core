@@ -3,7 +3,9 @@ import unittest
 from pathlib import Path
 
 from core.catalog.tools import (
+    h_code_reader,
     h_code_search,
+    h_code_writer,
     h_dependency_analyzer,
     h_memory_manager,
     h_static_analyzer,
@@ -41,6 +43,31 @@ class ToolWorkspaceIsolationTests(unittest.TestCase):
         result = h_code_search({"root": str(self.root), "pattern": "safe marker"})
         self.assertEqual(len(result["hits"]), 1)
         self.assertEqual(result["hits"][0]["path"], str((self.root / "inside.txt").resolve()))
+
+    def test_code_reader_rejects_outside_workspace(self):
+        with tempfile.TemporaryDirectory() as outside:
+            target = Path(outside) / "secret.txt"
+            target.write_text("secret", encoding="utf-8")
+            with self.assertRaises(PermissionError):
+                h_code_reader({"path": str(target)})
+
+    def test_code_writer_rejects_outside_workspace(self):
+        with tempfile.TemporaryDirectory() as outside:
+            target = Path(outside) / "blocked.txt"
+            with self.assertRaises(PermissionError):
+                h_code_writer({"path": str(target), "content": "must not write"})
+            self.assertFalse(target.exists())
+
+    def test_code_writer_rejects_symlinked_parent(self):
+        with tempfile.TemporaryDirectory() as outside:
+            link = self.root / "linked-dir"
+            try:
+                link.symlink_to(outside, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks are unavailable")
+            with self.assertRaises(PermissionError):
+                h_code_writer({"path": str(link / "escape.txt"), "content": "must not write"})
+            self.assertFalse((Path(outside) / "escape.txt").exists())
 
     def test_static_analyzer_rejects_outside_workspace(self):
         with tempfile.TemporaryDirectory() as outside:
