@@ -55,10 +55,12 @@ class AuthorizedToolExecutor:
         *,
         approval_required: bool = False,
     ) -> PolicyDecision:
-        risk=self._risk(invocation.tool_id)
-        resource=invocation.resource
-        if risk in {'mutating','active_external'}:
-            if not isinstance(resource,str) or not resource.strip() or resource=='*' or resource.endswith(':*'):
+        risk = self._risk(invocation.tool_id)
+        resource = invocation.resource
+        if risk == "unknown":
+            return PolicyDecision(False, "tool-risk-unclassified")
+        if risk in {"mutating", "active_external"}:
+            if not isinstance(resource, str) or not resource.strip() or resource == "*" or resource.endswith(":*"):
                 return PolicyDecision(False, "tool-resource-scope-required")
         return self._authorizer.authorize_tool(
             agent_id=invocation.agent_id, agent_manifest=invocation.agent_manifest,
@@ -72,11 +74,41 @@ class AuthorizedToolExecutor:
             approval_required=approval_required,
         )
 
+    def _platform_grant_for(self, invocation: ToolInvocation):
+        if self._platform_capabilities is None:
+            return None, False
+        if not isinstance(invocation.skill_id, str) or not invocation.skill_id.strip():
+            raise PermissionError("platform-capability-denied:skill-id-required")
+        risk = self._risk(invocation.tool_id)
+        if risk == "unknown":
+            raise PermissionError("platform-capability-denied:unclassified-tool-risk")
+        grant = self._platform_capabilities.matching_grant(
+            agent_id=invocation.agent_id,
+            skill_id=invocation.skill_id,
+            tool_id=invocation.tool_id,
+            action="tool.execute",
+            resource=invocation.platform_resource or invocation.resource,
+        )
+        if grant is None:
+            raise PermissionError("platform-capability-denied")
+        if grant.risk_level in {"read_only", "proposal"} and risk != "read_only":
+            raise PermissionError("platform-capability-risk-mismatch")
+        if grant.risk_level == "controlled_write" and risk not in {"mutating", "active_external"}:
+            raise PermissionError("platform-capability-risk-mismatch")
+        approval_required = bool(grant.approval_required) or risk in {"mutating", "active_external"}
+        return grant, approval_required
+
     def authorize(self, invocation: ToolInvocation) -> PolicyDecision:
         registered = self._registry.get(invocation.tool_id)
         if registered is None or not self._registry.verify(invocation.tool_id):
             return PolicyDecision(False, "tool-missing-revoked-or-integrity-failed")
-        return self._authorize(invocation, registered)
+        try:
+            _, approval_required = self._platform_grant_for(invocation)
+        except PermissionError as exc:
+            return PolicyDecision(False, str(exc))
+        return self._authorize(
+            invocation, registered, approval_required=approval_required
+        )
 
     def execute(self, invocation: ToolInvocation, *args: Any, **kwargs: Any) -> Any:
         if invocation.arguments is not None and not isinstance(invocation.arguments, dict):
@@ -86,24 +118,18 @@ class AuthorizedToolExecutor:
 
         def authorize_and_dispatch(registered) -> Any:
             if self._platform_capabilities is not None:
-                if not invocation.skill_id:
-                    raise PermissionError("platform-capability-denied:skill-id-required")
-                grant = self._platform_capabilities.require(
+                _, approval_required = self._platform_grant_for(invocation)
+                # Consume the call quota exactly once, inside the guarded dispatch
+                # and immediately before local policy authorization.
+                self._platform_capabilities.require(
                     agent_id=invocation.agent_id,
                     skill_id=invocation.skill_id,
                     tool_id=invocation.tool_id,
                     action="tool.execute",
                     resource=invocation.platform_resource or invocation.resource,
                 )
-                tool_risk = self._risk(invocation.tool_id)
-                grant_risk = grant.risk_level
-                if grant_risk == "read_only" and tool_risk != "read_only":
-                    raise PermissionError("platform-capability-risk-mismatch")
-                if grant_risk == "controlled_write" and tool_risk not in {"mutating", "active_external"}:
-                    raise PermissionError("platform-capability-risk-mismatch")
-                approval_required = bool(grant.approval_required)
             else:
-                approval_required = False
+                approval_required = self._risk(invocation.tool_id) in {"mutating", "active_external"}
             decision = self._authorize(
                 invocation,
                 registered,
