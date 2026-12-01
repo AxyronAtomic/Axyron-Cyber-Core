@@ -94,8 +94,8 @@ class CatalogTaskAgent:
                 args = {"target": target, **params}
 
             try:
+                capability_resource = target
                 if self._platform_capabilities is not None:
-                    capability_resource = target
                     if tool_id == "llm_inference":
                         provider = getattr(self._executor, "_inference_provider", None)
                         model_id = getattr(provider, "model_id", None)
