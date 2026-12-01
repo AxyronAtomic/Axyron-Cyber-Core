@@ -5,6 +5,7 @@ from core.contracts import AgentManifest, TaskRequest
 from core.permissions.tool_executor import AuthorizedToolExecutor, ToolInvocation
 from core.permissions.tool_schema import ToolSchemaError, validate_schema
 from core.catalog.model import AgentSpec, SkillSpec
+from core.platform.capabilities import PlatformCapabilitySet
 from core.catalog.registries import AgentRegistry, ToolCatalogRegistry
 
 class CatalogTaskAgent:
@@ -15,13 +16,14 @@ class CatalogTaskAgent:
     bypass the Policy Engine, tool permissions, audit receipts and revocation.
     """
 
-    def __init__(self, spec: AgentSpec, *, agents: AgentRegistry, tools: ToolCatalogRegistry, executor: AuthorizedToolExecutor):
+    def __init__(self, spec: AgentSpec, *, agents: AgentRegistry, tools: ToolCatalogRegistry, executor: AuthorizedToolExecutor, platform_capabilities: PlatformCapabilitySet | None = None):
         if not isinstance(spec, AgentSpec):
             raise TypeError("spec must be AgentSpec")
         self._spec = spec
         self._agents = agents
         self._tools = tools
         self._executor = executor
+        self._platform_capabilities = platform_capabilities
         self._manifest = AgentManifest(
             agent_id=spec.agent_id,
             name=spec.name,
@@ -91,6 +93,14 @@ class CatalogTaskAgent:
                 continue
 
             try:
+                if self._platform_capabilities is not None:
+                    self._platform_capabilities.require(
+                        agent_id=self._spec.agent_id,
+                        skill_id=skill.skill_id,
+                        tool_id=tool_id,
+                        action="tool.execute",
+                        resource=target,
+                    )
                 invocation = ToolInvocation(
                     agent_id=self._spec.agent_id,
                     agent_manifest=self._manifest,
@@ -135,9 +145,10 @@ class CatalogTaskAgent:
 
 
 def build_catalog_runtime_agents(
-    *, agents: AgentRegistry, tools: ToolCatalogRegistry, executor: AuthorizedToolExecutor
+    *, agents: AgentRegistry, tools: ToolCatalogRegistry, executor: AuthorizedToolExecutor,
+    platform_capabilities: PlatformCapabilitySet | None = None,
 ) -> list[CatalogTaskAgent]:
     return [
-        CatalogTaskAgent(spec, agents=agents, tools=tools, executor=executor)
+        CatalogTaskAgent(spec, agents=agents, tools=tools, executor=executor, platform_capabilities=platform_capabilities)
         for spec in agents.list_agents()
     ]
