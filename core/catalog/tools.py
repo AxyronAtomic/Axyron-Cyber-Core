@@ -347,23 +347,70 @@ def h_data_validator(args=None, **kwargs):
     return _ok("data_validator",valid=len(missing)==0,missing=missing)
 
 # AI/reasoning
+def build_platform_llm_inference_handler(provider):
+    """Bind the catalog LLM tool to the authenticated Platform provider.
+
+    The handler is intentionally synchronous because catalog tools use the
+    existing synchronous ToolRegistry contract. If the caller already runs an
+    event loop, the provider call is isolated to a short-lived worker thread;
+    no second event loop is nested into the caller.
+    """
+    if not callable(getattr(provider, "generate", None)):
+        raise TypeError("Platform inference provider must implement generate()")
+
+    def _run(coro_factory):
+        import asyncio
+        import threading
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(coro_factory())
+
+        result = []
+        error = []
+        def worker():
+            try:
+                result.append(asyncio.run(coro_factory()))
+            except BaseException as exc:
+                error.append(exc)
+        thread = threading.Thread(target=worker, name="axyron-core-platform-inference", daemon=True)
+        thread.start()
+        thread.join()
+        if error:
+            raise error[0]
+        return result[0]
+
+    def handler(args=None, **kwargs):
+        if not isinstance(args, dict):
+            args = kwargs
+        prompt = _text(args.get("prompt"), "prompt")
+        from core.platform.inference import InferenceMessage, InferenceRequest, MessageRole
+        request = InferenceRequest(
+            task_id=str(args.get("task_id", "catalog-llm-inference")),
+            correlation_id=str(args.get("correlation_id", args.get("task_id", "catalog-llm-inference"))),
+            messages=(InferenceMessage(MessageRole.USER, prompt),),
+            max_output_tokens=int(args.get("max_output_tokens", 2048)),
+        )
+        result = _run(lambda: provider.generate(request))
+        return _ok(
+            "llm_inference",
+            prompt_chars=len(prompt),
+            output=result.content,
+            mode="platform",
+            provider_request_id=result.provider_request_id,
+            untrusted=True,
+        )
+
+    return handler
+
+
 def h_llm_inference(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     prompt=_text(args.get("prompt"),"prompt")
-    try:
-        import asyncio
-        from core.platform.runtime import generate_text
-        try:
-            loop=asyncio.get_running_loop()
-        except RuntimeError:
-            loop=None
-        if loop and loop.is_running():
-            # tool handlers are sync in current executor; avoid nested loop
-            return _ok("llm_inference",prompt_chars=len(prompt),output="",mode="async-runtime-required")
-        res=asyncio.run(generate_text(prompt))
-        return _ok("llm_inference",prompt_chars=len(prompt),**res)
-    except Exception as exc:
-        return _ok("llm_inference",prompt_chars=len(prompt),output="",mode="model-runtime-error",error=type(exc).__name__)
+    # No environment-configured provider is accepted here. Production catalog
+    # wiring must replace this handler with build_platform_llm_inference_handler()
+    # using the authenticated CorePlatformConnection provider.
+    return _ok("llm_inference",prompt_chars=len(prompt),output="",mode="platform-provider-not-attached",reason="authenticated Platform provider required")
 
 def h_model_registry(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
