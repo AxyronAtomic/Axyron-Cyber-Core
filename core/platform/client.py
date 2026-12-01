@@ -278,7 +278,7 @@ class PlatformAPIClient:
                      "Accept": "application/json"},
         )
         try:
-            with urllib.request.build_opener(_NoRedirect()).open(request, timeout=self._timeout)
+            with urllib.request.build_opener(_NoRedirect()).open(request, timeout=self._timeout) as response:
                 status = response.status
                 content_type = response.headers.get_content_type()
                 raw = response.read(self._max_response_bytes + 1)
