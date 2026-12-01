@@ -17,7 +17,7 @@ def register_catalog_tools(tool_registry: ToolRegistry, catalog: ToolCatalogRegi
             handler = build_platform_llm_inference_handler(inference_provider)
         if tool_registry.get(spec.tool_id) is None:
             from core.permissions.tool_registry import ToolManifest, handler_digest
-            tool_registry.register(ToolManifest(spec.tool_id, spec.name, "1.0.0", "core.catalog.tools", handler_digest(handler), spec.args_schema, spec.output_schema), handler)
+            tool_registry.register(ToolManifest(tool_id=spec.tool_id, name=spec.name, version="1.0.0", provenance="core.catalog.tools", handler_digest=handler_digest(handler), enabled=True, input_schema=spec.args_schema, output_schema=spec.output_schema), handler)
             count += 1
     return count
 
