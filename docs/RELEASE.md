@@ -18,7 +18,7 @@ bash scripts/release/verify_installer.sh dist/axyron_core-<version>-py3-none-any
 
 The verifier requires the artifact to appear in the checksum manifest and validates its hash and archive container. RPM package metadata/signature checks require the target's `rpm` utility. MSI and PKG containers require native signature verification on Windows/macOS.
 
-## Signing (mandatory before public distribution)
+## Signing (required for production)
 
 - SHA-256 checksums detect accidental or manifest-relative changes; they do **not** establish publisher authenticity.
 - Sign release artifacts and provenance using a protected release key (for example, Sigstore/cosign or OS-native signing).
