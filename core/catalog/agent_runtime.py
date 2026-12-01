@@ -110,6 +110,7 @@ class CatalogTaskAgent:
                     task_id=task.task_id,
                     principal_id=task.requested_by,
                     skill_id=skill.skill_id,
+                    approval_id=task.parameters.get("approval_id") if isinstance(task.parameters.get("approval_id"), str) else None,
                     arguments=args,
                 )
                 result = self._executor.execute(invocation)
