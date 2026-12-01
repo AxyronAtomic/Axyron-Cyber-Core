@@ -54,6 +54,52 @@ class CatalogRuntimeRegistrationTests(unittest.IsolatedAsyncioTestCase):
             "tool_not_allowed_by_agent_manifest",
         )
 
+    async def test_active_external_tool_uses_provisioned_approval_resource_namespace(self):
+        class CapturingExecutor:
+            invocation = None
+            def execute(self, invocation):
+                self.invocation = invocation
+                return {"tool_id": invocation.tool_id, "status": "unavailable", "executed": False}
+
+        agent = self.agents.get_agent("agent.asset_discovery_agent")
+        skill = self.agents.get_skill("skill.asset_discovery.network_asset_discovery")
+        executor = CapturingExecutor()
+        runtime = CatalogTaskAgent(
+            agent, agents=self.agents, tools=self.tools, executor=executor,
+        )
+        result = runtime._execute_skill(
+            TaskRequest(agent.supported_tasks[0], "authorized.example", "alice"),
+            skill,
+            {"target": "authorized.example", "parameters": {}},
+            auth_context=self.ctx,
+        )
+        self.assertEqual(result["status"], "unavailable")
+        self.assertEqual(executor.invocation.resource, "approved:authorized.example")
+        self.assertEqual(executor.invocation.platform_resource, "authorized.example")
+
+    async def test_evidence_tool_uses_distinct_local_and_platform_case_resources(self):
+        class CapturingExecutor:
+            invocation = None
+            def execute(self, invocation):
+                self.invocation = invocation
+                return {"tool_id": invocation.tool_id, "status": "unavailable", "executed": False}
+
+        skill = next(item for item in self.agents.list_skills() if "evidence_store" in item.allowed_tools)
+        agent = self.agents.get_agent(skill.agent_id)
+        executor = CapturingExecutor()
+        runtime = CatalogTaskAgent(
+            agent, agents=self.agents, tools=self.tools, executor=executor,
+        )
+        result = runtime._execute_skill(
+            TaskRequest(agent.supported_tasks[0], "case-A", "alice"),
+            skill,
+            {"target": "case-A", "parameters": {"action": "list", "case_id": "case-A"}},
+            auth_context=self.ctx,
+        )
+        self.assertEqual(result["status"], "unavailable")
+        self.assertEqual(executor.invocation.resource, "approved:case:case-A")
+        self.assertEqual(executor.invocation.platform_resource, "case:case-A")
+
     async def test_catalog_skill_cannot_override_authorized_task_target(self):
         register_catalog_tools(self.tool_registry,self.tools)
         register_catalog_agents(self.orch, tool_registry=self.tool_registry, authorizer=self.kernel, agent_registry=self.agents, tool_catalog=self.tools)
