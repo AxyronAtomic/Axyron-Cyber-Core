@@ -35,6 +35,13 @@ class CatalogTaskAgent:
         return self._manifest
 
     async def execute(self, task: TaskRequest) -> dict[str, Any]:
+        return await self._execute_with_auth(task, auth_context=None)
+
+    async def execute_with_context(self, task: TaskRequest, context) -> dict[str, Any]:
+        auth_context = getattr(context, "auth_context", None)
+        return await self._execute_with_auth(task, auth_context=auth_context)
+
+    async def _execute_with_auth(self, task: TaskRequest, *, auth_context=None) -> dict[str, Any]:
         if task.task_type not in self._manifest.supported_task_types:
             raise ValueError("unsupported task type for agent")
 
@@ -59,7 +66,7 @@ class CatalogTaskAgent:
         except ToolSchemaError as exc:
             raise ValueError(f"skill input invalid: {exc}") from exc
 
-        result = self._execute_skill(task, skill, payload)
+        result = self._execute_skill(task, skill, payload, auth_context=auth_context)
         out = {
             "status": "ok",
             "agent_id": self._spec.agent_id,
@@ -70,7 +77,12 @@ class CatalogTaskAgent:
         return out
 
     def _execute_skill(
-        self, task: TaskRequest, skill: SkillSpec, payload: dict[str, Any]
+        self,
+        task: TaskRequest,
+        skill: SkillSpec,
+        payload: dict[str, Any],
+        *,
+        auth_context=None,
     ) -> dict[str, Any]:
         target = str(payload.get("target", task.target))
         params = payload.get("parameters", {}) if isinstance(payload.get("parameters"), dict) else {}
@@ -120,6 +132,7 @@ class CatalogTaskAgent:
                     principal_id=task.requested_by,
                     skill_id=skill.skill_id,
                     approval_id=task.parameters.get("approval_id") if isinstance(task.parameters.get("approval_id"), str) else None,
+                    auth_context=auth_context,
                     arguments=args,
                 )
                 result = self._executor.execute(invocation)
