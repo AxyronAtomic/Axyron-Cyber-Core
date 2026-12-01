@@ -7,6 +7,8 @@ It does not persist Platform session tokens or execute model output as tools.
 from __future__ import annotations
 
 import time
+import json
+from datetime import datetime, timezone
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
 
@@ -187,13 +189,16 @@ class CorePlatformConnection:
                 if not isinstance(expires_at, str):
                     raise PlatformAPIError("Core capability grant is missing expiry")
                 try:
-                    expiry = __import__("datetime").datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+                    expiry = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+                    if expiry.tzinfo is None:
+                        raise ValueError("naive expiry")
+                    expiry = expiry.astimezone(timezone.utc)
                 except ValueError:
                     raise PlatformAPIError("Core capability grant has invalid expiry") from None
                 limits = item.get("limits_json", item.get("limits", {}))
                 if isinstance(limits, str):
                     try:
-                        limits = __import__("json").loads(limits)
+                        limits = json.loads(limits)
                     except Exception:
                         raise PlatformAPIError("Core capability grant has invalid limits") from None
                 if not isinstance(limits, dict):
