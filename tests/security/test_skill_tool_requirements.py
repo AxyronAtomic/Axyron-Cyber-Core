@@ -147,6 +147,19 @@ class SkillToolRequirementTests(unittest.TestCase):
             self.assertEqual(SKILL_REQUIRED_TOOLS[skill_id], [tool_id])
             self.assertNotIn(skill_id, FALLBACK_REVIEW_REQUIRED)
 
+    def test_seventh_review_batch_is_locked(self):
+        expected = {
+            "skill.threat_hunting.hypothesis_driven_hunting": "log_analyzer",
+            "skill.threat_hunting.behavioral_anomaly_detection": "log_analyzer",
+            "skill.threat_hunting.lateral_movement_detection": "log_analyzer",
+            "skill.ai_security.ai_data_leakage_prevention": "code_analyzer",
+            "skill.ai_security.model_abuse_detection": "model_evaluator",
+        }
+        from core.catalog.skill_tool_requirements import FALLBACK_REVIEW_REQUIRED
+        for skill_id, tool_id in expected.items():
+            self.assertEqual(SKILL_REQUIRED_TOOLS[skill_id], [tool_id])
+            self.assertNotIn(skill_id, FALLBACK_REVIEW_REQUIRED)
+
 
 if __name__ == "__main__":
     unittest.main()
