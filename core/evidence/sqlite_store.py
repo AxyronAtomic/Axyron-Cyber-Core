@@ -208,7 +208,7 @@ class SQLiteEvidenceStore:
                 rows = self._db.execute(
                     "SELECT evidence_id,task_id,principal_id,kind,content,digest,created_at,"
                     "source_label_unverified,classification,media_type,origin_verified "
-                    "FROM evidence_records WHERE task_id=? AND principal_id=? AND kind LIKE ? "
+                    "FROM evidence_records WHERE task_id=? AND principal_id=? AND substr(kind,1,?)=? "
                     "ORDER BY created_at,evidence_id LIMIT ?",
                     (task_id, principal_id, len(kind_prefix), kind_prefix, limit),
                 ).fetchall()
