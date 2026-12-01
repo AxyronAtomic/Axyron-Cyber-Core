@@ -487,3 +487,153 @@
 ## Estado
 
 **Carrera 1: en curso.** Baseline estático completado para 80 agentes y 400 skills. No se ha certificado la funcionalidad ni se han ejecutado pruebas.
+
+## Segunda parte — Auditoría individual de los 80 agentes
+
+### Resultado ejecutivo
+
+**Estado general: catálogo declarado, no 80 implementaciones autónomas.** `build_agent_specs()` crea los 80 `AgentSpec` a partir de metadatos. Todos comparten el mismo constructor, el mismo patrón de descripción, el mismo conjunto de herramientas y permisos por dominio y la misma clase ejecutora `CatalogTaskAgent`. No se encontró en los archivos fuente revisados una clase de ejecución especializada por cada uno de los 80 IDs.
+
+| Dominio | Agentes declarados | Implementación individual | Resultado |
+|---|---:|---|---|
+| cybersecurity | 20 | No; `AgentSpec` generado y ejecutor genérico | Catálogo/plantilla |
+| software_engineering | 15 | No; `AgentSpec` generado y ejecutor genérico | Catálogo/plantilla |
+| web | 10 | No; `AgentSpec` generado y ejecutor genérico | Catálogo/plantilla |
+| infrastructure | 10 | No; `AgentSpec` generado y ejecutor genérico | Catálogo/plantilla |
+| ai_agents | 10 | No; `AgentSpec` generado y ejecutor genérico | Catálogo/plantilla |
+| reasoning | 10 | No; `AgentSpec` generado y ejecutor genérico | Catálogo/plantilla |
+| data_automation | 5 | No; `AgentSpec` generado y ejecutor genérico | Catálogo/plantilla |
+
+### Inventario individual de agentes
+
+| # | ID | Agente | Dominio | Skills | Implementación comprobada |
+|---:|---|---|---|---:|---|
+| 1 | `agent.asset_discovery_agent` | Asset Discovery Agent | cybersecurity | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 2 | `agent.network_security_agent` | Network Security Agent | cybersecurity | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 3 | `agent.vulnerability_assessment_agent` | Vulnerability Assessment Agent | cybersecurity | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 4 | `agent.web_application_security_agent` | Web Application Security Agent | cybersecurity | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 5 | `agent.api_security_agent` | API Security Agent | cybersecurity | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 6 | `agent.cloud_security_agent` | Cloud Security Agent | cybersecurity | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 7 | `agent.soc_analyst_agent` | SOC Analyst Agent | cybersecurity | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 8 | `agent.threat_intelligence_agent` | Threat Intelligence Agent | cybersecurity | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 9 | `agent.threat_hunting_agent` | Threat Hunting Agent | cybersecurity | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 10 | `agent.incident_response_agent` | Incident Response Agent | cybersecurity | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 11 | `agent.malware_analysis_agent` | Malware Analysis Agent | cybersecurity | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 12 | `agent.digital_forensics_agent` | Digital Forensics Agent | cybersecurity | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 13 | `agent.red_team_agent` | Red Team Agent | cybersecurity | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 14 | `agent.blue_team_agent` | Blue Team Agent | cybersecurity | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 15 | `agent.penetration_testing_agent` | Penetration Testing Agent | cybersecurity | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 16 | `agent.identity_security_agent` | Identity Security Agent | cybersecurity | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 17 | `agent.endpoint_security_agent` | Endpoint Security Agent | cybersecurity | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 18 | `agent.container_security_agent` | Container Security Agent | cybersecurity | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 19 | `agent.devsecops_agent` | DevSecOps Agent | cybersecurity | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 20 | `agent.mcp_security_agent` | MCP Security Agent | cybersecurity | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 21 | `agent.software_architect_agent` | Software Architect Agent | software_engineering | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 22 | `agent.backend_engineering_agent` | Backend Engineering Agent | software_engineering | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 23 | `agent.frontend_engineering_agent` | Frontend Engineering Agent | software_engineering | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 24 | `agent.full_stack_agent` | Full Stack Agent | software_engineering | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 25 | `agent.python_engineering_agent` | Python Engineering Agent | software_engineering | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 26 | `agent.javascript_and_typescript_agent` | JavaScript and TypeScript Agent | software_engineering | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 27 | `agent.database_engineering_agent` | Database Engineering Agent | software_engineering | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 28 | `agent.api_engineering_agent` | API Engineering Agent | software_engineering | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 29 | `agent.software_testing_agent` | Software Testing Agent | software_engineering | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 30 | `agent.debugging_agent` | Debugging Agent | software_engineering | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 31 | `agent.code_review_agent` | Code Review Agent | software_engineering | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 32 | `agent.refactoring_agent` | Refactoring Agent | software_engineering | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 33 | `agent.performance_engineering_agent` | Performance Engineering Agent | software_engineering | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 34 | `agent.software_reliability_agent` | Software Reliability Agent | software_engineering | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 35 | `agent.documentation_engineering_agent` | Documentation Engineering Agent | software_engineering | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 36 | `agent.web_research_agent` | Web Research Agent | web | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 37 | `agent.web_automation_agent` | Web Automation Agent | web | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 38 | `agent.web_scraping_agent` | Web Scraping Agent | web | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 39 | `agent.seo_agent` | SEO Agent | web | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 40 | `agent.ui_ux_agent` | UI/UX Agent | web | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 41 | `agent.web_performance_agent` | Web Performance Agent | web | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 42 | `agent.e_commerce_agent` | E-commerce Agent | web | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 43 | `agent.web_infrastructure_agent` | Web Infrastructure Agent | web | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 44 | `agent.content_intelligence_agent` | Content Intelligence Agent | web | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 45 | `agent.web_accessibility_agent` | Web Accessibility Agent | web | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 46 | `agent.devops_agent` | DevOps Agent | infrastructure | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 47 | `agent.cloud_infrastructure_agent` | Cloud Infrastructure Agent | infrastructure | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 48 | `agent.kubernetes_agent` | Kubernetes Agent | infrastructure | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 49 | `agent.linux_systems_agent` | Linux Systems Agent | infrastructure | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 50 | `agent.windows_systems_agent` | Windows Systems Agent | infrastructure | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 51 | `agent.ci_cd_agent` | CI/CD Agent | infrastructure | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 52 | `agent.observability_agent` | Observability Agent | infrastructure | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 53 | `agent.database_operations_agent` | Database Operations Agent | infrastructure | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 54 | `agent.network_infrastructure_agent` | Network Infrastructure Agent | infrastructure | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 55 | `agent.disaster_recovery_agent` | Disaster Recovery Agent | infrastructure | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 56 | `agent.ai_architect_agent` | AI Architect Agent | ai_agents | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 57 | `agent.llm_engineering_agent` | LLM Engineering Agent | ai_agents | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 58 | `agent.multi_agent_orchestration_agent` | Multi-Agent Orchestration Agent | ai_agents | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 59 | `agent.ai_security_agent` | AI Security Agent | ai_agents | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 60 | `agent.rag_engineering_agent` | RAG Engineering Agent | ai_agents | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 61 | `agent.machine_learning_agent` | Machine Learning Agent | ai_agents | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 62 | `agent.model_fine_tuning_agent` | Model Fine-Tuning Agent | ai_agents | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 63 | `agent.ai_evaluation_agent` | AI Evaluation Agent | ai_agents | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 64 | `agent.ai_memory_agent` | AI Memory Agent | ai_agents | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 65 | `agent.ai_inference_agent` | AI Inference Agent | ai_agents | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 66 | `agent.logical_reasoning_agent` | Logical Reasoning Agent | reasoning | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 67 | `agent.critical_thinking_agent` | Critical Thinking Agent | reasoning | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 68 | `agent.strategic_planning_agent` | Strategic Planning Agent | reasoning | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 69 | `agent.decision_intelligence_agent` | Decision Intelligence Agent | reasoning | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 70 | `agent.mathematical_reasoning_agent` | Mathematical Reasoning Agent | reasoning | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 71 | `agent.research_intelligence_agent` | Research Intelligence Agent | reasoning | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 72 | `agent.problem_solving_agent` | Problem Solving Agent | reasoning | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 73 | `agent.knowledge_graph_agent` | Knowledge Graph Agent | reasoning | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 74 | `agent.predictive_intelligence_agent` | Predictive Intelligence Agent | reasoning | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 75 | `agent.autonomous_planning_agent` | Autonomous Planning Agent | reasoning | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 76 | `agent.data_engineering_agent` | Data Engineering Agent | data_automation | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 77 | `agent.data_science_agent` | Data Science Agent | data_automation | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 78 | `agent.business_intelligence_agent` | Business Intelligence Agent | data_automation | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 79 | `agent.workflow_automation_agent` | Workflow Automation Agent | data_automation | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+| 80 | `agent.digital_operations_agent` | Digital Operations Agent | data_automation | 5 | `AgentSpec` + `CatalogTaskAgent` genérico |
+
+### Hallazgo de arquitectura: una sola ruta de ejecución
+
+- `build_agent_specs()` genera los agentes con `description=f"Specialized {domain} agent: {name}"`; esa descripción no constituye especialización funcional.
+- Cada agente obtiene `allowed_tools` y `permissions` desde `DOMAIN_TOOLS` y `DOMAIN_PERMS`, compartidos por dominio.
+- Cada skill recibe `INPUT_SCHEMA` y `OUTPUT_SCHEMA` genéricos, no contratos específicos.
+- `CatalogTaskAgent` es un ejecutor genérico: valida `skill_id`, comprueba que la skill pertenece al agente y ejecuta la herramienta autorizada. La capa de seguridad es una base correcta, pero no implementa por sí misma razonamiento ni lógica especialista.
+- El agente no ejecuta la lista completa de herramientas de la skill: el código devuelve al primer handler que atraviesa el límite autorizado. Si hay varias herramientas en una skill, no existe una orquestación multi-herramienta demostrada en esta clase.
+
+### Auditoría de los módulos especialistas existentes
+
+Se revisaron la base y nueve módulos especializados. Son funciones deterministas de resumen sobre campos ya proporcionados; no realizan por sí mismas análisis del entorno, adquisición de telemetría ni invocación de herramientas. Tampoco se observó una conexión de estos módulos con `AgentRegistry` en los archivos de registro y runtime revisados.
+
+| Módulo | Qué hace realmente | Qué falta para ser especialista operativo |
+|---|---|---|
+| `blue_team.py` | Devuelve `hardening-baseline` y hasta cinco controles ya presentes en el contexto. | Recibir telemetría real, evaluar controles, detectar desviaciones y generar hallazgos sustentados. |
+| `red_team.py` | Comprueba el booleano `authorized`; no valida alcance, activos, reglas de engagement ni objetivos. | Validación de autorización firmada, scope allowlist, límites de ejecución, aprobaciones y evidencia de pruebas autorizadas. |
+| `malware_analysis.py` | Comprueba el booleano `isolated`; no analiza muestras. | Sandbox real, hashes, análisis estático/dinámico, extracción de indicadores y límites de riesgo. |
+| `incident_response.py` | Copia severidad y hasta cinco evidencias del contexto. | Correlación de eventos, línea temporal, playbooks, aprobación de contención y seguimiento de recuperación. |
+| `threat_hunting.py` | Construye un resumen del target y copia indicadores suministrados. | Consultas reales a fuentes de telemetría, hipótesis, detección y validación de falsos positivos. |
+| `vulnerability_assessment.py` | Cuenta findings suministrados y los convierte a texto. | Escáner real, validación de CVE/CVSS, evidencia reproducible y priorización contextual. |
+| `devsecops.py` | Cuenta y muestra issues ya suministrados. | Integración con repositorios/CI externos, SAST, SCA, IaC y análisis de secretos con resultados verificables. |
+| `mcp_ai_security.py` | Devuelve un baseline y copia observaciones. | Descubrimiento de servidores MCP, inspección de schemas, permisos, trust boundaries y pruebas adversariales controladas. |
+| `reporting.py` | Devuelve `report-compiled` y referencias de evidencia ya suministradas. | Validar integridad y procedencia de evidencias, trazabilidad a hallazgos y generación de informes reproducibles. |
+
+### Prioridad de reconstrucción de agentes
+
+1. **Seguridad primero:** agentes de identidad, activos, vulnerabilidades, SOC, incidentes, malware, forense, red team, blue team, DevSecOps y MCP. No habilitar ejecución ofensiva hasta completar scope y aprobaciones.
+2. **Ingeniería de software:** arquitectura, backend, frontend, testing, debugging, code review y reliability; requieren herramientas reales y aislamiento de repositorios.
+3. **Infraestructura:** DevOps, cloud, Kubernetes, Linux, Windows, CI/CD, observabilidad y disaster recovery; requieren conectores reales y límites por recurso.
+4. **Web:** investigación, automatización, scraping, SEO, UI/UX, rendimiento, ecommerce, accesibilidad; requieren navegador/proveedores y políticas de privacidad.
+5. **IA y razonamiento:** agentes de inferencia, RAG, evaluación, memoria, fine-tuning, planificación y razonamiento; requieren modelos/proveedores conectados, límites de coste y evaluación.
+6. **Datos y automatización:** ingeniería de datos, ciencia de datos, BI, workflows y operaciones; requieren conectores, aislamiento de datos y permisos específicos.
+
+### Corrección de un hallazgo anterior
+
+La versión actual de `core/catalog/agent_runtime.py` ya conserva los estados `ok`, `partial`, `unavailable`, `planned`, `blocked` y `error` en el resultado exterior. Por tanto, la observación anterior que afirmaba que `unavailable` se convertía en `ok` **no describe el código actual de `main`** y queda retirada. Se mantiene como requisito de aceptación proteger esta semántica con verificación futura.
+
+### Criterios de cierre de la auditoría de agentes
+
+- [ ] Cada agente tiene un módulo/plan de ejecución funcional adecuado a su dominio, no solo un `AgentSpec`.
+- [ ] Cada agente utiliza contratos de entrada/salida específicos.
+- [ ] Cada skill tiene una ruta real y dependencias verificadas.
+- [ ] La orquestación ejecuta todas las herramientas necesarias de forma secuencial o paralela solo cuando el diseño lo requiere.
+- [ ] El resultado diferencia `ok`, `partial`, `unavailable`, `blocked` y `error`.
+- [ ] Los nueve módulos especialistas están conectados al runtime autorizado o se retiran del catálogo activo hasta estarlo.
+- [ ] Evidencias y resultados están asociados a la tarea, principal y activo autorizado.
+
+**Estado de esta parte: auditoría estática completada; ninguna de las 80 implementaciones está certificada como agente especialista completo.**
