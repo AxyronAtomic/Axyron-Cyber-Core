@@ -358,10 +358,31 @@ def main() -> int:
                 web_base_url=os.environ.get("AXYRON_WEB_URL", "https://axyronatomic.com"),
                 license_public_keys_path=args.license_public_keys,
             )
+            # The GUI must show the real principal-scoped task/evidence view; an
+            # unbound EmptyGuiDataProvider would silently present an empty panel.
+            from core.evidence.sqlite_store import SQLiteEvidenceStore
+            from core.gui.data import SQLiteGuiDataProvider
+            from core.state.paths import (
+                default_evidence_db_path, default_state_db_path,
+                prepare_state_directory,
+            )
+            from core.state.sqlite_store import SQLiteStateStore
+            evidence_store = SQLiteEvidenceStore(
+                prepare_state_directory(default_evidence_db_path())
+            )
+            state_store = SQLiteStateStore(
+                prepare_state_directory(default_state_db_path())
+            )
+            provider = SQLiteGuiDataProvider(
+                state_store=state_store, evidence_store=evidence_store,
+                principal_id=args.requested_by,
+                service_host="127.0.0.1", service_port=8765,
+            )
             launch(
                 token_provider=lambda: token,
                 requested_by=args.requested_by,
                 agent_manifest=manifest,
+                data_provider=provider,
                 platform_connection=connection,
             )
             return 0
