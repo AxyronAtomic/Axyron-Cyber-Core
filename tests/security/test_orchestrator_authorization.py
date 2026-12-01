@@ -119,6 +119,34 @@ class AgentIdentityBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("manifest changed",result.error)
 
 
+class StructuredAgentOutcomeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_unavailable_or_partial_agent_output_is_not_task_success(self):
+        from core.policy_engine.decision import PolicyDecision
+
+        class AllowAll:
+            async def authorize(self, task, agent_id, **kwargs):
+                return PolicyDecision(True, "test-authorized")
+
+        class UnavailableAgent:
+            manifest = AgentManifest("unavailable-agent", "Unavailable", frozenset({"scan"}))
+            async def execute(self, task):
+                return {
+                    "status": "unavailable",
+                    "reason": "scanner-provider-not-attached",
+                    "executed": False,
+                }
+
+        state = InMemoryStateStore()
+        orch = Orchestrator(authorizer=AllowAll(), state=state, events=EventBus())
+        orch.register(UnavailableAgent())
+        result = await orch.submit(TaskRequest("scan", "host-1", "alice"))
+
+        self.assertEqual(result.status.value, "failed")
+        self.assertEqual(result.output["status"], "unavailable")
+        self.assertIn("status=unavailable", result.error)
+        stored = await state.get(result.task_id)
+        self.assertEqual(stored.status.value, "failed")
+
 class AgentRevocationBoundaryTests(unittest.IsolatedAsyncioTestCase):
     async def test_unregistered_agent_is_denied_before_dispatch(self):
         ids=InMemoryIdentityStore()
