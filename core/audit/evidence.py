@@ -206,3 +206,102 @@ class SQLiteEvidenceStore:
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+
+
+class AuthorizedEvidenceStoreTool:
+    """Tool adapter deriving ownership from the executor's trusted auth context."""
+
+    def __init__(self, store: SQLiteEvidenceStore, audit_trail) -> None:
+        if not isinstance(store, SQLiteEvidenceStore):
+            raise TypeError("store must be SQLiteEvidenceStore")
+        if not callable(getattr(audit_trail, "append", None)):
+            raise TypeError("audit_trail must provide append")
+        self.store = store
+        self.audit_trail = audit_trail
+
+    def execute_authorized(self, invocation, arguments: dict):
+        import base64
+        from core.audit.trail import AuditEvent
+
+        if not isinstance(arguments, dict):
+            raise TypeError("evidence arguments must be an object")
+        context = getattr(invocation, "auth_context", None)
+        principal = getattr(context, "principal", None)
+        owner = getattr(principal, "principal_id", None)
+        if not isinstance(owner, str) or not owner.strip():
+            raise PermissionError("authenticated evidence principal required")
+        case_id = _required_text(arguments.get("case_id"), "case_id")
+        action = _required_text(arguments.get("action"), "action")
+        if action not in {"store", "get", "list"}:
+            raise PermissionError("unsupported evidence action")
+        task_id = getattr(invocation, "task_id", None)
+        if not isinstance(task_id, str) or not task_id.strip():
+            raise PermissionError("authenticated task_id required")
+
+        evidence_id = arguments.get("evidence_id")
+        scoped_id = None
+        if action in {"store", "get"}:
+            evidence_id = _required_text(evidence_id, "evidence_id")
+            scoped_id = f"{case_id}/{evidence_id}"
+
+        # Record the authorized request before touching evidence data. The event
+        # contains identifiers only; evidence bytes and caller-supplied secrets
+        # are deliberately excluded.
+        self.audit_trail.append(AuditEvent.create(
+            event_type="evidence.operation.requested",
+            principal_id=owner,
+            action=f"evidence.{action}",
+            resource=f"case:{case_id}" + (f"/evidence:{evidence_id}" if evidence_id else ""),
+            allowed=True,
+            reason=f"authorized task:{task_id}",
+        ))
+
+        if action == "store":
+            encoded = arguments.get("content_base64")
+            if not isinstance(encoded, str) or len(encoded) > ((self.store.max_blob_bytes + 2) // 3) * 4:
+                raise ValueError("content_base64 missing or exceeds configured size limit")
+            try:
+                content = base64.b64decode(encoded, validate=True)
+            except Exception as exc:
+                raise ValueError("content_base64 must be valid base64") from exc
+            record = self.store.put(
+                owner, scoped_id, content,
+                media_type=arguments.get("media_type", "application/octet-stream"),
+            )
+            return {
+                "tool_id": "evidence_store", "status": "ok",
+                "action": action, "evidence_id": evidence_id,
+                "case_id": case_id, "sha256": record.sha256,
+                "size": record.size, "created_at": record.created_at,
+                "integrity_verified": True,
+            }
+
+        if action == "get":
+            loaded = self.store.get(owner, scoped_id)
+            if loaded is None:
+                return {"tool_id": "evidence_store", "status": "not_found", "case_id": case_id, "evidence_id": evidence_id}
+            record, content = loaded
+            return {
+                "tool_id": "evidence_store", "status": "ok",
+                "action": action, "case_id": case_id,
+                "evidence_id": evidence_id, "sha256": record.sha256,
+                "size": record.size,
+                "content_base64": base64.b64encode(content).decode("ascii"),
+                "integrity_verified": True,
+            }
+
+        prefix = f"{case_id}/"
+        records = tuple(item for item in self.store.list(owner, limit=1000) if item.evidence_id.startswith(prefix))
+        return {
+            "tool_id": "evidence_store", "status": "ok",
+            "action": action, "case_id": case_id,
+            "items": [
+                {"evidence_id": item.evidence_id[len(prefix):], "sha256": item.sha256,
+                 "size": item.size, "media_type": item.media_type, "created_at": item.created_at}
+                for item in records
+            ],
+        }
+
+    def __call__(self, *args, **kwargs):
+        # Calling this adapter without executor-supplied identity is forbidden.
+        raise PermissionError("evidence adapter requires AuthorizedToolExecutor context")
