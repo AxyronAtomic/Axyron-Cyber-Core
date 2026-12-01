@@ -354,7 +354,7 @@ SKILL_REQUIRED_TOOLS = {
     "skill.strategic_planning.risk_adjusted_planning": ["reasoning_engine"],
     "skill.strategic_planning.execution_roadmap_generation": ["reasoning_engine"],
     "skill.decision_intelligence.multi_criteria_decision_analysis": ["reasoning_engine"],
-    "skill.decision_intelligence.decision_tree_construction": ["reasoning_engine"],
+    "skill.decision_intelligence.decision_tree_construction": ["planner_engine"],
     "skill.decision_intelligence.uncertainty_evaluation": ["reasoning_engine"],
     "skill.decision_intelligence.trade_off_analysis": ["reasoning_engine"],
     "skill.decision_intelligence.decision_auditing": ["audit_logger"],
@@ -368,7 +368,7 @@ SKILL_REQUIRED_TOOLS = {
     "skill.research_intelligence.hypothesis_generation": ["reasoning_engine"],
     "skill.research_intelligence.evidence_synthesis": ["evidence_store"],
     "skill.research_intelligence.research_gap_identification": ["reasoning_engine"],
-    "skill.problem_solving.problem_decomposition": ["reasoning_engine"],
+    "skill.problem_solving.problem_decomposition": ["planner_engine"],
     "skill.problem_solving.constraint_analysis": ["reasoning_engine"],
     "skill.problem_solving.solution_generation": ["reasoning_engine"],
     "skill.problem_solving.solution_verification": ["test_generator"],
@@ -417,7 +417,7 @@ SKILL_REQUIRED_TOOLS = {
 
 EXPECTED_SKILL_COUNT = 400
 
-FALLBACK_REVIEW_REQUIRED = frozenset(["skill.threat_hunting.hypothesis_driven_hunting","skill.threat_hunting.behavioral_anomaly_detection","skill.threat_hunting.lateral_movement_detection","skill.python_engineering.type_safety","skill.web_research.information_extraction","skill.network_infrastructure.network_reliability","skill.ai_security.ai_data_leakage_prevention","skill.ai_security.model_abuse_detection","skill.machine_learning.model_training","skill.machine_learning.hyperparameter_optimization","skill.model_fine_tuning.fine_tuning_dataset_engineering","skill.model_fine_tuning.training_configuration","skill.model_fine_tuning.checkpoint_evaluation","skill.critical_thinking.assumption_detection","skill.critical_thinking.argument_evaluation","skill.critical_thinking.counterargument_generation","skill.critical_thinking.bias_detection","skill.decision_intelligence.decision_tree_construction","skill.decision_intelligence.uncertainty_evaluation","skill.research_intelligence.research_question_formulation","skill.research_intelligence.hypothesis_generation","skill.research_intelligence.research_gap_identification","skill.problem_solving.problem_decomposition","skill.problem_solving.solution_generation","skill.predictive_intelligence.forecasting","skill.predictive_intelligence.scenario_simulation","skill.predictive_intelligence.probability_estimation","skill.data_science.statistical_modeling","skill.data_science.data_visualization","skill.business_intelligence.kpi_engineering","skill.business_intelligence.dashboard_generation","skill.business_intelligence.operational_reporting"])
+FALLBACK_REVIEW_REQUIRED = frozenset(["skill.threat_hunting.hypothesis_driven_hunting","skill.threat_hunting.behavioral_anomaly_detection","skill.threat_hunting.lateral_movement_detection","skill.python_engineering.type_safety","skill.web_research.information_extraction","skill.ai_security.ai_data_leakage_prevention","skill.ai_security.model_abuse_detection","skill.machine_learning.model_training","skill.machine_learning.hyperparameter_optimization","skill.model_fine_tuning.fine_tuning_dataset_engineering","skill.model_fine_tuning.training_configuration","skill.model_fine_tuning.checkpoint_evaluation","skill.predictive_intelligence.forecasting","skill.predictive_intelligence.scenario_simulation","skill.predictive_intelligence.probability_estimation","skill.data_science.statistical_modeling","skill.data_science.data_visualization","skill.business_intelligence.kpi_engineering","skill.business_intelligence.dashboard_generation","skill.business_intelligence.operational_reporting"])
 
 def validate_skill_tool_declarations(skill_ids: set[str]) -> None:
     missing = sorted(skill_ids - SKILL_REQUIRED_TOOLS.keys())
