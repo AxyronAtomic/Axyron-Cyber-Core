@@ -25,7 +25,7 @@ at `docs/CORE_CAPABILITIES.md`.
 ## Enforced grant controls
 
 - `max_calls` in a grant's limits is enforced at the Platform capability boundary and fails closed when exhausted.
-- `approval_required=true` requires an approval identifier to reach the tool handler; task authorization remains responsible for validating the human approval through the existing ApprovalGate.
+- `approval_required=true` is enforced at the Security Kernel tool boundary. The kernel creates or validates an exact `tool.execute` approval scoped to the concrete tool resource, requires a distinct enabled approver with approval capability, consumes the decision single-use, and fails closed on missing, expired, mismatched, denied, or replayed approvals.
 - `risk_level=read_only` cannot authorize a tool classified as mutating or active_external.
 - `risk_level=controlled_write` cannot authorize an unknown/read-only tool.
 
