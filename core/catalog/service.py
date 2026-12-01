@@ -18,8 +18,10 @@ def wire_catalog(
     audit_trail=None,
     memory_store=None,
 ):
-    if (evidence_store is None) != (audit_trail is None):
-        raise ValueError("evidence_store and audit_trail must be provided together")
+    if evidence_store is not None and audit_trail is None:
+        raise ValueError("audit_trail is required when evidence storage is enabled")
+    if (memory_store is not None or inference_provider is not None) and audit_trail is None:
+        raise ValueError("audit_trail is required for memory access and Platform inference")
     evidence_handler = None
     adapter_type = None
     if evidence_store is not None:
@@ -67,7 +69,9 @@ def wire_catalog(
         evidence_handler=evidence_handler,
         memory_handler=memory_handler,
     )
-    tools_registered = register_catalog_tools(tool_registry, tr, inference_provider=inference_provider)
+    tools_registered = register_catalog_tools(
+        tool_registry, tr, inference_provider=inference_provider, audit_trail=audit_trail,
+    )
     agents = register_catalog_agents(
         orchestrator,
         tool_registry=tool_registry,
