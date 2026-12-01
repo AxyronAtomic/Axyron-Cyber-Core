@@ -5,6 +5,7 @@ from typing import Any
 
 from core.contracts import AgentManifest, TaskRequest
 from core.agent_runtime.base import TaskExecutionPending
+from core.platform.capabilities import PlatformCapabilitySet
 from core.platform.inference import (
     InferenceMessage,
     InferenceRequest,
@@ -26,9 +27,12 @@ class PlatformInferenceAgent:
     RESUME_TASK_TYPE = "platform.inference.resume"
     AGENT_ID = "platform.nanogpt.inference"
 
-    def __init__(self, provider) -> None:
+    def __init__(self, provider, *, platform_capabilities: PlatformCapabilitySet | None = None) -> None:
         if not callable(getattr(provider, "generate", None)):
             raise TypeError("provider must implement async generate(InferenceRequest)")
+        if platform_capabilities is None:
+            raise TypeError("Platform capability snapshot is required for inference")
+        self._platform_capabilities = platform_capabilities
         self._provider = provider
         self._manifest = AgentManifest(
             agent_id=self.AGENT_ID,
@@ -74,6 +78,16 @@ class PlatformInferenceAgent:
             }
         if task.task_type != self.TASK_TYPE:
             raise ValueError("unsupported task type for Platform inference agent")
+        skill_id = task.parameters.get("skill_id")
+        if not isinstance(skill_id, str) or not skill_id.strip():
+            raise PermissionError("platform-capability-denied:skill-id-required")
+        self._platform_capabilities.require(
+            agent_id=self.AGENT_ID,
+            skill_id=skill_id,
+            tool_id="llm_inference",
+            action="tool.execute",
+            resource="model:nanogpt:*",
+        )
         raw_messages = task.parameters.get("messages")
         if raw_messages is None:
             prompt = task.parameters.get("prompt", task.target)
