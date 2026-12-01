@@ -94,6 +94,12 @@ The other 394 skills retain explicit mappings. Explicit mapping is necessary but
 
 **Correction:** request JSON parsing now rejects duplicate keys, and POST requests reject ambiguous body framing before reading the body. The rate limit is applied before auditing a disabled catalog route to avoid unbounded audit writes.
 
+### 2.10 Invalid tool input could consume Platform quota
+
+**Defect:** `AuthorizedToolExecutor` consumed a Platform capability call before validating the tool input schema. Repeated malformed payloads could exhaust a user's call quota without reaching the authorization or handler path.
+
+**Correction:** schema validation now runs before Platform quota consumption. The quota is still consumed before Security Kernel authorization so an exhausted Platform grant cannot consume a single-use human approval. A denial after schema validation can therefore still consume quota; this ordering is explicit and tested.
+
 ## 3. Current tool maturity inventory
 
 The 70 default handler definitions fall into three broad source-level categories. These are code-review classifications, not results of executed tests.
