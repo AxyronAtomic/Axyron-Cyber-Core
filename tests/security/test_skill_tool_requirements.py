@@ -160,6 +160,45 @@ class SkillToolRequirementTests(unittest.TestCase):
             self.assertEqual(SKILL_REQUIRED_TOOLS[skill_id], [tool_id])
             self.assertNotIn(skill_id, FALLBACK_REVIEW_REQUIRED)
 
+
+    def test_ninth_review_batch_is_locked(self):
+        expected = {
+            "skill.predictive_intelligence.forecasting": "analytics_engine",
+            "skill.predictive_intelligence.scenario_simulation": "analytics_engine",
+            "skill.predictive_intelligence.probability_estimation": "analytics_engine",
+            "skill.data_science.statistical_modeling": "analytics_engine",
+        }
+        from core.catalog.skill_tool_requirements import FALLBACK_REVIEW_REQUIRED
+        for skill_id, tool_id in expected.items():
+            self.assertEqual(SKILL_REQUIRED_TOOLS[skill_id], [tool_id])
+            self.assertNotIn(skill_id, FALLBACK_REVIEW_REQUIRED)
+
+    def test_analytics_engine_is_deterministic_and_bounded(self):
+        from core.catalog.tools import h_analytics_engine
+
+        summary = h_analytics_engine({"operation": "summary", "values": [1, 2, 3, 4]})
+        self.assertEqual(summary["count"], 4)
+        self.assertEqual(summary["mean"], 2.5)
+        self.assertEqual(summary["median"], 2.5)
+
+        regression = h_analytics_engine({"operation": "linear_regression", "values": [1, 3, 5]})
+        self.assertAlmostEqual(regression["slope"], 2.0)
+        self.assertAlmostEqual(regression["intercept"], 1.0)
+        self.assertAlmostEqual(regression["r2"], 1.0)
+
+        forecast = h_analytics_engine({"operation": "forecast", "values": [10, 12, 14], "horizon": 2})
+        self.assertEqual(len(forecast["forecast"]), 2)
+
+        probability = h_analytics_engine({
+            "operation": "probability_estimation",
+            "values": [1, 2, 3, 4],
+            "threshold": 3,
+        })
+        self.assertEqual(probability["probability"], 0.5)
+
+        with self.assertRaises(ValueError):
+            h_analytics_engine({"operation": "forecast", "values": [1, 2], "horizon": 1001})
+
     def test_eighth_review_batch_is_locked(self):
         expected = {
             "skill.model_fine_tuning.fine_tuning_dataset_engineering": "data_transformer",
