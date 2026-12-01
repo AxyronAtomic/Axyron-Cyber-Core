@@ -1,23 +1,37 @@
-# Roadmap status (automated closeout snapshot)
+# Roadmap status — architecture audit snapshot
 
-**Snapshot:** 119/199 (59.80%) checklist items marked complete in `ROADMAP.md` after root-verified regression runs on 2026-11-27.
+**Audit date:** 2026-12-01  
+**Branch:** main  
+**Current ROADMAP.md checkbox count:** 199/199 marked complete.  
+**Production readiness:** NOT PRODUCTION VERIFIED.
 
-## Closed in this session
-- Tool registry integrity digest hardened (stable code payload hash).
-- Orchestrator dispatch auth accepts legacy authorizers (TypeError fallback) without weakening deny-by-default.
-- Trusted rootfs validation accepts root supervisor uid; ownership/permission checks unchanged.
-- unittest discover package markers added.
-- Phase 2/9 regression execution items marked with evidence where tests passed as root.
-- Packaging baseline: pyproject, console script, systemd user unit generator, install script, CI workflow, SBOM placeholder, production readiness doc.
+The former 119/199 (59.80%) statement was a historical snapshot from 2026-11-27 and is stale. The current 199/199 checkbox count is also not a valid production-completion percentage: multiple checked roadmap entries explicitly describe baselines, stubs, pending tests, missing external providers, incomplete platform enforcement or work that remains external. A checked item must not be interpreted as proof of end-to-end operational capability.
 
-## Not safe to mark complete
-- Phase 10 product readiness: signed installers, OS keychain/credential manager integration, macOS launchd/Windows Service production deployment, update/rollback atomic, uninstall data policy, backup/restore/key rotation tested, full SBOM+vuln/license gates+signing, operational acceptance.
-- Phase 1/2 isolation: full production cgroup/seccomp/fs/network/Windows-macOS enforcement and end-to-end kernel validation.
-- Phases 3-8/9 remaining: platform contracts, memory/intelligence, data curation/training pipeline, gateway/MCP, specialist agents, external integrations, E2E/load/security/installer/model gates.
+## Findings requiring roadmap correction
 
-## Evidence commands
-```bash
-python3 -m compileall -q core security integrations tests
-python3 -m unittest discover -s tests -t . -p 'test_*.py' -v
-python3 -m pytest tests/service tests/state -q
-```
+- The catalog contains 80 agents, 400 skills and **70** tool specifications, not 68.
+- Six skills are intentionally unassigned to executable tools until a real implementation is reviewed: model training, hyperparameter optimization, data visualization, KPI engineering, dashboard generation and operational reporting.
+- The prior runtime matrix directly called skill handlers and tool handlers without the authorization boundary. It therefore did not prove authorized runtime execution. It has been changed to a static catalog/contract inventory and now explicitly reports execution as NOT RUN.
+- Agent and orchestrator envelopes previously could report success when a tool returned unavailable/partial/planned/blocked. Status propagation and task acceptance now reject those non-success outcomes.
+- Many tool handlers are unavailable or partial by design; registered handlers are not equivalent to functional capabilities.
+- The local GUI defaults to EmptyGuiDataProvider unless the host injects a principal-scoped provider.
+- Axyron Platform route/schema approval, production sandbox enforcement, external connectors, native installers, OS credential stores, release signing, load/E2E acceptance and independent security review remain release gates.
+
+## Production blockers
+
+The open checklist in docs/PRODUCTION_READINESS.md remains authoritative for Phase 10. It lists 11 outstanding release blockers, including signed installers, OS-native lifecycle management, OS-protected credential storage, atomic update/rollback, uninstall policy, tested backup/restore/key rotation, full SBOM and dependency/license gates, release signing/provenance, production acceptance, external alert sink deployment and a verified OS/hardware support matrix.
+
+## Verification status
+
+No test suite was executed during this architecture audit. Tests added or revised in this phase are authored only, not run. Historical test results must not be reused as evidence for the current HEAD.
+
+## Required reporting rule
+
+Report separately:
+1. Catalog definitions present.
+2. Handler behavior: operational, partial, unavailable or planned.
+3. Authorization-path evidence.
+4. Tests authored versus tests executed.
+5. Production acceptance evidence.
+
+Do not calculate production progress from file count, catalog count, checkboxes, placeholder handlers or unexecuted tests.
