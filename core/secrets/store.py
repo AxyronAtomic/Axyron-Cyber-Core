@@ -138,9 +138,21 @@ class EncryptedFileSecretStore:
 
     def _load_or_create_key(self) -> bytes:
         flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_CLOEXEC", 0)
+        # O_NOFOLLOW closes the leaf-symlink race on POSIX: checking the path
+        # after open is too late because os.open would already have followed it.
+        if os.name == "posix":
+            flags |= getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(self._key_path, flags, 0o600)
         try:
-            self._harden_posix_path(self._key_path)
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):
+                raise PermissionError("secret master key must be a regular file")
+            if os.name == "posix":
+                if info.st_nlink != 1:
+                    raise PermissionError("secret master key must not be hard-linked")
+                os.fchmod(fd, 0o600)
+            if info.st_size > 128:
+                raise ValueError("secret master key file is oversized")
             data = os.read(fd, 4096)
             if not data:
                 key = token_bytes(self._KEY_BYTES)
@@ -151,7 +163,10 @@ class EncryptedFileSecretStore:
                 self._harden_posix_path(self._key_path)
                 return key
             try:
-                key = base64.b64decode(data.strip(), validate=True)
+                encoded = data.strip()
+                if len(encoded) != 44:
+                    raise ValueError("invalid encoded key length")
+                key = base64.b64decode(encoded, validate=True)
             except Exception as exc:
                 raise ValueError("secret master key is invalid") from exc
             if len(key) != self._KEY_BYTES:
