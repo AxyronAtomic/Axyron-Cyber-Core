@@ -212,9 +212,14 @@ baselines: SECURITY_SCAN (bandit), DEPENDENCY_AUDIT (pip-audit), the refreshed
 
 ## 9. Real limitations (stated, not hidden)
 
-- Catalog handlers: 50 of 70 remain `unavailable` by design until a real
-  provider is injected (Platform inference, evidence, memory, cloud, SIEM...).
-  Registered ≠ operational; the matrix and docs say so explicitly.
+- Catalog handlers after the local-implementation pass: **44 real local
+  deterministic implementations** (CVSS v3.1 verified against NVD references,
+  AST analysis, log/IOC analysis, HTML parsing, read-only SQLite, local
+  metrics...), **6 provider-injected** (real when the service composition
+  supplies the runtime), and **20 deliberately external** (active scanning,
+  shell/sandbox execution, cloud/container clients, web fetching) that stay
+  `unavailable` by design rather than faking work. The matrix and docs state
+  this breakdown explicitly.
 - Specialist agents are rule-based baselines, not autonomous analysts.
 - The Linux runner is a hardened primitive; hostile-malware detonation
   requires the validated sandbox backend that remains a release gate.
