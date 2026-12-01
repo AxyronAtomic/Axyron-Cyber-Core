@@ -8,7 +8,7 @@ from pathlib import Path
 from threading import RLock
 
 from .store import (
-    MAX_EVIDENCE_BYTES, EvidenceClassification, EvidenceRecord,
+    MAX_EVIDENCE_BYTES, MAX_EVIDENCE_LIST_ITEMS, EvidenceClassification, EvidenceRecord,
 )
 
 
@@ -168,19 +168,37 @@ class SQLiteEvidenceStore:
                 raise
         return record
 
+    def get(self, evidence_id: str, task_id: str, *, principal_id: str) -> EvidenceRecord | None:
+        for name, value in (("evidence_id", evidence_id), ("task_id", task_id),
+                            ("principal_id", principal_id)):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a non-empty string")
+        with self._lock:
+            self._ensure_open()
+            row = self._db.execute(
+                "SELECT evidence_id,task_id,principal_id,kind,content,digest,created_at,"
+                "source_label_unverified,classification,media_type,origin_verified "
+                "FROM evidence_records WHERE evidence_id=? AND task_id=? AND principal_id=?",
+                (evidence_id, task_id, principal_id),
+            ).fetchone()
+        return self._decode(row) if row is not None else None
+
     def list_for_task(
-        self, task_id: str, *, principal_id: str
+        self, task_id: str, *, principal_id: str,
+        limit: int = MAX_EVIDENCE_LIST_ITEMS + 1,
     ) -> tuple[EvidenceRecord, ...]:
         for name, value in (("task_id", task_id), ("principal_id", principal_id)):
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{name} must be a non-empty string")
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
         with self._lock:
             self._ensure_open()
             rows = self._db.execute(
                 "SELECT evidence_id,task_id,principal_id,kind,content,digest,created_at,"
                 "source_label_unverified,classification,media_type,origin_verified "
                 "FROM evidence_records WHERE task_id=? AND principal_id=? "
-                "ORDER BY created_at,evidence_id", (task_id, principal_id),
+                "ORDER BY created_at,evidence_id LIMIT ?", (task_id, principal_id, limit),
             ).fetchall()
         return tuple(self._decode(row) for row in rows)
 
