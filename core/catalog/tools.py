@@ -8,6 +8,9 @@ from core.catalog.model import ToolSpec
 def _ok(tool_id:str, **data:Any)->dict[str,Any]:
     return {"tool_id":tool_id,"status":"ok",**data}
 
+def _unavailable(tool_id:str, reason:str, **data:Any)->dict[str,Any]:
+    return {"tool_id":tool_id,"status":"unavailable","executed":False,"reason":reason,**data}
+
 def _require(args:dict[str,Any], *keys:str)->None:
     for k in keys:
         if k not in args: raise ValueError(f"missing arg: {k}")
@@ -89,27 +92,27 @@ def _auth_target(args):
 
 def h_asset_discovery(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    t=_auth_target(args); return _ok("asset_discovery",target=t,assets=[],mode="inventory-interface")
+    t=_auth_target(args); return _unavailable("asset_discovery","inventory-provider-not-attached",target=t,assets=[],mode="inventory-interface")
 
 def h_port_scanner(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     t=_auth_target(args); ports=args.get("ports",[])
     if not isinstance(ports,list): raise ValueError("ports must be list")
-    return _ok("port_scanner",target=t,ports=[],requested_ports=ports[:1024],mode="active-scan-disabled")
+    return _unavailable("port_scanner","active-scan-disabled",target=t,ports=[],requested_ports=ports[:1024],mode="active-scan-disabled")
 
 def h_service_detector(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    t=_auth_target(args); return _ok("service_detector",target=t,services=[],mode="active-scan-disabled")
+    t=_auth_target(args); return _unavailable("service_detector","active-scan-disabled",target=t,services=[],mode="active-scan-disabled")
 
 def h_vulnerability_scanner(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    t=_auth_target(args); return _ok("vulnerability_scanner",target=t,findings=[],mode="scanner-engine-not-attached")
+    t=_auth_target(args); return _unavailable("vulnerability_scanner","scanner-engine-not-attached",target=t,findings=[],mode="scanner-engine-not-attached")
 
 def h_cve_lookup(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     cve=_text(args.get("cve_id"),"cve_id")
     if not re.fullmatch(r"CVE-\d{4}-\d{4,}",cve.upper()): raise ValueError("invalid cve_id")
-    return _ok("cve_lookup",cve_id=cve.upper(),found=False,source="local-cache-empty")
+    return _unavailable("cve_lookup","local-cve-cache-empty",cve_id=cve.upper(),found=False,source="local-cache-empty")
 
 def h_cvss_calculator(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -121,15 +124,15 @@ def h_cvss_calculator(args=None, **kwargs):
 
 def h_nmap_adapter(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    _auth_target(args); return _ok("nmap_adapter",executed=False,reason="external-binary-not-invoked")
+    _auth_target(args); return _unavailable("nmap_adapter","external-binary-not-invoked")
 
 def h_http_security_tester(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    _auth_target(args); return _ok("http_security_tester",executed=False,reason="active-test-disabled")
+    _auth_target(args); return _unavailable("http_security_tester","active-test-disabled")
 
 def h_ssl_security_checker(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    _auth_target(args); return _ok("ssl_security_checker",executed=False,reason="network-disabled")
+    _auth_target(args); return _unavailable("ssl_security_checker","network-disabled")
 
 def h_ioc_analyzer(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -148,7 +151,7 @@ def h_log_analyzer(args=None, **kwargs):
 def h_yara_scanner(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     content=_text(args.get("content",""),"content"); rules=_text(args.get("rules",""),"rules")
-    return _ok("yara_scanner",matches=[],engine="builtin-unavailable",rules_len=len(rules),content_len=len(content))
+    return _unavailable("yara_scanner","yara-engine-not-installed",matches=[],engine="builtin-unavailable",rules_len=len(rules),content_len=len(content))
 
 # software
 def _safe_workspace_path(path:str)->Path:
