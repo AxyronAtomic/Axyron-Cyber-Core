@@ -194,6 +194,8 @@ The previous 80x400x68 matrix is deprecated. The replacement is `MATRIZ_80x400x7
 - [x] Six unimplemented skills have no misleading executable mapping.
 - [x] Unknown risk classification removed from the 70-tool catalog.
 - [x] Agent and orchestrator no longer turn explicit non-success statuses into successful tasks.
+- [x] Memory retrieval no longer accepts caller-selected database paths or principal IDs; the service injects an authenticated principal-scoped adapter.
+- [x] Catalog HTTP submission is gated by the explicit `catalog=True` service option; the discarded duplicate orchestrator was removed.
 - [x] Runtime matrix no longer executes handlers or legacy skill templates directly.
 - [x] Stale 68-tool tests and direct-execution success assumptions corrected.
 - [x] Roadmap and architecture documentation reconciled; production progress is not overstated.
