@@ -186,14 +186,17 @@ class CorePlatformConnection:
                 if not isinstance(item, dict):
                     raise PlatformAPIError("Axyron Platform returned an invalid Core capability grant")
                 expires_at = item.get("expires_at", item.get("expiresAt"))
-                if not isinstance(expires_at, str):
-                    raise PlatformAPIError("Core capability grant is missing expiry")
                 try:
-                    expiry = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
-                    if expiry.tzinfo is None:
-                        raise ValueError("naive expiry")
-                    expiry = expiry.astimezone(timezone.utc)
-                except ValueError:
+                    if isinstance(expires_at, (int, float)) and not isinstance(expires_at, bool):
+                        expiry = datetime.fromtimestamp(float(expires_at) / 1000.0, timezone.utc)
+                    elif isinstance(expires_at, str):
+                        expiry = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+                        if expiry.tzinfo is None:
+                            raise ValueError("naive expiry")
+                        expiry = expiry.astimezone(timezone.utc)
+                    else:
+                        raise ValueError("missing expiry")
+                except (TypeError, ValueError, OverflowError):
                     raise PlatformAPIError("Core capability grant has invalid expiry") from None
                 limits = item.get("limits_json", item.get("limits", {}))
                 if isinstance(limits, str):
