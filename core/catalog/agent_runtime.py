@@ -69,7 +69,10 @@ class CatalogTaskAgent:
 
         result = self._execute_skill(task, skill, payload, auth_context=auth_context)
         result_status = result.get("status") if isinstance(result, dict) else None
-        outer_status = result_status if result_status in {"blocked", "planned"} else "ok"
+        # Preserve the actual tool outcome. In particular, never turn an
+        # unavailable/partial tool response into an outer "ok" agent result.
+        valid_statuses = {"ok", "partial", "unavailable", "planned", "blocked", "error"}
+        outer_status = result_status if result_status in valid_statuses else "error"
         out = {
             "status": outer_status,
             "agent_id": self._spec.agent_id,
@@ -153,10 +156,19 @@ class CatalogTaskAgent:
                     arguments=args,
                 )
                 result = self._executor.execute(invocation)
+                tool_status = result.get("status") if isinstance(result, dict) else None
+                valid_tool_statuses = {"ok", "partial", "unavailable", "planned", "blocked", "error"}
+                if tool_status not in valid_tool_statuses:
+                    tool_status = "error"
                 return {
+                    "status": tool_status,
                     "tool": tool_id,
                     "tool_result": result,
-                    "summary": f"{skill.name} executed via {tool_id}",
+                    "summary": (
+                        f"{skill.name} completed via {tool_id}"
+                        if tool_status == "ok"
+                        else f"{skill.name} returned {tool_status} via {tool_id}"
+                    ),
                 }
             except PermissionError as exc:
                 errors.append({
