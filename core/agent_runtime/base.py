@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Awaitable, Callable, Protocol
 from core.contracts import AgentManifest, CheckpointRecord, TaskRequest
+from core.identity.models import AuthContext
 from core.memory.context import MemoryContext
 
 CheckpointWriter = Callable[[dict[str, object]], Awaitable[CheckpointRecord]]
@@ -30,6 +31,7 @@ class AgentExecutionContext:
     _check_cancellation: CancellationChecker
     memory: MemoryContext | None = None
     resume_checkpoint: CheckpointRecord | None = None
+    auth_context: AuthContext | None = None
 
     async def cancellation_requested(self) -> bool:
         """Return whether cancellation has been durably requested for this task."""
