@@ -22,6 +22,34 @@ class CatalogProvisionTests(unittest.TestCase):
             self.assertEqual(row[2],'*')
             ts.close()
 
+    def test_active_tool_permission_matches_approved_target_namespace_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            tool_db = Path(d) / "tool.sqlite3"
+            result = provision_catalog_access(
+                principal_id="alice",
+                agent_ids=["agent.asset_discovery_agent"],
+                capability_db=Path(d) / "cap.sqlite3",
+                tool_permission_db=tool_db,
+                audit_db=Path(d) / "audit.sqlite3",
+            )
+            self.assertEqual(result.agent_ids, ("agent.asset_discovery_agent",))
+            permissions = SQLiteToolPermissionStore(tool_db)
+            import sqlite3
+            row = sqlite3.connect(tool_db).execute(
+                "select tool_version,tool_digest from tool_permissions "
+                "where tool_id='asset_discovery' and agent_id='agent.asset_discovery_agent'"
+            ).fetchone()
+            self.assertIsNotNone(row)
+            self.assertTrue(permissions.allows(
+                "agent.asset_discovery_agent", "asset_discovery", "execute",
+                "tool:asset_discovery:approved:example.com", row[0], row[1],
+            ))
+            self.assertFalse(permissions.allows(
+                "agent.asset_discovery_agent", "asset_discovery", "execute",
+                "tool:asset_discovery:example.com", row[0], row[1],
+            ))
+            permissions.close()
+
     def test_unknown_agent_rejected(self):
         with tempfile.TemporaryDirectory() as d:
             with self.assertRaises(ValueError):
