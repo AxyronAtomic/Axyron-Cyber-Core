@@ -1,0 +1,95 @@
+import unittest
+from datetime import datetime, timedelta, timezone
+
+from core.platform.capabilities import PlatformCapabilityGrant, PlatformCapabilitySet
+
+
+class PlatformCapabilityTests(unittest.TestCase):
+    def setUp(self):
+        self.grant = PlatformCapabilityGrant(
+            grant_id="g1",
+            agent_id="agent.asset_discovery_agent",
+            skill_id="skill.asset_discovery.network_asset_discovery",
+            tool_id="asset_discovery",
+            action="tool.execute",
+            resource="asset:example.com:*",
+            risk_level="read_only",
+            approval_required=False,
+            limits={"maxTargets": 1},
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),
+        )
+        self.capabilities = PlatformCapabilitySet((self.grant,))
+
+    def test_exact_agent_skill_tool_scope_is_required(self):
+        self.assertTrue(self.capabilities.allows(
+            agent_id=self.grant.agent_id,
+            skill_id=self.grant.skill_id,
+            tool_id=self.grant.tool_id,
+            action="tool.execute",
+            resource="asset:example.com:host",
+        ))
+        self.assertFalse(self.capabilities.allows(
+            agent_id="agent.other",
+            skill_id=self.grant.skill_id,
+            tool_id=self.grant.tool_id,
+            action="tool.execute",
+            resource="asset:example.com:host",
+        ))
+        self.assertFalse(self.capabilities.allows(
+            agent_id=self.grant.agent_id,
+            skill_id="skill.other",
+            tool_id=self.grant.tool_id,
+            action="tool.execute",
+            resource="asset:example.com:host",
+        ))
+        self.assertFalse(self.capabilities.allows(
+            agent_id=self.grant.agent_id,
+            skill_id=self.grant.skill_id,
+            tool_id="shell_executor",
+            action="tool.execute",
+            resource="asset:example.com:host",
+        ))
+
+    def test_expired_grant_denies(self):
+        expired = PlatformCapabilityGrant(
+            grant_id="g2",
+            agent_id=self.grant.agent_id,
+            skill_id=self.grant.skill_id,
+            tool_id=self.grant.tool_id,
+            action="tool.execute",
+            resource="asset:example.com:*",
+            risk_level="read_only",
+            approval_required=False,
+            limits={},
+            expires_at=datetime.now(timezone.utc) - timedelta(seconds=1),
+        )
+        capabilities = PlatformCapabilitySet((expired,))
+        self.assertFalse(capabilities.allows(
+            agent_id=self.grant.agent_id,
+            skill_id=self.grant.skill_id,
+            tool_id=self.grant.tool_id,
+            action="tool.execute",
+            resource="asset:example.com:host",
+        ))
+
+    def test_empty_snapshot_denies_by_default(self):
+        empty = PlatformCapabilitySet()
+        self.assertFalse(empty.allows(
+            agent_id=self.grant.agent_id,
+            skill_id=self.grant.skill_id,
+            tool_id=self.grant.tool_id,
+            action="tool.execute",
+            resource="asset:example.com:host",
+        ))
+        with self.assertRaises(PermissionError):
+            empty.require(
+                agent_id=self.grant.agent_id,
+                skill_id=self.grant.skill_id,
+                tool_id=self.grant.tool_id,
+                action="tool.execute",
+                resource="asset:example.com:host",
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
