@@ -40,6 +40,21 @@ class CatalogServiceWiringTests(unittest.TestCase):
             finally:
                 asyncio.run(store.close())
 
+    def test_catalog_mapping_never_forwards_caller_memory_identity_or_path(self):
+        from core.catalog.runtime import CatalogRuntime
+        mapped = CatalogRuntime._map_args("memory_manager", "case-A", {
+            "action": "search",
+            "query": "needle",
+            "case_id": "case-A",
+            "limit": 5,
+            "principal_id": "attacker",
+            "task_id": "other-task",
+            "db_path": "/tmp/other.sqlite3",
+        })
+        self.assertEqual(mapped, {
+            "action": "search", "query": "needle", "case_id": "case-A", "limit": 5,
+        })
+
     def test_default_memory_handler_is_unavailable_without_trusted_store(self):
         result = wire_catalog(
             orchestrator=_Orchestrator(),
