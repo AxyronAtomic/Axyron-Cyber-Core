@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import unittest
 import asyncio
+import tempfile
+from pathlib import Path
 
 from core.contracts import AgentManifest, TaskRequest, TaskStatus
 from core.event_bus.bus import EventBus
 from core.orchestrator.engine import Orchestrator
 from core.policy_engine.decision import PolicyDecision
 from core.state.store import InMemoryStateStore
+from core.memory.store import SQLiteOperationalMemoryStore
 from core.agent_runtime.lifecycle import (
     AgentLifecycle,
     AgentLifecycleManager,
@@ -90,6 +93,53 @@ class AgentLifecycleTests(unittest.TestCase):
             self.assertIn("output rejected", result.error)
             self.assertEqual(snapshot.failed_executions, 1)
             self.assertEqual(snapshot.active_executions, 0)
+
+        asyncio.run(run())
+
+    def test_orchestrator_memory_is_scoped_to_explicit_case(self):
+        class Allow:
+            async def authorize(self, task, agent_id, **kwargs):
+                return PolicyDecision(True, "test")
+            async def revalidate(self, task, agent_id, **kwargs):
+                return PolicyDecision(True, "test")
+
+        class MemoryAgent:
+            manifest = AgentManifest("memory-scope", "Memory Scope", frozenset({"inventory"}))
+            def __init__(self):
+                self.received = []
+            async def execute_with_context(self, task, context):
+                self.received.append(context.memory)
+                return {"ok": True}
+
+        async def run():
+            with tempfile.TemporaryDirectory() as directory:
+                store = SQLiteOperationalMemoryStore(Path(directory) / "memory.sqlite3")
+                try:
+                    await store.append(case_id="case-a", task_id="old-a", principal_id="alice",
+                                       source="finding", content="inventory localhost case-a evidence")
+                    await store.append(case_id="case-b", task_id="old-b", principal_id="alice",
+                                       source="finding", content="inventory localhost case-b secret")
+                    agent = MemoryAgent()
+                    engine = Orchestrator(
+                        authorizer=Allow(), state=InMemoryStateStore(), events=EventBus(),
+                        memory_store=store,
+                    )
+                    engine.register(agent)
+                    scoped = await engine.submit(TaskRequest(
+                        "inventory", "localhost", "alice", {"case_id": "case-a"},
+                    ))
+                    unscoped = await engine.submit(TaskRequest(
+                        "inventory", "localhost", "alice",
+                    ))
+                    self.assertEqual(scoped.status, TaskStatus.SUCCEEDED)
+                    self.assertEqual(unscoped.status, TaskStatus.SUCCEEDED)
+                    self.assertEqual(
+                        {entry.case_id for entry in agent.received[0].entries},
+                        {"case-a"},
+                    )
+                    self.assertIsNone(agent.received[1])
+                finally:
+                    await store.close()
 
         asyncio.run(run())
 
