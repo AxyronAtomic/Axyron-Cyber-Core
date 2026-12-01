@@ -1,6 +1,6 @@
 """70 operational tools with schema-validated handlers."""
 from __future__ import annotations
-import hashlib, json, os, re, socket, urllib.parse
+import json, os, re, socket, urllib.parse
 from pathlib import Path
 from typing import Any
 from core.catalog.model import ToolSpec
