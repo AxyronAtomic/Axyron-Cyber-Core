@@ -86,7 +86,12 @@ class CatalogTaskAgent:
         *,
         auth_context=None,
     ) -> dict[str, Any]:
-        target = str(payload.get("target", task.target))
+        supplied_target = payload.get("target", task.target)
+        if not isinstance(supplied_target, str) or supplied_target != task.target:
+            raise PermissionError(
+                "skill target must exactly match the authorized task target"
+            )
+        target = task.target
         params = payload.get("parameters", {}) if isinstance(payload.get("parameters"), dict) else {}
 
         # No direct skill-handler execution is permitted here. Every effective
