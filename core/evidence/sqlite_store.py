@@ -186,6 +186,7 @@ class SQLiteEvidenceStore:
     def list_for_task(
         self, task_id: str, *, principal_id: str,
         limit: int = MAX_EVIDENCE_LIST_ITEMS + 1,
+        offset: int = 0,
         kind_prefix: str | None = None,
     ) -> tuple[EvidenceRecord, ...]:
         for name, value in (("task_id", task_id), ("principal_id", principal_id)):
@@ -193,6 +194,8 @@ class SQLiteEvidenceStore:
                 raise ValueError(f"{name} must be a non-empty string")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
             raise ValueError("limit must be between 1 and 1000")
+        if isinstance(offset, bool) or not isinstance(offset, int) or not 0 <= offset <= 10000000:
+            raise ValueError("offset must be between 0 and 10000000")
         if kind_prefix is not None and (not isinstance(kind_prefix, str) or not kind_prefix):
             raise ValueError("kind_prefix must be a non-empty string")
         with self._lock:
@@ -202,15 +205,15 @@ class SQLiteEvidenceStore:
                     "SELECT evidence_id,task_id,principal_id,kind,content,digest,created_at,"
                     "source_label_unverified,classification,media_type,origin_verified "
                     "FROM evidence_records WHERE task_id=? AND principal_id=? "
-                    "ORDER BY created_at,evidence_id LIMIT ?", (task_id, principal_id, limit),
+                    "ORDER BY created_at,evidence_id LIMIT ? OFFSET ?", (task_id, principal_id, limit, offset),
                 ).fetchall()
             else:
                 rows = self._db.execute(
                     "SELECT evidence_id,task_id,principal_id,kind,content,digest,created_at,"
                     "source_label_unverified,classification,media_type,origin_verified "
                     "FROM evidence_records WHERE task_id=? AND principal_id=? AND substr(kind,1,?)=? "
-                    "ORDER BY created_at,evidence_id LIMIT ?",
-                    (task_id, principal_id, len(kind_prefix), kind_prefix, limit),
+                    "ORDER BY created_at,evidence_id LIMIT ? OFFSET ?",
+                    (task_id, principal_id, len(kind_prefix), kind_prefix, limit, offset),
                 ).fetchall()
         return tuple(self._decode(row) for row in rows)
 
