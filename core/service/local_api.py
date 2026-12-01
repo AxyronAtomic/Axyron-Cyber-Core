@@ -157,7 +157,11 @@ class _Handler(BaseHTTPRequestHandler):
             )
             session = LocalClientAuthenticator(runtime).authenticate(token)
             if path == "/v1/catalog/submit":
-                result = asyncio.run(runtime.submit_catalog_task(principal_id=session.principal.principal_id, auth_context=session.auth_context, task=task, approval_id=payload.get("approval_id")))
+                result = asyncio.run(runtime.submit_catalog_task(
+                    principal_id=session.principal_id,
+                    auth_context=session.context,
+                    task=task, approval_id=payload.get("approval_id"),
+                ))
                 ok = result.get("status") == "succeeded"
                 if not self._audit_http(runtime, principal_id=task.requested_by, action="http.catalog.submit", resource=f"/v1/catalog/submit:{task.task_id}", allowed=ok, reason=str(result.get("error") or result.get("status"))):
                     self._json(503, {"error": "audit-unavailable"})
