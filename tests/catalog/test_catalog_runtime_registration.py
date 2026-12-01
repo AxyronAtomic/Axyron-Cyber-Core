@@ -29,6 +29,25 @@ class CatalogRuntimeRegistrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(ids),80)
         self.assertEqual(len(getattr(self.tool_registry, "_items")),68)
 
+    async def test_catalog_skill_cannot_override_authorized_task_target(self):
+        register_catalog_tools(self.tool_registry,self.tools)
+        register_catalog_agents(self.orch, tool_registry=self.tool_registry, authorizer=self.kernel, agent_registry=self.agents, tool_catalog=self.tools)
+        agent=self.agents.list_agents()[0]
+        skill=self.agents.list_skills(agent.agent_id)[0]
+        self.caps.grant(Capability('c-target','alice','task.execute',f'task:{agent.supported_tasks[0]}:*',agent_id=agent.agent_id))
+        tid=skill.allowed_tools[0]
+        tool=self.tool_registry.get(tid).manifest
+        self.tool_perms.grant(ToolPermission('p-target',agent.agent_id,tid,'execute','*',True,tool.version,tool.handler_digest))
+        result=await self.orch.submit(
+            TaskRequest(
+                agent.supported_tasks[0], 'authorized.example', 'alice',
+                {'skill_id':skill.skill_id,'input':{'target':'attacker.example','parameters':{}}},
+            ),
+            auth_context=self.ctx,
+        )
+        self.assertEqual(result.status.value,'failed')
+        self.assertIn('skill target must exactly match',result.error)
+
     async def test_catalog_agent_executes_authorized_skill(self):
         register_catalog_tools(self.tool_registry,self.tools)
         register_catalog_agents(self.orch, tool_registry=self.tool_registry, authorizer=self.kernel, agent_registry=self.agents, tool_catalog=self.tools)
