@@ -22,10 +22,10 @@ def register_catalog_tools(tool_registry: ToolRegistry, catalog: ToolCatalogRegi
     return count
 
 
-def register_catalog_agents(orchestrator, *, tool_registry: ToolRegistry, authorizer, agent_registry: AgentRegistry | None = None, tool_catalog: ToolCatalogRegistry | None = None, platform_capabilities: PlatformCapabilitySet | None = None) -> list[str]:
+def register_catalog_agents(orchestrator, *, tool_registry: ToolRegistry, authorizer, agent_registry: AgentRegistry | None = None, tool_catalog: ToolCatalogRegistry | None = None, platform_capabilities: PlatformCapabilitySet | None = None, inference_provider=None) -> list[str]:
     agent_registry = agent_registry or AgentRegistry()
     tool_catalog = tool_catalog or ToolCatalogRegistry()
-    executor = AuthorizedToolExecutor(authorizer=authorizer, registry=tool_registry, platform_capabilities=platform_capabilities)
+    executor = AuthorizedToolExecutor(authorizer=authorizer, registry=tool_registry, platform_capabilities=platform_capabilities, inference_provider=inference_provider)
     ids=[]
     for agent in build_catalog_runtime_agents(agents=agent_registry, tools=tool_catalog, executor=executor, platform_capabilities=platform_capabilities):
         try:
