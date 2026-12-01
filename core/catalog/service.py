@@ -20,20 +20,31 @@ def wire_catalog(
     if (evidence_store is None) != (audit_trail is None):
         raise ValueError("evidence_store and audit_trail must be provided together")
     evidence_handler = None
+    adapter_type = None
     if evidence_store is not None:
         from core.evidence.tool import AuthorizedEvidenceTool
-        evidence_handler = AuthorizedEvidenceTool(evidence_store, audit_trail)
+        adapter_type = AuthorizedEvidenceTool
 
     tool_registry = tool_registry or ToolRegistry()
-    ar = AgentRegistry()
-    tr = ToolCatalogRegistry(evidence_handler=evidence_handler)
-    if evidence_handler is not None:
-        existing_evidence = tool_registry.get("evidence_store")
-        if existing_evidence is not None and existing_evidence.handler is not evidence_handler:
+    existing_evidence = tool_registry.get("evidence_store")
+    if existing_evidence is not None and evidence_store is not None:
+        current = existing_evidence.handler
+        if (
+            isinstance(current, adapter_type)
+            and current.store is evidence_store
+            and current.audit_trail is audit_trail
+        ):
+            evidence_handler = current
+        else:
             raise RuntimeError(
                 "tool registry already contains a different evidence_store handler; "
                 "refusing to silently retain an unavailable or stale backend"
             )
+    elif evidence_store is not None:
+        evidence_handler = adapter_type(evidence_store, audit_trail)
+
+    ar = AgentRegistry()
+    tr = ToolCatalogRegistry(evidence_handler=evidence_handler)
     tools_registered = register_catalog_tools(tool_registry, tr, inference_provider=inference_provider)
     agents = register_catalog_agents(
         orchestrator,
