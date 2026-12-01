@@ -53,9 +53,9 @@ SKILL_REQUIRED_TOOLS = {
     "skill.threat_intelligence.campaign_analysis": ["ioc_analyzer"],
     "skill.threat_intelligence.ttp_mapping": ["ioc_analyzer"],
     "skill.threat_intelligence.threat_intelligence_enrichment": ["ioc_analyzer"],
-    "skill.threat_hunting.hypothesis_driven_hunting": ["evidence_store"],
-    "skill.threat_hunting.behavioral_anomaly_detection": ["evidence_store"],
-    "skill.threat_hunting.lateral_movement_detection": ["evidence_store"],
+    "skill.threat_hunting.hypothesis_driven_hunting": ["log_analyzer"],
+    "skill.threat_hunting.behavioral_anomaly_detection": ["log_analyzer"],
+    "skill.threat_hunting.lateral_movement_detection": ["log_analyzer"],
     "skill.threat_hunting.persistence_hunting": ["process_manager"],
     "skill.threat_hunting.threat_pattern_correlation": ["reasoning_engine"],
     "skill.incident_response.incident_classification": ["incident_manager"],
@@ -305,8 +305,8 @@ SKILL_REQUIRED_TOOLS = {
     "skill.multi_orchestration.multi_agent_conflict_resolution": ["agent_orchestrator"],
     "skill.ai_security.prompt_injection_detection": ["http_security_tester"],
     "skill.ai_security.model_output_validation": ["evidence_store"],
-    "skill.ai_security.ai_data_leakage_prevention": ["reasoning_engine"],
-    "skill.ai_security.model_abuse_detection": ["reasoning_engine"],
+    "skill.ai_security.ai_data_leakage_prevention": ["code_analyzer"],
+    "skill.ai_security.model_abuse_detection": ["model_evaluator"],
     "skill.ai_security.ai_permission_enforcement": ["permission_manager"],
     "skill.rag_engineering.document_ingestion": ["document_parser"],
     "skill.rag_engineering.chunking_optimization": ["data_transformer"],
@@ -417,7 +417,7 @@ SKILL_REQUIRED_TOOLS = {
 
 EXPECTED_SKILL_COUNT = 400
 
-FALLBACK_REVIEW_REQUIRED = frozenset(["skill.threat_hunting.hypothesis_driven_hunting","skill.threat_hunting.behavioral_anomaly_detection","skill.threat_hunting.lateral_movement_detection","skill.ai_security.ai_data_leakage_prevention","skill.ai_security.model_abuse_detection","skill.machine_learning.model_training","skill.machine_learning.hyperparameter_optimization","skill.model_fine_tuning.fine_tuning_dataset_engineering","skill.model_fine_tuning.training_configuration","skill.model_fine_tuning.checkpoint_evaluation","skill.predictive_intelligence.forecasting","skill.predictive_intelligence.scenario_simulation","skill.predictive_intelligence.probability_estimation","skill.data_science.statistical_modeling","skill.data_science.data_visualization","skill.business_intelligence.kpi_engineering","skill.business_intelligence.dashboard_generation","skill.business_intelligence.operational_reporting"])
+FALLBACK_REVIEW_REQUIRED = frozenset(["skill.machine_learning.model_training","skill.machine_learning.hyperparameter_optimization","skill.model_fine_tuning.fine_tuning_dataset_engineering","skill.model_fine_tuning.training_configuration","skill.model_fine_tuning.checkpoint_evaluation","skill.predictive_intelligence.forecasting","skill.predictive_intelligence.scenario_simulation","skill.predictive_intelligence.probability_estimation","skill.data_science.statistical_modeling","skill.data_science.data_visualization","skill.business_intelligence.kpi_engineering","skill.business_intelligence.dashboard_generation","skill.business_intelligence.operational_reporting"])
 
 def validate_skill_tool_declarations(skill_ids: set[str]) -> None:
     missing = sorted(skill_ids - SKILL_REQUIRED_TOOLS.keys())
