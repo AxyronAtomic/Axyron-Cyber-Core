@@ -1,0 +1,212 @@
+# PRODUCTION_100_GAP — Todo lo que falta para estar 100% en producción
+
+**Fecha:** 2026-12-01 · **HEAD:** `4125765` · **Rama:** main
+**Estado actual:** 75% implementation baseline (141/199 ítems de roadmap con
+evidencia de ejecución), suite 873/873 determinista.
+**Este documento:** lista exhaustiva, priorizada y estimada de TODO lo que
+falta para que Axyron-Core sea un producto 100% en producción. Nada está
+oculto; nada se duplica con lo ya hecho.
+
+Convención de prioridades:
+- **P0** = bloqueante absoluto para la primera instalación en un cliente.
+- **P1** = requerido para soporte declarado de plataforma/OS.
+- **P2** = requerido para madurez operativa continua.
+- Cada ítem indica: qué falta, dónde vive hoy (archivo/módulo), y el criterio
+  de aceptación verificable que lo cierra.
+
+---
+
+## 1. Firmas de release y cadena de confianza (P0)
+
+| # | Qué falta | Dónde está el código base | Criterio de aceptación |
+|---|---|---|---|
+| 1.1 | Generar/recibir el **par de claves Ed25519 del publicador** y el keyring pinneado de licencias CORE | `core/licensing/keyring.py` (loader listo), `scripts/release/build_release.sh` (manifest+SHA256), `core/cli.py verify-release` | Artefacto firmado, `axyron-core verify-release` valida firma+hash en instalación limpia; clave pública distribuida por canal independiente |
+| 1.2 | Firma Sigstore/cosign u OS-native de instaladores .deb/.whl/.msi | `scripts/release/verify_installer.sh` (hash verificado) | `cosign verify` pasa en CI y en el instalador antes de ejecutar |
+| 1.3 | Provenance/attestation (SLSA nivel 2+) del build | `.github/workflows/ci.yml` | Attestation generada y verificable con la release |
+| 1.4 | Publicación del keyring de licencias al primer cliente (bootstrap de confianza) | `license_public_keys_path` ya exigido por CLI/GUI | Cliente instala con keyring pinneado y activa su licencia vía `core-activate` |
+
+**Responsable:** operador con acceso a infraestructura de firma (no generable
+en este entorno por diseño: la clave de firma jamás debe existir en el repo).
+
+---
+
+## 2. Instaladores nativos y ciclo de vida por OS (P0/P1)
+
+| # | Qué falta | Base actual | Criterio de aceptación |
+|---|---|---|---|
+| 2.1 | **Instalador .deb firmado** con dependencias declaradas (python3.12, cryptography) | `scripts/release/build_deb.sh`, `dist/pkg/*.deb` sin firmar, `scripts/install/linux.sh` | Instalación limpia en Ubuntu 22.04/24.04 + Debian 12 sin Python preinstalado; upgrade y uninstall probados |
+| 2.2 | **Instalador Windows** (.msi o .exe firmado) + servicio Windows nativo | `scripts/install/windows.ps1`, renderers baseline | Instalación/upgrade/uninstall en Windows 11; servicio arranca al boot; firewall loopback permitido |
+| 2.3 | **Instalador macOS** (.pkg firmado con Developer ID + notarización) + launchd | `scripts/install/macos.sh`, renderers baseline | Instalación/upgrade/uninstall en macOS 14+; launchd user agent operativo |
+| 2.4 | **Runtime Python embebido** para máquinas limpias (embedded CPython + wheels) | `runtime-check` valida; no hay bundle | Instalación en máquina sin Python 3.12 funciona offline |
+| 2.5 | **Update atómico con health gate** (download → verify → switch → health → commit/rollback) | `rollback-release` CLI, symlinks `current/previous` | Update interrumpido deja la versión previa operativa; health gate bloquea commit fallido |
+| 2.6 | **Uninstall con elección explícita** preserve/secure-erase | `core/service/uninstall.py` (plan) | SSD erase con verificación post-borrado; datos preservados legibles tras reinstall |
+| 2.7 | **Matriz OS/hardware soportada y publicada** con pruebas reales por release | `docs/SUPPORTED_PLATFORMS.md`, `docs/INSTALL_MATRIX.md` | Cada release ejecuta el suite en la matriz declarada; resultados publicados |
+
+---
+
+## 3. Credenciales protegidas por el OS (P0)
+
+| # | Qué falta | Base actual | Criterio de aceptación |
+|---|---|---|---|
+| 3.1 | **Keychain/Secret Service/Credential Manager** para bearer/API secrets | `EncryptedFileSecretStore` (AES-256-GCM, key file 0600) | Bearer token y lease viven en el almacén nativo; el file-store queda como fallback documentado |
+| 3.2 | Migración segura del store cifrado al OS store (sin romper instalaciones existentes) | `core/secrets/store.py` | Migración idempotente probada; rollback posible |
+| 3.3 | Bloqueo de pantalla de credencial en GUI (nunca valor, solo referencia) | GUI ya no muestra tokens | Auditoría de UI sin secretos en memoria persistida |
+
+---
+
+## 4. Sandbox de ejecución en producción (P0 para ejecución de muestras/scans)
+
+| # | Qué falta | Base actual | Criterio de aceptación |
+|---|---|---|---|
+| 4.1 | **Integración del launcher nativo al runtime Python** (hoy compila y pasa tests de layout; falta el puente runner→launcher→cgroup lease) | `native/linux/axyron_namespace_launcher.c`, `core/agent_runtime/process_sandbox.py`, `tests/test_cgroup_v2.py` | Un workload real (p.ej. `vulnerability_scanner`) ejecuta dentro del launcher con cgroup/ns/seccomp/Landlock verificados y limpieza garantizada |
+| 4.2 | **Rootfs de confianza construido y pinneado** (determinista, con digest) | `tests/test_trusted_rootfs.py` contract tests | Rootfs mínimo reproducible con digest publicado por release |
+| 4.3 | **Política seccomp completa** (deny-list actual → allowlist revisada) | `axyron_namespace_launcher.c` | Allowlist firmada revisada por seguridad; denial auditable |
+| 4.4 | **Enforcement Windows/macOS** (Job objects / sandbox-exec-equivalente) fail-closed | `core/agent_runtime/isolation.py` (Win/mac fail-closed) | Workload no-Linux ejecuta con controles equivalentes o falla cerrado |
+| 4.5 | **Escaneo activo autorizado** end-to-end (port_scanner/vulnerability_scanner/nmap con scope, approval y evidencia) | `tools.py` handlers activos `unavailable` deliberados | Un escaneo autorizado contra target in-scope produce findings con evidencia y receipt, y falla cerrado fuera de scope |
+| 4.6 | **shell_executor / sandbox_executor / test_runner** conectados al runtime autorizado | handlers `unavailable` | Un comando allowlist-eado ejecuta con timeout/limits/cleanup y receipt |
+
+---
+
+## 5. Conectividad a Axyron Platform en vivo (P0 para inferencia/licencia)
+
+| # | Qué falta | Base actual | Criterio de aceptación |
+|---|---|---|---|
+| 5.1 | **Credenciales OAuth reales + tenant** para la activación CORE | `core/licensing/oauth.py` (flujo browser listo), `CoreLicenseActivationClient` | `core-activate` completa activación con licencia firmada y lease renovado contra el API de producción |
+| 5.2 | **Contrato de capabilities aprobado por Platform** (grants reales por instalación) | `refresh_capabilities` contra `api/core/capabilities/installations/{id}` | Snapshot con grants reales bindeado al principal autenticado; refresh fail-closed verificado contra el API real |
+| 5.3 | **Inferencia NanoGPT en vivo** con cuotas/max_calls del grant | `PlatformChatInferenceProvider`, `AuthorizedPlatformInferenceTool` | Solicitud real de inferencia consume cuota, audita y devuelve output untrusted marcado |
+| 5.4 | **Contract tests contra el API real** (staging) además de los mocks | `tests/integrations/`, `tests/platform/` (mocks) | Suite de contrato staging en CI con credenciales de prueba |
+| 5.5 | **Manejo de rate limits/cuota del API real** | `PlatformAPIError`, retry bounded | 429/403 del API real degradan con backoff y mensaje claro al usuario |
+
+---
+
+## 6. Pipeline de datos/entrenamiento hacia Platform (P1)
+
+| # | Qué falta | Base actual | Criterio de aceptación |
+|---|---|---|---|
+| 6.1 | **API de submission de datasets versionada y aprobada por Platform** | `core/data_curation` (manifest schema v1 local) | Contrato firmado entre ambos productos; un dataset curado se sube con consent/provenance verificados |
+| 6.2 | **Transferencia cifrada+auditable** del dataset | HTTPS client base | Upload con checksum, receipts, y auditoría de export; nunca automático |
+| 6.3 | **Deletion/correction propagation** | campos de hash/version base | Un borrado en origen se propaga al dataset remoto con registro |
+| 6.4 | **Quality/dedup/labeling avanzado** | hooks base | Pipeline de QA con métricas y umbral de aprobación humana |
+| 6.5 | **Evaluation sets/benchmarks** que midan si el training mejora la seguridad | hook documentado | Benchmark ejecutable con baseline comparativa antes/después |
+
+---
+
+## 7. Agentes especialistas de producción (P1)
+
+| # | Qué falta | Base actual | Criterio de aceptación |
+|---|---|---|---|
+| 7.1 | **Red-team agent con enforcement de scope en runtime** (hoy baseline fail-closed) | `security/specialist_agents/red_team.py` | Una engagement con scope+approval ejecuta y TODO acceso fuera de scope audita y falla |
+| 7.2 | **Malware-analysis backend aislado** (detonación solo en el sandbox del §4) | `malware_analysis.py` baseline | Muestra analizada en sandbox con hash/evidencia; sin sandbox → `blocked-not-isolated` (ya correcto) |
+| 7.3 | **Threat-hunting con queries reales** contra stores/logs locales | `threat_hunting.py` baseline | Hunt con indicators reales produce findings trazables a evidencia |
+| 7.4 | **IR playbooks operativos** (detect→classify→contain→…) | `incident_response.py` baseline + `security/soc/` | Un incidente de prueba recorre el playbook con timeline y trazabilidad completa |
+| 7.5 | **Blue-team/devsecops/MCP-security/reporting** con acciones concretas más allá del baseline | mismos módulos | Cada agente ejecuta al menos una acción real autorizada por dominio |
+| 7.6 | **Scanner bridge en producción** (permiso provisionado exacto por asset) | `scanner_agent.py` + tests de kernel pasando | Provisioning del permiso exacto vía CLI y escaneo real autorizado |
+
+---
+
+## 8. Integraciones externas en vivo (P1)
+
+| # | Qué falta | Base actual | Criterio de aceptación |
+|---|---|---|---|
+| 8.1 | **Conectores con credenciales vivas** (GitHub, Docker, K8s, cloud, SIEM, threat-intel) | `integrations/*/adapter.py` con health+scopes+credential-ref | Cada conector: credencial en OS store, health OK, una operación read-only real, scopes validados |
+| 8.2 | **Telemetría Linux/VPS** | `integrations/linux` baseline | Telemetría read-only de un host real con límites acotados |
+| 8.3 | **Enrollment MCP autenticado** (handshake, binding remoto, persistencia) | `core/mcp/registry.py` (pinned identity) | Un servidor MCP real se registra, se valida por digest, y sus tools pasan por el kernel |
+| 8.4 | **Alert sink externo en producción** con hardening | `build_jsonl_alert_sink` | Sink desplegado con rotación y monitoreo; alertas de outbox llegan |
+
+---
+
+## 9. Seguridad: endurecimientos pendientes (P1)
+
+| # | Qué falta | Base actual | Criterio de aceptación |
+|---|---|---|---|
+| 9.1 | **Defensas prompt-injection adversariales** (corpus, tests de evasión) | indicadores heurísticos base, `hunt`-style sanitization | Corpus adversarial ejecutado en CI con métricas de detección; sin bypass conocido |
+| 9.2 | **Full seccomp allowlist** (ver §4.3) y revisión independiente | launcher | Revisión de seguridad firmada sobre la política |
+| 9.3 | **Enrollment/certificación MCP con verificación remota** (ver §8.3) | registry local | Trust establecido por canal verificado, no solo digest declarado |
+| 9.4 | **Cifrado en reposo de stores SQLite** (identity/state/evidence) | hash-chains + OS 0600 | Store cifrado con claves del OS store; tamper detection intacta |
+| 9.5 | **Anchoring externo del audit trail** (hash chain firmada a un sink append-only) | `SQLiteAuditTrail` | Cadena anclada periódicamente a storage externo inmutable |
+| 9.6 | **Revisión de seguridad independiente** (tercero) | — | Reporte externo sin hallazgos críticos abiertos |
+| 9.7 | **Retención y purga de evidencia/logs** con políticas ejecutables | stores con verificación | Políticas de retención configurables y purga auditada |
+
+---
+
+## 10. Testing y aceptación (P1)
+
+| # | Qué falta | Base actual | Criterio de aceptación |
+|---|---|---|---|
+| 10.1 | **Load/concurrency/exhaustion tests en producción** (límites del servicio real) | tests de concurrencia locales | Pruebas de carga documentadas con umbrales y resultados |
+| 10.2 | **E2E workflows de ciberseguridad completos** (scan→triage→case→IR→report) | acceptance e2e de control-plane completo | Workflow extremo a extremo con datos reales simulados y evidencia verificada |
+| 10.3 | **Instalación/upgrade/uninstall en la matriz OS** (ver §2.7) | scripts por OS | Matriz ejecutada y firmada por release |
+| 10.4 | **Chaos/failure injection** (provider down, disk full, kill -9, corrupt db) | failure-mode suite local | Faltas inyectadas en entorno integrado con recovery verificado |
+| 10.5 | **Dataset privacy/poisoning/export tests** con corpus adversarial | baselines | Corpus ejecutado con aprobación humana obligatoria verificada |
+| 10.6 | **Model eval de calidad de training data** | baseline | Métricas de mejora real del modelo tras training |
+
+---
+
+## 11. Operación continua (P2)
+
+| # | Qué falta | Base actual | Criterio de aceptación |
+|---|---|---|---|
+| 11.1 | **Metrics/telemetría exportable** (Prometheus/OTLP u otro estándar) | `monitoring_client` local, JSON logging | Endpoint/scraper de métricas estándar operando |
+| 11.2 | **Dashboard de salud/servicio** para operadores | CLI diagnostics/status | Vista consolidada con alertas |
+| 11.3 | **Backup/restore/key-rotation probados end-to-end en OS reales** | CLI backup/restore + runbooks | Restauración completa verificada en cada OS soportado |
+| 11.4 | **Runbooks de recuperación ampliados** (panic scenarios) | `docs/RUNBOOKS.md` baseline | Runbook por cada failure-mode del §10.4 |
+| 11.5 | **Accesibilidad audit (GUI)** WCAG 2.2 AA | GUI Tkinter funcional | Auditoría a11y ejecutada y violaciones corregidas |
+| 11.6 | **GUI wizard de primera configuración** | `init`/bootstrap CLI | Onboarding guiado para usuarios no técnicos |
+| 11.7 | **Multi-principal en una instalación** (tenancy real) | single-principal by design | Diseño+test de aislamiento entre principals si se declara soporte |
+
+---
+
+## 12. Documentación y cumplimiento (P2)
+
+| # | Qué falta | Base actual | Criterio de aceptación |
+|---|---|---|---|
+| 12.1 | **Manual de usuario final** (no de desarrollador) | docs técnicas | Manual con flujos completos por perfil de usuario |
+| 12.2 | **Licencia de terceros y policy gate en CI** | pip-audit/SBOM base | Gate de licencias en CI bloqueando incompatibles |
+| 12.3 | **Política de soporte y EOL** publicada | SUPPORT_MATRIX | Política vigente por release |
+| 12.4 | **Cumplimiento privacidad** (GDPR/CCPA) para datos operativos | data classification base | DPIA y mecanismos de borrado verificados |
+
+---
+
+## Resumen de esfuerzo estimado
+
+| Bloque | Ítems | Estimación | Nota |
+|---|---|---|---|
+| 1. Firmas y confianza | 4 | 1-2 semanas (con acceso a infra) | La mayoría es operación, no código |
+| 2. Instaladores/ciclo de vida | 7 | 4-6 semanas | Windows/macOS son los más costosos |
+| 3. Credenciales OS | 3 | 1-2 semanas | Por plataforma |
+| 4. Sandbox producción | 6 | 3-5 semanas | El puente launcher↔runner es el núcleo |
+| 5. Platform en vivo | 5 | 1-2 semanas (con API/creds) | Código listo; falta acceso |
+| 6. Pipeline datos | 5 | 3-4 semanas | Requiere acuerdo de contrato con Platform |
+| 7. Agentes producción | 6 | 4-6 semanas | Dependiente de §4 (sandbox) |
+| 8. Integraciones | 4 | 2-3 semanas | Por conector |
+| 9. Seguridad extra | 7 | 3-4 semanas | Incluye revisión externa (agenda externa) |
+| 10. Testing/aceptación | 6 | 2-3 semanas | Paralelizable |
+| 11. Operación | 7 | 2-3 semanas | Paralelizable |
+| 12. Docs/cumplimiento | 4 | 1-2 semanas | Paralelizable |
+
+**Total aproximado: 12-18 semanas de trabajo con acceso a la infraestructura
+externa requerida** (claves de firma, cuentas de store de OS, tenant de
+Platform, entornos de staging). Varios bloques son paralelizables.
+
+## Orden de ejecución recomendado (ruta crítica)
+
+1. **§1 Firmas** + **§5 Platform en vivo** (desbloquean licencia+inferencia reales)
+2. **§3 Credenciales OS** (necesario para todo lo demás en cliente)
+3. **§2.1-2.5 Instalador Linux + update atómico** (primera plataforma soportada)
+4. **§4 Sandbox producción** (desbloquea escaneos/ejecución reales)
+5. **§2.2-2.4 Windows/macOS** (segunda/tercera plataforma)
+6. **§7-§8 Agentes e integraciones** (dependen de §4 y credenciales)
+7. **§9-§12 Endurecimiento, testing, operación** (continuo)
+
+## Verificación de cierre
+
+Un ítem se marca cerrado únicamente cuando su criterio de aceptación se
+ejecuta y documenta en `PROJECT_PROGRESS.md` con evidencia (comandos,
+resultados y commit). El estado "100% producción" se alcanza cuando:
+
+- Los 12 bloques anteriores están cerrados.
+- La matriz OS del §2.7 ejecuta el suite completo en verde.
+- La revisión de seguridad independiente (§9.6) no tiene críticos abiertos.
+- Una instalación limpia en un cliente real: instala, activa licencia,
+  ejecuta un workflow autorizado completo con evidencia, y actualiza/desinstala
+  sin pérdida de datos.
