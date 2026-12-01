@@ -21,6 +21,27 @@ class SkillToolRequirementTests(unittest.TestCase):
         for skill in registry.list_skills():
             self.assertEqual(tuple(skill.allowed_tools), tuple(SKILL_REQUIRED_TOOLS[skill.skill_id]))
 
+    def test_reviewed_mappings_are_not_marked_as_fallback(self):
+        from core.catalog.skill_tool_requirements import FALLBACK_REVIEW_REQUIRED
+
+        reviewed = {
+            "skill.backend_engineering.api_development": "code_writer",
+            "skill.frontend_engineering.component_development": "code_writer",
+            "skill.full_stack.end_to_end_feature_development": "code_writer",
+            "skill.python_engineering.python_application_development": "code_writer",
+            "skill.javascript_and_typescript.module_engineering": "code_writer",
+            "skill.web_infrastructure.reverse_proxy_configuration": "code_analyzer",
+            "skill.ui_ux.interaction_design": "reasoning_engine",
+            "skill.web_accessibility.screen_reader_compatibility": "code_analyzer",
+            "skill.devops.environment_configuration": "code_writer",
+            "skill.linux_systems.linux_hardening": "shell_executor",
+            "skill.windows_systems.windows_hardening": "shell_executor",
+            "skill.network_infrastructure.load_balancer_configuration": "cloud_manager",
+        }
+        for skill_id, tool_id in reviewed.items():
+            self.assertEqual(SKILL_REQUIRED_TOOLS[skill_id], [tool_id])
+            self.assertNotIn(skill_id, FALLBACK_REVIEW_REQUIRED)
+
 
 if __name__ == "__main__":
     unittest.main()
