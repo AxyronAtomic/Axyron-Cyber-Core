@@ -11,6 +11,12 @@ def _ok(tool_id:str, **data:Any)->dict[str,Any]:
 def _unavailable(tool_id:str, reason:str, **data:Any)->dict[str,Any]:
     return {"tool_id":tool_id,"status":"unavailable","executed":False,"reason":reason,**data}
 
+def _partial(tool_id:str, reason:str, **data:Any)->dict[str,Any]:
+    return {"tool_id":tool_id,"status":"partial","executed":True,"reason":reason,**data}
+
+def _planned(tool_id:str, **data:Any)->dict[str,Any]:
+    return {"tool_id":tool_id,"status":"planned","executed":False,**data}
+
 def _require(args:dict[str,Any], *keys:str)->None:
     for k in keys:
         if k not in args: raise ValueError(f"missing arg: {k}")
@@ -24,7 +30,7 @@ def h_web_search(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     q=_text(args.get("query"),"query")
     if len(q)>512: raise ValueError("query too long")
-    return _ok("web_search",query=q,results=[],mode="local-index-only",note="external search provider not configured")
+    return _unavailable("web_search","search-provider-not-configured",query=q,results=[])
 
 def h_web_browser(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -32,7 +38,7 @@ def h_web_browser(args=None, **kwargs):
     if p.scheme not in {"http","https"} or not p.netloc: raise ValueError("unsupported url")
     action=_text(args.get("action","navigate"),"action")
     if action not in {"navigate","snapshot"}: raise PermissionError("unsupported browser action")
-    return _ok("web_browser",url=url,action=action,mode="policy-gated",executed=False,note="live browser runtime not attached")
+    return _unavailable("web_browser","live-browser-runtime-not-attached",url=url,action=action)
 
 def h_http_client(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -41,42 +47,42 @@ def h_http_client(args=None, **kwargs):
     p=urllib.parse.urlsplit(url)
     if p.scheme not in {"http","https"} or not p.netloc: raise ValueError("unsupported url")
     if len(url)>2048: raise ValueError("url too long")
-    return _ok("http_client",url=url,method=m,executed=False,mode="deny-by-default",reason="external-network-disabled-by-default")
+    return _unavailable("http_client","external-network-runtime-not-enabled",url=url,method=m)
 
 def h_web_scraper(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     html=_text(args.get("html","<html></html>"),"html")
     title=re.search(r"<title>(.*?)</title>",html,re.I|re.S)
-    return _ok("web_scraper",title=title.group(1).strip() if title else "",chars=len(html))
+    return _partial("web_scraper","provided-html-title-extraction-only",title=title.group(1).strip() if title else "",chars=len(html))
 
 def h_html_parser(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     html=_text(args.get("html"),"html")
     tags=re.findall(r"<([a-zA-Z0-9]+)",html)
-    return _ok("html_parser",tag_count=len(tags),unique_tags=sorted(set(t.lower() for t in tags))[:100])
+    return _partial("html_parser","regex-tag-extraction-only-not-a-complete-html-parser",tag_count=len(tags),unique_tags=sorted(set(t.lower() for t in tags))[:100])
 
 def h_dom_inspector(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     html=_text(args.get("html"),"html"); sel=_text(args.get("selector"),"selector")
     found=sel.lower() in html.lower()
-    return _ok("dom_inspector",selector=sel,found=found)
+    return _partial("dom_inspector","substring-match-only-not-dom-selector-evaluation",selector=sel,found=found)
 
 def h_dns_lookup(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     host=_text(args.get("host"),"host")
     if len(host)>253 or any(c.isspace() for c in host): raise ValueError("invalid host")
-    return _ok("dns_lookup",host=host,records=[],executed=False,mode="resolver-not-executed",note="external DNS lookup requires explicit network enablement")
+    return _unavailable("dns_lookup","resolver-not-executed",host=host,records=[])
 
 def h_whois_lookup(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    q=_text(args.get("query"),"query"); return _ok("whois_lookup",query=q,record=None,mode="provider-not-configured")
+    q=_text(args.get("query"),"query"); return _unavailable("whois_lookup","whois-provider-not-configured",query=q,record=None)
 
 def h_tls_inspector(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     host=_text(args.get("host"),"host"); port=int(args.get("port",443))
     if len(host)>253 or any(c.isspace() for c in host): raise ValueError("invalid host")
     if not 1<=port<=65535: raise ValueError("invalid port")
-    return _ok("tls_inspector",host=host,port=port,certificate=None,executed=False,mode="network-disabled-by-default")
+    return _unavailable("tls_inspector","network-probe-not-enabled",host=host,port=port,certificate=None)
 
 def h_url_analyzer(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -120,7 +126,7 @@ def h_cvss_calculator(args=None, **kwargs):
     # deterministic minimal parser for CVSS:3.1/3.0 base vector presence
     m=re.findall(r"([A-Z]{1,2}):([A-Z])",vec.upper())
     if not m: raise ValueError("invalid vector")
-    return _ok("cvss_calculator",vector=vec.upper(),metrics=dict(m),score=None,mode="calculator-stub-validated")
+    return _unavailable("cvss_calculator","cvss-score-calculation-not-implemented",vector=vec.upper(),metrics=dict(m),score=None)
 
 def h_nmap_adapter(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -139,14 +145,14 @@ def h_ioc_analyzer(args=None, **kwargs):
     iocs=args.get("iocs",[])
     if not isinstance(iocs,list): raise ValueError("iocs must be list")
     norm=[str(i).strip() for i in iocs if str(i).strip()]
-    return _ok("ioc_analyzer",count=len(norm),iocs=norm[:500],matches=[])
+    return _partial("ioc_analyzer","normalization-only-no-threat-intelligence-enrichment",count=len(norm),iocs=norm[:500],matches=[])
 
 def h_log_analyzer(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     logs=_text(args.get("logs"),"logs")
     lines=[l for l in logs.splitlines() if l.strip()]
     errs=[l for l in lines if re.search(r"error|fail|denied|critical",l,re.I)]
-    return _ok("log_analyzer",line_count=len(lines),error_count=len(errs),errors=errs[:50])
+    return _partial("log_analyzer","keyword-heuristic-only-no-parser-or-correlation",line_count=len(lines),error_count=len(errs),errors=errs[:50])
 
 def h_yara_scanner(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -231,32 +237,32 @@ def h_code_search(args=None, **kwargs):
 def h_code_analyzer(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     code=_text(args.get("code"),"code")
-    return _ok("code_analyzer",lines=len(code.splitlines()),chars=len(code),todos=len(re.findall(r"TODO|FIXME",code)))
+    return _partial("code_analyzer","basic-size-and-todo-count-only",lines=len(code.splitlines()),chars=len(code),todos=len(re.findall(r"TODO|FIXME",code)))
 
 def h_static_analyzer(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     path=_text(args.get("path"),"path"); p=_safe_workspace_path(path)
     if not p.exists(): raise ValueError("path not found")
-    return _ok("static_analyzer",path=str(p),issues=[],mode="compileall-external")
+    return _unavailable("static_analyzer","static-analysis-engine-not-attached",path=str(p),issues=[])
 
 def h_test_runner(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     cmd=args.get("command","python3 -m unittest discover -s tests -t . -p 'test_*.py'")
     if not isinstance(cmd,str) or not cmd.strip(): raise ValueError("command must be string")
-    return _ok("test_runner",command=cmd,executed=False,reason="use-shell-executor-with-approval")
+    return _unavailable("test_runner","test-execution-must-use-authorized-process-runtime",command=cmd)
 
 def h_test_generator(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     target=_text(args.get("target"),"target")
-    return _ok("test_generator",target=target,tests=[],mode="template")
+    return _unavailable("test_generator","test-generation-engine-not-implemented",target=target,tests=[])
 
 def h_debugger(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    sym=_text(args.get("symptom"),"symptom"); return _ok("debugger",symptom=sym,hypotheses=[],checks=[])
+    sym=_text(args.get("symptom"),"symptom"); return _unavailable("debugger","debugger-engine-not-attached",symptom=sym,hypotheses=[],checks=[])
 
 def h_profiler(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    target=_text(args.get("target"),"target"); return _ok("profiler",target=target,profile=None,mode="not-attached")
+    target=_text(args.get("target"),"target"); return _unavailable("profiler","profiler-runtime-not-attached",target=target,profile=None)
 
 def h_dependency_analyzer(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -274,20 +280,20 @@ def h_package_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     action=_text(args.get("action"),"action"); pkg=args.get("package")
     if action not in {"list","inspect"}: raise PermissionError("only list/inspect allowed by default")
-    return _ok("package_manager",action=action,package=pkg,executed=False)
+    return _unavailable("package_manager","package-manager-adapter-not-attached",action=action,package=pkg)
 
 def h_git_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     action=_text(args.get("action"),"action")
     if action not in {"status","log","branch","diff"}: raise PermissionError("read-only git actions allowed")
-    return _ok("git_manager",action=action,executed=False,reason="use-shell-executor")
+    return _unavailable("git_manager","git-read-adapter-not-attached",action=action)
 
 # infra/devops
 def h_shell_executor(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     cmd=_text(args.get("command"),"command")
     if len(cmd)>4000: raise ValueError("command too long")
-    return _ok("shell_executor",command=cmd,executed=False,reason="must-run-via-AuthorizedToolExecutor+kernel")
+    return _unavailable("shell_executor","process-runtime-not-attached",command=cmd)
 
 def h_file_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -303,41 +309,41 @@ def h_process_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     action=_text(args.get("action"),"action")
     if action not in {"list"}: raise PermissionError("process control disabled")
-    return _ok("process_manager",action=action,processes=[],executed=False,mode="restricted")
+    return _unavailable("process_manager","process-enumeration-adapter-not-attached",action=action,processes=[])
 
 def h_docker_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     action=_text(args.get("action"),"action")
     if action not in {"ps","inspect","version"}: raise PermissionError("mutating docker actions disabled")
-    return _ok("docker_manager",action=action,executed=False,mode="read-only",reason="runtime-not-attached")
+    return _unavailable("docker_manager","container-runtime-not-attached",action=action)
 
 def h_kubernetes_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     action=_text(args.get("action"),"action")
     if action not in {"get","describe","version"}: raise PermissionError("mutating kubernetes actions disabled")
-    return _ok("kubernetes_manager",action=action,executed=False,mode="read-only",reason="cluster-not-attached")
+    return _unavailable("kubernetes_manager","kubernetes-client-not-attached",action=action)
 
 def h_cloud_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     provider=_text(args.get("provider"),"provider"); action=_text(args.get("action"),"action")
     if action not in {"list","describe","status"}: raise PermissionError("mutating cloud actions disabled")
-    return _ok("cloud_manager",provider=provider,action=action,executed=False,mode="read-only")
+    return _unavailable("cloud_manager","cloud-provider-client-not-attached",provider=provider,action=action)
 
 def h_deployment_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    action=_text(args.get("action"),"action"); return _ok("deployment_manager",action=action,executed=False)
+    action=_text(args.get("action"),"action"); return _unavailable("deployment_manager","deployment-adapter-not-attached",action=action)
 
 def h_ci_cd_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    action=_text(args.get("action"),"action"); return _ok("ci_cd_manager",action=action,executed=False)
+    action=_text(args.get("action"),"action"); return _unavailable("ci_cd_manager","ci-cd-adapter-not-attached",action=action)
 
 def h_monitoring_client(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    q=_text(args.get("query","status"),"query"); return _ok("monitoring_client",query=q,metrics=[])
+    q=_text(args.get("query","status"),"query"); return _unavailable("monitoring_client","metrics-provider-not-attached",query=q,metrics=[])
 
 def h_log_collector(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    src=_text(args.get("source"),"source"); return _ok("log_collector",source=src,logs=[],mode="not-attached")
+    src=_text(args.get("source"),"source"); return _unavailable("log_collector","log-source-not-attached",source=src,logs=[])
 
 # data/knowledge
 def h_sql_executor(args=None, **kwargs):
@@ -345,15 +351,15 @@ def h_sql_executor(args=None, **kwargs):
     query=_text(args.get("query"),"query")
     if len(query)>4000: raise ValueError("query too long")
     if re.search(r"\b(drop|delete|insert|update|alter|create|grant|revoke|truncate)\b",query,re.I): raise PermissionError("read-only SQL by default")
-    return _ok("sql_executor",query=query,rows=[],executed=False,mode="read-only")
+    return _unavailable("sql_executor","database-connection-not-configured",query=query,rows=[])
 
 def h_database_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    action=_text(args.get("action"),"action"); return _ok("database_manager",action=action,executed=False)
+    action=_text(args.get("action"),"action"); return _unavailable("database_manager","database-adapter-not-attached",action=action)
 
 def h_vector_search(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    q=_text(args.get("query"),"query"); return _ok("vector_search",query=q,results=[],mode="index-not-attached")
+    q=_text(args.get("query"),"query"); return _unavailable("vector_search","vector-index-not-attached",query=q,results=[])
 
 def h_embedding_generator(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -361,11 +367,11 @@ def h_embedding_generator(args=None, **kwargs):
     # deterministic fake embedding for testable local mode
     h=hashlib.sha256(text.encode("utf-8")).digest()
     vec=[b/255.0 for b in h[:16]]
-    return _ok("embedding_generator",dimensions=len(vec),vector=vec,mode="local-deterministic")
+    return _unavailable("embedding_generator","real-embedding-model-not-configured",dimensions=len(vec),vector=None,mode="fake-deterministic-hash-placeholder")
 
 def h_document_parser(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    content=_text(args.get("content"),"content"); return _ok("document_parser",chars=len(content),sections=[content[:500]])
+    content=_text(args.get("content"),"content"); return _partial("document_parser","plain-text-prefix-only-no-format-aware-parser",chars=len(content),sections=[content[:500]])
 
 def h_data_transformer(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -467,14 +473,14 @@ def h_analytics_engine(args=None, **kwargs):
 
 def h_knowledge_graph(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    action=_text(args.get("action"),"action"); return _ok("knowledge_graph",action=action,result={},mode="in-memory")
+    action=_text(args.get("action"),"action"); return _unavailable("knowledge_graph","knowledge-graph-backend-not-implemented",action=action,result={})
 
 def h_data_validator(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     schema=args.get("schema"); data=args.get("data")
     if not isinstance(schema,dict): raise ValueError("schema must be dict")
     missing=[k for k in schema.get("required",[]) if isinstance(data,dict) and k not in data]
-    return _ok("data_validator",valid=len(missing)==0,missing=missing)
+    return _partial("data_validator","required-key-check-only-not-full-schema-validation",valid=len(missing)==0,missing=missing)
 
 # AI/reasoning
 def build_platform_llm_inference_handler(provider):
@@ -544,17 +550,17 @@ def h_llm_inference(args=None, **kwargs):
 
 def h_model_registry(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    action=_text(args.get("action"),"action"); return _ok("model_registry",action=action,models=[])
+    action=_text(args.get("action"),"action"); return _unavailable("model_registry","model-catalog-provider-not-attached",action=action,models=[])
 
 def h_model_evaluator(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    model=_text(args.get("model"),"model"); return _ok("model_evaluator",model=model,metrics={},mode="no-dataset")
+    model=_text(args.get("model"),"model"); return _unavailable("model_evaluator","evaluation-dataset-and-engine-not-configured",model=model,metrics={})
 
 def h_reasoning_engine(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     problem=_text(args.get("problem"),"problem")
     steps=["identify facts","separate assumptions","propose checks","return bounded conclusion"]
-    return _ok("reasoning_engine",problem=problem,steps=steps,conclusion="not-verified")
+    return _partial("reasoning_engine","static-checklist-template-only-no-model-reasoning",problem=problem,steps=steps,conclusion="not-verified")
 
 def h_planner_engine(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -592,10 +598,10 @@ def h_memory_manager(args=None, **kwargs):
         return _ok("memory_manager",action=action,executed=False,mode="read-only-bounded",reason="unsupported or mutating action")
     db=args.get("db_path")
     if not isinstance(db,str) or not db.strip():
-        return _ok("memory_manager",action=action,executed=False,mode="not-configured",reason="db_path required")
+        return _unavailable("memory_manager","operational-memory-store-not-configured",action=action,reason="db_path required")
     p=_safe_workspace_path(db)
     if not p.exists():
-        return _ok("memory_manager",action=action,executed=False,mode="not-found",db_path=str(p))
+        return _unavailable("memory_manager","operational-memory-database-not-found",action=action,db_path=str(p))
     from core.memory.store import SQLiteOperationalMemoryStore
     import json
     store=SQLiteOperationalMemoryStore(p)
@@ -619,7 +625,7 @@ def h_agent_orchestrator(args=None, **kwargs):
     from core.catalog.registries import AgentRegistry
     agent_id=args.get("agent_id")
     spec=AgentRegistry().get_agent(agent_id) if isinstance(agent_id,str) and agent_id else None
-    return _ok("agent_orchestrator",task=task,mode="control-plane-only",target_agent=spec.agent_id if spec else None,authorized_execution=False,reason="requires kernel-authorized orchestrator submission")
+    return _unavailable("agent_orchestrator","kernel-authorized-agent-submission-not-connected",task=task,target_agent=spec.agent_id if spec else None,authorized_execution=False)
 
 def h_task_scheduler(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -628,16 +634,16 @@ def h_task_scheduler(args=None, **kwargs):
         return _ok("task_scheduler",action=action,executed=False,mode="control-plane-only",reason="mutating scheduler actions require kernel runtime")
     goal=_text(args.get("goal",args.get("task","scheduled-task")),"goal")
     plan=h_planner_engine({"goal":goal,"task_id":args.get("task_id","catalog-task"),"principal_id":args.get("principal_id","catalog-principal"),"steps":args.get("steps")})
-    return _ok("task_scheduler",action=action,executed=True,mode="deterministic-plan",plan=plan)
+    return _planned("task_scheduler",action=action,mode="deterministic-plan",plan=plan,reason="plan-created-no-scheduled-job-or-worker-dispatch")
 
 # security ops/control
 def h_policy_engine(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    action=_text(args.get("action"),"action"); return _ok("policy_engine",action=action,decision="deny-by-default")
+    action=_text(args.get("action"),"action"); return _unavailable("policy_engine","security-kernel-is-the-authoritative-policy-engine",action=action,decision="deny-by-default")
 
 def h_permission_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    action=_text(args.get("action"),"action"); return _ok("permission_manager",action=action,executed=False)
+    action=_text(args.get("action"),"action"); return _unavailable("permission_manager","permission-management-api-not-attached",action=action)
 
 def h_secret_vault(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -647,7 +653,7 @@ def h_secret_vault(args=None, **kwargs):
 
 def h_audit_logger(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    event=_text(args.get("event"),"event"); return _ok("audit_logger",event=event,logged=False,reason="use-core-audit-trail")
+    event=_text(args.get("event"),"event"); return _unavailable("audit_logger","use-core-audit-trail",event=event,logged=False)
 
 def h_evidence_store(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -663,15 +669,15 @@ def h_evidence_store(args=None, **kwargs):
 
 def h_approval_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    action=_text(args.get("action"),"action"); return _ok("approval_manager",action=action,executed=False)
+    action=_text(args.get("action"),"action"); return _unavailable("approval_manager","approval-store-runtime-not-attached",action=action)
 
 def h_sandbox_executor(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    cmd=_text(args.get("command"),"command"); return _ok("sandbox_executor",command=cmd,executed=False,reason="sandbox-runtime-gated")
+    cmd=_text(args.get("command"),"command"); return _unavailable("sandbox_executor","production-sandbox-runtime-not-enforced",command=cmd)
 
 def h_incident_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    action=_text(args.get("action"),"action"); return _ok("incident_manager",action=action,executed=False)
+    action=_text(args.get("action"),"action"); return _unavailable("incident_manager","soc-incident-runtime-not-attached",action=action)
 
 
 def build_tool_specs(*, evidence_handler=None) -> list[ToolSpec]:
