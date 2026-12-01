@@ -72,6 +72,36 @@ class PlatformCapabilityTests(unittest.TestCase):
             resource="asset:example.com:host",
         ))
 
+    def test_max_calls_limit_is_fail_closed(self):
+        limited = PlatformCapabilityGrant(
+            grant_id="g-limit",
+            agent_id=self.grant.agent_id,
+            skill_id=self.grant.skill_id,
+            tool_id=self.grant.tool_id,
+            action="tool.execute",
+            resource="asset:example.com:*",
+            risk_level="read_only",
+            approval_required=False,
+            limits={"max_calls": 1},
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),
+        )
+        capabilities = PlatformCapabilitySet((limited,))
+        capabilities.require(
+            agent_id=limited.agent_id,
+            skill_id=limited.skill_id,
+            tool_id=limited.tool_id,
+            action="tool.execute",
+            resource="asset:example.com:host",
+        )
+        with self.assertRaises(PermissionError):
+            capabilities.require(
+                agent_id=limited.agent_id,
+                skill_id=limited.skill_id,
+                tool_id=limited.tool_id,
+                action="tool.execute",
+                resource="asset:example.com:host",
+            )
+
     def test_empty_snapshot_denies_by_default(self):
         empty = PlatformCapabilitySet()
         self.assertFalse(empty.allows(
