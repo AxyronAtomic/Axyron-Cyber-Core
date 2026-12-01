@@ -8,9 +8,9 @@ READ_ONLY_TOOLS=frozenset({
     'git_manager','file_manager','process_manager','monitoring_client','log_collector',
     'sql_executor','database_manager','vector_search','embedding_generator','document_parser','data_transformer','knowledge_graph','data_validator',
     'llm_inference','model_registry','model_evaluator','reasoning_engine','planner_engine','memory_manager','agent_orchestrator','task_scheduler',
-    'policy_engine','permission_manager','audit_logger','evidence_store','approval_manager','incident_manager'
+    'policy_engine','permission_manager','audit_logger','approval_manager','incident_manager'
 })
-MUTATING_TOOLS=frozenset({'code_writer','package_manager'})
+MUTATING_TOOLS=frozenset({'code_writer','package_manager','evidence_store'})
 ACTIVE_EXTERNAL_TOOLS=frozenset({'web_browser','http_client','dns_lookup','tls_inspector','asset_discovery','port_scanner','service_detector','vulnerability_scanner','nmap_adapter','http_security_tester','ssl_security_checker','shell_executor','docker_manager','kubernetes_manager','cloud_manager','deployment_manager','ci_cd_manager','test_runner','secret_vault','sandbox_executor'})
 
 def tool_risk(tool_id:str)->str:
