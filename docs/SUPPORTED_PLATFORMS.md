@@ -1,24 +1,46 @@
-# Supported platforms (Phase 10 baseline)
+# Supported platform targets — validation status
 
-## OS matrix
-| OS | Arch | Status | Service manager | Notes |
-|---|---:|---|---|---|
-| Ubuntu 24.04 LTS | x86_64 | supported target | systemd user service | primary dev/CI target |
-| Debian 12 | x86_64 | supported target | systemd user service | requires Python 3.12 |
-| RHEL 9 / Rocky 9 | x86_64 | supported target | systemd user service | SELinux policies TBD |
-| macOS 14+ | arm64/x86_64 | supported target | launchd user agent | keychain integration required for prod |
-| Windows 11 | x86_64 | supported target | Windows Service / Scheduled Task | Credential Manager required for prod |
+This file describes targets and minimum hardware only. A target is **not production-supported** until clean installation, upgrade, uninstall, permissions, storage, networking, isolation and security acceptance pass on the exact OS version and architecture.
 
-## Minimum hardware
-- CPU: 2 cores
-- RAM: 4 GB (8 GB recommended for local scanning workloads)
-- Disk: 2 GB free + space for logs/evidence/state
-- Network: outbound HTTPS to Axyron Platform; no inbound ports required
+## Wave 1 — committed validation targets
 
-## Runtime
-- Python 3.12.x
-- SQLite 3 with WAL support
-- OpenSSL/TLS stack provided by OS/Python
+| Platform | Version target | Architecture | Minimum hardware | Current evidence |
+|---|---|---|---|---|
+| Ubuntu | 24.04 LTS | x86_64 | 4 CPU cores, 8 GB RAM, 20 GB free disk | Local development/smoke baseline; not independent production acceptance |
+| Windows | Windows 11 23H2 or newer supported release | x86_64 | 4 CPU cores, 8 GB RAM, 20 GB free disk | Validation target only; native service, credential store and installer acceptance open |
 
-## Production blockers
-Hardware/OS acceptance testing, signed installers, and OS-native credential stores remain required before claiming production support.
+## Wave 2 — planned validation targets
+
+| Platform | Version target | Architecture | Minimum hardware | Current evidence |
+|---|---|---|---|---|
+| Debian | Current stable at validation time | x86_64 | 4 CPU cores, 8 GB RAM, 20 GB free disk | Planned |
+| macOS | Current supported major release at validation time | Apple silicon / x86_64 where dependencies permit | 4 CPU cores, 8 GB RAM, 20 GB free disk | Planned; Keychain and launchd acceptance open |
+
+## Wave 3 — planned validation targets
+
+| Platform | Version target | Architecture | Minimum hardware | Current evidence |
+|---|---|---|---|---|
+| Fedora | Current supported release at validation time | x86_64 | 4 CPU cores, 8 GB RAM, 20 GB free disk | Planned |
+| Kali Linux | Current supported rolling release at validation time | x86_64 | 4 CPU cores, 8 GB RAM, 20 GB free disk | Planned |
+
+## Separate packaging path
+
+| Platform | Version target | Architecture | Current evidence |
+|---|---|---|---|
+| Arch Linux | Current supported release at validation time | x86_64 | Planned packaging path |
+
+## Minimum runtime baseline
+
+- Python 3.12.x.
+- SQLite with WAL support.
+- OS-provided TLS/OpenSSL stack.
+- Outbound HTTPS to Axyron Platform for model and approved dataset operations.
+- No inbound public port required by default.
+
+## Explicitly not committed as supported
+
+Windows 10, FreeBSD, OpenBSD, Android and ChromeOS require separate feasibility and security validation. RHEL/Rocky are not currently in the committed validation waves. Python code executing on an OS does not make that OS a supported target.
+
+## Release rule
+
+The target matrix is not a passed validation report. Production support requires recorded installation, upgrade, uninstall, credential storage, service lifecycle, isolation, local storage, networking and security-test evidence for the exact OS/version/architecture combination. See `SUPPORT_MATRIX.md` and `docs/PRODUCTION_READINESS.md`.
