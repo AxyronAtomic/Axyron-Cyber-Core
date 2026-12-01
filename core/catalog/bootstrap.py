@@ -9,6 +9,10 @@ from core.platform.capabilities import PlatformCapabilitySet
 def register_catalog_tools(tool_registry: ToolRegistry, catalog: ToolCatalogRegistry | None = None, inference_provider=None, audit_trail=None) -> int:
     catalog = catalog or ToolCatalogRegistry()
     if inference_provider is not None:
+        if audit_trail is None:
+            raise ValueError("audit_trail is required for Platform inference tool wiring")
+        if not callable(getattr(inference_provider, "generate", None)):
+            raise TypeError("inference_provider must implement generate()")
         existing = tool_registry.get("llm_inference")
         if existing is not None:
             current = existing.handler
