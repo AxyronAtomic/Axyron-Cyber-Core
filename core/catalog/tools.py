@@ -335,6 +335,51 @@ def h_data_transformer(args=None, **kwargs):
     if op=="count" and isinstance(data,(list,dict,str)): return _ok("data_transformer",operation=op,result=len(data))
     raise ValueError("unsupported transform")
 
+
+def h_analytics_engine(args=None, **kwargs):
+    """Deterministic local analytics for bounded numeric datasets."""
+    if not isinstance(args, dict): args = kwargs
+    operation=_text(args.get("operation"),"operation")
+    values=args.get("values")
+    if not isinstance(values,list) or not values: raise ValueError("values must be a non-empty list")
+    try: xs=[float(v) for v in values]
+    except (TypeError,ValueError) as exc: raise ValueError("values must contain numbers") from exc
+    import math
+    if any(not math.isfinite(v) for v in xs): raise ValueError("values must be finite")
+    n=len(xs); mean=sum(xs)/n
+    if operation=="summary":
+        ordered=sorted(xs); mid=n//2
+        median=ordered[mid] if n%2 else (ordered[mid-1]+ordered[mid])/2
+        variance=sum((v-mean)**2 for v in xs)/(n-1) if n>1 else 0.0
+        return _ok("analytics_engine",operation=operation,count=n,mean=mean,median=median,min=min(xs),max=max(xs),sample_stddev=math.sqrt(variance))
+    if operation=="linear_regression":
+        x_arg=args.get("x")
+        if x_arg is None: x=[float(i) for i in range(n)]
+        elif isinstance(x_arg,list) and len(x_arg)==n:
+            try: x=[float(v) for v in x_arg]
+            except (TypeError,ValueError) as exc: raise ValueError("x must contain numbers") from exc
+        else: raise ValueError("x must be omitted or match values length")
+        x_mean=sum(x)/n; den=sum((v-x_mean)**2 for v in x)
+        if den==0: raise ValueError("x values must not be constant")
+        slope=sum((x[i]-x_mean)*(xs[i]-mean) for i in range(n))/den; intercept=mean-slope*x_mean
+        ss_tot=sum((v-mean)**2 for v in xs); ss_res=sum((xs[i]-(slope*x[i]+intercept))**2 for i in range(n))
+        r2=1.0-(ss_res/ss_tot) if ss_tot else 1.0
+        return _ok("analytics_engine",operation=operation,slope=slope,intercept=intercept,r2=r2,count=n)
+    if operation=="forecast":
+        horizon=args.get("horizon",1)
+        if not isinstance(horizon,int) or not 1<=horizon<=1000: raise ValueError("horizon must be an integer from 1 to 1000")
+        x=[float(i) for i in range(n)]; x_mean=sum(x)/n; den=sum((v-x_mean)**2 for v in x)
+        slope=sum((x[i]-x_mean)*(xs[i]-mean) for i in range(n))/den if den else 0.0; intercept=mean-slope*x_mean
+        return _ok("analytics_engine",operation=operation,method="linear_trend",forecast=[slope*(n+i)+intercept for i in range(horizon)])
+    if operation=="probability_estimation":
+        threshold=args.get("threshold")
+        if threshold is None: raise ValueError("threshold required")
+        try: threshold=float(threshold)
+        except (TypeError,ValueError) as exc: raise ValueError("threshold must be numeric") from exc
+        count=sum(1 for v in xs if v>=threshold)
+        return _ok("analytics_engine",operation=operation,threshold=threshold,successes=count,trials=n,probability=count/n)
+    raise ValueError("unsupported analytics operation")
+
 def h_knowledge_graph(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     action=_text(args.get("action"),"action"); return _ok("knowledge_graph",action=action,result={},mode="in-memory")
@@ -591,6 +636,7 @@ S("document_parser","Document Parser","Parse docs",{"type":"object","required":[
 S("data_transformer","Data Transformer","Transform data",{"type":"object","required":["data","operation"],"properties":{"data":{},"operation":{"type":"string"}},"additionalProperties":False},anyobj,("data.transform",),handler=h_data_transformer),
 S("knowledge_graph","Knowledge Graph","KG ops",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("data.kg",),handler=h_knowledge_graph),
 S("data_validator","Data Validator","Validate data",{"type":"object","required":["schema","data"],"properties":{"schema":{"type":"object"},"data":{}},"additionalProperties":False},anyobj,("data.validate",),handler=h_data_validator),
+S("analytics_engine","Analytics Engine","Deterministic numeric analytics",{"type":"object","required":["operation","values"],"properties":{"operation":{"type":"string"},"values":{"type":"array"},"x":{"type":"array"},"horizon":{"type":"integer"},"threshold":{"type":"number"}}, "additionalProperties":False},anyobj,("data.analytics",),handler=h_analytics_engine),
 S("llm_inference","LLM Inference","LLM inference",{"type":"object","required":["prompt"],"properties":{"prompt":{"type":"string"}},"additionalProperties":True},anyobj,("ai.infer",),handler=h_llm_inference),
 S("model_registry","Model Registry","Models",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("ai.model",),handler=h_model_registry),
 S("model_evaluator","Model Evaluator","Evaluate model",{"type":"object","required":["model"],"properties":{"model":{"type":"string"}},"additionalProperties":True},anyobj,("ai.eval",),handler=h_model_evaluator),
@@ -608,8 +654,8 @@ S("approval_manager","Approval Manager","Approvals",{"type":"object","required":
 S("sandbox_executor","Sandbox Executor","Sandbox exec",{"type":"object","required":["command"],"properties":{"command":{"type":"string"}},"additionalProperties":True},anyobj,("control.sandbox",),sandboxed=True,handler=h_sandbox_executor),
 S("incident_manager","Incident Manager","Incidents",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("control.incident",),handler=h_incident_manager),
     ]
-    if len(specs)!=68:
-        raise RuntimeError(f"expected 68 tool specs, got {len(specs)}")
+    if len(specs)!=69:
+        raise RuntimeError(f"expected 69 tool specs, got {len(specs)}")
     ids=[s.tool_id for s in specs]
     if len(ids)!=len(set(ids)): raise RuntimeError("duplicate tool ids")
     return specs
