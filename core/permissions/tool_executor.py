@@ -88,6 +88,7 @@ class AuthorizedToolExecutor:
             tool_id=invocation.tool_id,
             action="tool.execute",
             resource=invocation.platform_resource or invocation.resource,
+            principal_id=invocation.principal_id,
         )
         if grant is None:
             raise PermissionError("platform-capability-denied")
@@ -143,6 +144,7 @@ class AuthorizedToolExecutor:
                     tool_id=invocation.tool_id,
                     action="tool.execute",
                     resource=invocation.platform_resource or invocation.resource,
+                    principal_id=invocation.principal_id,
                 )
             else:
                 approval_required = self._risk(invocation.tool_id) in {"mutating", "active_external"}
