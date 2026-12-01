@@ -150,7 +150,12 @@ class AuthorizedToolExecutor:
                 call_args = ()
                 call_kwargs = payload
             started_at = datetime.now(timezone.utc)
-            result = registered.handler(*call_args, **call_kwargs)
+            if callable(getattr(registered.handler, "execute_authorized", None)):
+                if call_args:
+                    raise ToolSchemaError("context-aware tools do not accept positional args")
+                result = registered.handler.execute_authorized(invocation, call_kwargs)
+            else:
+                result = registered.handler(*call_args, **call_kwargs)
             if registered.manifest.output_schema is not None:
                 try:
                     validate_schema(result, registered.manifest.output_schema)
