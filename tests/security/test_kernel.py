@@ -163,3 +163,95 @@ class CapabilityWildcardKernelTests(unittest.IsolatedAsyncioTestCase):
             agent_manifest=manifest, auth_context=ctx,
         )
         self.assertFalse(decision.allowed)
+
+
+class ToolApprovalBoundaryTests(unittest.TestCase):
+    def test_tool_approval_is_exact_scoped_and_single_use(self):
+        from core.permissions.tool import ToolPermission, ToolPermissionSet
+        from core.policy_engine.approval import ApprovalGate
+        from core.policy_engine.approval_store_impl import InMemoryApprovalStore
+
+        identities = InMemoryIdentityStore()
+        identities.register(SecurityPrincipal("alice", PrincipalType.LOCAL_USER))
+        identities.register(SecurityPrincipal("admin", PrincipalType.LOCAL_USER))
+        capabilities = CapabilitySet()
+        capabilities.grant(Capability(
+            "approve-tool",
+            "admin",
+            "task.approve",
+            "tool:code_writer:file:example:config",
+        ))
+        tool_permissions = ToolPermissionSet()
+        tool_permissions.grant(ToolPermission(
+            "tool-permission",
+            "scanner",
+            "code_writer",
+            "execute",
+            "file:example:config",
+        ))
+        audit = InMemoryAuditTrail()
+        trust = InMemoryAgentTrustRegistry()
+        manifest = AgentManifest(
+            "scanner", "Scanner", frozenset({"tool.invoke"})
+        )
+        trust.register(
+            AgentTrustRecord(
+                "scanner", manifest_digest(manifest), "test"
+            )
+        )
+        gate = ApprovalGate(InMemoryApprovalStore())
+        authorizer = SecurityKernelAuthorizer(
+            identities=identities,
+            capabilities=capabilities,
+            audit=audit,
+            approvals=gate,
+            agent_trust=trust,
+            tool_permissions=tool_permissions,
+        )
+        ctx = identities.authenticate(identities.issue_credential("alice"))
+
+        pending = authorizer.authorize_tool(
+            agent_id="scanner",
+            agent_manifest=manifest,
+            tool_id="code_writer",
+            action="execute",
+            resource="file:example:config",
+            principal_id="alice",
+            auth_context=ctx,
+            task_id="task-tool-1",
+            approval_required=True,
+        )
+        self.assertFalse(pending.allowed)
+        self.assertIn("Human approval required:", pending.reason)
+        approval_id = pending.reason.rsplit(": ", 1)[-1]
+
+        gate.decide(approval_id, "admin", True, "reviewed exact file scope")
+        approved = authorizer.authorize_tool(
+            agent_id="scanner",
+            agent_manifest=manifest,
+            tool_id="code_writer",
+            action="execute",
+            resource="file:example:config",
+            principal_id="alice",
+            auth_context=ctx,
+            task_id="task-tool-1",
+            approval_id=approval_id,
+            approval_required=True,
+        )
+        self.assertTrue(approved.allowed)
+        self.assertEqual(approved.reason, "authorized-after-human-approval")
+
+        replay = authorizer.authorize_tool(
+            agent_id="scanner",
+            agent_manifest=manifest,
+            tool_id="code_writer",
+            action="execute",
+            resource="file:example:config",
+            principal_id="alice",
+            auth_context=ctx,
+            task_id="task-tool-1",
+            approval_id=approval_id,
+            approval_required=True,
+        )
+        self.assertFalse(replay.allowed)
+        self.assertIn(replay.reason, {"approval-decision-missing", "approval denied, expired, out of scope, self-approved, or replayed"})
