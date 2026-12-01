@@ -594,32 +594,12 @@ def h_planner_engine(args=None, **kwargs):
     return _ok("planner_engine",goal=goal,plan_id=plan.plan_id,plan_digest=plan.digest,steps=[{"step_id":s.step_id,"task_type":s.task_type,"target":s.target,"agent_id":s.agent_id,"depends_on":list(s.depends_on),"handoff_required":s.handoff_required} for s in plan.steps])
 
 def h_memory_manager(args=None, **kwargs):
-    if not isinstance(args, dict): args = kwargs
-    action=_text(args.get("action"),"action").lower()
-    if action not in {"stats","verify","search"}:
-        return _unavailable("memory_manager","unsupported-or-mutating-memory-operation",action=action)
-    db=args.get("db_path")
-    if not isinstance(db,str) or not db.strip():
-        return _unavailable("memory_manager","operational-memory-store-not-configured",action=action,reason="db_path required")
-    p=_safe_workspace_path(db)
-    if not p.exists():
-        return _unavailable("memory_manager","operational-memory-database-not-found",action=action,db_path=str(p))
-    from core.memory.store import SQLiteOperationalMemoryStore
-    import json
-    store=SQLiteOperationalMemoryStore(p)
-    try:
-        if action=="verify":
-            return _ok("memory_manager",action=action,executed=True,mode="local-store",result={"verified": store._verify_sync()})
-        if action=="stats":
-            return _ok("memory_manager",action=action,executed=True,mode="local-store",result={"verified": store._verify_sync(), "db_path": str(p)})
-        q=_text(args.get("query"),"query")
-        principal=_text(args.get("principal_id"),"principal_id")
-        limit=min(max(int(args.get("limit",10)),1),20)
-        rows=store._search_sync(q, principal, args.get("case_id"), args.get("task_id"), limit)
-        records=[{"memory_id":r[0],"task_id":r[2],"source":r[4]} for r in rows]
-        return _ok("memory_manager",action=action,executed=True,mode="local-store",result={"count":len(records),"records":records})
-    finally:
-        store._close_sync()
+    # The default catalog has no trusted memory-store injection. User-supplied
+    # db_path/principal_id must never select another user's memory records.
+    return _unavailable(
+        "memory_manager",
+        "authorized-principal-scoped-memory-adapter-not-attached",
+    )
 
 def h_agent_orchestrator(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -682,7 +662,7 @@ def h_incident_manager(args=None, **kwargs):
     action=_text(args.get("action"),"action"); return _unavailable("incident_manager","soc-incident-runtime-not-attached",action=action)
 
 
-def build_tool_specs(*, evidence_handler=None) -> list[ToolSpec]:
+def build_tool_specs(*, evidence_handler=None, memory_handler=None) -> list[ToolSpec]:
     S=ToolSpec; obj={"type":"object"}; anyobj={"type":"object","additionalProperties":True}
     specs=[
 S("web_search","Web Search","Search web/index",{"type":"object","required":["query"],"properties":{"query":{"type":"string"}},"additionalProperties":False},anyobj,("web.research",),handler=h_web_search),
@@ -744,7 +724,7 @@ S("model_registry","Model Registry","Models",{"type":"object","required":["actio
 S("model_evaluator","Model Evaluator","Evaluate model",{"type":"object","required":["model"],"properties":{"model":{"type":"string"}},"additionalProperties":True},anyobj,("ai.eval",),handler=h_model_evaluator),
 S("reasoning_engine","Reasoning Engine","Reason",{"type":"object","required":["problem"],"properties":{"problem":{"type":"string"}},"additionalProperties":False},anyobj,("ai.reason",),handler=h_reasoning_engine),
 S("planner_engine","Planner Engine","Plan",{"type":"object","required":["goal"],"properties":{"goal":{"type":"string"}},"additionalProperties":False},anyobj,("ai.plan",),handler=h_planner_engine),
-S("memory_manager","Memory Manager","Memory ops",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("ai.memory",),handler=h_memory_manager),
+S("memory_manager","Memory Manager","Principal-scoped operational memory",{"type":"object","required":["action"],"properties":{"action":{"type":"string","enum":["stats","verify","search"]},"query":{"type":"string","maxLength":512},"case_id":{"type":"string","pattern":"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"},"limit":{"type":"integer","minimum":1,"maximum":20}},"additionalProperties":False},anyobj,("ai.memory",),handler=memory_handler or h_memory_manager),
 S("agent_orchestrator","Agent Orchestrator","Orchestrate agents",{"type":"object","required":["task"],"properties":{"task":{"type":"string"}},"additionalProperties":True},anyobj,("ai.orchestrate",),handler=h_agent_orchestrator),
 S("task_scheduler","Task Scheduler","Schedule tasks",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("ai.schedule",),handler=h_task_scheduler),
 S("policy_engine","Policy Engine","Policy decisions",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("control.policy",),handler=h_policy_engine),
