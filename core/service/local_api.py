@@ -304,6 +304,7 @@ def initialize_local_security_runtime(
     audit_db: str | Path | None = None,
     capability_db: str | Path | None = None,
     tool_permission_db: str | Path | None = None,
+    state_db: str | Path | None = None,
     use_default_capability_db: bool = False,
     use_default_tool_permission_db: bool = False,
     license_guard=None,
@@ -371,6 +372,7 @@ def initialize_local_security_runtime(
             license_guard=license_guard,
             inference_provider=inference_provider,
             platform_capabilities=platform_capabilities,
+            state_db_path=state_db,
         )
         return LocalSecurityRuntimeHandle(
             identities, audit, runtime, active_capabilities,
@@ -602,7 +604,15 @@ def serve(
                     _LOG.exception("assessment outbox alert callback failed")
 
         assessment_outbox_service._on_alert = _combined
-    store = initialize_local_state(state_db)
+    effective_state_db = state_db
+    if security_runtime is not None:
+        configured_state_db = security_runtime.runtime.state_db_path
+        if state_db is not None:
+            if configured_state_db is None or Path(state_db).expanduser().resolve() != configured_state_db.resolve():
+                raise ValueError("state_db must match the supplied security runtime's configured state database")
+        elif configured_state_db is not None:
+            effective_state_db = configured_state_db
+    store = initialize_local_state(effective_state_db)
     owns_security = security_runtime is None
     security = None
     server = None
@@ -612,6 +622,7 @@ def serve(
             audit_db=audit_db,
             capability_db=capability_db,
             tool_permission_db=tool_permission_db,
+            state_db=state_db,
             use_default_capability_db=capability_db is None,
             use_default_tool_permission_db=tool_permission_db is None,
             license_guard=license_guard,
