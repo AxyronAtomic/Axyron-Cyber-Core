@@ -14,7 +14,7 @@ Axyron-Core is an independent autonomous engine dedicated exclusively to cyberse
 - Axyron-Core connects outbound to Axyron Platform over secured APIs for model inference and separately approved dataset submission.
 - The local installation must not require publicly exposing an inbound service port by default.
 - User experience: graphical control application + CLI, both controlling a local background service.
-- The local control service binds to loopback only by default; its initial health endpoint is read-only.
+- The local control service binds to loopback only by default. The current local API includes `GET /health`, authenticated `POST /v1/authorize` and authenticated `POST /v1/catalog/submit`; it is not a public remote administration API.
 - Supported OS/hardware matrix, install baselines, and local validation evidence: `docs/SUPPORTED_PLATFORMS.md`, `docs/INSTALL_MATRIX.md`, `docs/PHASE10_TEST_REPORT.md`.
 - Model inference and approved dataset exchange use separate, versioned Axyron Platform API contracts.
 
@@ -49,6 +49,10 @@ Operational logs, incidents and evidence remain operational data by default. App
 - `config/`: example deny-by-default policy.
 - `Makefile`, `bootstrap_repo.sh`, `.github/workflows/ci.yml`: local checks, bootstrap and CI.
 
+## Catalog capability status
+
+The catalog declares 80 agents, 400 skills and 70 tools. This is inventory, not an operational-capability claim: 394 skills have explicit tool mappings and six are deliberately non-executable pending capability review. Tool handlers are a mix of bounded local utilities, partial heuristics and unavailable/provider-dependent integrations. The runtime matrix is static and does not execute handlers. Only an authenticated, exact-scope call through AuthorizedToolExecutor and the Security Kernel can exercise a tool.
+
 ## Controlled execution path
 `Authorized Local Request → Identity → Policy → Context → Axyron Platform Model API → Validated Plan → Permission Check → Local Tool Gateway → Execution → Evidence → Audit`
 
@@ -59,7 +63,7 @@ Run `bash bootstrap_repo.sh` and then `make check` using Python 3.12. This is th
 
 The opt-in Linux restricted process runner applies OS resource ceilings to explicitly allowlisted executables; it is not a complete filesystem/network sandbox and is not yet integrated with agent execution. See docs/PROCESS_ISOLATION.md.
 
-The runtime foundation includes typed task contracts, an event bus, agent interface, bounded orchestrator, fail-closed authorization contract, atomic task admission, SQLite task-state persistence and a loopback-only health service. Durable scheduling, full checkpoint/resume, production policy integration, GUI, packaging and full installer remain pending. The implementation sequence and completion criteria are tracked in [ROADMAP.md](ROADMAP.md).
+The runtime baseline includes typed task contracts, an event bus, agent interface, bounded orchestrator, fail-closed authorization, atomic task admission, SQLite task state/checkpoints, identity and audit stores, a loopback API and a Tkinter/ttk GUI shell. These components are not all production-accepted: tests in the current architecture audit have not been run, the GUI defaults to an empty data provider unless a principal-scoped provider is injected, the process runner is not a hostile-workload sandbox, and most external scanner/infrastructure/model integrations remain unavailable or partial. See [docs/ARCHITECTURE_AUDIT.md](docs/ARCHITECTURE_AUDIT.md) for the verified limits and [ROADMAP.md](ROADMAP.md) for the reconciled implementation checklist.
 
 ## Evidence and limits
 - Local baseline evidence: `docs/EVIDENCE_MATRIX.md`, `docs/PHASE10_TEST_REPORT.md`.
