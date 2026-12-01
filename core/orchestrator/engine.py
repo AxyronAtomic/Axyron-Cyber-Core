@@ -344,6 +344,7 @@ class Orchestrator:
                     check_cancellation,
                     memory_context,
                     resume_checkpoint,
+                    auth_context,
                 )
                 try:
                     resource_started=self._lifecycle.begin_execution(manifest.agent_id)
