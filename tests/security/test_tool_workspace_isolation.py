@@ -7,6 +7,9 @@ from core.catalog.tools import (
     h_code_search,
     h_code_writer,
     h_dependency_analyzer,
+    h_port_scanner,
+    h_vulnerability_scanner,
+    h_yara_scanner,
     h_memory_manager,
     h_static_analyzer,
 )
@@ -78,6 +81,17 @@ class ToolWorkspaceIsolationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as outside:
             with self.assertRaises(PermissionError):
                 h_dependency_analyzer({"path": outside})
+
+    def test_unattached_security_scanners_report_unavailable_not_success(self):
+        port_result = h_port_scanner({"target": "example.invalid", "authorized": True, "ports": [443]})
+        vuln_result = h_vulnerability_scanner({"target": "example.invalid", "authorized": True})
+        yara_result = h_yara_scanner({"content": "sample", "rules": "rule x { condition: false }"})
+        self.assertEqual(port_result["status"], "unavailable")
+        self.assertEqual(vuln_result["status"], "unavailable")
+        self.assertEqual(yara_result["status"], "unavailable")
+        self.assertFalse(port_result["executed"])
+        self.assertFalse(vuln_result["executed"])
+        self.assertFalse(yara_result["executed"])
 
     def test_memory_manager_rejects_outside_workspace_database_path(self):
         with tempfile.TemporaryDirectory() as outside:
