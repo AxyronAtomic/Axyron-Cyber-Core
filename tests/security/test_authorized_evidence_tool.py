@@ -75,6 +75,13 @@ class AuthorizedEvidenceToolTests(unittest.TestCase):
         })
         self.assertEqual(len(result["items"]), 50)
         self.assertTrue(result["truncated"])
+        self.assertEqual(result["next_offset"], 50)
+        next_page = self.tool.execute_authorized(invocation(), {
+            "action": "list", "case_id": "case-A", "offset": result["next_offset"],
+        })
+        self.assertEqual(len(next_page["items"]), 1)
+        self.assertFalse(next_page["truncated"])
+        self.assertIsNone(next_page["next_offset"])
 
     def test_rejects_missing_or_mismatched_authenticated_identity(self):
         with self.assertRaises(PermissionError):
