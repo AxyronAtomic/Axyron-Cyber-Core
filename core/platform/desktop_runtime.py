@@ -65,6 +65,7 @@ def build_desktop_security_runtime(
         use_default_capability_db=True,
         use_default_tool_permission_db=True,
         inference_provider=provider,
+        platform_capabilities=connection.capabilities,
     )
     opened = []
     operation_lock = RLock()
