@@ -4,6 +4,7 @@ from core.catalog.registries import AgentRegistry, ToolCatalogRegistry
 from core.catalog.agent_runtime import build_catalog_runtime_agents
 from core.permissions.tool_registry import ToolRegistry
 from core.permissions.tool_executor import AuthorizedToolExecutor
+from core.platform.capabilities import PlatformCapabilitySet
 
 def register_catalog_tools(tool_registry: ToolRegistry, catalog: ToolCatalogRegistry | None = None) -> int:
     catalog = catalog or ToolCatalogRegistry()
@@ -17,7 +18,7 @@ def register_catalog_tools(tool_registry: ToolRegistry, catalog: ToolCatalogRegi
     return count
 
 
-def register_catalog_agents(orchestrator, *, tool_registry: ToolRegistry, authorizer, agent_registry: AgentRegistry | None = None, tool_catalog: ToolCatalogRegistry | None = None) -> list[str]:
+def register_catalog_agents(orchestrator, *, tool_registry: ToolRegistry, authorizer, agent_registry: AgentRegistry | None = None, tool_catalog: ToolCatalogRegistry | None = None, platform_capabilities: PlatformCapabilitySet | None = None) -> list[str]:
     agent_registry = agent_registry or AgentRegistry()
     tool_catalog = tool_catalog or ToolCatalogRegistry()
     executor = AuthorizedToolExecutor(authorizer=authorizer, registry=tool_registry)
