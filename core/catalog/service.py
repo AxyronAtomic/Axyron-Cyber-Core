@@ -52,7 +52,7 @@ def wire_catalog(
     existing_memory = tool_registry.get("memory_manager")
     if existing_memory is not None and memory_store is not None:
         current = existing_memory.handler
-        if isinstance(current, memory_adapter_type) and current.store is memory_store:
+        if (isinstance(current, memory_adapter_type) and current.store is memory_store and current.audit_trail is audit_trail):
             memory_handler = current
         else:
             raise RuntimeError(
@@ -60,7 +60,7 @@ def wire_catalog(
                 "refusing to silently retain an unavailable or stale backend"
             )
     elif memory_store is not None:
-        memory_handler = memory_adapter_type(memory_store)
+        memory_handler = memory_adapter_type(memory_store, audit_trail)
 
     ar = AgentRegistry()
     tr = ToolCatalogRegistry(
