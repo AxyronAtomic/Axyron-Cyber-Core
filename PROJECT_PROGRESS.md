@@ -120,7 +120,7 @@ Estado inicial al comenzar este plan (commit `1b6417e`):
 
 ---
 
-## CAREER 5-29 — Security hardening, DevSecOps, observability, release readiness, acceptance
+## CAREERS 5-28 — Security hardening, DevSecOps, observability, release readiness, acceptance
 **Estado:** COMPLETA · **Fecha:** 2026-12-01
 
 ### Funcionalidades completadas / corregidas
@@ -161,5 +161,27 @@ Estado inicial al comenzar este plan (commit `1b6417e`):
 
 ### Progreso real del proyecto
 - **72%** (implementation baseline funcional).
+
+---
+
+## CAREER 27-29 FINAL — Documentation, release readiness audit, acceptance
+**Estado:** COMPLETA · **Fecha:** 2026-12-01 · **HEAD:** `43bf9b7`
+
+### Funcionalidades completadas
+- README y ROADMAP_STATUS actualizados al comportamiento real (suite 870,
+  GUI wired, evidencia de ejecución).
+- Matriz 80x400x70 refrescada con evidencia verificada; snapshot 68 obsoleto
+  eliminado.
+- FINAL_PROJECT_AUDIT.md generado con el cierre completo.
+- Todo subido a origin/main (1b6417e → 43bf9b7).
+
+### Criterio de aceptación
+**PASS**
+
+### Progreso real del proyecto
+- **72%** implementation baseline (140/199 ítems con evidencia de ejecución).
+- **Producción: NO VERIFICADA** — los 59 ítems restantes son gates externos
+  (firmas, instaladores, API de Platform en vivo, revisión independiente),
+  documentados y sin ocultamiento.
 
 ---
