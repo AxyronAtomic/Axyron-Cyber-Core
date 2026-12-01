@@ -72,7 +72,10 @@ class CatalogRuntime:
                 "action", "case_id", "evidence_id", "content_base64",
                 "kind", "classification", "media_type", "offset",
             ) if key in p}
-        if tool_id in {"package_manager","git_manager","process_manager","docker_manager","kubernetes_manager","deployment_manager","ci_cd_manager","database_manager","model_registry","memory_manager","task_scheduler","policy_engine","permission_manager","approval_manager","incident_manager","knowledge_graph"}:
+        if tool_id == "memory_manager":
+            # Principal and task identity are injected from ToolInvocation context.
+            return {key: p[key] for key in ("action", "query", "case_id", "limit") if key in p}
+        if tool_id in {"package_manager","git_manager","process_manager","docker_manager","kubernetes_manager","deployment_manager","ci_cd_manager","database_manager","model_registry","task_scheduler","policy_engine","permission_manager","approval_manager","incident_manager","knowledge_graph"}:
             return {"action":p.get("action","status")}
         if tool_id=="shell_executor": return {"command":p.get("command","echo ok")}
         if tool_id=="file_manager": return {"action":p.get("action","exists"),"path":p.get("path",".")}
