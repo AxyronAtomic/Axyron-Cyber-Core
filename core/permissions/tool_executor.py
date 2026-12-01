@@ -27,11 +27,13 @@ class ToolInvocation:
 class AuthorizedToolExecutor:
     def __init__(self, *, authorizer: Any, registry: ToolRegistry | None = None,
                  receipt_store: ExecutionReceiptStore | None = None,
-                 platform_capabilities: PlatformCapabilitySet | None = None) -> None:
+                 platform_capabilities: PlatformCapabilitySet | None = None,
+                 inference_provider: Any | None = None) -> None:
         self._authorizer = authorizer
         self._registry = registry or ToolRegistry()
         self._receipt_store = receipt_store
         self._platform_capabilities = platform_capabilities
+        self._inference_provider = inference_provider
 
     def register(self, manifest: Any, handler: Any) -> None:
         self._registry.register(manifest, handler)
