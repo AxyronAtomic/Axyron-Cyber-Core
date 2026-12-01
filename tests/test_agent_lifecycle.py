@@ -63,6 +63,36 @@ class AgentLifecycleTests(unittest.TestCase):
 
         asyncio.run(run())
 
+    def test_orchestrator_rejects_output_if_agent_is_revoked_during_execution(self):
+        class RevokeAfterDispatch:
+            def __init__(self):
+                self.revalidations = 0
+            async def authorize(self, task, agent_id, **kwargs):
+                return PolicyDecision(True, "initial authorization")
+            async def revalidate(self, task, agent_id, **kwargs):
+                self.revalidations += 1
+                if self.revalidations == 1:
+                    return PolicyDecision(True, "pre-dispatch valid")
+                return PolicyDecision(False, "agent-revoked-during-execution")
+
+        class Agent:
+            manifest = AgentManifest("revoked-mid-run", "Revoked", frozenset({"inventory"}))
+            async def execute(self, task):
+                return {"sensitive_result": "must not be accepted"}
+
+        async def run():
+            authorizer = RevokeAfterDispatch()
+            engine = Orchestrator(authorizer=authorizer, state=InMemoryStateStore(), events=EventBus())
+            engine.register(Agent())
+            result = await engine.submit(TaskRequest("inventory", "localhost", "test"))
+            snapshot = engine.agent_resource_snapshot("revoked-mid-run")
+            self.assertEqual(result.status, TaskStatus.FAILED)
+            self.assertIn("output rejected", result.error)
+            self.assertEqual(snapshot.failed_executions, 1)
+            self.assertEqual(snapshot.active_executions, 0)
+
+        asyncio.run(run())
+
     def test_invalid_transition_and_revocation_fail_closed(self):
         manager = AgentLifecycleManager()
         manager.register("agent")
