@@ -1,52 +1,46 @@
-"""Catalog runtime: validate skill input, execute handler/tool, return structured output."""
+"""Legacy catalog facade.
+
+Direct catalog skill execution is deliberately disabled. Skill handlers must be
+invoked through CatalogTaskAgent -> AuthorizedToolExecutor -> Security Kernel.
+This facade remains for schema validation and compatibility only.
+"""
 from __future__ import annotations
+
 from typing import Any
+
 from core.catalog.registries import AgentRegistry, ToolCatalogRegistry
 from core.permissions.tool_schema import ToolSchemaError, validate_schema
 
+
 class CatalogRuntime:
-    def __init__(self, agent_registry: AgentRegistry | None = None, tool_registry: ToolCatalogRegistry | None = None):
+    def __init__(
+        self,
+        agent_registry: AgentRegistry | None = None,
+        tool_registry: ToolCatalogRegistry | None = None,
+    ):
         self.agents = agent_registry or AgentRegistry()
         self.tools = tool_registry or ToolCatalogRegistry()
 
-    def execute_skill(self, *, agent_id: str, skill_id: str, payload: dict[str, Any]) -> dict[str, Any]:
-        agent=self.agents.get_agent(agent_id)
-        if agent is None: raise ValueError("unknown agent")
-        skill=self.agents.get_skill(skill_id)
-        if skill is None or skill.agent_id!=agent_id: raise ValueError("unknown skill for agent")
-        if not isinstance(payload, dict): raise TypeError("payload must be dict")
+    def execute_skill(
+        self, *, agent_id: str, skill_id: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        agent = self.agents.get_agent(agent_id)
+        if agent is None:
+            raise ValueError("unknown agent")
+        skill = self.agents.get_skill(skill_id)
+        if skill is None or skill.agent_id != agent_id:
+            raise ValueError("unknown skill for agent")
+        if not isinstance(payload, dict):
+            raise TypeError("payload must be dict")
         try:
             validate_schema(payload, skill.input_schema)
         except ToolSchemaError as exc:
             raise ValueError(f"skill input invalid: {exc}") from exc
-        result=self._default_skill_handler(agent, skill, payload)
-        out={"status":"ok","agent_id":agent_id,"skill_id":skill_id,"result":result}
-        validate_schema(out, skill.output_schema)
-        return out
 
-    def _default_skill_handler(self, agent, skill, payload:dict[str,Any]) -> dict[str,Any]:
-        target=str(payload.get("target",""))
-        params=payload.get("parameters",{}) if isinstance(payload.get("parameters"),dict) else {}
-        try:
-            from core.catalog.skill_handlers import handle_skill
-            handled=handle_skill(skill.skill_id,payload)
-            if isinstance(handled,dict):
-                return handled
-        except Exception:
-            pass
-        for tid in skill.allowed_tools:
-            spec=self.tools.get(tid)
-            if spec is None or spec.handler is None: continue
-            args=self._map_args(tid, target, params)
-            if args is None: continue
-            try:
-                validate_schema(args, spec.args_schema)
-                res=spec.handler(args)
-                if isinstance(res, dict): validate_schema(res, spec.output_schema)
-                return {"tool":tid,"tool_result":res,"summary":f"{skill.name} executed via {tid}"}
-            except Exception:
-                continue
-        return {"summary":f"{skill.name} produced deterministic assessment","target":target,"checks":["validated-input","bounded-output","policy-aware"],"status":"planned"}
+        raise PermissionError(
+            "direct-catalog-execution-disabled: "
+            "use CatalogTaskAgent with AuthorizedToolExecutor and live auth context"
+        )
 
     @staticmethod
     def _map_args(tool_id:str, target:str, params:dict[str,Any]) -> dict[str,Any] | None:
