@@ -399,8 +399,15 @@ class CorePlatformConnection:
                 self._assert_operation_active(generation)
                 if exc.status_code is not None:
                     self._platform_unreachable = False
+                    self._capabilities.replace(())
+                    self._capability_installation_id = None
                     raise
                 self._platform_unreachable = True
+                # Capability grants are intentionally not accepted from offline cache.
+                # The signed license can permit limited offline operation, but a revoked
+                # or expired Platform capability must not remain usable during grace.
+                self._capabilities.replace(())
+                self._capability_installation_id = None
                 verified = self._state.verify_cached_lease(
                     trusted_public_keys=self._keys, now=int(time.time()),
                     platform_unreachable=True,
@@ -434,6 +441,8 @@ class CorePlatformConnection:
                 raise PlatformAPIError("This CORE device has been revoked or is no longer registered")
             try:
                 result = await self._activation.renew(bearer_token=bearer)
+                self._assert_operation_active(generation)
+                await self.refresh_capabilities()
                 self._assert_operation_active(generation)
                 return result
             except CoreLicenseActivationError:
