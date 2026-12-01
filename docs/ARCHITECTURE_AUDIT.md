@@ -141,6 +141,8 @@ The intended path is:
 
 `Authenticated principal → task authorization → trusted agent/skill → exact tool mapping → AuthorizedToolExecutor → Platform/local grants → Security Kernel risk/approval → handler → receipt/audit`
 
+For mutating and active-external tools, the local tool-permission namespace is `approved:<exact task target>`; the Security Kernel binds the resulting tool resource to that target and requires the configured approval. Evidence uses a distinct local resource `approved:case:<case_id>` and Platform capability resource `case:<case_id>`. Read-only tools use the task target with their read-only grant. This distinction is required because the provisioner stores active permissions under the `approved:` namespace.
+
 Direct `CatalogRuntime.execute_skill()` execution remains disabled. The static matrix no longer bypasses this boundary.
 
 ### GUI
