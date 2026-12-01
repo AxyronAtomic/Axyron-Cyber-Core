@@ -179,17 +179,37 @@ def h_code_writer(args=None, **kwargs):
 
 def h_code_search(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    root=_text(args.get("root","."),"root"); pat=_text(args.get("pattern"),"pattern")
+    root=_safe_workspace_path(_text(args.get("root","."),"root"))
+    pat=_text(args.get("pattern"),"pattern")
+    if len(pat)>512: raise ValueError("pattern too long")
     rx=re.compile(pat)
-    hits=[]
-    for p in Path(root).rglob("*"):
-        if p.is_file() and p.stat().st_size <= 512000:
-            try: t=p.read_text(encoding="utf-8", errors="ignore")
-            except Exception: continue
-            for i,line in enumerate(t.splitlines(),1):
-                if rx.search(line): hits.append({"path":str(p),"line":i,"text":line[:300]})
-                if len(hits)>=200: return _ok("code_search",hits=hits,truncated=True)
-    return _ok("code_search",hits=hits,truncated=False)
+    if not root.exists() or not root.is_dir(): raise ValueError("search root must be an existing directory")
+    hits=[]; scanned=0; truncated=False
+    for candidate in root.rglob("*"):
+        try:
+            p=candidate.resolve(strict=True)
+            p.relative_to(Path.cwd().resolve())
+        except (OSError, ValueError):
+            continue
+        if ".git" in p.relative_to(Path.cwd().resolve()).parts or not p.is_file():
+            continue
+        scanned+=1
+        if scanned>10000:
+            truncated=True
+            break
+        try:
+            if p.stat().st_size>512000: continue
+            t=p.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        for i,line in enumerate(t.splitlines(),1):
+            if rx.search(line):
+                hits.append({"path":str(p),"line":i,"text":line[:300]})
+                if len(hits)>=200:
+                    truncated=True
+                    break
+        if truncated: break
+    return _ok("code_search",hits=hits,truncated=truncated,files_scanned=min(scanned,10000))
 
 def h_code_analyzer(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -198,7 +218,7 @@ def h_code_analyzer(args=None, **kwargs):
 
 def h_static_analyzer(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    path=_text(args.get("path"),"path"); p=Path(path)
+    path=_text(args.get("path"),"path"); p=_safe_workspace_path(path)
     if not p.exists(): raise ValueError("path not found")
     return _ok("static_analyzer",path=str(p),issues=[],mode="compileall-external")
 
@@ -224,7 +244,9 @@ def h_profiler(args=None, **kwargs):
 def h_dependency_analyzer(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     path=_text(args.get("path","."),"path")
-    p=Path(path); py=p/"pyproject.toml"
+    p=_safe_workspace_path(path)
+    if not p.exists() or not p.is_dir(): raise ValueError("dependency path must be an existing directory")
+    py=p/"pyproject.toml"
     deps=[]
     if py.exists():
         t=py.read_text(encoding="utf-8", errors="ignore")
@@ -554,7 +576,7 @@ def h_memory_manager(args=None, **kwargs):
     db=args.get("db_path")
     if not isinstance(db,str) or not db.strip():
         return _ok("memory_manager",action=action,executed=False,mode="not-configured",reason="db_path required")
-    p=Path(db)
+    p=_safe_workspace_path(db)
     if not p.exists():
         return _ok("memory_manager",action=action,executed=False,mode="not-found",db_path=str(p))
     from core.memory.store import SQLiteOperationalMemoryStore
