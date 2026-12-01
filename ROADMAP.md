@@ -271,7 +271,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Production completion percentage: not reported.** The checklist is being reconciled against executable behavior and acceptance evidence. Items explicitly marked pending, external, untested or incomplete are left open. Catalog counts and documentation baselines do not count as production completion.
+**Implementation baseline: 119 / 199 items checked (59.80%); 80 remain open. Production completion percentage: not reported.** This checklist count is not a release-readiness score. Items explicitly marked pending, external, untested or incomplete remain open. Catalog counts and documentation baselines do not count as production completion.
 
 The current architecture audit is recorded in `docs/ARCHITECTURE_AUDIT.md`. Phase 10 release blockers remain open in `docs/PRODUCTION_READINESS.md`.
 
