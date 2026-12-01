@@ -521,25 +521,32 @@ def h_yara_scanner(args=None, **kwargs):
     if len(rules)>100_000: raise ValueError("rules too large")
     if len(rules)>10_000_000: raise ValueError("rules too large")
     parsed=[]
-    current=None
-    for line in rules.splitlines():
-        stripped=line.strip()
-        m=re.match(r'rule\s+([A-Za-z_][A-Za-z0-9_]*)', stripped)
-        if m:
-            current={"name":m.group(1),"strings":[],"condition":None}
+    # Split rules into per-rule fragments with brace matching: headers and
+    # bodies may be laid out single-line, multi-line, or several per line.
+    fragments=[]
+    depth=0; buf=""
+    for ch in rules:
+        buf+=ch
+        if ch=="{":
+            depth+=1
+        elif ch=="}":
+            depth-=1
+            if depth==0:
+                fragments.append(buf)
+                buf=""
+    # Unterminated rule text (no closing brace) is dropped fail-closed.
+    for fragment in fragments[:200]:
+        header=re.match(r'rule\s+([A-Za-z_][A-Za-z0-9_]*)', fragment.strip())
+        if not header:
             continue
-        if current is None:
-            continue
-        sm=re.findall(r'\$([A-Za-z0-9_]+)\s*=\s*"([^"]*)"', stripped)
-        for name,value in sm:
-            current["strings"].append((name,value))
-        cm=re.match(r'condition\s*:\s*(.+)', stripped)
+        entry={"name":header.group(1),"strings":[],"condition":None}
+        for sm in re.finditer(r'\$([A-Za-z0-9_]+)\s*=\s*"([^"]*)"', fragment):
+            entry["strings"].append((sm.group(1),sm.group(2)))
+        cm=re.search(r'condition\s*:\s*([^{]+)', fragment)
         if cm:
-            current["condition"]=cm.group(1).strip()
-        if stripped=="}":
-            if current["strings"] or current["condition"]:
-                parsed.append(current)
-            current=None
+            entry["condition"]=cm.group(1).strip().rstrip("}").strip()
+        if entry["strings"] or entry["condition"]:
+            parsed.append(entry)
     matches=[]
     for rule in parsed[:200]:
         found={}
@@ -557,7 +564,7 @@ def h_yara_scanner(args=None, **kwargs):
             if m:
                 hit=len(found)>=int(m.group(1))
             else:
-                tokens=set(re.findall(r"\$[A-Za-z0-9_]+", condition))
+                tokens=set(re.findall(r"\$([A-Za-z0-9_]+)", condition))
                 hit=bool(tokens) and all(t in found for t in tokens)
         if hit:
             matches.append({"rule":rule["name"],"matched_strings":sorted(found)})

@@ -89,10 +89,12 @@ class ToolWorkspaceIsolationTests(unittest.TestCase):
         yara_result = h_yara_scanner({"content": "sample", "rules": "rule x { condition: false }"})
         self.assertEqual(port_result["status"], "unavailable")
         self.assertEqual(vuln_result["status"], "unavailable")
-        self.assertEqual(yara_result["status"], "unavailable")
+        # The string-rule scanner runs locally; an unmatched rule reports
+        # explicit zero matches, never a claimed detection.
+        self.assertEqual(yara_result["status"], "ok")
+        self.assertEqual(yara_result["match_count"], 0)
         self.assertFalse(port_result["executed"])
         self.assertFalse(vuln_result["executed"])
-        self.assertFalse(yara_result["executed"])
 
     def test_unattached_evidence_store_reports_unavailable(self):
         result = h_evidence_store({"action": "record"})
