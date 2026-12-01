@@ -18,6 +18,7 @@ class ToolInvocation:
     tool_id: str
     action: str
     resource: str = "*"
+    platform_resource: str | None = None
     task_id: str | None = None
     principal_id: str | None = None
     skill_id: str | None = None
@@ -79,7 +80,7 @@ class AuthorizedToolExecutor:
                     skill_id=invocation.skill_id,
                     tool_id=invocation.tool_id,
                     action="tool.execute",
-                    resource=invocation.resource,
+                    resource=invocation.platform_resource or invocation.resource,
                 )
                 tool_risk = self._risk(invocation.tool_id)
                 grant_risk = grant.risk_level
