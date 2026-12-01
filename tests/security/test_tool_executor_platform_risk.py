@@ -64,6 +64,16 @@ class ToolExecutorPlatformRiskTests(unittest.TestCase):
         _, approval_required = executor._platform_grant_for(invocation("shell_executor"))
         self.assertTrue(approval_required)
 
+    def test_evidence_store_requires_controlled_write_grant(self):
+        from core.catalog.tool_policy import tool_risk
+        self.assertEqual(tool_risk("evidence_store"), "mutating")
+        executor, _ = self.executor("read_only")
+        with self.assertRaisesRegex(PermissionError, "risk-mismatch"):
+            executor._platform_grant_for(invocation("evidence_store"))
+        executor, _ = self.executor("controlled_write", False)
+        _, approval_required = executor._platform_grant_for(invocation("evidence_store"))
+        self.assertTrue(approval_required)
+
     def test_proposal_grant_is_limited_to_read_only_tools(self):
         executor, _ = self.executor("proposal", False)
         grant, approval_required = executor._platform_grant_for(invocation("code_reader"))
