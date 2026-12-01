@@ -9,6 +9,7 @@ from core.policy_engine.decision import PolicyDecision
 from core.permissions.tool_registry import ToolRegistry
 from core.permissions.tool_schema import ToolSchemaError, sanitize_output, validate_schema
 from core.evidence.execution import ExecutionReceiptStore, build_execution_receipt
+from core.platform.capabilities import PlatformCapabilitySet
 
 @dataclass(frozen=True, slots=True)
 class ToolInvocation:
@@ -19,14 +20,17 @@ class ToolInvocation:
     resource: str = "*"
     task_id: str | None = None
     principal_id: str | None = None
+    skill_id: str | None = None
     arguments: dict[str, Any] | None = None
 
 class AuthorizedToolExecutor:
     def __init__(self, *, authorizer: Any, registry: ToolRegistry | None = None,
-                 receipt_store: ExecutionReceiptStore | None = None) -> None:
+                 receipt_store: ExecutionReceiptStore | None = None,
+                 platform_capabilities: PlatformCapabilitySet | None = None) -> None:
         self._authorizer = authorizer
         self._registry = registry or ToolRegistry()
         self._receipt_store = receipt_store
+        self._platform_capabilities = platform_capabilities
 
     def register(self, manifest: Any, handler: Any) -> None:
         self._registry.register(manifest, handler)
@@ -64,6 +68,16 @@ class AuthorizedToolExecutor:
             raise ValueError("provide either invocation.arguments or positional/keyword args, not both")
 
         def authorize_and_dispatch(registered) -> Any:
+            if self._platform_capabilities is not None:
+                if not invocation.skill_id:
+                    raise PermissionError("platform-capability-denied:skill-id-required")
+                self._platform_capabilities.require(
+                    agent_id=invocation.agent_id,
+                    skill_id=invocation.skill_id,
+                    tool_id=invocation.tool_id,
+                    action=invocation.action,
+                    resource=invocation.resource,
+                )
             decision = self._authorize(invocation, registered)
             if not decision.allowed:
                 raise PermissionError(f"Tool invocation denied: {decision.reason}")
