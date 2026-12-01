@@ -31,6 +31,23 @@ class EvidenceCatalogWiringTests(unittest.TestCase):
             finally:
                 store.close()
 
+    def test_catalog_argument_mapping_preserves_case_data_but_not_identity(self):
+        from core.catalog.runtime import CatalogRuntime
+        mapped = CatalogRuntime._map_args("evidence_store", "ignored-target", {
+            "action": "store",
+            "case_id": "case-A",
+            "content_base64": "YWJj",
+            "principal_id": "attacker",
+            "task_id": "attacker-task",
+            "owner": "attacker",
+        })
+        self.assertEqual(mapped, {
+            "action": "store", "case_id": "case-A", "content_base64": "YWJj",
+        })
+        self.assertNotIn("principal_id", mapped)
+        self.assertNotIn("task_id", mapped)
+        self.assertNotIn("owner", mapped)
+
     def test_default_catalog_does_not_claim_evidence_storage_available(self):
         from core.catalog.tools import h_evidence_store
         result = h_evidence_store({"action": "store"})
