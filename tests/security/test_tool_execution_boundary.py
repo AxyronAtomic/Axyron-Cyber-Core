@@ -14,16 +14,20 @@ from core.permissions.tool_registry import ToolManifest, handler_digest
 class AuthorizedToolExecutorTests(unittest.TestCase):
     def make(self):
         permissions = ToolPermissionSet()
+        identities = InMemoryIdentityStore()
+        from core.identity import PrincipalType, SecurityPrincipal
+        identities.register(SecurityPrincipal("alice", PrincipalType.LOCAL_USER))
+        context = identities.authenticate(identities.issue_credential("alice"))
         kernel = SecurityKernelAuthorizer(
-            identities=InMemoryIdentityStore(),
+            identities=identities,
             capabilities=CapabilitySet(),
             audit=InMemoryAuditTrail(),
             tool_permissions=permissions,
         )
-        return kernel, permissions
+        return kernel, permissions, context
 
     def test_execution_requires_kernel_authorization(self):
-        kernel, permissions = self.make()
+        kernel, permissions, context = self.make()
         manifest = AgentManifest("scanner", "scanner", frozenset({"scan"}))
         kernel.register_agent(manifest)
         calls = []
@@ -33,7 +37,7 @@ class AuthorizedToolExecutorTests(unittest.TestCase):
 
         with self.assertRaises(PermissionError):
             executor.execute(
-                ToolInvocation("scanner", manifest, "portscan", "execute", "host-1"),
+                ToolInvocation("scanner", manifest, "portscan", "execute", "host-1", principal_id="alice", auth_context=context),
                 "host-1",
             )
         self.assertEqual(calls, [])
@@ -114,5 +118,5 @@ class AuthorizedToolExecutorTests(unittest.TestCase):
 
         kernel.revoke_agent("scanner")
         with self.assertRaises(PermissionError):
-            executor.execute(ToolInvocation("scanner", manifest, "portscan", "execute"))
+            executor.execute(ToolInvocation("scanner", manifest, "portscan", "execute", principal_id="alice", auth_context=context))
         self.assertEqual(calls, [])
