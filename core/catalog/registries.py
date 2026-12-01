@@ -94,8 +94,8 @@ class AgentRegistry:
 
 
 class ToolCatalogRegistry:
-    def __init__(self):
-        self._tools={s.tool_id:s for s in build_tool_specs()}
+    def __init__(self, *, evidence_handler=None):
+        self._tools={s.tool_id:s for s in build_tool_specs(evidence_handler=evidence_handler)}
 
     def list_tools(self)->list[ToolSpec]: return [self._tools[k] for k in sorted(self._tools)]
     def get(self, tool_id:str)->ToolSpec|None: return self._tools.get(tool_id)
