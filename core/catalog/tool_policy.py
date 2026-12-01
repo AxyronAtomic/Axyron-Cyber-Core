@@ -7,6 +7,7 @@ READ_ONLY_TOOLS=frozenset({
     'code_reader','code_search','code_analyzer','static_analyzer','test_generator','debugger','profiler','dependency_analyzer',
     'git_manager','file_manager','process_manager','monitoring_client','log_collector',
     'sql_executor','database_manager','vector_search','embedding_generator','document_parser','data_transformer','knowledge_graph','data_validator',
+    'training_config_validator','analytics_engine',
     'llm_inference','model_registry','model_evaluator','reasoning_engine','planner_engine','memory_manager','agent_orchestrator','task_scheduler',
     'policy_engine','permission_manager','audit_logger','approval_manager','incident_manager'
 })
