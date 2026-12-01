@@ -6,6 +6,7 @@ from core.catalog.model import AgentSpec, SkillSpec, ToolSpec
 from core.catalog.catalog_data import AGENT_CATALOG
 from core.catalog.tools import build_tool_specs
 from core.permissions.tool_registry import ToolManifest, ToolRegistry, handler_digest
+from core.catalog.skill_tool_requirements import SKILL_REQUIRED_TOOLS, validate_skill_tool_declarations
 
 DOMAIN_TOOLS = {
     "cybersecurity": ("asset_discovery","port_scanner","vulnerability_scanner","cve_lookup","log_analyzer","policy_engine","audit_logger","evidence_store"),
@@ -33,15 +34,20 @@ OUTPUT_SCHEMA={"type":"object","required":["status","agent_id","skill_id","resul
 
 def build_skill_specs() -> list[SkillSpec]:
     specs=[]
+    skill_ids=set()
     for agent in AGENT_CATALOG:
-        tools=DOMAIN_TOOLS[agent["domain"]]
         perms=DOMAIN_PERMS[agent["domain"]]
         for skill in agent["skills"]:
+            skill_ids.add(skill["id"])
+            required_tools=SKILL_REQUIRED_TOOLS.get(skill["id"])
+            if required_tools is None:
+                raise RuntimeError(f"skill has no explicit tool declaration: {skill['id']}")
             specs.append(SkillSpec(
                 skill_id=skill["id"], name=skill["name"], description=f"{skill['name']} for {agent['name']}",
                 agent_id=agent["id"], input_schema=INPUT_SCHEMA, output_schema=OUTPUT_SCHEMA,
-                required_permissions=tuple(perms), allowed_tools=tuple(tools[:4]),
+                required_permissions=tuple(perms), allowed_tools=tuple(required_tools),
             ))
+    validate_skill_tool_declarations(skill_ids)
     if len(specs)!=400: raise RuntimeError(f"expected 400 skills got {len(specs)}")
     return specs
 
