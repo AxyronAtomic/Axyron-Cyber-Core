@@ -70,5 +70,23 @@ class SQLiteAuditTrailTests(unittest.TestCase):
                 trail.events()
 
 
+    def test_audit_sanitizes_sensitive_reason_before_persistence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "audit.sqlite3"
+            trail = SQLiteAuditTrail(path)
+            sample = "demo-value-not-a-real-credential"
+            stored = trail.append(AuditEvent(
+                "", "authorization", "alice", "inspect",
+                "service", False, "password=" + sample,
+            ))
+            self.assertNotIn(sample, stored.reason)
+            self.assertIn("[REDACTED]", stored.reason)
+            raw = sqlite3.connect(path).execute(
+                "SELECT reason FROM audit_events"
+            ).fetchone()[0]
+            self.assertNotIn(sample, raw)
+            self.assertTrue(trail.verify())
+            trail.close()
+
 if __name__ == "__main__":
     unittest.main()
