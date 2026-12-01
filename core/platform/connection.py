@@ -206,16 +206,28 @@ class CorePlatformConnection:
                         raise PlatformAPIError("Core capability grant has invalid limits") from None
                 if not isinstance(limits, dict):
                     raise PlatformAPIError("Core capability grant has invalid limits")
+                required_text = (
+                    "id", "agent_id", "skill_id", "tool_id",
+                    "action", "resource", "risk_level",
+                )
+                if any(
+                    not isinstance(item.get(field), str) or not item[field].strip()
+                    for field in required_text
+                ):
+                    raise PlatformAPIError("Axyron Platform returned an invalid Core capability grant")
+                approval_required = item.get("approval_required")
+                if not isinstance(approval_required, bool):
+                    raise PlatformAPIError("Core capability grant has invalid approval_required")
                 try:
                     grants.append(PlatformCapabilityGrant(
-                        grant_id=str(item["id"]),
-                        agent_id=str(item["agent_id"]),
-                        skill_id=str(item["skill_id"]),
-                        tool_id=str(item["tool_id"]),
-                        action=str(item["action"]),
-                        resource=str(item["resource"]),
-                        risk_level=str(item["risk_level"]),
-                        approval_required=bool(item["approval_required"]),
+                        grant_id=item["id"],
+                        agent_id=item["agent_id"],
+                        skill_id=item["skill_id"],
+                        tool_id=item["tool_id"],
+                        action=item["action"],
+                        resource=item["resource"],
+                        risk_level=item["risk_level"],
+                        approval_required=approval_required,
                         limits=limits,
                         expires_at=expiry,
                     ))
