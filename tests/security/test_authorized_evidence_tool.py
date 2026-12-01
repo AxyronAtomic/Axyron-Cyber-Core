@@ -61,6 +61,22 @@ class AuthorizedEvidenceToolTests(unittest.TestCase):
         })["items"], [])
         self.assertTrue(self.audit.verify())
 
+    def test_list_is_bounded_and_filtered_by_case_before_limit(self):
+        for index in range(51):
+            self.store.append(
+                "task-1", "alice", "case:other:artifact", b"other",
+                evidence_id=f"other-{index}",
+            )
+            self.store.append(
+                "task-1", "alice", "case:case-A:artifact", b"target",
+                evidence_id=f"target-{index}",
+            )
+        result = self.tool.execute_authorized(invocation(), {
+            "action": "list", "case_id": "case-A",
+        })
+        self.assertEqual(len(result["items"]), 50)
+        self.assertTrue(result["truncated"])
+
     def test_rejects_missing_or_mismatched_authenticated_identity(self):
         with self.assertRaises(PermissionError):
             self.tool.execute_authorized(
