@@ -1,18 +1,38 @@
 import unittest
+
+from core.catalog.registries import AgentRegistry, ToolCatalogRegistry
 from core.catalog.runtime import CatalogRuntime
-from core.catalog.registries import AgentRegistry
+
 
 class AllDomainCoverageTests(unittest.TestCase):
-    def test_all_400_skills_execute(self):
-        r=CatalogRuntime(); ar=AgentRegistry()
-        count=0
-        for a in ar.list_agents():
-            for s in ar.list_skills(a.agent_id):
-                out=r.execute_skill(agent_id=a.agent_id, skill_id=s.skill_id, payload={'target':'example.com','parameters':{'authorized':False,'content':'ok','text':'ok','logs':'INFO ok'}})
-                self.assertEqual(out['status'],'ok')
-                self.assertIsInstance(out['result'],dict)
-                self.assertIn('summary', out['result'])
-                count+=1
-        self.assertEqual(count,400)
+    def test_all_400_skills_have_explicit_registered_authorized_tools(self):
+        agents = AgentRegistry()
+        tools = ToolCatalogRegistry()
+        tool_ids = {tool.tool_id for tool in tools.list_tools()}
+        count = 0
 
-if __name__=='__main__': unittest.main()
+        for agent in agents.list_agents():
+            for skill in agents.list_skills(agent.agent_id):
+                declared = set(skill.allowed_tools)
+                self.assertTrue(declared, skill.skill_id)
+                self.assertTrue(declared <= set(agent.allowed_tools), skill.skill_id)
+                self.assertTrue(declared <= tool_ids, skill.skill_id)
+                count += 1
+
+        self.assertEqual(count, 400)
+
+    def test_direct_catalog_execution_is_denied(self):
+        runtime = CatalogRuntime()
+        agent = runtime.agents.list_agents()[0]
+        skill = runtime.agents.list_skills(agent.agent_id)[0]
+
+        with self.assertRaisesRegex(PermissionError, "direct-catalog-execution-disabled"):
+            runtime.execute_skill(
+                agent_id=agent.agent_id,
+                skill_id=skill.skill_id,
+                payload={"target": "example.com", "parameters": {}},
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
