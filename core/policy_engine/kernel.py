@@ -105,15 +105,17 @@ class SecurityKernelAuthorizer:
             task_id=task_id,
         )
         tool_resource = f"tool:{tool_id}:{resource}"
-        if principal_id is not None or auth_context is not None:
-            if (
-                principal_id is None
-                or auth_context is None
-                or not self.validate_auth_context(auth_context, principal_id)
-            ):
-                return self._deny(
-                    task, "tool.invoke", tool_resource, "tool-auth-context-invalid"
-                )
+        # Tool execution always requires a live credential-bound identity.
+        # Omitting both fields must never create an anonymous authorization path.
+        if (
+            not isinstance(principal_id, str)
+            or not principal_id.strip()
+            or auth_context is None
+            or not self.validate_auth_context(auth_context, principal_id)
+        ):
+            return self._deny(
+                task, "tool.invoke", tool_resource, "tool-auth-context-invalid"
+            )
         if not self._trusted_agent(agent_id):
             return self._deny(
                 task, "tool.invoke", tool_resource, "unknown-or-revoked-agent"
