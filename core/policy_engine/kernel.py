@@ -152,18 +152,19 @@ class SecurityKernelAuthorizer:
                     task, "tool.execute", tool_resource, "approval-principal-required"
                 )
 
+            approval_action = "tool.execute"
             if approval_id is None:
                 pending = self._approvals.find_pending(
                     task_id=task.task_id,
                     principal_id=principal_id,
-                    action="tool.execute",
+                    action=approval_action,
                     resource=tool_resource,
                 )
                 if pending is None:
                     pending = self._approvals.request(
                         task.task_id,
                         principal_id,
-                        "tool.execute",
+                        approval_action,
                         tool_resource,
                         "platform-capability",
                     )
@@ -233,7 +234,7 @@ class SecurityKernelAuthorizer:
                     "approval-expired",
                 )
             if (
-                decision.action != "tool.execute"
+                decision.action != approval_action
                 or decision.resource != tool_resource
                 or decision.task_id != task.task_id
                 or decision.principal_id != principal_id
@@ -256,7 +257,7 @@ class SecurityKernelAuthorizer:
                     approval_id,
                     task_id=task.task_id,
                     principal_id=principal_id,
-                    action="tool.execute",
+                    action=approval_action,
                     resource=tool_resource,
                     approver_id=approver_id,
                 )
