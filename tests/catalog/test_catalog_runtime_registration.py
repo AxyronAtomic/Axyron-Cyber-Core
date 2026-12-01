@@ -25,12 +25,12 @@ class CatalogRuntimeRegistrationTests(unittest.IsolatedAsyncioTestCase):
         self.orch=Orchestrator(authorizer=self.kernel,state=InMemoryStateStore(),events=EventBus())
         self.agents=AgentRegistry(); self.tools=ToolCatalogRegistry()
 
-    async def test_registers_68_tools_and_80_agents(self):
+    async def test_registers_70_tools_and_80_agents(self):
         ntools=register_catalog_tools(self.tool_registry,self.tools)
         ids=register_catalog_agents(self.orch, tool_registry=self.tool_registry, authorizer=self.kernel, agent_registry=self.agents, tool_catalog=self.tools)
-        self.assertEqual(ntools,68)
+        self.assertEqual(ntools,70)
         self.assertEqual(len(ids),80)
-        self.assertEqual(len(getattr(self.tool_registry, "_items")),68)
+        self.assertEqual(len(getattr(self.tool_registry, "_items")),70)
 
     async def test_skill_cannot_use_tool_outside_agent_manifest(self):
         register_catalog_tools(self.tool_registry,self.tools)
