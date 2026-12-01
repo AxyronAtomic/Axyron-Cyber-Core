@@ -637,3 +637,79 @@ La versión actual de `core/catalog/agent_runtime.py` ya conserva los estados `o
 - [ ] Evidencias y resultados están asociados a la tarea, principal y activo autorizado.
 
 **Estado de esta parte: auditoría estática completada; ninguna de las 80 implementaciones está certificada como agente especialista completo.**
+
+
+## Tercera parte — Auditoría semántica de las 400 asignaciones skill → tool
+
+### Integridad del manifiesto y correspondencia con el registro
+
+Se comparó el manifiesto `SKILL_REQUIRED_TOOLS` con las declaraciones `ToolSpec` de `build_tool_specs()` y las funciones `h_*` presentes en `core/catalog/tools.py`. El manifiesto contiene **400 skills**, sin IDs duplicados en las claves, y utiliza **48 herramientas distintas**. El registro declara **70 ToolSpec IDs únicos**.
+
+- IDs de herramientas requeridas sin `ToolSpec` correspondiente: **0** (ninguno).
+- Herramientas registradas sin ninguna skill asignada: **22** (http_client, web_scraper, dom_inspector, whois_lookup, tls_inspector, url_analyzer, service_detector, cve_lookup, cvss_calculator, nmap_adapter, ssl_security_checker, code_reader, code_search, test_runner, package_manager, file_manager, kubernetes_manager, ci_cd_manager, log_collector, database_manager, secret_vault, approval_manager).
+- Claves del registro legacy que no aparecen en el manifiesto actual: **0** ().
+- Skills del manifiesto sin clave en el registro legacy: **356**. Esto no demuestra que estén rotas: la ruta activa usa el ejecutor genérico y la herramienta asignada, no exige un handler legacy por skill.
+
+### Concentración de asignaciones
+
+Las asignaciones están muy concentradas en unas pocas herramientas. Las cinco más usadas son:
+
+| Herramienta | Skills asignadas |
+|---|---:|
+| `reasoning_engine` | 65 |
+| `evidence_store` | 30 |
+| `code_writer` | 26 |
+| `log_analyzer` | 22 |
+| `profiler` | 16 |
+
+Las cinco suman **159 de 400 asignaciones (39.8%)**. En particular, `reasoning_engine` es asignada a 65 skills, pero su handler se describe explícitamente como plantilla de checklist estática sin razonamiento de modelo y devuelve `partial`. No debe interpretarse como 65 capacidades especialistas implementadas.
+
+### Estado estático de handlers de herramientas
+
+La clasificación siguiente se obtuvo inspeccionando el cuerpo de cada handler registrado; es una clasificación del retorno explícito, no una prueba de ejecución en producción.
+
+| Resultado observado en el handler | ToolSpecs |
+|---|---:|
+| OK/LOCAL | 11 |
+| OTHER | 1 |
+| PARTIAL | 9 |
+| PLANNED | 1 |
+| UNAVAILABLE | 48 |
+
+Hallazgos representativos con evidencia directa:
+
+- `reasoning_engine`: `_partial` con `static-checklist-template-only-no-model-reasoning`; no realiza inferencia ni resuelve el problema.
+- `evidence_store`: `_unavailable` con `tamper-evident-evidence-backend-not-attached`; además declara `executed=False` e `integrity_protected=False`. Por tanto, las skills que dependen de esta herramienta no pueden acreditar almacenamiento de evidencia.
+- `sandbox_executor`: `_unavailable` porque el runtime de sandbox de producción no está aplicado. Es una barrera correcta para no simular ejecución, pero las skills ofensivas que la requieren no están operativas.
+- `policy_engine`: la herramienta catalogada devuelve `unavailable` e indica que el kernel es la autoridad de políticas. No es un sustituto del kernel; el flujo debe llamar al componente de política real y acreditar su decisión.
+- `log_analyzer`: `_partial` con heurística por palabras clave; no parser ni correlación.
+- `code_writer`: realiza escritura local acotada al workspace y valida rutas/symlinks. Es una capacidad local real, pero no representa por sí misma revisión, arquitectura o integración completa.
+- `web_search`, `web_browser`, `http_client`, `dns_lookup`, `tls_inspector`: declaran explícitamente proveedor/runtime/red no configurado o no ejecutado.
+- `yara_scanner`, `vulnerability_scanner`, `port_scanner`, `nmap_adapter` y `http_security_tester`: no ejecutan los motores/sondas anunciados.
+
+### Mismatches semánticos detectados en las asignaciones
+
+Estas asignaciones no prueban una ejecución incorrecta por sí solas, pero su herramienta declarada no demuestra la capacidad que el nombre de la skill promete:
+
+| Skill | Tool asignada | Desajuste comprobado en el handler |
+|---|---|---|
+| `skill.api_security.api_schema_security_validation` | `evidence_store` | El handler no valida schemas; el backend de evidencia no está conectado. |
+| `skill.red_team.security_control_validation` y `skill.red_team.red_team_reporting` | `evidence_store` | No valida controles ni genera informes; el almacenamiento no está disponible. |
+| `skill.blue_team.*` (5 skills) | `evidence_store` | Las cinco skills quedan dirigidas a un almacén no adjunto, no a detección/validación defensiva. |
+| `skill.penetration_testing.scope_validation` y `controlled_exploit_validation` | `evidence_store` | No valida scope ni ejecuta/valida exploits; el backend de evidencia está no disponible. |
+| `skill.digital_forensics.*` (5 skills) | `log_analyzer` | El handler solo aplica palabras clave a logs de texto; no adquiere ni analiza disco, memoria, metadatos o cadena de custodia. |
+| `skill.malware_analysis.*` (4 skills) | `yara_scanner` | El motor YARA no está instalado; no hay análisis estático/dinámico real. |
+| `skill.threat_hunting.*` (2 skills) | `log_analyzer` | No existe consulta a telemetría ni correlación avanzada. |
+| `skill.web_automation.*` (5 skills) | `task_scheduler` | El handler crea un plan determinista; no despacha trabajos ni controla navegador. |
+| `skill.web_scraping.pagination_handling` | `web_browser` | El runtime de navegador no está conectado. |
+| `skill.cloud_security.iam_policy_analysis` y skills de `identity_security` | `policy_engine` | El ToolSpec no ejecuta evaluación; remite al kernel como autoridad. Debe existir un adaptador explícito al kernel. |
+| `skill.backend_engineering.business_logic_implementation` y `skill.code_review.logic_error_detection` | `log_analyzer` | Heurística de logs no equivale a análisis de lógica de negocio o código. |
+| `skill.web_research.source_verification` | `test_generator` | El generador de pruebas no está implementado; tampoco verifica fuentes. |
+| `skill.e_commerce.inventory_workflow_analysis` | `asset_discovery` | El inventario externo no está conectado y el dominio de activos no corresponde al inventario de ecommerce. |
+| `skill.web_infrastructure.dns_configuration_analysis` | `dns_lookup` | El resolver no se ejecuta; además lookup DNS no equivale a auditoría de configuración. |
+
+### Conclusión de esta parte
+
+La correspondencia formal existe: las 400 skills tienen una herramienta asignada y los IDs requeridos están registrados. Pero **la integridad sintáctica del manifiesto no equivale a adecuación semántica ni a disponibilidad**. La ruta activa puede resolver el par skill/tool y aun así devolver `partial` o `unavailable`, o ejecutar una transformación local mucho más estrecha que la capacidad declarada.
+
+No se han cambiado permisos ni se han habilitado herramientas. No se han ejecutado pruebas ni operaciones de red. Esta parte es una auditoría estática del código de `main`.
