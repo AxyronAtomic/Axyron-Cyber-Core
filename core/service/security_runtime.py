@@ -162,13 +162,18 @@ class LocalSecurityRuntime:
         from core.catalog.service import wire_catalog
         from core.event_bus.bus import EventBus
         from core.orchestrator.engine import Orchestrator
-        from core.state.paths import default_state_db_path, default_evidence_db_path, prepare_state_directory
+        from core.state.paths import default_state_db_path, default_evidence_db_path, default_memory_db_path, prepare_state_directory
         from core.state.sqlite_store import SQLiteStateStore
         from core.evidence.sqlite_store import SQLiteEvidenceStore
+        from core.memory.store import SQLiteOperationalMemoryStore
         state_store = SQLiteStateStore(prepare_state_directory(default_state_db_path()))
         evidence_store = None
+        memory_store = None
         try:
             evidence_store = SQLiteEvidenceStore(prepare_state_directory(default_evidence_db_path()))
+            memory_store = SQLiteOperationalMemoryStore(
+                prepare_state_directory(default_memory_db_path())
+            )
             orch=Orchestrator(authorizer=self.authorizer, state=state_store, events=EventBus())
             wire_catalog(
                 orchestrator=orch,
@@ -177,10 +182,13 @@ class LocalSecurityRuntime:
                 platform_capabilities=self.platform_capabilities,
                 evidence_store=evidence_store,
                 audit_trail=self.audit,
+                memory_store=memory_store,
             )
             res=await orch.submit(task, auth_context=auth_context, approval_id=approval_id)
             return {"task_id": res.task_id, "status": res.status.value, "output": res.output, "error": res.error}
         finally:
+            if memory_store is not None:
+                await memory_store.close()
             if evidence_store is not None:
                 evidence_store.close()
             state_store.close()
