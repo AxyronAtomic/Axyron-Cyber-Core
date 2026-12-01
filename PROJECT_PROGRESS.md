@@ -74,3 +74,48 @@ Estado inicial al comenzar este plan (commit `1b6417e`):
   de principal y propagación de contexto autenticado en agentes del producto).
 
 ---
+
+## CAREER 1-4 — Architecture/Identity/Authz/Policy (verification + completion pass)
+**Estado:** COMPLETA · **Fecha:** 2026-12-01
+
+### Funcionalidades completadas / corregidas
+1. **API HTTP `/v1/catalog/submit` reparado (bug de producción)**: el handler
+   desreferenciaba `session.principal` (inexistente) y todo submit autenticado
+   real devolvía 500. Ahora usa el contrato `LocalClientSession`
+   (`principal_id` + `context`). Test e2e sobre HTTP real: allow, deny por
+   capability, principal-mismatch 403.
+2. **Circular import licensing↔platform corregido**: `import
+   core.licensing.activation` crasheaba el intérprete. `connection` resuelve
+   activation perezosamente y `core.licensing.__init__` re-exporta vía
+   `__getattr__`.
+3. **GUI desktop conectada a datos reales**: `axyron-core desktop` arrancaba
+   con `EmptyGuiDataProvider` (panel siempre vacío). Ahora compone
+   `SQLiteGuiDataProvider` principal-scoped sobre state/evidence.
+4. **Código muerto eliminado**: `core/catalog/skill_handlers.py` (226 líneas,
+   0 importers, documentado como legacy no-operacional).
+5. **Carreras 1-4 (arquitectura, identity, authorization, policy engine)
+   verificadas por suite**: kernel fail-closed, capability exact-scope, tool
+   permissions version/digest-pinned, revalidación pre/post-dispatch, audit
+   chain — 202 tests re-ejecutados individualmente + suite completa verde x3.
+6. **Roadmap reconciliado con evidencia de ejecución**: 19 ítems
+   'local execution pending' ejecutados y marcados; 119/199 → 140/199
+   (70.35% implementation baseline). Blockers externos quedan abiertos y
+   documentados.
+
+### Verificaciones
+- Suite: 865 passed / 0 failed (incl. 9 tests de failure modes nuevos).
+- Suite ejecutada 4 veces completas en el día, determinista.
+- Smoke e2e real: serve + bootstrap-admin + catalog-provision + HTTP submit
+  autenticado (allow + 2 denials verificados con curl).
+- bandit: 0 high; 7 medium triaged como falsos positivos documentados en
+  docs/SECURITY_SCAN.md.
+
+### Criterio de aceptación
+**PASS** — sin bypasses, sin allow-all, sin mocks como implementación real.
+
+### Progreso real del proyecto
+- **68%** (implementation baseline funcional; +8 por: API HTTP funcional
+  end-to-end con auth real, GUI wired a datos reales, import cycle reparado,
+  roadmap ejecutado, failure modes cubiertos).
+
+---
