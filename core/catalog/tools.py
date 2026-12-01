@@ -485,61 +485,10 @@ def h_data_validator(args=None, **kwargs):
     return _partial("data_validator","required-key-check-only-not-full-schema-validation",valid=len(missing)==0,missing=missing)
 
 # AI/reasoning
-def build_platform_llm_inference_handler(provider):
-    """Bind the catalog LLM tool to the authenticated Platform provider.
-
-    The handler is intentionally synchronous because catalog tools use the
-    existing synchronous ToolRegistry contract. If the caller already runs an
-    event loop, the provider call is isolated to a short-lived worker thread;
-    no second event loop is nested into the caller.
-    """
-    if not callable(getattr(provider, "generate", None)):
-        raise TypeError("Platform inference provider must implement generate()")
-
-    def _run(coro_factory):
-        import asyncio
-        import threading
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            return asyncio.run(coro_factory())
-
-        result = []
-        error = []
-        def worker():
-            try:
-                result.append(asyncio.run(coro_factory()))
-            except BaseException as exc:
-                error.append(exc)
-        thread = threading.Thread(target=worker, name="axyron-core-platform-inference", daemon=True)
-        thread.start()
-        thread.join()
-        if error:
-            raise error[0]
-        return result[0]
-
-    def handler(args=None, **kwargs):
-        if not isinstance(args, dict):
-            args = kwargs
-        prompt = _text(args.get("prompt"), "prompt")
-        from core.platform.inference import InferenceMessage, InferenceRequest, MessageRole
-        request = InferenceRequest(
-            task_id=str(args.get("task_id", "catalog-llm-inference")),
-            correlation_id=str(args.get("correlation_id", args.get("task_id", "catalog-llm-inference"))),
-            messages=(InferenceMessage(MessageRole.USER, prompt),),
-            max_output_tokens=int(args.get("max_output_tokens", 2048)),
-        )
-        result = _run(lambda: provider.generate(request))
-        return _ok(
-            "llm_inference",
-            prompt_chars=len(prompt),
-            output=result.content,
-            mode="platform",
-            provider_request_id=result.provider_request_id,
-            untrusted=True,
-        )
-
-    return handler
+def build_platform_llm_inference_handler(provider, audit_trail):
+    """Return a context-aware handler that binds task identity and audit."""
+    from core.platform.tool import AuthorizedPlatformInferenceTool
+    return AuthorizedPlatformInferenceTool(provider, audit_trail)
 
 
 def h_llm_inference(args=None, **kwargs):
@@ -719,7 +668,7 @@ S("knowledge_graph","Knowledge Graph","KG ops",{"type":"object","required":["act
 S("data_validator","Data Validator","Validate data",{"type":"object","required":["schema","data"],"properties":{"schema":{"type":"object"},"data":{}},"additionalProperties":False},anyobj,("data.validate",),handler=h_data_validator),
 S("training_config_validator","Training Config Validator","Validate training configuration without executing it",{"type":"object","required":["config"],"properties":{"config":{"type":"object"}},"additionalProperties":False},anyobj,("ai.training.config",),handler=h_training_config_validator),
 S("analytics_engine","Analytics Engine","Deterministic numeric analytics",{"type":"object","required":["operation","values"],"properties":{"operation":{"type":"string"},"values":{"type":"array"},"x":{"type":"array"},"horizon":{"type":"integer"},"threshold":{"type":"number"},"scenarios":{"type":"array"}}, "additionalProperties":False},anyobj,("data.analytics",),handler=h_analytics_engine),
-S("llm_inference","LLM Inference","LLM inference",{"type":"object","required":["prompt"],"properties":{"prompt":{"type":"string"}},"additionalProperties":True},anyobj,("ai.infer",),handler=h_llm_inference),
+S("llm_inference","LLM Inference","Authenticated Platform inference",{"type":"object","required":["prompt"],"properties":{"prompt":{"type":"string","minLength":1},"max_output_tokens":{"type":"integer","minimum":1,"maximum":32768}},"additionalProperties":False},anyobj,("ai.infer",),handler=h_llm_inference),
 S("model_registry","Model Registry","Models",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("ai.model",),handler=h_model_registry),
 S("model_evaluator","Model Evaluator","Evaluate model",{"type":"object","required":["model"],"properties":{"model":{"type":"string"}},"additionalProperties":True},anyobj,("ai.eval",),handler=h_model_evaluator),
 S("reasoning_engine","Reasoning Engine","Reason",{"type":"object","required":["problem"],"properties":{"problem":{"type":"string"}},"additionalProperties":False},anyobj,("ai.reason",),handler=h_reasoning_engine),
