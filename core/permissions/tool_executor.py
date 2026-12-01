@@ -21,6 +21,7 @@ class ToolInvocation:
     task_id: str | None = None
     principal_id: str | None = None
     skill_id: str | None = None
+    approval_id: str | None = None
     arguments: dict[str, Any] | None = None
 
 class AuthorizedToolExecutor:
@@ -71,13 +72,21 @@ class AuthorizedToolExecutor:
             if self._platform_capabilities is not None:
                 if not invocation.skill_id:
                     raise PermissionError("platform-capability-denied:skill-id-required")
-                self._platform_capabilities.require(
+                grant = self._platform_capabilities.require(
                     agent_id=invocation.agent_id,
                     skill_id=invocation.skill_id,
                     tool_id=invocation.tool_id,
                     action=invocation.action,
                     resource=invocation.resource,
                 )
+                tool_risk = self._risk(invocation.tool_id)
+                grant_risk = grant.risk_level
+                if grant_risk == "read_only" and tool_risk != "read_only":
+                    raise PermissionError("platform-capability-risk-mismatch")
+                if grant_risk == "controlled_write" and tool_risk not in {"mutating", "active_external"}:
+                    raise PermissionError("platform-capability-risk-mismatch")
+                if grant.approval_required and not invocation.approval_id:
+                    raise PermissionError("platform-capability-human-approval-required")
             decision = self._authorize(invocation, registered)
             if not decision.allowed:
                 raise PermissionError(f"Tool invocation denied: {decision.reason}")
