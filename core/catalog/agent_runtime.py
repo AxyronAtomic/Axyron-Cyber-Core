@@ -95,12 +95,19 @@ class CatalogTaskAgent:
 
             try:
                 if self._platform_capabilities is not None:
+                    capability_resource = target
+                    if tool_id == "llm_inference":
+                        provider = getattr(self._executor, "_inference_provider", None)
+                        model_id = getattr(provider, "model_id", None)
+                        if not isinstance(model_id, str) or not model_id.strip():
+                            raise PermissionError("platform-capability-denied:model-id-required")
+                        capability_resource = f"model:nanogpt:{model_id}"
                     self._platform_capabilities.require(
                         agent_id=self._spec.agent_id,
                         skill_id=skill.skill_id,
                         tool_id=tool_id,
                         action="tool.execute",
-                        resource=target,
+                        resource=capability_resource,
                     )
                 invocation = ToolInvocation(
                     agent_id=self._spec.agent_id,
