@@ -2,10 +2,10 @@
 
 **Audit date:** 2026-12-01  
 **Branch:** main  
-**Current ROADMAP.md checkbox count:** 199/199 marked complete.  
+**Current ROADMAP.md checkbox count:** 119/199 checked (59.80% implementation baseline); 80/199 remain open.  
 **Production readiness:** NOT PRODUCTION VERIFIED.
 
-The former 119/199 (59.80%) statement was a historical snapshot from 2026-11-27 and is stale. The current 199/199 checkbox count is also not a valid production-completion percentage: multiple checked roadmap entries explicitly describe baselines, stubs, pending tests, missing external providers, incomplete platform enforcement or work that remains external. A checked item must not be interpreted as proof of end-to-end operational capability.
+The previous 119/199 snapshot was reconciled on 2026-12-01 against explicit pending, external, untested and incomplete caveats in the roadmap. The resulting 119/199 count is an implementation-baseline measure only, not a production-completion percentage. A checked item must not be interpreted as proof of end-to-end operational capability.
 
 ## Findings requiring roadmap correction
 
