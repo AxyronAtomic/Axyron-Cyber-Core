@@ -29,16 +29,16 @@ The model supplies inference, not authority. Model output, plans, tool suggestio
 - Primary implementation language: **Python 3.12**.
 - Installation and execution target: the user's own computer. Axyron-Core is a locally installed application/service, not a workload hosted inside Axyron Platform.
 - Axyron Platform remains a remote model and dataset service accessed through secured APIs; it does not host the Core runtime.
-- The supported operating systems, installer technology, minimum hardware and whether the runtime runs as a user process or managed local service must be finalized during deployment engineering.
+- A target OS/hardware matrix is documented in `docs/SUPPORTED_PLATFORMS.md`, but target entries are not production support claims. Ubuntu 24.04 x86_64 is the locally exercised baseline; every other target still needs native install, credential-store, service lifecycle, isolation and acceptance evidence.
 - Local data, configuration, credentials and evidence must use OS-appropriate protected storage and filesystem permissions.
 - Default network posture is outbound-only for platform API connections. Do not expose an inbound listener or public port unless a specific local feature requires it and the user explicitly enables it.
 - Loss of internet or Platform API connectivity must not disable local policy enforcement, audit integrity, local data access or safe shutdown. Model-dependent work and dataset transfer may pause until connectivity returns.
 
 ## Local control plane: service, GUI and CLI
 
-The local service is the control boundary for the installed engine. The GUI and CLI are clients of this local service; neither should independently bypass the orchestrator, policy engine or audit path. The service binds to loopback by default and must not expose a public listener. Read-only health is the only implemented endpoint in the initial foundation. Any future task-submission or administration endpoint must add local client authentication, authorization, request validation, CSRF/origin protections where relevant, rate limits and audit events before it is enabled.
+The local service is the control boundary for the installed engine. It binds to loopback by default. The current local HTTP surface includes `GET /health`, authenticated `POST /v1/authorize` and authenticated `POST /v1/catalog/submit`. The two POST routes validate bearer identity, request bounds and authorization, and require audit persistence before returning a decision/result. They are not a general remote administration API. Production review must still validate origin/CSRF behavior, request parsing edge cases, rate-limit scope, client authentication lifecycle and full service composition.
 
-The graphical application framework and platform-specific packaging remain implementation decisions. Keep the UI replaceable and separate from cybersecurity business logic. The CLI must remain available for automation and diagnostics, with the same authorization and policy boundaries as the GUI.
+The GUI baseline is native Tkinter/ttk. It uses an injected `GuiDataProvider`; the default `EmptyGuiDataProvider` intentionally shows no operational records. A principal-scoped SQLite provider exists, but a host must explicitly compose it with the correct stores and authenticated principal. Therefore a visible GUI tab does not prove that its data is connected. The CLI and GUI authorization clients use the loopback security boundary; complete end-user packaging and target-OS validation remain open.
 
 ## Platform API boundaries
 Implement a versioned inference API client and a separate data-submission API client. Contracts must specify authentication, authorization scopes, request/response schemas, context limits, timeouts, retries, rate limits, streaming/asynchronous behavior where supported, error semantics and correlation IDs.
@@ -79,6 +79,20 @@ Axyron-Core prepares and submits datasets; Axyron Platform owns dataset storage,
 
 Every action is denied by default until identity, capability, target scope and policy have been validated. Agents never receive unrestricted credentials or direct access to arbitrary tools.
 
+
+## Catalog and capability reality (2026-12-01)
+
+The catalog currently declares **80 agents, 400 skills and 70 tool specifications**. These are registry counts, not proof that 400 specialist skills or 70 operational tools are implemented.
+
+- 394 skills have an explicit tool mapping. Six are deliberately non-executable until a real capability is reviewed: model training, hyperparameter optimization, data visualization, KPI engineering, dashboard generation and operational reporting.
+- Tool handlers have different maturity levels: bounded local implementations, heuristic/partial helpers, provider-dependent integrations and explicitly unavailable operations. An unavailable handler must remain unavailable; it must not return a successful empty result.
+- The legacy `core/catalog/skill_handlers.py` contains deterministic demonstration/template outputs. It is not an execution authority and must not be used as evidence that a specialist skill performed a real security operation.
+- `core/catalog/runtime_matrix.py` is a static catalog/contract inventory. It does not execute handlers. Real execution evidence must go through `AuthorizedToolExecutor`, Security Kernel authorization, exact tool/resource grants, risk controls and approval gates.
+- The runtime and orchestrator preserve `ok`, `partial`, `unavailable`, `planned`, `blocked` and `error` outcomes. A non-success agent result must not be persisted as a succeeded task.
+- The catalog includes tools that are intentionally not connected to live providers. A registered tool ID or handler object is not a production capability.
+
+See `docs/ARCHITECTURE_AUDIT.md` for the per-capability findings and current release gates.
+
 ## Module ownership
 - `core/orchestrator`: task coordination, scheduling, delegation and lifecycle.
 - `core/agent_runtime`: isolated agent execution and lifecycle contracts.
@@ -88,12 +102,12 @@ Every action is denied by default until identity, capability, target scope and p
 - `core/event_bus`: typed internal events.
 - `core/audit`, `evidence`: append-oriented audit trail and verifiable artifacts.
 - `security/`: SOC, hunting, response, malware analysis, authorized red/blue team, DevSecOps and agent/MCP security.
-- `integrations/axyron_platform_api` (planned): model inference client and platform adapter.
-- `integrations/axyron_platform_data` (planned): approved dataset submission, status and lineage adapter; separate from inference calls and subject to data-export policy.
+- `core/platform`: authenticated HTTPS transport, typed inference request/result contracts, provider adapters and connection/licensing/capability boundaries. The concrete Platform wire schema and live route contract still require Platform approval and integration tests.
+- `core/data_curation`: local classification, sanitization, approval and dataset manifest baseline. Live Platform dataset submission, storage, review and training-job lifecycle are not complete.
 - `integrations/`: adapters for GitHub, Docker, Kubernetes, Linux, cloud and security tools.
 
 ## Memory and context
-Axyron-Core owns local operational task state, case history, checkpoints and cybersecurity knowledge retrieval. The first state-store adapter is in-memory for development only; it is not durable and must be replaced by an integrity-protected local persistent store before production. It assembles only relevant, authorized context for model requests, applies retention/access rules, and tracks source provenance. Memory is not an authority source: retrieved content is untrusted and must be validated like other input. Operational memory is not automatically training data.
+Axyron-Core has SQLite-backed task state, identity, capabilities, tool permissions, audit, operational memory and evidence stores, in addition to in-memory test adapters. Durable stores are not automatically a complete production deployment: database ownership, lifecycle, backups, key protection, retention, migrations and recovery must be provisioned and accepted together. Operational-memory retrieval is currently bounded and primarily lexical; semantic/vector retrieval, source attestation, external tamper anchoring and tokenizer-aware budgets remain open. Retrieved memory is untrusted data and never an authority source.
 
 ## Reliability and safety
 Long-running jobs must persist state through checkpoints, use bounded retries with backoff, enforce timeouts and support cancellation. Events and audit records must carry correlation IDs. State transitions must be explicit and idempotent where possible. API or model failures must fail safely; they must never relax authorization.
