@@ -1,6 +1,8 @@
 """Authenticated local security composition: durable identity -> kernel -> audit."""
 from __future__ import annotations
 
+from pathlib import Path
+
 from core.audit.trail import AuditEvent, AuditTrail
 from core.contracts import AgentManifest, TaskRequest
 from core.identity.models import AuthContext
@@ -54,6 +56,7 @@ class LocalSecurityRuntime:
         license_guard=None,
         inference_provider=None,
         platform_capabilities: PlatformCapabilitySet | None = None,
+        state_db_path: str | Path | None = None,
     ) -> None:
         if identities is None or capabilities is None or audit is None:
             raise TypeError("identity store, capabilities and audit trail are required")
@@ -64,6 +67,9 @@ class LocalSecurityRuntime:
             raise TypeError("license_guard must provide verify() and verify_startup()")
         if inference_provider is not None and not callable(getattr(inference_provider, "generate", None)):
             raise TypeError("inference_provider must implement async generate(InferenceRequest)")
+        if state_db_path is not None and not isinstance(state_db_path, (str, Path)):
+            raise TypeError("state_db_path must be a string or Path")
+        self.state_db_path = Path(state_db_path).expanduser() if state_db_path is not None else None
         self.inference_provider = inference_provider
         self.platform_capabilities = platform_capabilities
         self.license_guard = license_guard
@@ -166,7 +172,7 @@ class LocalSecurityRuntime:
         from core.state.sqlite_store import SQLiteStateStore
         from core.evidence.sqlite_store import SQLiteEvidenceStore
         from core.memory.store import SQLiteOperationalMemoryStore
-        state_store = SQLiteStateStore(prepare_state_directory(default_state_db_path()))
+        state_store = SQLiteStateStore(prepare_state_directory(self.state_db_path or default_state_db_path()))
         evidence_store = None
         memory_store = None
         try:
