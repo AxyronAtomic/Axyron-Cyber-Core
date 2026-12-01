@@ -147,8 +147,8 @@ class PlatformCapabilityExecutorBoundaryTests(unittest.TestCase):
         )
         executor.register(
             ToolManifest(
-                tool_id="restricted_tool",
-                name="Restricted",
+                tool_id="code_writer",
+                name="Writer",
                 version="1.0.0",
                 provenance="test",
                 handler_digest=handler_digest(allowed_handler),
