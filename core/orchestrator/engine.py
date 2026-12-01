@@ -325,12 +325,27 @@ class Orchestrator:
                 async def check_cancellation()->bool: return await self._state.is_cancel_requested(task.task_id)
                 memory_context=None
                 if self._memory_builder is not None and auth_context is not None:
+                    # Never mix a principal's unrelated cases into a task context.
+                    # A case must be explicitly selected by the authenticated task;
+                    # absent case scope means no historical memory is injected.
+                    case_id = task.parameters.get("case_id")
+                    if case_id is not None and (
+                        not isinstance(case_id, str) or not case_id.strip()
+                    ):
+                        revoke_checkpoint()
+                        return await self._persist_final(TaskResult(
+                            task.task_id, TaskStatus.FAILED,
+                            error="Operational memory case scope is invalid; task denied.",
+                            started_at=started,
+                        ))
                     try:
-                        memory_context=await self._memory_builder.build(
-                            query=f"{task.task_type} {task.target}"[:512],
-                            principal_id=auth_context.principal.principal_id,
-                            exclude_task_id=task.task_id,
-                        )
+                        if case_id is not None:
+                            memory_context=await self._memory_builder.build(
+                                query=f"{task.task_type} {task.target}"[:512],
+                                principal_id=auth_context.principal.principal_id,
+                                case_id=case_id,
+                                exclude_task_id=task.task_id,
+                            )
                     except Exception:
                         revoke_checkpoint()
                         return await self._persist_final(TaskResult(
