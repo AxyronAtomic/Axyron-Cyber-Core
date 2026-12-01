@@ -322,7 +322,7 @@ class SecretRedactor:
         # matching arbitrary long words or ordinary UUIDs.
         token_patterns = (
             re.compile(r"(?i)\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{20,}|sk-[A-Za-z0-9_-]{20,})\b"),
-            re.compile(r"\b[A-Za-z0-9_-]{16,}\\.[A-Za-z0-9_-]{16,}\\.[A-Za-z0-9_-]{16,}\b"),
+            re.compile(r"\b[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\b"),
         )
         for pattern in token_patterns:
             redacted = pattern.sub("[REDACTED]", redacted)
