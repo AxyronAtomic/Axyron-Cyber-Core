@@ -189,6 +189,17 @@ class SkillToolRequirementTests(unittest.TestCase):
         forecast = h_analytics_engine({"operation": "forecast", "values": [10, 12, 14], "horizon": 2})
         self.assertEqual(len(forecast["forecast"]), 2)
 
+        scenarios = h_analytics_engine({
+            "operation": "scenario_simulation",
+            "values": [10, 20],
+            "scenarios": [
+                {"name": "baseline", "multiplier": 1.0, "additive": 0.0},
+                {"name": "stress", "multiplier": 1.2, "additive": -1.0},
+            ],
+        })
+        self.assertEqual(len(scenarios["scenarios"]), 2)
+        self.assertEqual(scenarios["scenarios"][1]["mean"], 17.0)
+
         probability = h_analytics_engine({
             "operation": "probability_estimation",
             "values": [1, 2, 3, 4],
