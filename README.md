@@ -15,7 +15,7 @@ Axyron-Core is an independent autonomous engine dedicated exclusively to cyberse
 - The local installation must not require publicly exposing an inbound service port by default.
 - User experience: graphical control application + CLI, both controlling a local background service.
 - The local control service binds to loopback only by default. The current local API includes `GET /health`, authenticated `POST /v1/authorize` and authenticated `POST /v1/catalog/submit`; it is not a public remote administration API.
-- Supported OS/hardware matrix, install baselines, and local validation evidence: `docs/SUPPORTED_PLATFORMS.md`, `docs/INSTALL_MATRIX.md`, `docs/PHASE10_TEST_REPORT.md`.
+- OS/hardware validation-target matrix, install baselines, and local validation evidence: `docs/SUPPORTED_PLATFORMS.md`, `docs/INSTALL_MATRIX.md`, `docs/PHASE10_TEST_REPORT.md`.
 - Model inference and approved dataset exchange use separate, versioned Axyron Platform API contracts.
 
 ## Local install/ops baselines
