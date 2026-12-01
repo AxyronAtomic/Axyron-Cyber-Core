@@ -1,0 +1,75 @@
+import unittest
+from types import SimpleNamespace
+
+from core.permissions.tool_executor import AuthorizedToolExecutor
+
+
+class FakeCapabilities:
+    def __init__(self, grant):
+        self.grant = grant
+        self.require_calls = 0
+
+    def matching_grant(self, **_kwargs):
+        return self.grant
+
+    def require(self, **_kwargs):
+        self.require_calls += 1
+        return self.grant
+
+
+def invocation(tool_id="code_reader"):
+    return SimpleNamespace(
+        agent_id="agent.asset_discovery_agent",
+        skill_id="skill.asset_discovery.network_asset_discovery",
+        tool_id=tool_id,
+        platform_resource="example.invalid",
+        resource="example.invalid",
+    )
+
+
+class ToolExecutorPlatformRiskTests(unittest.TestCase):
+    def executor(self, risk_level="read_only", approval_required=False):
+        grant = SimpleNamespace(
+            risk_level=risk_level,
+            approval_required=approval_required,
+        )
+        capabilities = FakeCapabilities(grant)
+        return AuthorizedToolExecutor(
+            authorizer=object(),
+            platform_capabilities=capabilities,
+        ), capabilities
+
+    def test_unknown_tool_risk_is_denied(self):
+        executor, _ = self.executor()
+        with self.assertRaisesRegex(PermissionError, "unclassified-tool-risk"):
+            executor._platform_grant_for(invocation("unregistered_custom_tool"))
+
+    def test_read_only_grant_cannot_authorize_active_external_tool(self):
+        executor, _ = self.executor("read_only")
+        with self.assertRaisesRegex(PermissionError, "risk-mismatch"):
+            executor._platform_grant_for(invocation("shell_executor"))
+
+    def test_proposal_grant_cannot_authorize_mutating_tool(self):
+        executor, _ = self.executor("proposal")
+        with self.assertRaisesRegex(PermissionError, "risk-mismatch"):
+            executor._platform_grant_for(invocation("code_writer"))
+
+    def test_controlled_write_requires_human_approval_for_mutating_tool(self):
+        executor, _ = self.executor("controlled_write", False)
+        _, approval_required = executor._platform_grant_for(invocation("code_writer"))
+        self.assertTrue(approval_required)
+
+    def test_active_external_tool_requires_approval_even_if_grant_omits_it(self):
+        executor, _ = self.executor("controlled_write", False)
+        _, approval_required = executor._platform_grant_for(invocation("shell_executor"))
+        self.assertTrue(approval_required)
+
+    def test_proposal_grant_is_limited_to_read_only_tools(self):
+        executor, _ = self.executor("proposal", False)
+        grant, approval_required = executor._platform_grant_for(invocation("code_reader"))
+        self.assertIsNotNone(grant)
+        self.assertFalse(approval_required)
+
+
+if __name__ == "__main__":
+    unittest.main()
