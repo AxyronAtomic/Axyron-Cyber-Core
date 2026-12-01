@@ -122,7 +122,11 @@ class CatalogRuntimeRegistrationTests(unittest.IsolatedAsyncioTestCase):
     async def test_catalog_agent_executes_authorized_skill(self):
         register_catalog_tools(self.tool_registry,self.tools)
         register_catalog_agents(self.orch, tool_registry=self.tool_registry, authorizer=self.kernel, agent_registry=self.agents, tool_catalog=self.tools)
-        skill=next(s for s in self.agents.list_skills() if "planner_engine" in s.allowed_tools)
+        skill=next(
+            item for item in self.agents.list_skills()
+            if "planner_engine" in item.allowed_tools
+            and "planner_engine" in self.agents.get_agent(item.agent_id).allowed_tools
+        )
         agent=self.agents.get_agent(skill.agent_id)
         # Exercise a bounded local planner whose handler is implemented.
         self.caps.grant(Capability('c1','alice','task.execute',f'task:{agent.supported_tasks[0]}:*',agent_id=agent.agent_id))
