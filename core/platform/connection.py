@@ -14,6 +14,7 @@ from core.licensing.activation import CoreLicenseActivationClient, CoreLicenseAc
 from core.licensing.keyring import load_trusted_public_keys
 from core.licensing.state import LocalLicenseStateStore
 from core.platform.client import PlatformAPIClient, PlatformAPIError
+from core.platform.capabilities import PlatformCapabilityGrant, PlatformCapabilitySet
 from core.platform.inference import PlatformChatInferenceProvider
 from core.platform.oauth import authorize_in_browser
 from core.platform.session import EphemeralPlatformSession
@@ -100,6 +101,8 @@ class CorePlatformConnection:
         self._account_email: str | None = None
         self._selected_model_id: str | None = None
         self._models: tuple[PlatformModel, ...] = ()
+        self._capabilities = PlatformCapabilitySet()
+        self._capability_installation_id: str | None = None
         self._platform_unreachable = False
         self._lease_renewal_margin_seconds = 6 * 60 * 60
         self._lifecycle_lock = threading.RLock()
@@ -147,6 +150,74 @@ class CorePlatformConnection:
     @property
     def models(self) -> tuple[PlatformModel, ...]:
         return self._models
+
+    @property
+    def capabilities(self) -> PlatformCapabilitySet:
+        """Return the current Platform-issued capability snapshot."""
+        return self._capabilities
+
+    async def refresh_capabilities(self) -> PlatformCapabilitySet:
+        """Fetch only active grants bound to this authenticated installation."""
+        generation = self._begin_operation()
+        try:
+            self._assert_operation_active(generation)
+            snapshot = self._state.snapshot()
+            installation_id = snapshot.installation_id
+            if not self._session.active or not installation_id:
+                raise PlatformAPIError("connect and activate a CORE installation before loading capabilities")
+            self._state.verify_cached_lease(
+                trusted_public_keys=self._keys, now=int(time.time()),
+                platform_unreachable=self._platform_unreachable,
+            )
+            payload = await self._api.get_json(
+                f"api/core/capabilities/installations/{installation_id}",
+                bearer_token=self._session(), request_id=f"caps-{installation_id[:24]}",
+            )
+            self._assert_operation_active(generation)
+            if payload.get("ok") is not True or payload.get("installationId") != installation_id:
+                raise PlatformAPIError("Axyron Platform returned an invalid Core capability snapshot")
+            raw_grants = payload.get("grants")
+            if not isinstance(raw_grants, list):
+                raise PlatformAPIError("Axyron Platform returned an invalid Core capability list")
+            grants: list[PlatformCapabilityGrant] = []
+            for item in raw_grants:
+                if not isinstance(item, dict):
+                    raise PlatformAPIError("Axyron Platform returned an invalid Core capability grant")
+                expires_at = item.get("expires_at", item.get("expiresAt"))
+                if not isinstance(expires_at, str):
+                    raise PlatformAPIError("Core capability grant is missing expiry")
+                try:
+                    expiry = __import__("datetime").datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+                except ValueError:
+                    raise PlatformAPIError("Core capability grant has invalid expiry") from None
+                limits = item.get("limits_json", item.get("limits", {}))
+                if isinstance(limits, str):
+                    try:
+                        limits = __import__("json").loads(limits)
+                    except Exception:
+                        raise PlatformAPIError("Core capability grant has invalid limits") from None
+                if not isinstance(limits, dict):
+                    raise PlatformAPIError("Core capability grant has invalid limits")
+                try:
+                    grants.append(PlatformCapabilityGrant(
+                        grant_id=str(item["id"]),
+                        agent_id=str(item["agent_id"]),
+                        skill_id=str(item["skill_id"]),
+                        tool_id=str(item["tool_id"]),
+                        action=str(item["action"]),
+                        resource=str(item["resource"]),
+                        risk_level=str(item["risk_level"]),
+                        approval_required=bool(item["approval_required"]),
+                        limits=limits,
+                        expires_at=expiry,
+                    ))
+                except (KeyError, TypeError, ValueError):
+                    raise PlatformAPIError("Axyron Platform returned an invalid Core capability grant") from None
+            self._capabilities.replace(tuple(grants))
+            self._capability_installation_id = installation_id
+            return self._capabilities
+        finally:
+            self._end_operation()
 
     @property
     def status(self) -> CorePlatformConnectionStatus:
@@ -199,6 +270,8 @@ class CorePlatformConnection:
                 )
                 self._assert_operation_active(generation)
                 await self.refresh_models()
+                self._assert_operation_active(generation)
+                await self.refresh_capabilities()
                 self._assert_operation_active(generation)
                 return result
             except Exception:
@@ -334,6 +407,8 @@ class CorePlatformConnection:
             if payload.get("status") != "active":
                 self._state.clear_lease()
                 self._selected_model_id = None
+                self._capabilities.replace(())
+                self._capability_installation_id = None
                 raise PlatformAPIError("CORE subscription is inactive; the local license has been disabled")
             installations = payload.get("installations")
             if not isinstance(installations, list):
@@ -346,6 +421,8 @@ class CorePlatformConnection:
             if current is None or current.get("status") != "active":
                 self._state.clear_lease()
                 self._selected_model_id = None
+                self._capabilities.replace(())
+                self._capability_installation_id = None
                 raise PlatformAPIError("This CORE device has been revoked or is no longer registered")
             try:
                 result = await self._activation.renew(bearer_token=bearer)
@@ -438,6 +515,8 @@ class CorePlatformConnection:
             self._account_email = None
             self._selected_model_id = None
             self._models = ()
+            self._capabilities.replace(())
+            self._capability_installation_id = None
 
     def close(self) -> None:
         """Close immediately when idle; otherwise defer durable-state close to the last worker."""
