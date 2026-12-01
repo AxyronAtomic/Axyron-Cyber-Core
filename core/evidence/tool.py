@@ -6,7 +6,7 @@ import re
 from typing import Any
 
 from core.audit.trail import AuditEvent
-from core.evidence.store import EvidenceClassification, MAX_EVIDENCE_BYTES
+from core.evidence.store import EvidenceClassification, MAX_EVIDENCE_BYTES, MAX_EVIDENCE_LIST_ITEMS
 from core.evidence.sqlite_store import SQLiteEvidenceStore
 
 
@@ -106,10 +106,10 @@ class AuthorizedEvidenceTool:
                 "origin_verified": False,
             }
 
-        records = self.store.list_for_task(task_id, principal_id=owner)
-        scoped = tuple(item for item in records if item.kind.startswith(prefix))
         if action == "get":
-            record = next((item for item in scoped if item.evidence_id == requested_id), None)
+            record = self.store.get(requested_id, task_id, principal_id=owner)
+            if record is not None and not record.kind.startswith(prefix):
+                record = None
             if record is None:
                 return {"tool_id": "evidence_store", "status": "not_found",
                         "case_id": case_id, "evidence_id": requested_id}
@@ -127,14 +127,20 @@ class AuthorizedEvidenceTool:
                 "origin_verified": False,
             }
 
+        records = self.store.list_for_task(
+            task_id, principal_id=owner, limit=MAX_EVIDENCE_LIST_ITEMS + 1,
+        )
+        scoped = tuple(item for item in records if item.kind.startswith(prefix))
+        truncated = len(scoped) > MAX_EVIDENCE_LIST_ITEMS
+        visible = scoped[:MAX_EVIDENCE_LIST_ITEMS]
         self.audit_trail.append(AuditEvent.create(
             event_type="evidence.operation.completed", principal_id=owner,
             action="evidence.list", resource=f"task:{task_id}/{prefix}",
-            allowed=True, reason=f"records:{len(scoped)}",
+            allowed=True, reason=f"records:{len(visible)};truncated:{truncated}",
         ))
         return {
             "tool_id": "evidence_store", "status": "ok", "action": action,
-            "case_id": case_id,
+            "case_id": case_id, "truncated": truncated,
             "items": [{
                 "evidence_id": item.evidence_id,
                 "sha256": item.digest,
@@ -144,7 +150,7 @@ class AuthorizedEvidenceTool:
                 "classification": item.classification.value,
                 "origin_verified": False,
                 "created_at": item.created_at.isoformat(),
-            } for item in scoped],
+            } for item in visible],
         }
 
     def __call__(self, *args: Any, **kwargs: Any) -> None:
