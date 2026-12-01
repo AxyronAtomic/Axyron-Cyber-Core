@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import sqlite3
 import stat
 from hashlib import sha256
@@ -303,6 +304,36 @@ class SecretRedactor:
             redacted = redacted.replace(value, "[REDACTED]")
         for marker in ("Bearer ", "Basic "):
             redacted = self._redact_auth_scheme(redacted, marker)
+
+        # Redact common credential assignments in plain-text logs as well as
+        # structured mappings. Preserve the field name and separator for triage.
+        assignment = re.compile(
+            r"""(?ix)
+            (\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|
+            password|passwd|secret|authorization|credential)\b)
+            (\s*[:=]\s*)
+            (?:"[^"]*"|'[^']*'|[^\s,;&}]+)
+            """
+        )
+        redacted = assignment.sub(r"\1\2[REDACTED]", redacted)
+
+        # Catch bearer-like credentials that arrive without an Authorization
+        # header, plus compact JWTs. These patterns intentionally avoid
+        # matching arbitrary long words or ordinary UUIDs.
+        token_patterns = (
+            re.compile(r"(?i)\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{20,}|sk-[A-Za-z0-9_-]{20,})\b"),
+            re.compile(r"\b[A-Za-z0-9_-]{16,}\\.[A-Za-z0-9_-]{16,}\\.[A-Za-z0-9_-]{16,}\b"),
+        )
+        for pattern in token_patterns:
+            redacted = pattern.sub("[REDACTED]", redacted)
+
+        # Private keys must never be copied into logs or tool results.
+        redacted = re.sub(
+            r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
+            "[REDACTED PRIVATE KEY]",
+            redacted,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
         return redacted
 
     @staticmethod
