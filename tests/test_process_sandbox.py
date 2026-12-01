@@ -440,7 +440,8 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
                         return None
                 lease = FakeLease()
                 with patch("core.agent_runtime.cgroup_v2.CgroupV2Lease.create", return_value=lease) as create, \
-                     patch("core.agent_runtime.process_sandbox.os.geteuid", return_value=0):
+                     patch("core.agent_runtime.process_sandbox.os.geteuid", return_value=0), \
+                     patch("core.agent_runtime.process_sandbox.os.chown"):
                     runner = RestrictedProcessRunner(
                         allowed_commands=frozenset({command}),
                         limits=ProcessLimits(wall_time_seconds=5),
@@ -475,7 +476,8 @@ class RestrictedProcessRunnerTests(unittest.TestCase):
                         return None
                 lease = FakeLease()
                 with patch("core.agent_runtime.cgroup_v2.CgroupV2Lease.create", return_value=lease), \
-                     patch("core.agent_runtime.process_sandbox.os.geteuid", return_value=0):
+                     patch("core.agent_runtime.process_sandbox.os.geteuid", return_value=0), \
+                     patch("core.agent_runtime.process_sandbox.os.chown"):
                     runner = RestrictedProcessRunner(
                         allowed_commands=frozenset({command}),
                         limits=ProcessLimits(wall_time_seconds=5),
