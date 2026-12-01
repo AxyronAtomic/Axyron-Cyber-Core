@@ -6,7 +6,7 @@ from core.catalog.registries import AgentRegistry
 
 
 class SkillToolRequirementTests(unittest.TestCase):
-    def test_all_catalog_skills_have_explicit_tool_declarations(self):
+    def test_all_catalog_skills_have_mapping_or_explicit_fallback(self):
         skill_ids = {
             skill["id"]
             for agent in AGENT_CATALOG
