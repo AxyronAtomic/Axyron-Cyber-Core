@@ -37,12 +37,14 @@ class EvidenceCatalogWiringTests(unittest.TestCase):
             "action": "store",
             "case_id": "case-A",
             "content_base64": "YWJj",
+            "offset": 25,
             "principal_id": "attacker",
             "task_id": "attacker-task",
             "owner": "attacker",
         })
         self.assertEqual(mapped, {
             "action": "store", "case_id": "case-A", "content_base64": "YWJj",
+            "offset": 25,
         })
         self.assertNotIn("principal_id", mapped)
         self.assertNotIn("task_id", mapped)
