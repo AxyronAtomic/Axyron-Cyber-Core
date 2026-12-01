@@ -274,7 +274,7 @@ def h_dependency_analyzer(args=None, **kwargs):
     if py.exists() and py.is_file():
         t=py.read_text(encoding="utf-8", errors="ignore")
         deps=re.findall(r'"([A-Za-z0-9_.-]+(?:[><=!~].*)?)"',t)
-    return _ok("dependency_analyzer",path=str(p),dependencies=deps[:200])
+    return _partial("dependency_analyzer","pyproject-regex-extraction-only-not-a-resolved-dependency-graph",path=str(p),dependencies=deps[:200])
 
 def h_package_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -364,10 +364,12 @@ def h_vector_search(args=None, **kwargs):
 def h_embedding_generator(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     text=_text(args.get("text"),"text")
-    # deterministic fake embedding for testable local mode
-    h=hashlib.sha256(text.encode("utf-8")).digest()
-    vec=[b/255.0 for b in h[:16]]
-    return _unavailable("embedding_generator","real-embedding-model-not-configured",dimensions=len(vec),vector=None,mode="fake-deterministic-hash-placeholder")
+    return _unavailable(
+        "embedding_generator",
+        "real-embedding-model-not-configured",
+        input_chars=len(text),
+        vector=None,
+    )
 
 def h_document_parser(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -595,7 +597,7 @@ def h_memory_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     action=_text(args.get("action"),"action").lower()
     if action not in {"stats","verify","search"}:
-        return _ok("memory_manager",action=action,executed=False,mode="read-only-bounded",reason="unsupported or mutating action")
+        return _unavailable("memory_manager","unsupported-or-mutating-memory-operation",action=action)
     db=args.get("db_path")
     if not isinstance(db,str) or not db.strip():
         return _unavailable("memory_manager","operational-memory-store-not-configured",action=action,reason="db_path required")
@@ -631,7 +633,7 @@ def h_task_scheduler(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     action=_text(args.get("action"),"action").lower()
     if action not in {"plan","validate"}:
-        return _ok("task_scheduler",action=action,executed=False,mode="control-plane-only",reason="mutating scheduler actions require kernel runtime")
+        return _unavailable("task_scheduler","persistent-scheduler-dispatch-requires-kernel-runtime",action=action)
     goal=_text(args.get("goal",args.get("task","scheduled-task")),"goal")
     plan=h_planner_engine({"goal":goal,"task_id":args.get("task_id","catalog-task"),"principal_id":args.get("principal_id","catalog-principal"),"steps":args.get("steps")})
     return _planned("task_scheduler",action=action,mode="deterministic-plan",plan=plan,reason="plan-created-no-scheduled-job-or-worker-dispatch")
