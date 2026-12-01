@@ -97,7 +97,14 @@ class CatalogTaskAgent:
         # No direct skill-handler execution is permitted here. Every effective
         # capability must cross AuthorizedToolExecutor -> Policy Engine.
         errors = []
+        agent_tool_allowlist = frozenset(self._spec.allowed_tools)
         for tool_id in skill.allowed_tools:
+            if tool_id not in agent_tool_allowlist:
+                errors.append({
+                    "tool": tool_id,
+                    "error": "tool_not_allowed_by_agent_manifest",
+                })
+                continue
             spec = self._tools.get(tool_id)
             if spec is None:
                 errors.append({"tool": tool_id, "error": "tool_not_registered"})
