@@ -95,15 +95,6 @@ class _Handler(BaseHTTPRequestHandler):
         if runtime is None:
             self._json(503, {"error": "security-runtime-unavailable"})
             return
-        if path == "/v1/catalog/submit" and not self.catalog_enabled:
-            if not self._audit_http(
-                runtime, principal_id=None, action="http.catalog.submit",
-                resource=path, allowed=False, reason="catalog-disabled",
-            ):
-                self._json(503, {"error": "audit-unavailable"})
-                return
-            self._json(404, {"error": "catalog-disabled"})
-            return
         ip = self.client_address[0] if self.client_address else 'unknown'
         now_t=time.time()
         srv=self.server
@@ -119,6 +110,15 @@ class _Handler(BaseHTTPRequestHandler):
                 self._json(429, {"error": "rate-limit-exceeded"})
                 return
             q.append(now_t)
+        if path == "/v1/catalog/submit" and not self.catalog_enabled:
+            if not self._audit_http(
+                runtime, principal_id=None, action="http.catalog.submit",
+                resource=path, allowed=False, reason="catalog-disabled",
+            ):
+                self._json(503, {"error": "audit-unavailable"})
+                return
+            self._json(404, {"error": "catalog-disabled"})
+            return
         token = self._bearer()
         if token is None:
             if not self._audit_http(runtime, principal_id=None, action="http.authenticate", resource=path, allowed=False, reason="bearer-authentication-required"):
