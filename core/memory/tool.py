@@ -5,18 +5,27 @@ import re
 from typing import Any
 
 from core.secrets.store import SecretRedactor
+from core.audit.trail import AuditEvent
 
 
 class AuthorizedMemoryManagerTool:
     """Expose memory only through an authenticated ToolInvocation context."""
 
-    def __init__(self, store):
+    def __init__(self, store, audit_trail):
+        if audit_trail is None or not callable(getattr(audit_trail, "append", None)):
+            raise ValueError("a durable or in-memory audit trail is required")
         self.store = store
+        self.audit_trail = audit_trail
         self._redactor = SecretRedactor()
 
     def __axyron_identity_material__(self) -> str:
         store_type = type(self.store)
-        return f"authorized-memory-manager-v1:{store_type.__module__}.{store_type.__qualname__}"
+        audit_type = type(self.audit_trail)
+        return (
+            f"authorized-memory-manager-v1:"
+            f"{store_type.__module__}.{store_type.__qualname__}:"
+            f"{audit_type.__module__}.{audit_type.__qualname__}"
+        )
 
     def __call__(self, *args, **kwargs):
         raise PermissionError("memory manager requires AuthorizedToolExecutor context")
@@ -45,6 +54,17 @@ class AuthorizedMemoryManagerTool:
             or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", case_id)
         ):
             raise ValueError("invalid case_id")
+
+        resource = f"case:{case_id}" if case_id is not None else f"task:{task_id}"
+        # Audit must be durable before any memory content or statistics are read.
+        self.audit_trail.append(AuditEvent.create(
+            event_type="memory.operation.requested",
+            principal_id=principal_id,
+            action=f"memory.{action}",
+            resource=resource,
+            allowed=True,
+            reason=f"authorized task:{task_id}",
+        ))
 
         # Verify the local hash chain before exposing any stored content.
         verified = self.store._verify_sync()
