@@ -589,6 +589,10 @@ def serve(
     license_guard=None,
     require_license: bool = False,
 ) -> None:
+    # Structured JSON logging on stderr: every service run produces incident-
+    # usable records without payload or secret content.
+    from .logging_setup import configure_logging
+    configure_logging()
     if not isinstance(require_license, bool):
         raise TypeError("require_license must be a boolean")
     if security_runtime is not None and not isinstance(security_runtime, LocalSecurityRuntimeHandle):
