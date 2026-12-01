@@ -6,7 +6,7 @@ class ServeCatalogWiringTests(unittest.TestCase):
         from core.service import local_api
         calls={}
         class DummySecurity:
-            runtime=type("R",(),{"authorizer":object()})()
+            runtime=type("R",(),{"authorizer":object(), "license_guard":None})()
             def close(self): calls['closed']=True
         class DummyStore:
             def close(self): calls['store_closed']=True
