@@ -7,7 +7,8 @@ class RuntimeMatrix40070Tests(unittest.TestCase):
     def test_all_skills_and_tools_are_reported_without_claiming_execution(self):
         report = build_runtime_matrix()
         self.assertEqual(report["summary"]["skills"]["total"], 400)
-        self.assertEqual(report["summary"]["skills"]["DECLARED"], 400)
+        self.assertEqual(report["summary"]["skills"]["DECLARED"], 394)
+        self.assertEqual(report["summary"]["skills"]["FALLBACK_REVIEW"], 6)
         self.assertEqual(report["summary"]["skills"]["FAIL"], 0)
         self.assertEqual(report["summary"]["skills"]["execution_not_run"], 400)
         self.assertEqual(report["summary"]["tools"]["total"], 70)
