@@ -1,7 +1,7 @@
 import unittest
 
 from core.catalog.catalog_data import AGENT_CATALOG
-from core.catalog.skill_tool_requirements import SKILL_REQUIRED_TOOLS, validate_skill_tool_declarations
+from core.catalog.skill_tool_requirements import FALLBACK_REVIEW_REQUIRED, SKILL_REQUIRED_TOOLS, validate_skill_tool_declarations
 from core.catalog.registries import AgentRegistry
 
 
@@ -14,12 +14,16 @@ class SkillToolRequirementTests(unittest.TestCase):
         }
         self.assertEqual(len(skill_ids), 400)
         validate_skill_tool_declarations(skill_ids)
-        self.assertEqual(set(SKILL_REQUIRED_TOOLS), skill_ids)
+        self.assertEqual(set(SKILL_REQUIRED_TOOLS) | set(FALLBACK_REVIEW_REQUIRED), skill_ids)
+        self.assertEqual(len(SKILL_REQUIRED_TOOLS), 394)
+        self.assertEqual(len(FALLBACK_REVIEW_REQUIRED), 6)
 
     def test_registry_uses_explicit_declarations(self):
         registry = AgentRegistry()
         for skill in registry.list_skills():
-            self.assertEqual(tuple(skill.allowed_tools), tuple(SKILL_REQUIRED_TOOLS[skill.skill_id]))
+            self.assertEqual(tuple(skill.allowed_tools), tuple(SKILL_REQUIRED_TOOLS.get(skill.skill_id, ())))
+            if skill.skill_id in FALLBACK_REVIEW_REQUIRED:
+                self.assertEqual(skill.allowed_tools, ())
 
     def test_reviewed_mappings_are_not_marked_as_fallback(self):
         from core.catalog.skill_tool_requirements import FALLBACK_REVIEW_REQUIRED
