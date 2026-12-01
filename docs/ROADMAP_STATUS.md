@@ -13,6 +13,8 @@ The previous 119/199 snapshot was reconciled on 2026-12-01 against explicit pend
 - Six skills are intentionally unassigned to executable tools until a real implementation is reviewed: model training, hyperparameter optimization, data visualization, KPI engineering, dashboard generation and operational reporting.
 - The prior runtime matrix directly called skill handlers and tool handlers without the authorization boundary. It therefore did not prove authorized runtime execution. It has been changed to a static catalog/contract inventory and now explicitly reports execution as NOT RUN.
 - Agent and orchestrator envelopes previously could report success when a tool returned unavailable/partial/planned/blocked. Status propagation and task acceptance now reject those non-success outcomes.
+- The default memory handler previously accepted caller-supplied `db_path` and `principal_id`; it is now unavailable by default and the service injects a principal-scoped adapter deriving identity from the authenticated invocation.
+- `/v1/catalog/submit` is now disabled unless `serve(catalog=True)` is explicitly configured; an unused duplicate catalog runtime was removed.
 - Many tool handlers are unavailable or partial by design; registered handlers are not equivalent to functional capabilities.
 - The local GUI defaults to EmptyGuiDataProvider unless the host injects a principal-scoped provider.
 - Axyron Platform route/schema approval, production sandbox enforcement, external connectors, native installers, OS credential stores, release signing, load/E2E acceptance and independent security review remain release gates.
