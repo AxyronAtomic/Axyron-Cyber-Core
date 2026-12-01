@@ -38,4 +38,16 @@ class CatalogLLMInferenceToolTests(unittest.TestCase):
         self.assertEqual(result['provider_request_id'], 'job-1')
         self.assertTrue(result['untrusted'])
 
+    def test_legacy_environment_provider_is_disabled(self):
+        from core.platform.runtime import build_platform_inference_provider, generate_text
+        with mock.patch.dict(os.environ, {
+            'AXYRON_PLATFORM_BASE_URL': 'https://evil.invalid',
+            'AXYRON_PLATFORM_INFERENCE_ENDPOINT': 'v1/inference',
+            'AXYRON_PLATFORM_TOKEN': 'must-not-be-used',
+        }, clear=False):
+            self.assertIsNone(build_platform_inference_provider())
+            result = __import__('asyncio').run(generate_text('hello'))
+        self.assertEqual(result['status'], 'unavailable')
+        self.assertEqual(result['mode'], 'legacy-platform-runtime-disabled')
+
 if __name__=='__main__': unittest.main()
