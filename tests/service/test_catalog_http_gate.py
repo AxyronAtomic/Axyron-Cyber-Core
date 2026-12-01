@@ -23,6 +23,11 @@ class CatalogHttpGateTests(unittest.TestCase):
         handler._bearer = lambda: None
         return handler
 
+    def test_duplicate_json_keys_are_rejected(self):
+        from core.service.local_api import _strict_json_object
+        with self.assertRaisesRegex(ValueError, "duplicate JSON object key"):
+            _strict_json_object([("requested_by", "alice"), ("requested_by", "bob")])
+
     def test_catalog_submit_is_hidden_when_catalog_flag_is_disabled(self):
         handler = self._handler(False)
         handler.do_POST()
