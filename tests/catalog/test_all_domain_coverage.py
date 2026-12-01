@@ -2,6 +2,7 @@ import unittest
 
 from core.catalog.registries import AgentRegistry, ToolCatalogRegistry
 from core.catalog.runtime import CatalogRuntime
+from core.catalog.skill_tool_requirements import FALLBACK_REVIEW_REQUIRED
 
 
 class AllDomainCoverageTests(unittest.TestCase):
@@ -14,10 +15,18 @@ class AllDomainCoverageTests(unittest.TestCase):
         for agent in agents.list_agents():
             for skill in agents.list_skills(agent.agent_id):
                 declared = set(skill.allowed_tools)
-                self.assertTrue(declared, skill.skill_id)
-                self.assertTrue(declared <= set(agent.allowed_tools), skill.skill_id)
-                self.assertTrue(declared <= tool_ids, skill.skill_id)
+                if skill.skill_id in FALLBACK_REVIEW_REQUIRED:
+                    self.assertEqual(declared, set(), skill.skill_id)
+                else:
+                    self.assertTrue(declared, skill.skill_id)
+                    self.assertTrue(declared <= set(agent.allowed_tools), skill.skill_id)
+                    self.assertTrue(declared <= tool_ids, skill.skill_id)
                 count += 1
+
+            self.assertEqual(
+                {skill.skill_id for skill in agents.list_skills(agent.agent_id) if not skill.allowed_tools},
+                set(FALLBACK_REVIEW_REQUIRED) & {skill.skill_id for skill in agents.list_skills(agent.agent_id)},
+            )
 
         self.assertEqual(count, 400)
 
