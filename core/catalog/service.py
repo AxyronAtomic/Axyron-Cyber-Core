@@ -13,6 +13,6 @@ def wire_catalog(*, orchestrator, authorizer, tool_registry: ToolRegistry | None
     a=register_catalog_agents(orchestrator, tool_registry=tool_registry, authorizer=authorizer, agent_registry=ar, tool_catalog=tr, platform_capabilities=platform_capabilities)
     inference_registered = False
     if inference_provider is not None:
-        orchestrator.register(PlatformInferenceAgent(inference_provider))
+        orchestrator.register(PlatformInferenceAgent(inference_provider, platform_capabilities=platform_capabilities))
         inference_registered = True
     return {"tools_registered":t,"agents_registered":len(a) + int(inference_registered),"inference_agent_registered":inference_registered,"tool_registry":tool_registry,"agent_registry":ar,"tool_catalog":tr}
