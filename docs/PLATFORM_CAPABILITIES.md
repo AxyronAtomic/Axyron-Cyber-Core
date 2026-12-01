@@ -28,3 +28,20 @@ at `docs/CORE_CAPABILITIES.md`.
 - `approval_required=true` requires an approval identifier to reach the tool handler; task authorization remains responsible for validating the human approval through the existing ApprovalGate.
 - `risk_level=read_only` cannot authorize a tool classified as mutating or active_external.
 - `risk_level=controlled_write` cannot authorize an unknown/read-only tool.
+
+## Platform inference boundary
+
+Production Core inference is bound to the authenticated `CorePlatformConnection`.
+The selected provider is `PlatformChatInferenceProvider`, which uses the
+Platform chat/job contract so model selection, credits, provider cost and
+settlement remain Platform-owned.
+
+The catalog `llm_inference` tool is injected with that provider only during
+authenticated runtime composition. Without it, the tool is explicitly
+unavailable. The older environment-configured `AXYRON_PLATFORM_BASE_URL` /
+`AXYRON_PLATFORM_INFERENCE_ENDPOINT` runtime is disabled and cannot provide a
+second inference route.
+
+Direct Platform inference-agent execution also requires a live Platform
+capability grant scoped to the inference skill, `llm_inference` tool and
+`model:nanogpt:*` resource.
