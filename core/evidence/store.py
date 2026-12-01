@@ -68,7 +68,7 @@ class EvidenceStore(Protocol):
                evidence_id: str | None = None) -> EvidenceRecord: ...
     def get(self, evidence_id: str, task_id: str, *, principal_id: str) -> EvidenceRecord | None: ...
     def list_for_task(self, task_id: str, *, principal_id: str,
-                      limit: int = MAX_EVIDENCE_LIST_ITEMS + 1) -> tuple[EvidenceRecord, ...]: ...
+                      limit: int = MAX_EVIDENCE_LIST_ITEMS + 1, kind_prefix: str | None = None) -> tuple[EvidenceRecord, ...]: ...
 
 
 class InMemoryEvidenceStore:
@@ -142,16 +142,20 @@ class InMemoryEvidenceStore:
                          and x.principal_id == principal_id), None)
 
     def list_for_task(self, task_id: str, *, principal_id: str,
-                      limit: int = MAX_EVIDENCE_LIST_ITEMS + 1) -> tuple[EvidenceRecord, ...]:
+                      limit: int = MAX_EVIDENCE_LIST_ITEMS + 1,
+                      kind_prefix: str | None = None) -> tuple[EvidenceRecord, ...]:
         if not isinstance(task_id, str) or not task_id.strip():
             raise ValueError("task_id must be a non-empty string")
         if not isinstance(principal_id, str) or not principal_id.strip():
             raise ValueError("principal_id must be a non-empty string")
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
             raise ValueError("limit must be between 1 and 1000")
+        if kind_prefix is not None and (not isinstance(kind_prefix, str) or not kind_prefix):
+            raise ValueError("kind_prefix must be a non-empty string")
         with self._lock:
             matches = (x for x in self._records
-                       if x.task_id == task_id and x.principal_id == principal_id)
+                       if x.task_id == task_id and x.principal_id == principal_id
+                       and (kind_prefix is None or x.kind.startswith(kind_prefix)))
             return tuple(list(matches)[:limit])
 
     def verify(self) -> bool:
