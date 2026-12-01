@@ -30,7 +30,6 @@ class AuthorizedEvidenceToolTests(unittest.TestCase):
         saved = self.tool.execute_authorized(invocation(), {
             "action": "store",
             "case_id": "case-A",
-            "evidence_id": "evidence-1",
             "content_base64": base64.b64encode(b"forensic bytes").decode("ascii"),
             "kind": "artifact",
             "classification": "restricted",
@@ -40,7 +39,7 @@ class AuthorizedEvidenceToolTests(unittest.TestCase):
         self.assertFalse(saved["origin_verified"])
 
         loaded = self.tool.execute_authorized(invocation(), {
-            "action": "get", "case_id": "case-A", "evidence_id": "evidence-1",
+            "action": "get", "case_id": "case-A", "evidence_id": saved["evidence_id"],
         })
         self.assertEqual(base64.b64decode(loaded["content_base64"]), b"forensic bytes")
 
@@ -101,7 +100,7 @@ class AuthorizedEvidenceToolTests(unittest.TestCase):
         tool = AuthorizedEvidenceTool(self.store, BrokenAudit())
         with self.assertRaises(RuntimeError):
             tool.execute_authorized(invocation(), {
-                "action": "store", "case_id": "case-A", "evidence_id": "evidence-1",
+                "action": "store", "case_id": "case-A",
                 "content_base64": base64.b64encode(b"must not persist").decode("ascii"),
             })
         self.assertEqual(self.store.list_for_task("task-1", principal_id="alice"), ())
