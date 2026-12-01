@@ -69,9 +69,15 @@ def _stable_code_payload(code: Any) -> dict[str, Any]:
 
 def handler_digest(handler: Callable[..., Any]) -> str:
     """Fingerprint Python code metadata; signed build provenance is still required."""
-    module = getattr(handler, "__module__", "")
-    qualname = getattr(handler, "__qualname__", "")
+    handler_type = type(handler)
+    module = getattr(handler, "__module__", handler_type.__module__)
+    qualname = getattr(handler, "__qualname__", handler_type.__qualname__)
     code = getattr(handler, "__code__", None)
+    if code is None:
+        context_method = getattr(handler, "execute_authorized", None)
+        code = getattr(context_method, "__code__", None)
+    if code is None:
+        code = getattr(getattr(handler_type, "__call__", None), "__code__", None)
     code_hash = sha256(
         json.dumps(_stable_code_payload(code), sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest() if code is not None else ""
