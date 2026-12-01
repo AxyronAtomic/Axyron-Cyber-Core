@@ -46,7 +46,13 @@ class AuthorizedToolExecutor:
         except Exception:
             return 'unknown'
 
-    def _authorize(self, invocation: ToolInvocation, registered) -> PolicyDecision:
+    def _authorize(
+        self,
+        invocation: ToolInvocation,
+        registered,
+        *,
+        approval_required: bool = False,
+    ) -> PolicyDecision:
         risk=self._risk(invocation.tool_id)
         resource=invocation.resource
         if risk in {'mutating','active_external'}:
@@ -57,6 +63,10 @@ class AuthorizedToolExecutor:
             tool_id=invocation.tool_id, action=invocation.action,
             resource=resource, tool_version=registered.manifest.version,
             tool_digest=registered.manifest.handler_digest,
+            principal_id=invocation.principal_id,
+            task_id=invocation.task_id,
+            approval_id=invocation.approval_id,
+            approval_required=approval_required,
         )
 
     def authorize(self, invocation: ToolInvocation) -> PolicyDecision:
@@ -88,9 +98,14 @@ class AuthorizedToolExecutor:
                     raise PermissionError("platform-capability-risk-mismatch")
                 if grant_risk == "controlled_write" and tool_risk not in {"mutating", "active_external"}:
                     raise PermissionError("platform-capability-risk-mismatch")
-                if grant.approval_required and not invocation.approval_id:
-                    raise PermissionError("platform-capability-human-approval-required")
-            decision = self._authorize(invocation, registered)
+                approval_required = bool(grant.approval_required)
+            else:
+                approval_required = False
+            decision = self._authorize(
+                invocation,
+                registered,
+                approval_required=approval_required,
+            )
             if not decision.allowed:
                 raise PermissionError(f"Tool invocation denied: {decision.reason}")
             call_args = args
