@@ -51,10 +51,61 @@ def h_http_client(args=None, **kwargs):
     return _unavailable("http_client","external-network-runtime-not-enabled",url=url,method=m)
 
 def h_web_scraper(args=None, **kwargs):
+    """Extract bounded text structure from caller-provided HTML.
+
+    Deterministic stdlib parsing: title, headings, paragraphs, link texts and
+    visible text. No network fetching happens here (fetching belongs to an
+    explicitly authorized http_client/browser runtime).
+    """
     if not isinstance(args, dict): args = kwargs
     html=_text(args.get("html","<html></html>"),"html")
-    title=re.search(r"<title>(.*?)</title>",html,re.I|re.S)
-    return _partial("web_scraper","provided-html-title-extraction-only",title=title.group(1).strip() if title else "",chars=len(html))
+    if len(html)>1_000_000: raise ValueError("html too large")
+    from html.parser import HTMLParser
+    class Extractor(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.title=""; self._in_title=0
+            self.headings=[]; self._cur_heading=None
+            self.paragraphs=[]; self._in_p=0; self._p_buf=[]
+            self.links=[]; self.text=[]
+        def handle_starttag(self, tag, attrs):
+            t=tag.lower()
+            if t=="title": self._in_title+=1
+            elif t in {"h1","h2","h3","h4","h5","h6"}:
+                self._cur_heading=[t,""]
+            elif t=="p": self._in_p+=1; self._p_buf.append("")
+            elif t=="a":
+                attr=dict(attrs)
+                if attr.get("href"): self.links.append({"href":attr["href"][:512],"text":""})
+        def handle_endtag(self, tag):
+            t=tag.lower()
+            if t=="title" and self._in_title: self._in_title-=1
+            elif t in {"h1","h2","h3","h4","h5","h6"} and self._cur_heading:
+                self.headings.append({"tag":self._cur_heading[0],"text":self._cur_heading[1].strip()[:300]})
+                self._cur_heading=None
+            elif t=="p" and self._in_p:
+                self._in_p-=1
+                para=" ".join("".join(self._p_buf).split())[:2000]
+                if para: self.paragraphs.append(para)
+                self._p_buf=[]
+        def handle_data(self, data):
+            if self._in_title and not self.title:
+                self.title=data.strip()[:300]
+            if self._cur_heading is not None:
+                self._cur_heading[1]+=data
+            if self._in_p and self._p_buf:
+                self._p_buf[-1]+=data
+            self.text.append(data)
+    ext=Extractor()
+    try:
+        ext.feed(html)
+    except Exception as exc:
+        return _partial("web_scraper","parse-recovered-with-errors",error=str(exc)[:120],title="")
+    visible=" ".join("".join(ext.text).split())
+    return _ok("web_scraper",title=ext.title,headings=ext.headings[:50],
+               paragraphs=ext.paragraphs[:50],links=ext.links[:100],
+               visible_text=visible[:5000],visible_chars=len(visible),
+               source="caller-provided-html")
 
 def h_html_parser(args=None, **kwargs):
     """Parse HTML with the stdlib HTMLParser: element counts, links, scripts,
@@ -1027,8 +1078,60 @@ def h_embedding_generator(args=None, **kwargs):
     )
 
 def h_document_parser(args=None, **kwargs):
+    """Parse bounded text documents into structure: sections, key:value pairs,
+    JSON/CSV auto-detection. No format-specific binary parsers (PDF/Office)
+    are attached yet — that remains an external provider boundary."""
     if not isinstance(args, dict): args = kwargs
-    content=_text(args.get("content"),"content"); return _partial("document_parser","plain-text-prefix-only-no-format-aware-parser",chars=len(content),sections=[content[:500]])
+    content=_text(args.get("content"),"content")
+    if len(content)>1_000_000: raise ValueError("content too large")
+    format_detected="text"
+    parsed=None
+    # JSON detection
+    stripped=content.strip()
+    if stripped[:1] in "{[":
+        try:
+            obj=json.loads(stripped)
+            format_detected="json"
+            parsed={"json_type":type(obj).__name__,
+                    "keys":sorted(obj)[:100] if isinstance(obj,dict) else None,
+                    "count":len(obj) if hasattr(obj,"__len__") else None}
+        except json.JSONDecodeError:
+            pass
+    # CSV detection
+    if parsed is None and "\n" in content and "," in content.splitlines()[0]:
+        header=content.splitlines()[0]
+        if header.count(",")>=1 and all(len(c)>0 for c in header.split(",")):
+            import csv, io
+            rows=list(csv.reader(io.StringIO(content[:100_000])))
+            format_detected="csv"
+            parsed={"columns":rows[0][:50],"row_count":max(0,len(rows)-1)}
+    # Sectioned text (markdown-style or plain)
+    if parsed is None:
+        sections=[]; current={"title":"(top)","lines":[]}
+        for line in content.splitlines():
+            if line.startswith("#") or (line and line.isupper() and len(line)<80):
+                if current["lines"]:
+                    sections.append(current)
+                current={"title":line.lstrip("# ").strip()[:120],"lines":[]}
+            else:
+                current["lines"].append(line)
+        if current["lines"] or current["title"]:
+            sections.append(current)
+        sections=[{"title":s["title"],"summary":" ".join(" ".join(s["lines"]).split())[:400]} for s in sections]
+        key_values={}
+        for m in re.finditer(r"^([A-Za-z0-9_. -]{1,60}):\s*(.+)$", content, re.M):
+            key_values[m.group(1).strip()[:60]]=m.group(2).strip()[:300]
+        if len(key_values)<2 and len(sections)<=1:
+            format_detected="text"
+            return _ok("document_parser",format=format_detected,chars=len(content),
+                       sections=[{"title":"(top)","summary":content[:400]}],
+                       key_values={},line_count=len(content.splitlines()))
+        format_detected="sectioned-text"
+        return _ok("document_parser",format=format_detected,chars=len(content),
+                   sections=sections[:50],key_values=key_values,
+                   line_count=len(content.splitlines()))
+    return _ok("document_parser",format=format_detected,chars=len(content),parsed=parsed,
+               line_count=len(content.splitlines()))
 
 def h_data_transformer(args=None, **kwargs):
     """Deterministic local data transforms: shape, project, flatten, dedupe,
