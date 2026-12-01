@@ -6,14 +6,18 @@ from core.permissions.tool_registry import ToolRegistry
 from core.permissions.tool_executor import AuthorizedToolExecutor
 from core.platform.capabilities import PlatformCapabilitySet
 
-def register_catalog_tools(tool_registry: ToolRegistry, catalog: ToolCatalogRegistry | None = None) -> int:
+def register_catalog_tools(tool_registry: ToolRegistry, catalog: ToolCatalogRegistry | None = None, inference_provider=None) -> int:
     catalog = catalog or ToolCatalogRegistry()
     count = 0
     for spec in catalog.list_tools():
         if spec.handler is None: continue
+        handler = spec.handler
+        if spec.tool_id == "llm_inference" and inference_provider is not None:
+            from core.catalog.tools import build_platform_llm_inference_handler
+            handler = build_platform_llm_inference_handler(inference_provider)
         if tool_registry.get(spec.tool_id) is None:
             from core.permissions.tool_registry import ToolManifest, handler_digest
-            tool_registry.register(ToolManifest(spec.tool_id, spec.name, "1.0.0", "core.catalog.tools", handler_digest(spec.handler), spec.args_schema, spec.output_schema), spec.handler)
+            tool_registry.register(ToolManifest(spec.tool_id, spec.name, "1.0.0", "core.catalog.tools", handler_digest(handler), spec.args_schema, spec.output_schema), handler)
             count += 1
     return count
 
