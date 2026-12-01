@@ -379,9 +379,9 @@ SKILL_REQUIRED_TOOLS = {
     "skill.knowledge_graph.semantic_reasoning": ["knowledge_graph"],
     "skill.knowledge_graph.knowledge_graph_validation": ["evidence_store"],
     "skill.predictive_intelligence.trend_analysis": ["reasoning_engine"],
-    "skill.predictive_intelligence.forecasting": ["reasoning_engine"],
-    "skill.predictive_intelligence.scenario_simulation": ["reasoning_engine"],
-    "skill.predictive_intelligence.probability_estimation": ["reasoning_engine"],
+    "skill.predictive_intelligence.forecasting": ["analytics_engine"],
+    "skill.predictive_intelligence.scenario_simulation": ["analytics_engine"],
+    "skill.predictive_intelligence.probability_estimation": ["analytics_engine"],
     "skill.predictive_intelligence.predictive_model_evaluation": ["model_evaluator"],
     "skill.autonomous_planning.goal_oriented_planning": ["reasoning_engine"],
     "skill.autonomous_planning.action_sequencing": ["reasoning_engine"],
@@ -395,7 +395,7 @@ SKILL_REQUIRED_TOOLS = {
     "skill.data_engineering.pipeline_monitoring": ["dependency_analyzer"],
     "skill.data_science.exploratory_data_analysis": ["reasoning_engine"],
     "skill.data_science.feature_engineering": ["data_transformer"],
-    "skill.data_science.statistical_modeling": ["data_validator"],
+    "skill.data_science.statistical_modeling": ["analytics_engine"],
     "skill.data_science.data_visualization": ["data_validator"],
     "skill.data_science.experiment_analysis": ["reasoning_engine"],
     "skill.business_intelligence.kpi_engineering": ["data_validator"],
@@ -417,7 +417,7 @@ SKILL_REQUIRED_TOOLS = {
 
 EXPECTED_SKILL_COUNT = 400
 
-FALLBACK_REVIEW_REQUIRED = frozenset(["skill.machine_learning.model_training","skill.machine_learning.hyperparameter_optimization","skill.model_fine_tuning.training_configuration","skill.predictive_intelligence.forecasting","skill.predictive_intelligence.scenario_simulation","skill.predictive_intelligence.probability_estimation","skill.data_science.statistical_modeling","skill.data_science.data_visualization","skill.business_intelligence.kpi_engineering","skill.business_intelligence.dashboard_generation","skill.business_intelligence.operational_reporting"])
+FALLBACK_REVIEW_REQUIRED = frozenset(["skill.machine_learning.model_training","skill.machine_learning.hyperparameter_optimization","skill.model_fine_tuning.training_configuration","skill.data_science.data_visualization","skill.business_intelligence.kpi_engineering","skill.business_intelligence.dashboard_generation","skill.business_intelligence.operational_reporting"])
 
 def validate_skill_tool_declarations(skill_ids: set[str]) -> None:
     missing = sorted(skill_ids - SKILL_REQUIRED_TOOLS.keys())
