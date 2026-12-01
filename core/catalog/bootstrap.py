@@ -6,15 +6,17 @@ from core.permissions.tool_registry import ToolRegistry
 from core.permissions.tool_executor import AuthorizedToolExecutor
 from core.platform.capabilities import PlatformCapabilitySet
 
-def register_catalog_tools(tool_registry: ToolRegistry, catalog: ToolCatalogRegistry | None = None, inference_provider=None) -> int:
+def register_catalog_tools(tool_registry: ToolRegistry, catalog: ToolCatalogRegistry | None = None, inference_provider=None, audit_trail=None) -> int:
     catalog = catalog or ToolCatalogRegistry()
     count = 0
     for spec in catalog.list_tools():
         if spec.handler is None: continue
         handler = spec.handler
         if spec.tool_id == "llm_inference" and inference_provider is not None:
+            if audit_trail is None:
+                raise ValueError("audit_trail is required for Platform inference tool wiring")
             from core.catalog.tools import build_platform_llm_inference_handler
-            handler = build_platform_llm_inference_handler(inference_provider)
+            handler = build_platform_llm_inference_handler(inference_provider, audit_trail)
         if tool_registry.get(spec.tool_id) is None:
             from core.permissions.tool_registry import ToolManifest, handler_digest
             tool_registry.register(ToolManifest(tool_id=spec.tool_id, name=spec.name, version="1.0.0", provenance="core.catalog.tools", handler_digest=handler_digest(handler), enabled=True, input_schema=spec.args_schema, output_schema=spec.output_schema), handler)
