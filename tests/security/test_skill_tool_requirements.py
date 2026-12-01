@@ -117,6 +117,26 @@ class SkillToolRequirementTests(unittest.TestCase):
             self.assertEqual(SKILL_REQUIRED_TOOLS[skill_id], [tool_id])
             self.assertNotIn(skill_id, FALLBACK_REVIEW_REQUIRED)
 
+    def test_fifth_review_batch_is_locked(self):
+        expected = {
+            "skill.critical_thinking.assumption_detection": "reasoning_engine",
+            "skill.critical_thinking.argument_evaluation": "reasoning_engine",
+            "skill.critical_thinking.counterargument_generation": "reasoning_engine",
+            "skill.critical_thinking.bias_detection": "reasoning_engine",
+            "skill.decision_intelligence.decision_tree_construction": "planner_engine",
+            "skill.decision_intelligence.uncertainty_evaluation": "reasoning_engine",
+            "skill.research_intelligence.research_question_formulation": "reasoning_engine",
+            "skill.research_intelligence.hypothesis_generation": "reasoning_engine",
+            "skill.research_intelligence.research_gap_identification": "reasoning_engine",
+            "skill.problem_solving.problem_decomposition": "planner_engine",
+            "skill.problem_solving.solution_generation": "reasoning_engine",
+            "skill.network_infrastructure.network_reliability": "monitoring_client",
+        }
+        from core.catalog.skill_tool_requirements import FALLBACK_REVIEW_REQUIRED
+        for skill_id, tool_id in expected.items():
+            self.assertEqual(SKILL_REQUIRED_TOOLS[skill_id], [tool_id])
+            self.assertNotIn(skill_id, FALLBACK_REVIEW_REQUIRED)
+
 
 if __name__ == "__main__":
     unittest.main()
