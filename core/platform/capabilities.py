@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
+from threading import RLock
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +78,8 @@ class PlatformCapabilitySet:
 
     def __init__(self, grants: tuple[PlatformCapabilityGrant, ...] = ()) -> None:
         self._grants = grants
+        self._usage: dict[str, int] = {}
+        self._lock = RLock()
 
     @property
     def grants(self) -> tuple[PlatformCapabilityGrant, ...]:
@@ -85,7 +88,9 @@ class PlatformCapabilitySet:
     def replace(self, grants: tuple[PlatformCapabilityGrant, ...]) -> None:
         if not isinstance(grants, tuple):
             raise TypeError("grants must be a tuple")
-        self._grants = grants
+        with self._lock:
+            self._grants = grants
+            self._usage = {}
 
     def allows(
         self,
@@ -147,4 +152,17 @@ class PlatformCapabilitySet:
         )
         if grant is None:
             raise PermissionError("platform-capability-denied")
+        max_calls = grant.limits.get("max_calls")
+        if max_calls is not None:
+            if (
+                not isinstance(max_calls, int)
+                or isinstance(max_calls, bool)
+                or max_calls < 1
+            ):
+                raise PermissionError("platform-capability-invalid-limit")
+            with self._lock:
+                used = self._usage.get(grant.grant_id, 0)
+                if used >= max_calls:
+                    raise PermissionError("platform-capability-call-limit-exceeded")
+                self._usage[grant.grant_id] = used + 1
         return grant
