@@ -122,7 +122,7 @@ SKILL_REQUIRED_TOOLS = {
     "skill.backend_engineering.business_logic_implementation": ["log_analyzer"],
     "skill.backend_engineering.database_integration": ["sql_executor"],
     "skill.backend_engineering.backend_performance_optimization": ["profiler"],
-    "skill.backend_engineering.backend_error_handling": ["code_analyzer"],
+    "skill.backend_engineering.backend_error_handling": ["code_writer"],
     "skill.frontend_engineering.component_development": ["code_writer"],
     "skill.frontend_engineering.state_management": ["code_writer"],
     "skill.frontend_engineering.responsive_interface_engineering": ["code_writer"],
@@ -148,11 +148,11 @@ SKILL_REQUIRED_TOOLS = {
     "skill.database_engineering.transaction_management": ["sql_executor"],
     "skill.database_engineering.database_migration": ["code_writer"],
     "skill.database_engineering.data_integrity_validation": ["evidence_store"],
-    "skill.api_engineering.rest_api_design": ["code_analyzer"],
+    "skill.api_engineering.rest_api_design": ["reasoning_engine"],
     "skill.api_engineering.graphql_engineering": ["knowledge_graph"],
-    "skill.api_engineering.api_versioning": ["code_analyzer"],
+    "skill.api_engineering.api_versioning": ["code_writer"],
     "skill.api_engineering.contract_validation": ["evidence_store"],
-    "skill.api_engineering.api_documentation": ["code_analyzer"],
+    "skill.api_engineering.api_documentation": ["code_writer"],
     "skill.software_testing.unit_test_generation": ["test_generator"],
     "skill.software_testing.integration_testing": ["test_generator"],
     "skill.software_testing.end_to_end_testing": ["test_generator"],
@@ -178,15 +178,15 @@ SKILL_REQUIRED_TOOLS = {
     "skill.performance_engineering.latency_optimization": ["profiler"],
     "skill.performance_engineering.throughput_optimization": ["profiler"],
     "skill.performance_engineering.load_testing_analysis": ["test_generator"],
-    "skill.software_reliability.fault_tolerance_design": ["code_analyzer"],
+    "skill.software_reliability.fault_tolerance_design": ["reasoning_engine"],
     "skill.software_reliability.retry_strategy_engineering": ["planner_engine"],
-    "skill.software_reliability.circuit_breaker_design": ["code_analyzer"],
+    "skill.software_reliability.circuit_breaker_design": ["code_writer"],
     "skill.software_reliability.recovery_validation": ["evidence_store"],
     "skill.software_reliability.reliability_assessment": ["reasoning_engine"],
-    "skill.documentation_engineering.technical_documentation": ["code_analyzer"],
-    "skill.documentation_engineering.api_reference_generation": ["code_analyzer"],
+    "skill.documentation_engineering.technical_documentation": ["code_writer"],
+    "skill.documentation_engineering.api_reference_generation": ["code_writer"],
     "skill.documentation_engineering.architecture_documentation": ["reasoning_engine"],
-    "skill.documentation_engineering.code_documentation": ["code_analyzer"],
+    "skill.documentation_engineering.code_documentation": ["code_writer"],
     "skill.documentation_engineering.documentation_consistency_audit": ["audit_logger"],
     "skill.web_research.multi_source_research": ["web_scraper"],
     "skill.web_research.source_verification": ["test_generator"],
@@ -308,11 +308,11 @@ SKILL_REQUIRED_TOOLS = {
     "skill.ai_security.ai_data_leakage_prevention": ["reasoning_engine"],
     "skill.ai_security.model_abuse_detection": ["reasoning_engine"],
     "skill.ai_security.ai_permission_enforcement": ["permission_manager"],
-    "skill.rag_engineering.document_ingestion": ["reasoning_engine"],
-    "skill.rag_engineering.chunking_optimization": ["reasoning_engine"],
+    "skill.rag_engineering.document_ingestion": ["document_parser"],
+    "skill.rag_engineering.chunking_optimization": ["data_transformer"],
     "skill.rag_engineering.embedding_retrieval": ["embedding_generator"],
     "skill.rag_engineering.context_re_ranking": ["memory_manager"],
-    "skill.rag_engineering.retrieval_evaluation": ["reasoning_engine"],
+    "skill.rag_engineering.retrieval_evaluation": ["test_generator"],
     "skill.machine_learning.dataset_preparation": ["reasoning_engine"],
     "skill.machine_learning.model_training": ["reasoning_engine"],
     "skill.machine_learning.model_evaluation": ["model_evaluator"],
@@ -417,7 +417,7 @@ SKILL_REQUIRED_TOOLS = {
 
 EXPECTED_SKILL_COUNT = 400
 
-FALLBACK_REVIEW_REQUIRED = frozenset(["skill.threat_hunting.hypothesis_driven_hunting","skill.threat_hunting.behavioral_anomaly_detection","skill.threat_hunting.lateral_movement_detection","skill.backend_engineering.backend_error_handling","skill.python_engineering.type_safety","skill.api_engineering.rest_api_design","skill.api_engineering.api_versioning","skill.api_engineering.api_documentation","skill.software_reliability.fault_tolerance_design","skill.software_reliability.circuit_breaker_design","skill.documentation_engineering.technical_documentation","skill.documentation_engineering.api_reference_generation","skill.documentation_engineering.code_documentation","skill.web_research.multi_source_research","skill.web_research.information_extraction","skill.web_research.research_synthesis","skill.web_scraping.html_extraction","skill.web_scraping.structured_data_extraction","skill.web_scraping.pagination_handling","skill.seo.keyword_research","skill.seo.metadata_optimization","skill.ui_ux.interface_usability_evaluation","skill.content_intelligence.content_classification","skill.content_intelligence.entity_extraction","skill.content_intelligence.semantic_content_search","skill.content_intelligence.knowledge_organization","skill.linux_systems.system_service_management","skill.network_infrastructure.network_reliability","skill.ai_architect.model_selection","skill.ai_architect.ai_resource_optimization","skill.ai_architect.ai_system_evaluation","skill.ai_security.ai_data_leakage_prevention","skill.ai_security.model_abuse_detection","skill.rag_engineering.document_ingestion","skill.rag_engineering.chunking_optimization","skill.rag_engineering.retrieval_evaluation","skill.machine_learning.dataset_preparation","skill.machine_learning.model_training","skill.machine_learning.hyperparameter_optimization","skill.model_fine_tuning.fine_tuning_dataset_engineering","skill.model_fine_tuning.training_configuration","skill.model_fine_tuning.checkpoint_evaluation","skill.ai_evaluation.tool_use_evaluation","skill.ai_evaluation.model_quality_reporting","skill.critical_thinking.assumption_detection","skill.critical_thinking.argument_evaluation","skill.critical_thinking.counterargument_generation","skill.critical_thinking.bias_detection","skill.decision_intelligence.decision_tree_construction","skill.decision_intelligence.uncertainty_evaluation","skill.research_intelligence.research_question_formulation","skill.research_intelligence.hypothesis_generation","skill.research_intelligence.research_gap_identification","skill.problem_solving.problem_decomposition","skill.problem_solving.solution_generation","skill.predictive_intelligence.forecasting","skill.predictive_intelligence.scenario_simulation","skill.predictive_intelligence.probability_estimation","skill.data_science.feature_engineering","skill.data_science.statistical_modeling","skill.data_science.data_visualization","skill.business_intelligence.kpi_engineering","skill.business_intelligence.dashboard_generation","skill.business_intelligence.operational_reporting"])
+FALLBACK_REVIEW_REQUIRED = frozenset(["skill.threat_hunting.hypothesis_driven_hunting","skill.threat_hunting.behavioral_anomaly_detection","skill.threat_hunting.lateral_movement_detection","skill.python_engineering.type_safety","skill.web_research.multi_source_research","skill.web_research.information_extraction","skill.web_research.research_synthesis","skill.web_scraping.html_extraction","skill.web_scraping.structured_data_extraction","skill.web_scraping.pagination_handling","skill.seo.keyword_research","skill.seo.metadata_optimization","skill.ui_ux.interface_usability_evaluation","skill.content_intelligence.content_classification","skill.content_intelligence.entity_extraction","skill.content_intelligence.semantic_content_search","skill.content_intelligence.knowledge_organization","skill.linux_systems.system_service_management","skill.network_infrastructure.network_reliability","skill.ai_architect.model_selection","skill.ai_architect.ai_resource_optimization","skill.ai_architect.ai_system_evaluation","skill.ai_security.ai_data_leakage_prevention","skill.ai_security.model_abuse_detection","skill.machine_learning.dataset_preparation","skill.machine_learning.model_training","skill.machine_learning.hyperparameter_optimization","skill.model_fine_tuning.fine_tuning_dataset_engineering","skill.model_fine_tuning.training_configuration","skill.model_fine_tuning.checkpoint_evaluation","skill.ai_evaluation.tool_use_evaluation","skill.ai_evaluation.model_quality_reporting","skill.critical_thinking.assumption_detection","skill.critical_thinking.argument_evaluation","skill.critical_thinking.counterargument_generation","skill.critical_thinking.bias_detection","skill.decision_intelligence.decision_tree_construction","skill.decision_intelligence.uncertainty_evaluation","skill.research_intelligence.research_question_formulation","skill.research_intelligence.hypothesis_generation","skill.research_intelligence.research_gap_identification","skill.problem_solving.problem_decomposition","skill.problem_solving.solution_generation","skill.predictive_intelligence.forecasting","skill.predictive_intelligence.scenario_simulation","skill.predictive_intelligence.probability_estimation","skill.data_science.feature_engineering","skill.data_science.statistical_modeling","skill.data_science.data_visualization","skill.business_intelligence.kpi_engineering","skill.business_intelligence.dashboard_generation","skill.business_intelligence.operational_reporting"])
 
 def validate_skill_tool_declarations(skill_ids: set[str]) -> None:
     missing = sorted(skill_ids - SKILL_REQUIRED_TOOLS.keys())
