@@ -5,6 +5,13 @@ from types import SimpleNamespace
 from core.service.local_api import _Handler
 
 
+class _DuplicateLengthHeaders(dict):
+    def get_all(self, name, default=None):
+        if name.lower() == "content-length":
+            return ["2", "3"]
+        return default or []
+
+
 class CatalogHttpGateTests(unittest.TestCase):
     def _handler(self, enabled):
         handler = object.__new__(_Handler)
@@ -33,6 +40,14 @@ class CatalogHttpGateTests(unittest.TestCase):
         handler.do_POST()
         self.assertEqual(handler.responses[0][0], 404)
         self.assertEqual(handler.responses[0][1]["error"], "catalog-disabled")
+
+    def test_duplicate_content_length_is_rejected(self):
+        handler = self._handler(True)
+        handler.headers = _DuplicateLengthHeaders()
+        handler._bearer = lambda: "test-token"
+        handler.do_POST()
+        self.assertEqual(handler.responses[0][0], 400)
+        self.assertEqual(handler.responses[0][1]["error"], "invalid-request-framing")
 
     def test_catalog_submit_reaches_authentication_when_enabled(self):
         handler = self._handler(True)
