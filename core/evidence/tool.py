@@ -54,6 +54,12 @@ class AuthorizedEvidenceTool:
         requested_id = arguments.get("evidence_id")
         if action in {"get"} and (not isinstance(requested_id, str) or not requested_id.strip()):
             raise ValueError("evidence_id is required for get")
+        offset = arguments.get("offset", 0)
+        if action == "list":
+            if isinstance(offset, bool) or not isinstance(offset, int) or not 0 <= offset <= 10000000:
+                raise ValueError("offset must be between 0 and 10000000")
+        elif "offset" in arguments:
+            raise ValueError("offset is only valid for list")
 
         self.audit_trail.append(AuditEvent.create(
             event_type="evidence.operation.requested",
@@ -125,7 +131,7 @@ class AuthorizedEvidenceTool:
 
         records = self.store.list_for_task(
             task_id, principal_id=owner, limit=MAX_EVIDENCE_LIST_ITEMS + 1,
-            kind_prefix=prefix,
+            offset=offset, kind_prefix=prefix,
         )
         scoped = records
         truncated = len(scoped) > MAX_EVIDENCE_LIST_ITEMS
@@ -138,6 +144,7 @@ class AuthorizedEvidenceTool:
         return {
             "tool_id": "evidence_store", "status": "ok", "action": action,
             "case_id": case_id, "truncated": truncated,
+            "next_offset": offset + MAX_EVIDENCE_LIST_ITEMS if truncated else None,
             "items": [{
                 "evidence_id": item.evidence_id,
                 "sha256": item.digest,
