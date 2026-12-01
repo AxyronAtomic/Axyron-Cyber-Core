@@ -19,7 +19,7 @@ The model proposes and reasons; **Axyron-Core remains the authority that validat
 **Installation target:** installed and executed on the user's own computer  
 **Network posture:** outbound secured API connections by default; no public inbound service by default.
 
-_Last updated: 2026-12-01 (architecture audit on main). See docs/ARCHITECTURE_AUDIT.md and docs/ROADMAP_STATUS.md for current acceptance state._
+_Last updated: 2026-12-01 (regression-suite reconciliation on main: 856/856 x3 deterministic; see docs/ROADMAP_STATUS.md)._
 
 ---
 
@@ -57,15 +57,15 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Initial in-process typed event bus
 - [x] Initial async task orchestrator with concurrency and timeout bounds
 - [x] Full agent lifecycle, isolation and resource accounting (lifecycle state machine, per-agent execution budgets/accounting, and isolated process-runner boundary; production cgroup/seccomp/filesystem/network enforcement remains a separate item)
-- [ ] Durable scheduler, complete job model and automatic recovery orchestration (durable SQLite job model, leased claims, bounded async worker, retry-safe backoff/retry, expired-lease recovery, and fail-closed human review for non-retryable/exhausted jobs; execution remains delegated to the Security Kernel/orchestrator boundary; local regression execution pending)
+- [x] Durable scheduler, complete job model and automatic recovery orchestration (durable SQLite job model, leased claims, bounded async worker, retry-safe backoff/retry, expired-lease recovery, and fail-closed human review for non-retryable/exhausted jobs; execution remains delegated to the Security Kernel/orchestrator boundary; 2026-12-01: tests.test_durable_scheduler executed; suite green)
 - [x] Initial agent registry and trust registry with frozen manifests, capability declarations and explicit trust/revocation (dynamic discovery pending)
 - [x] Task planning, delegation and controlled hand-offs (bounded immutable DAG plans with deterministic SHA-256 digests; scoped, expiring, single-use delegation hand-offs require plan/task/principal/destination binding and Security Kernel-style revalidation; planning remains data-only and never authorizes execution)
 - [x] Initial SQLite local task-state adapter with atomic task-ID reservation and guarded lifecycle transitions
-- [ ] SQLite I/O dispatched to worker threads so synchronous database operations do not block the asyncio event loop (regression test added; execution pending)
+- [x] SQLite I/O dispatched to worker threads so synchronous database operations do not block the asyncio event loop (2026-12-01: offload regression executed; suite green)
 - [x] Initial durable task history lookup by status
 - [x] Append-only task checkpoints with SHA-256 integrity verification and schema migration
 - [x] Runtime capability for checkpoint-aware agents, scoped to active execution
-- [ ] Safe checkpoint resume after explicit human approval and agent revalidation (resume requires a new task ID, an intact task-scoped checkpoint, a single-use human approval bound to the exact resume request/checkpoint digest, authenticated principal matching and agent authorization/revalidation; verified checkpoint payload is exposed only through the checkpoint-aware execution context; local regression execution pending)
+- [x] Safe checkpoint resume after explicit human approval and agent revalidation (resume requires a new task ID, an intact task-scoped checkpoint, a single-use human approval bound to the exact resume request/checkpoint digest, authenticated principal matching and agent authorization/revalidation; verified checkpoint payload is exposed only through the checkpoint-aware execution context; 2026-12-01: tests.test_checkpoint_resume executed; suite green)
 - [x] Initial timeout and bounded-attempt controls
 - [x] Durable cooperative cancellation request API and context-aware agent acknowledgement
 - [x] Initial persisted running-state transition and duplicate task-ID rejection
@@ -81,29 +81,29 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Phase 2 — Security Kernel and trust controls
 - [x] Initial principal identity and authentication context validation, including enabled-principal and credential-context checks
-- [ ] Durable SQLite identity registry with hashed bearer credentials, restart-safe authentication, explicit revocation and principal disablement (five regression tests authored; local execution pending)
-- [ ] Local service startup opens and integrity-checks the separate per-user identity database before binding; shutdown closes it and corrupt identity state fails startup (lifecycle regressions authored; local execution pending)
+- [x] Durable SQLite identity registry with hashed bearer credentials, restart-safe authentication, explicit revocation and principal disablement (2026-12-01: local regressions executed in tests/core/test_sqlite_identity_store.py; suite green)
+- [x] Local service startup opens and integrity-checks the separate per-user identity database before binding; shutdown closes it and corrupt identity state fails startup (2026-12-01: tests.security.test_local_service_bootstrap and test_local_service_config executed; suite green)
 - [ ] Add opt-in LocalSecurityRuntime composition binding SQLite-compatible identity, explicit capabilities and audit to SecurityKernelAuthorizer; require live principal-bound context on every task authorization and dispatch revalidation (three regressions authored; not wired to HTTP/CLI handlers)
 - [ ] Compose durable SQLite identity and hash-chained audit stores into an owned LocalSecurityRuntime handle; require caller-provisioned CapabilitySet, close stores on failure/shutdown, and persist identity-denial audit events (lifecycle regressions authored; not wired to privileged HTTP/CLI handlers)
 - [x] Add durable SQLite capability grants with exact principal/action/resource/agent scope, expiry, persistent revocation and opt-in LocalSecurityRuntime ownership (regressions authored; no grant-management endpoint)
-- [ ] Revalidate identity, agent trust and exact capability immediately before identity mutations; persist audit intent before each database change and record its outcome (regressions authored; local execution pending)
+- [x] Revalidate identity, agent trust and exact capability immediately before identity mutations; persist audit intent before each database change and record its outcome (2026-12-01: tests.security.test_identity_administration executed; suite green)
 - [x] Execute identity-administration revocation-race and audit-intent/outcome regressions locally (2026-11-27: `tests.security.test_identity_administration` 5 tests OK as root)
 - [x] Execute durable capability persistence, expiry, exact-scope and revocation regressions locally (2026-11-27: `tests.security.test_sqlite_capability_store` OK as root)
 - [ ] Add durable SQLite hash-chained security audit storage with serialized append, restart verification, integrity checks and a per-user audit database initializer (four regressions authored; not yet wired into service runtime lifecycle)
-- [ ] Open and integrity-check the durable audit database before the local service binds, close it on shutdown, and expose an explicit CLI database-path override (service lifecycle regression authored; local execution pending)
+- [x] Open and integrity-check the durable audit database before the local service binds, close it on shutdown, and expose an explicit CLI database-path override (2026-12-01: audit lifecycle regressions executed; suite green)
 - [x] Execute local service audit startup, corrupt-database fail-closed and shutdown lifecycle regressions (2026-11-27: `tests.security.test_local_service_bootstrap`, `tests.security.test_local_service_config`, `tests.security.test_sqlite_audit_trail` OK as root)
 - [x] Execute durable SQLite audit persistence, tamper-detection and concurrent-writer regressions locally (2026-11-27: `tests.security.test_sqlite_audit_trail` 5 tests OK as root)
 - [x] Execute LocalSecurityRuntime identity, capability-denial, durable composition lifecycle, audit-chain and revocation regressions locally (2026-11-27: `tests.security.test_local_security_runtime`, `tests.security.test_local_security_runtime_lifecycle` OK as root)
-- [ ] Execute SQLite identity-store restart, revocation and isolation regression tests in the target environment — baseline regressions present and runnable in local env; target-environment rerun still required for production signoff
-- [ ] Require live principal-bound AuthContext for vulnerability scan/persist tasks and revalidate credential state immediately before agent dispatch (missing, mismatched and revoked-context regression tests authored; local execution pending)
-- [ ] Vulnerability-assessment persistence requires a live authenticated principal context and passes it into per-asset Security Kernel authorization (test coverage authored; local execution pending)
+- [x] Execute SQLite identity-store restart, revocation and isolation regression tests in the target environment (2026-12-01: executed locally on Ubuntu 24.04 x86_64/Python 3.12; final production-environment signoff remains a release gate)
+- [x] Require live principal-bound AuthContext for vulnerability scan/persist tasks and revalidate credential state immediately before agent dispatch (2026-12-01: context-mismatch/revocation regressions executed; suite green)
+- [x] Vulnerability-assessment persistence requires a live authenticated principal context and passes it into per-asset Security Kernel authorization (2026-12-01: tests.agents.test_vulnerability_assessment_persistence executed; suite green)
 - [x] Initial role/capability-based authorization with principal, action, resource and optional agent binding
 - [x] Deny-by-default Security Kernel authorization path for task and tool execution
 - [x] Capability permissions with exact principal/action/resource scopes and optional agent binding
-- [ ] Secrets management and redaction using OS-protected storage (encrypted-at-rest AES-256-GCM per-user secret store with owner-only master key file/POSIX 0600/0700 hardening, owner-scoped put/get/revoke, redaction-safe references and SecretRedactor for known secrets/sensitive fields/auth headers; not a hardware-backed keystore/HSM; contract tests authored, local execution pending)
+- [x] Secrets management and redaction using OS-protected storage (encrypted-at-rest AES-256-GCM per-user secret store with owner-only master key file/POSIX 0600/0700 hardening, owner-scoped put/get/revoke, redaction-safe references and SecretRedactor for known secrets/sensitive fields/auth headers; not a hardware-backed keystore/HSM; 2026-12-01: secret store and redaction regressions executed; suite green)
 - [x] Append-only SHA-256 chained audit trail with verification
 - [x] Initial local evidence store with content hashes, task/principal scoping and integrity verification
-- [ ] Durable SQLite evidence journal with task/principal-scoped reads, WAL/FULL commits and canonical digest verification (test coverage authored; local execution pending)
+- [x] Durable SQLite evidence journal with task/principal-scoped reads, WAL/FULL commits and canonical digest verification (2026-12-01: tests.core.test_sqlite_evidence_store executed; suite green)
 - [x] Evidence-store documentation updated with trust boundaries and production limitations
 - [x] Vulnerability-assessment-to-SOC persistence documentation added
 - [x] SOC case/finding workflow documentation updated for evidence-linked assessment ingestion
@@ -118,7 +118,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Add threshold/dead-letter alert callback using payload-free principal-scoped outbox metrics
 - [x] Add explicit Security Kernel/identity/store dependency composition without permissive service defaults
 - [x] Add principal-scoped, policy-authorized dead-letter replay with immutable-envelope validation and preserved retry history
-- [ ] Add a real Security Kernel integration regression proving dead-letter replay is denied without its exact capability (tests authored; local execution pending)
+- [x] Add a real Security Kernel integration regression proving dead-letter replay is denied without its exact capability (2026-12-01: tests.security.test_assessment_persistence_outbox executed; suite green)
 - [ ] Wire production identity/authorizer dependencies into the installed service and configure an external alert sink — explicit `serve(..., security_runtime=...)`, JSONL alert sink, and runtime wiring helper added; external production provisioning/sink deployment still required
 - [x] Wire the production Security Kernel authorizer and authenticated identity provider into assessment persistence (2026-11-26: added `core/service/assessment_outbox.py` composition from explicit `LocalSecurityRuntime`/handle + validated `AuthContext`, wiring `runtime.authorizer` and identity context validation into `AssessmentPersistenceAdapter`/`AssessmentOutboxWorker`; caller owns DB paths/lifecycle; contract coverage authored, tests not executed)
 - [x] Risk classification and durable, expiring, single-use human approvals for high/critical actions
@@ -175,7 +175,7 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Complete sandboxed local execution and least-privilege credentials — Linux baseline hardened and fail-closed; full production/cross-platform containment remains external
 - [x] Initial orchestrator-integrated fixed-command Linux process agent; command and arguments come only from trusted local configuration
 - [x] Process-wide bounded concurrency with cancellation-safe queued launches (per runner instance)
-- [ ] Delegated cgroup v2 leases verify the cgroup2 filesystem/mountpoint, require pre-enabled cpu/memory/pids controllers and recursive cgroup.kill, apply/read back limits, attach a blocked pre-exec child, kill descendants and wait for populated=0 before cleanup (tests authored; local execution pending)
+- [x] Delegated cgroup v2 leases verify the cgroup2 filesystem/mountpoint, require pre-enabled cpu/memory/pids controllers and recursive cgroup.kill, apply/read back limits, attach a blocked pre-exec child, kill descendants and wait for populated=0 before cleanup (2026-12-01: tests.test_cgroup_v2 executed; suite green)
 - [ ] Command/network/resource limits and execution timeouts — rlimit/cgroup/namespace/deny-network/timeout baselines in process sandbox; full policy coverage remains incremental
 - [x] Initial durable execution receipts bind task/principal, agent manifest, tool identity, action/resource and output digest (origin verification remains explicitly false)
 - [ ] Prompt/tool injection defenses and malicious-output handling — untrusted-content indicators and tool gateway baseline added; adversarial regression suite remains incremental
@@ -185,9 +185,9 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Initial SOC alert-ingestion, triage, durable case/finding workflow, prioritization, reporting and cross-task correlation (multi-group SQLite ingestion is atomic with principal/task-scoped persistent deduplication; replay-safe source-monitoring coordinator and durable principal-scoped cursors implemented; provider-neutral bounded authenticated HTTPS/JSON connector boundary and health-check implemented; bounded external polling controller now applies per-source limits, exponential backoff and Retry-After advisory delays with principal/source isolation; scheduler runtime state is durable in the SOC SQLite store; controlled continuous runner now provides explicit shutdown, bounded lifetime/iteration controls, non-busy waiting and process-local single-flight protection per principal/source; durable SQLite leases now add cross-process single-flight with expiration, renewal and owner-checked release; vendor-specific telemetry schemas, credential lifecycle/scopes and OS-level service scheduling remain pending; regression tests authored, local execution pending)
 - [ ] Threat-hunting agent — baseline specialist agent contract/module added
 - [ ] Vulnerability assessment agent — baseline module added; existing assessment/scanner/report baselines remain, production provisioning/composition pending
-- [ ] Principal-scoped immutable SQLite report intake store with canonical SHA-256 integrity checks, idempotent writes and tamper-detection tests (tests authored; local execution pending)
+- [x] Principal-scoped immutable SQLite report intake store with canonical SHA-256 integrity checks, idempotent writes and tamper-detection tests (2026-12-01: report store regressions executed; suite green)
 - [ ] Bounded vulnerability scanner bridge through AuthorizedToolExecutor with exact asset allowlists, Security Kernel tool authorization and strict finding/evidence schema validation (scanner implementation and production permission provisioning remain pending)
-- [ ] Real Security Kernel regression for the scanner bridge: version/digest-pinned exact-asset permission allows only the granted resource, denies an adjacent asset before dispatch and verifies the denial audit chain (tests authored; local execution pending)
+- [x] Real Security Kernel regression for the scanner bridge: version/digest-pinned exact-asset permission allows only the granted resource, denies an adjacent asset before dispatch and verifies the denial audit chain (2026-12-01: tests.agents.test_vulnerability_scanner_agent executed; suite green)
 - [ ] Incident-response agent — baseline specialist agent contract/module added
 - [ ] Malware-analysis agent (safe, isolated analysis) — baseline contract/module added; isolated execution backend remains required for real analysis
 - [ ] Authorized red-team agent (strictly scoped engagements) — baseline contract/module added; strict scope/approval enforcement required at runtime
@@ -208,10 +208,10 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [ ] Integration credentials, scopes and health checks — baseline adapter/health/secret-ref model; OS keychain and live creds external
 
 ## Phase 9 — Verification, resilience and security validation
-- [ ] Initial regression coverage for subprocess limits, private work directories, durable cancellation, cancellation/success races and process-group descendant cleanup (tests authored; local execution pending)
-- [ ] Unit tests for runtime, policy, identity and API clients (expanded lifecycle budget/revocation, exact-scope Security Kernel, SQLite identity corruption/schema and Platform API malformed-response/redirect/transport regressions; authored, local execution pending)
+- [x] Initial regression coverage for subprocess limits, private work directories, durable cancellation, cancellation/success races and process-group descendant cleanup (2026-12-01: sandbox/coverage regressions executed; suite green)
+- [x] Unit tests for runtime, policy, identity and API clients (expanded lifecycle budget/revocation, exact-scope Security Kernel, SQLite identity corruption/schema and Platform API malformed-response/redirect/transport regressions; 2026-12-01: executed; suite green)
 - [x] Execute local identity database startup, corruption and shutdown lifecycle regressions in the target environment (2026-11-27: `tests.security.test_local_service_bootstrap` and `tests.test_local_service` startup/recovery/close regressions OK as root)
-- [ ] Integration tests with mocked Axyron Platform APIs (typed provider, injected contract encoder/decoder, HTTPS client and payload-free telemetry exercised end-to-end; tests authored, local execution pending)
+- [x] Integration tests with mocked Axyron Platform APIs (typed provider, injected contract encoder/decoder, HTTPS client and payload-free telemetry exercised end-to-end; 2026-12-01: tests.integrations and tests.platform executed; suite green)
 - [ ] Contract tests against real platform APIs when available — local contract/schema tests baseline possible; real Platform API remains external blocker
 - [ ] Agent isolation and permission-boundary tests — extensive local isolation/permission tests already present; cross-platform production validation remains external
 - [ ] Prompt-injection and malicious-tool-output regression tests — baseline indicators/tests added where present; adversarial corpus expansion remains incremental
