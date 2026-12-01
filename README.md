@@ -51,7 +51,7 @@ Operational logs, incidents and evidence remain operational data by default. App
 
 ## Catalog capability status
 
-The catalog declares 80 agents, 400 skills and 70 tools. This is inventory, not an operational-capability claim: 394 skills have explicit tool mappings and six are deliberately non-executable pending capability review. Tool handlers are a mix of bounded local utilities, partial heuristics and unavailable/provider-dependent integrations. The runtime matrix is static and does not execute handlers. Only an authenticated, exact-scope call through AuthorizedToolExecutor and the Security Kernel can exercise a tool.
+The catalog declares 80 agents, 400 skills and 70 tools. This is inventory, not an operational-capability claim: 394 skills have explicit tool mappings and six are deliberately non-executable pending capability review. Tool handlers: 44 real local deterministic implementations (AST analysis, CVSS v3.1 calculation verified against NVD references, log/IOC analysis, HTML parsing, SQLite read-only queries, local metrics and more), 6 provider-injected (inference, evidence, memory, audit, orchestrator, approvals — real when the service composition supplies the runtime), and 20 deliberately external (active scanning, shell/sandbox execution, cloud/container clients, web fetching) that stay unavailable by design rather than faking work. Only an authenticated, exact-scope call through AuthorizedToolExecutor and the Security Kernel can exercise any tool. See MATRIZ_80x400x70_STATUS.md for the per-tool breakdown.
 
 ## Controlled execution path
 `Authorized Local Request → Identity → Policy → Context → Axyron Platform Model API → Validated Plan → Permission Check → Local Tool Gateway → Execution → Evidence → Audit`
