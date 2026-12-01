@@ -128,9 +128,9 @@ class PlatformCapabilityExecutorBoundaryTests(unittest.TestCase):
             grant_id="grant-1",
             agent_id="agent.test",
             skill_id="skill.test",
-            tool_id="restricted_tool",
+            tool_id="code_writer",
             action="tool.execute",
-            resource="asset:example:*",
+            resource="file:example:*",
             risk_level="controlled_write",
             approval_required=False,
             limits={},
@@ -160,9 +160,9 @@ class PlatformCapabilityExecutorBoundaryTests(unittest.TestCase):
         result = executor.execute(ToolInvocation(
             agent_id="agent.test",
             agent_manifest=manifest,
-            tool_id="restricted_tool",
+            tool_id="code_writer",
             action="tool.execute",
-            resource="asset:example:host",
+            resource="file:example:host",
             skill_id="skill.test",
         ))
         self.assertEqual(result, {"ok": True})
