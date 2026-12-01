@@ -22,6 +22,11 @@ def wire_catalog(
         raise ValueError("audit_trail is required when evidence storage is enabled")
     if (memory_store is not None or inference_provider is not None) and audit_trail is None:
         raise ValueError("audit_trail is required for memory access and Platform inference")
+    if inference_provider is not None:
+        if not callable(getattr(inference_provider, "generate", None)):
+            raise TypeError("inference_provider must implement generate()")
+        if platform_capabilities is None:
+            raise ValueError("Platform capability snapshot is required for inference wiring")
     evidence_handler = None
     adapter_type = None
     if evidence_store is not None:
