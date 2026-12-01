@@ -1,4 +1,4 @@
-"""Generate 80x400x68 matrix report from catalog and optional smoke results."""
+"""Generate a static 80x400x70 catalog inventory and optional smoke snapshot."""
 from __future__ import annotations
 import json
 from pathlib import Path
@@ -18,7 +18,18 @@ def build_matrix_report(smoke:dict|None=None)->dict:
         })
     tools=[{"tool_id":t.tool_id,"name":t.name,"required_permissions":list(t.required_permissions),"risk":tool_risk(t.tool_id)} for t in tr.list_tools()]
     skills=[{"skill_id":s.skill_id,"name":s.name,"agent_id":s.agent_id,"domain":next((a.domain for a in ar.list_agents() if a.agent_id==s.agent_id),None)} for s in ar.list_skills()]
-    status={"PASS":["catalog_registered","kernel_authorized_execution","deterministic_handlers","risk_scoped_tool_provisioning","domain_smoke_cli","plan_handoff_e2e"],"PARTIAL":["external_integrations_real_execution","production_e2e_load_resilience_deploy"],"BLOCKED":["credentials_endpoints_models_gpu_targets"]}
+    status={
+        "DESIGN_BASELINE":["catalog_registered","explicit_skill_tool_mapping","deny_by_default_tool_dispatch"],
+        "PARTIAL":["bounded_local_helpers","provider_injection_boundaries","read_only_control_plane"],
+        "NOT_PRODUCTION_VERIFIED":[
+            "real_tool_execution_coverage",
+            "external_integrations_real_execution",
+            "production_sandbox_enforcement",
+            "live_platform_contract",
+            "production_e2e_load_resilience",
+            "signed_installers_and_release_provenance",
+        ],
+    }
     return {"catalog":{"agents":len(agents),"skills":len(skills),"tools":len(tools)},"status":status,"agents":agents,"skills":skills,"tools":tools,"smoke":smoke}
 
 def sanitize_smoke(smoke:dict)->dict:
