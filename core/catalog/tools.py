@@ -1,4 +1,4 @@
-"""68 operational tools with schema-validated handlers."""
+"""70 operational tools with schema-validated handlers."""
 from __future__ import annotations
 import hashlib, json, os, re, socket, urllib.parse
 from pathlib import Path
@@ -336,6 +336,34 @@ def h_data_transformer(args=None, **kwargs):
     raise ValueError("unsupported transform")
 
 
+
+def h_training_config_validator(args=None, **kwargs):
+    """Validate a bounded training configuration; never starts training."""
+    if not isinstance(args, dict): args = kwargs
+    cfg=args.get("config")
+    if not isinstance(cfg,dict): raise ValueError("config must be an object")
+    allowed={"framework","epochs","batch_size","learning_rate","optimizer","precision","checkpoint_every","dataset_ref"}
+    unknown=set(cfg)-allowed
+    if unknown: raise ValueError(f"unsupported config fields: {sorted(unknown)}")
+    framework=_text(cfg.get("framework"),"framework").lower()
+    if framework not in {"pytorch","tensorflow","jax"}: raise ValueError("unsupported framework")
+    epochs=cfg.get("epochs"); batch=cfg.get("batch_size")
+    if type(epochs) is not int or not 1<=epochs<=100000: raise ValueError("epochs must be an integer from 1 to 100000")
+    if type(batch) is not int or not 1<=batch<=65536: raise ValueError("batch_size must be an integer from 1 to 65536")
+    try: lr=float(cfg.get("learning_rate"))
+    except (TypeError,ValueError) as exc: raise ValueError("learning_rate must be numeric") from exc
+    if not 0<lr<=1: raise ValueError("learning_rate must be greater than 0 and at most 1")
+    optimizer=_text(cfg.get("optimizer"),"optimizer").lower()
+    if optimizer not in {"adam","adamw","sgd","rmsprop","adagrad"}: raise ValueError("unsupported optimizer")
+    precision=_text(cfg.get("precision","fp32"),"precision").lower()
+    if precision not in {"fp32","fp16","bf16"}: raise ValueError("unsupported precision")
+    checkpoint_every=cfg.get("checkpoint_every",1)
+    if type(checkpoint_every) is not int or not 1<=checkpoint_every<=epochs: raise ValueError("checkpoint_every must be between 1 and epochs")
+    dataset_ref=_text(cfg.get("dataset_ref"),"dataset_ref")
+    if len(dataset_ref)>256: raise ValueError("dataset_ref too long")
+    return _ok("training_config_validator",valid=True,normalized={"framework":framework,"epochs":epochs,"batch_size":batch,"learning_rate":lr,"optimizer":optimizer,"precision":precision,"checkpoint_every":checkpoint_every,"dataset_ref":dataset_ref},execution_started=False,mode="validation-only")
+
+
 def h_analytics_engine(args=None, **kwargs):
     """Deterministic local analytics for bounded numeric datasets."""
     if not isinstance(args, dict): args = kwargs
@@ -654,6 +682,7 @@ S("document_parser","Document Parser","Parse docs",{"type":"object","required":[
 S("data_transformer","Data Transformer","Transform data",{"type":"object","required":["data","operation"],"properties":{"data":{},"operation":{"type":"string"}},"additionalProperties":False},anyobj,("data.transform",),handler=h_data_transformer),
 S("knowledge_graph","Knowledge Graph","KG ops",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("data.kg",),handler=h_knowledge_graph),
 S("data_validator","Data Validator","Validate data",{"type":"object","required":["schema","data"],"properties":{"schema":{"type":"object"},"data":{}},"additionalProperties":False},anyobj,("data.validate",),handler=h_data_validator),
+S("training_config_validator","Training Config Validator","Validate training configuration without executing it",{"type":"object","required":["config"],"properties":{"config":{"type":"object"}},"additionalProperties":False},anyobj,("ai.training.config",),handler=h_training_config_validator),
 S("analytics_engine","Analytics Engine","Deterministic numeric analytics",{"type":"object","required":["operation","values"],"properties":{"operation":{"type":"string"},"values":{"type":"array"},"x":{"type":"array"},"horizon":{"type":"integer"},"threshold":{"type":"number"},"scenarios":{"type":"array"}}, "additionalProperties":False},anyobj,("data.analytics",),handler=h_analytics_engine),
 S("llm_inference","LLM Inference","LLM inference",{"type":"object","required":["prompt"],"properties":{"prompt":{"type":"string"}},"additionalProperties":True},anyobj,("ai.infer",),handler=h_llm_inference),
 S("model_registry","Model Registry","Models",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("ai.model",),handler=h_model_registry),
@@ -672,8 +701,8 @@ S("approval_manager","Approval Manager","Approvals",{"type":"object","required":
 S("sandbox_executor","Sandbox Executor","Sandbox exec",{"type":"object","required":["command"],"properties":{"command":{"type":"string"}},"additionalProperties":True},anyobj,("control.sandbox",),sandboxed=True,handler=h_sandbox_executor),
 S("incident_manager","Incident Manager","Incidents",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("control.incident",),handler=h_incident_manager),
     ]
-    if len(specs)!=69:
-        raise RuntimeError(f"expected 69 tool specs, got {len(specs)}")
+    if len(specs)!=70:
+        raise RuntimeError(f"expected 70 tool specs, got {len(specs)}")
     ids=[s.tool_id for s in specs]
     if len(ids)!=len(set(ids)): raise RuntimeError("duplicate tool ids")
     return specs
