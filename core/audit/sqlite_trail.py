@@ -8,7 +8,7 @@ from pathlib import Path
 from threading import RLock
 from uuid import uuid4
 
-from .trail import AuditEvent
+from .trail import AuditEvent, sanitize_audit_event
 
 
 class SQLiteAuditTrail:
@@ -70,6 +70,7 @@ class SQLiteAuditTrail:
     def append(self, event: AuditEvent) -> AuditEvent:
         if not isinstance(event, AuditEvent):
             raise TypeError("event must be an AuditEvent")
+        event = sanitize_audit_event(event)
         if event.occurred_at.tzinfo is None:
             raise ValueError("audit event timestamp must be timezone-aware")
         with self._lock:
