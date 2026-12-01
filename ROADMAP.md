@@ -1,5 +1,9 @@
 # Axyron-Core Development Roadmap
 
+## Completion semantics
+
+A checked item means only that its stated local implementation/documentation baseline exists. It does **not** imply live provider connectivity, complete security enforcement, successful tests, target-OS support or production acceptance. Any line whose own note says pending, external, untested, incomplete or baseline-only remains an open acceptance gate and must not be described as production-complete.
+
 ## Product definition
 
 Axyron-Core is an independent, autonomous cybersecurity engine. It is not the general-purpose core for AXYRON ATOMIC projects.
@@ -15,7 +19,7 @@ The model proposes and reasons; **Axyron-Core remains the authority that validat
 **Installation target:** installed and executed on the user's own computer  
 **Network posture:** outbound secured API connections by default; no public inbound service by default.
 
-_Last updated: 2026-11-27 (sync from working tree state). See git history for details._
+_Last updated: 2026-12-01 (architecture audit on main). See docs/ARCHITECTURE_AUDIT.md and docs/ROADMAP_STATUS.md for current acceptance state._
 
 ---
 
@@ -53,15 +57,15 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Initial in-process typed event bus
 - [x] Initial async task orchestrator with concurrency and timeout bounds
 - [x] Full agent lifecycle, isolation and resource accounting (lifecycle state machine, per-agent execution budgets/accounting, and isolated process-runner boundary; production cgroup/seccomp/filesystem/network enforcement remains a separate item)
-- [x] Durable scheduler, complete job model and automatic recovery orchestration (durable SQLite job model, leased claims, bounded async worker, retry-safe backoff/retry, expired-lease recovery, and fail-closed human review for non-retryable/exhausted jobs; execution remains delegated to the Security Kernel/orchestrator boundary; local regression execution pending)
+- [ ] Durable scheduler, complete job model and automatic recovery orchestration (durable SQLite job model, leased claims, bounded async worker, retry-safe backoff/retry, expired-lease recovery, and fail-closed human review for non-retryable/exhausted jobs; execution remains delegated to the Security Kernel/orchestrator boundary; local regression execution pending)
 - [x] Initial agent registry and trust registry with frozen manifests, capability declarations and explicit trust/revocation (dynamic discovery pending)
 - [x] Task planning, delegation and controlled hand-offs (bounded immutable DAG plans with deterministic SHA-256 digests; scoped, expiring, single-use delegation hand-offs require plan/task/principal/destination binding and Security Kernel-style revalidation; planning remains data-only and never authorizes execution)
 - [x] Initial SQLite local task-state adapter with atomic task-ID reservation and guarded lifecycle transitions
-- [x] SQLite I/O dispatched to worker threads so synchronous database operations do not block the asyncio event loop (regression test added; execution pending)
+- [ ] SQLite I/O dispatched to worker threads so synchronous database operations do not block the asyncio event loop (regression test added; execution pending)
 - [x] Initial durable task history lookup by status
 - [x] Append-only task checkpoints with SHA-256 integrity verification and schema migration
 - [x] Runtime capability for checkpoint-aware agents, scoped to active execution
-- [x] Safe checkpoint resume after explicit human approval and agent revalidation (resume requires a new task ID, an intact task-scoped checkpoint, a single-use human approval bound to the exact resume request/checkpoint digest, authenticated principal matching and agent authorization/revalidation; verified checkpoint payload is exposed only through the checkpoint-aware execution context; local regression execution pending)
+- [ ] Safe checkpoint resume after explicit human approval and agent revalidation (resume requires a new task ID, an intact task-scoped checkpoint, a single-use human approval bound to the exact resume request/checkpoint digest, authenticated principal matching and agent authorization/revalidation; verified checkpoint payload is exposed only through the checkpoint-aware execution context; local regression execution pending)
 - [x] Initial timeout and bounded-attempt controls
 - [x] Durable cooperative cancellation request API and context-aware agent acknowledgement
 - [x] Initial persisted running-state transition and duplicate task-ID rejection
@@ -73,33 +77,33 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Initial fixed-command process-agent adapter registered through the orchestrator, with deny-by-default authorization and cooperative cancellation
 - [x] Read-only Linux namespace/cgroup-v2/seccomp capability preflight, including required controllers, seccomp actions, mountinfo verification, traversal/symlink rejection and read-only filesystem checks (does not claim enforcement)
 - [x] Native helper unprivileged user/mount/network/PID namespace self-test with UID/GID mapping, private mount propagation, bounded tmpfs scratch-mount probe and disposable pivot_root into an empty tmpfs root (self-test only; no workload sandbox)
-- [x] Per-agent resource budgets and isolation, production cgroup integration, complete seccomp policy, filesystem/network policy validation and Windows/macOS enforcement — Linux cgroup/ns/seccomp/Landlock baselines and fail-closed Win/macOS enforcers verified locally; native Win/macOS production backends and final kernel allowlist validation remain external
+- [ ] Per-agent resource budgets and isolation, production cgroup integration, complete seccomp policy, filesystem/network policy validation and Windows/macOS enforcement — Linux cgroup/ns/seccomp/Landlock baselines and fail-closed Win/macOS enforcers verified locally; native Win/macOS production backends and final kernel allowlist validation remain external
 
 ## Phase 2 — Security Kernel and trust controls
 - [x] Initial principal identity and authentication context validation, including enabled-principal and credential-context checks
-- [x] Durable SQLite identity registry with hashed bearer credentials, restart-safe authentication, explicit revocation and principal disablement (five regression tests authored; local execution pending)
-- [x] Local service startup opens and integrity-checks the separate per-user identity database before binding; shutdown closes it and corrupt identity state fails startup (lifecycle regressions authored; local execution pending)
-- [x] Add opt-in LocalSecurityRuntime composition binding SQLite-compatible identity, explicit capabilities and audit to SecurityKernelAuthorizer; require live principal-bound context on every task authorization and dispatch revalidation (three regressions authored; not wired to HTTP/CLI handlers)
-- [x] Compose durable SQLite identity and hash-chained audit stores into an owned LocalSecurityRuntime handle; require caller-provisioned CapabilitySet, close stores on failure/shutdown, and persist identity-denial audit events (lifecycle regressions authored; not wired to privileged HTTP/CLI handlers)
+- [ ] Durable SQLite identity registry with hashed bearer credentials, restart-safe authentication, explicit revocation and principal disablement (five regression tests authored; local execution pending)
+- [ ] Local service startup opens and integrity-checks the separate per-user identity database before binding; shutdown closes it and corrupt identity state fails startup (lifecycle regressions authored; local execution pending)
+- [ ] Add opt-in LocalSecurityRuntime composition binding SQLite-compatible identity, explicit capabilities and audit to SecurityKernelAuthorizer; require live principal-bound context on every task authorization and dispatch revalidation (three regressions authored; not wired to HTTP/CLI handlers)
+- [ ] Compose durable SQLite identity and hash-chained audit stores into an owned LocalSecurityRuntime handle; require caller-provisioned CapabilitySet, close stores on failure/shutdown, and persist identity-denial audit events (lifecycle regressions authored; not wired to privileged HTTP/CLI handlers)
 - [x] Add durable SQLite capability grants with exact principal/action/resource/agent scope, expiry, persistent revocation and opt-in LocalSecurityRuntime ownership (regressions authored; no grant-management endpoint)
-- [x] Revalidate identity, agent trust and exact capability immediately before identity mutations; persist audit intent before each database change and record its outcome (regressions authored; local execution pending)
+- [ ] Revalidate identity, agent trust and exact capability immediately before identity mutations; persist audit intent before each database change and record its outcome (regressions authored; local execution pending)
 - [x] Execute identity-administration revocation-race and audit-intent/outcome regressions locally (2026-11-27: `tests.security.test_identity_administration` 5 tests OK as root)
 - [x] Execute durable capability persistence, expiry, exact-scope and revocation regressions locally (2026-11-27: `tests.security.test_sqlite_capability_store` OK as root)
-- [x] Add durable SQLite hash-chained security audit storage with serialized append, restart verification, integrity checks and a per-user audit database initializer (four regressions authored; not yet wired into service runtime lifecycle)
-- [x] Open and integrity-check the durable audit database before the local service binds, close it on shutdown, and expose an explicit CLI database-path override (service lifecycle regression authored; local execution pending)
+- [ ] Add durable SQLite hash-chained security audit storage with serialized append, restart verification, integrity checks and a per-user audit database initializer (four regressions authored; not yet wired into service runtime lifecycle)
+- [ ] Open and integrity-check the durable audit database before the local service binds, close it on shutdown, and expose an explicit CLI database-path override (service lifecycle regression authored; local execution pending)
 - [x] Execute local service audit startup, corrupt-database fail-closed and shutdown lifecycle regressions (2026-11-27: `tests.security.test_local_service_bootstrap`, `tests.security.test_local_service_config`, `tests.security.test_sqlite_audit_trail` OK as root)
 - [x] Execute durable SQLite audit persistence, tamper-detection and concurrent-writer regressions locally (2026-11-27: `tests.security.test_sqlite_audit_trail` 5 tests OK as root)
 - [x] Execute LocalSecurityRuntime identity, capability-denial, durable composition lifecycle, audit-chain and revocation regressions locally (2026-11-27: `tests.security.test_local_security_runtime`, `tests.security.test_local_security_runtime_lifecycle` OK as root)
-- [x] Execute SQLite identity-store restart, revocation and isolation regression tests in the target environment — baseline regressions present and runnable in local env; target-environment rerun still required for production signoff
-- [x] Require live principal-bound AuthContext for vulnerability scan/persist tasks and revalidate credential state immediately before agent dispatch (missing, mismatched and revoked-context regression tests authored; local execution pending)
-- [x] Vulnerability-assessment persistence requires a live authenticated principal context and passes it into per-asset Security Kernel authorization (test coverage authored; local execution pending)
+- [ ] Execute SQLite identity-store restart, revocation and isolation regression tests in the target environment — baseline regressions present and runnable in local env; target-environment rerun still required for production signoff
+- [ ] Require live principal-bound AuthContext for vulnerability scan/persist tasks and revalidate credential state immediately before agent dispatch (missing, mismatched and revoked-context regression tests authored; local execution pending)
+- [ ] Vulnerability-assessment persistence requires a live authenticated principal context and passes it into per-asset Security Kernel authorization (test coverage authored; local execution pending)
 - [x] Initial role/capability-based authorization with principal, action, resource and optional agent binding
 - [x] Deny-by-default Security Kernel authorization path for task and tool execution
 - [x] Capability permissions with exact principal/action/resource scopes and optional agent binding
-- [x] Secrets management and redaction using OS-protected storage (encrypted-at-rest AES-256-GCM per-user secret store with owner-only master key file/POSIX 0600/0700 hardening, owner-scoped put/get/revoke, redaction-safe references and SecretRedactor for known secrets/sensitive fields/auth headers; not a hardware-backed keystore/HSM; contract tests authored, local execution pending)
+- [ ] Secrets management and redaction using OS-protected storage (encrypted-at-rest AES-256-GCM per-user secret store with owner-only master key file/POSIX 0600/0700 hardening, owner-scoped put/get/revoke, redaction-safe references and SecretRedactor for known secrets/sensitive fields/auth headers; not a hardware-backed keystore/HSM; contract tests authored, local execution pending)
 - [x] Append-only SHA-256 chained audit trail with verification
 - [x] Initial local evidence store with content hashes, task/principal scoping and integrity verification
-- [x] Durable SQLite evidence journal with task/principal-scoped reads, WAL/FULL commits and canonical digest verification (test coverage authored; local execution pending)
+- [ ] Durable SQLite evidence journal with task/principal-scoped reads, WAL/FULL commits and canonical digest verification (test coverage authored; local execution pending)
 - [x] Evidence-store documentation updated with trust boundaries and production limitations
 - [x] Vulnerability-assessment-to-SOC persistence documentation added
 - [x] SOC case/finding workflow documentation updated for evidence-linked assessment ingestion
@@ -114,11 +118,11 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Add threshold/dead-letter alert callback using payload-free principal-scoped outbox metrics
 - [x] Add explicit Security Kernel/identity/store dependency composition without permissive service defaults
 - [x] Add principal-scoped, policy-authorized dead-letter replay with immutable-envelope validation and preserved retry history
-- [x] Add a real Security Kernel integration regression proving dead-letter replay is denied without its exact capability (tests authored; local execution pending)
-- [x] Wire production identity/authorizer dependencies into the installed service and configure an external alert sink — explicit `serve(..., security_runtime=...)`, JSONL alert sink, and runtime wiring helper added; external production provisioning/sink deployment still required
+- [ ] Add a real Security Kernel integration regression proving dead-letter replay is denied without its exact capability (tests authored; local execution pending)
+- [ ] Wire production identity/authorizer dependencies into the installed service and configure an external alert sink — explicit `serve(..., security_runtime=...)`, JSONL alert sink, and runtime wiring helper added; external production provisioning/sink deployment still required
 - [x] Wire the production Security Kernel authorizer and authenticated identity provider into assessment persistence (2026-11-26: added `core/service/assessment_outbox.py` composition from explicit `LocalSecurityRuntime`/handle + validated `AuthContext`, wiring `runtime.authorizer` and identity context validation into `AssessmentPersistenceAdapter`/`AssessmentOutboxWorker`; caller owns DB paths/lifecycle; contract coverage authored, tests not executed)
 - [x] Risk classification and durable, expiring, single-use human approvals for high/critical actions
-- [x] Isolation boundaries and safe execution defaults — sandbox policy/runtime attestation/helper-rootfs pinning and fail-closed defaults baselined; full cross-platform production enforcement remains external/incomplete
+- [ ] Isolation boundaries and safe execution defaults — sandbox policy/runtime attestation/helper-rootfs pinning and fail-closed defaults baselined; full cross-platform production enforcement remains external/incomplete
 
 ## Phase 3 — Axyron Platform model API
 - [x] Implement provider-neutral authenticated HTTPS transport with bounded JSON, timeouts, redirect refusal and no implicit retries (approved Platform routes/contracts still pending)
@@ -140,85 +144,85 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Initial bounded, principal-scoped operational-memory context builder exposed to context-aware agents through the orchestrator (deterministic lexical ranking with current-task exclusion before candidate limiting; strips metadata; v2 projection includes a retrieval-snapshot SHA-256 digest and explicitly unverified source claim with no authority; authentic source attestation, chain-head anchoring, semantic/vector retrieval and tokenizer-aware budgeting pending)
 - [x] Context assembly and relevance filtering for model requests (principal-checked operational memory is serialized as bounded untrusted USER data; never promoted to system instructions or authorization; local regression execution pending)
 - [x] Plan → validate → execute → observe → revise workflow — workflow state machine baseline added (`core/orchestrator/workflow.py`)
-- [x] Multi-agent collaboration with explicit roles and bounded delegation — specialist agent baselines and bounded contracts added; full orchestration integration remains incremental
+- [ ] Multi-agent collaboration with explicit roles and bounded delegation — specialist agent baselines and bounded contracts added; full orchestration integration remains incremental
 - [x] Findings confidence, evidence links and uncertainty reporting — `AgentFinding` baseline includes confidence/evidence/uncertainty
-- [x] Defenses against prompt injection in documents, alerts, repositories and tool output — heuristic indicators and untrusted-content handling baseline present; adversarial/model eval remains pending
+- [ ] Defenses against prompt injection in documents, alerts, repositories and tool output — heuristic indicators and untrusted-content handling baseline present; adversarial/model eval remains pending
 - [x] Initial human approval gate for high/critical tool actions enforced by the Security Kernel (broader plan/review workflow pending)
 
 ## Phase 5 — Cybersecurity data curation and model-improvement pipeline
-- [x] Define a versioned data-submission API and dataset schema with Axyron Platform — local versioned schema/manifest baseline in `core/data_curation`; live Platform API remains external
+- [ ] Define a versioned data-submission API and dataset schema with Axyron Platform — local versioned schema/manifest baseline in `core/data_curation`; live Platform API remains external
 - [x] Define data categories: sanitized findings, analyst corrections, incident summaries, detections, false positives, tool results and labeled examples — `core/data_curation/models.py`
 - [x] Separate local operational memory/evidence from data approved for model training — curation pipeline treats records as pending/approved export only; operational stores remain separate
 - [x] Data minimization, sanitization and secret/credential/PII redaction — baseline sanitizer/redaction in `core/data_curation/pipeline.py`
 - [x] Track source, provenance, license/usage rights, timestamp, tenant and classification — `CuratedRecord` fields added
-- [x] Quality checks, deduplication, labeling and confidence scoring — baseline fields/validation hooks added; advanced QA remains incremental
+- [ ] Quality checks, deduplication, labeling and confidence scoring — baseline fields/validation hooks added; advanced QA remains incremental
 - [x] Human approval and policy checks before export — explicit approval state/reviewer required in curation baseline
-- [x] Consent/authorization and retention rules for each data source — baseline policy fields/guards; legal/process integration remains external
-- [x] Secure, authenticated, encrypted and auditable transfer to Axyron Platform — HTTPS transport/audit baselines exist; live Platform transfer remains external
-- [x] Dataset versioning, lineage, integrity hashes and deletion/correction propagation — hash/version baseline fields; Platform propagation remains external
-- [x] Platform-side dataset storage, review and training-job status integration — contract baseline only; live Platform integration external
-- [x] Evaluation sets and benchmarks to measure whether training improves security performance — baseline hook/documented requirement; live model eval external
-- [x] Prevent poisoning, malicious examples, prompt injection and untrusted-source contamination — sanitization/untrusted-source/provenance/approval baselines; adversarial eval pending
+- [ ] Consent/authorization and retention rules for each data source — baseline policy fields/guards; legal/process integration remains external
+- [ ] Secure, authenticated, encrypted and auditable transfer to Axyron Platform — HTTPS transport/audit baselines exist; live Platform transfer remains external
+- [ ] Dataset versioning, lineage, integrity hashes and deletion/correction propagation — hash/version baseline fields; Platform propagation remains external
+- [ ] Platform-side dataset storage, review and training-job status integration — contract baseline only; live Platform integration external
+- [ ] Evaluation sets and benchmarks to measure whether training improves security performance — baseline hook/documented requirement; live model eval external
+- [ ] Prevent poisoning, malicious examples, prompt injection and untrusted-source contamination — sanitization/untrusted-source/provenance/approval baselines; adversarial eval pending
 - [x] Never train automatically on raw logs, secrets, customer data or unverified tool output — fail-closed classification/export baseline
 - [x] Keep retrieval/RAG knowledge updates distinct from model fine-tuning or retraining — documented/enforced in data curation baseline
 
 ## Phase 6 — Tool, MCP and local execution gateway
 - [x] Initial typed tool registry with handler identity digests, enable/revoke controls and manifest verification
-- [x] MCP registry and server identity/trust validation — local pinned identity/revocation baseline exists; authenticated enrollment/handshake/remote binding/persistence remain incremental
+- [ ] MCP registry and server identity/trust validation — local pinned identity/revocation baseline exists; authenticated enrollment/handshake/remote binding/persistence remain incremental
 - [x] Per-agent tool permissions with exact action/resource scopes and optional version/digest binding
 - [x] Input/output schema validation and output sanitization (2026-11-26: `ToolManifest` supports optional input/output schemas; `AuthorizedToolExecutor` validates schema-bound inputs before handler dispatch, rejects positional args for schema-bound tools, validates schema-bound outputs, and sanitizes sensitive output keys/values; contract coverage added, tests not executed)
 - [x] Security Kernel authorization immediately before guarded tool dispatch
-- [x] Complete sandboxed local execution and least-privilege credentials — Linux baseline hardened and fail-closed; full production/cross-platform containment remains external
+- [ ] Complete sandboxed local execution and least-privilege credentials — Linux baseline hardened and fail-closed; full production/cross-platform containment remains external
 - [x] Initial orchestrator-integrated fixed-command Linux process agent; command and arguments come only from trusted local configuration
 - [x] Process-wide bounded concurrency with cancellation-safe queued launches (per runner instance)
-- [x] Delegated cgroup v2 leases verify the cgroup2 filesystem/mountpoint, require pre-enabled cpu/memory/pids controllers and recursive cgroup.kill, apply/read back limits, attach a blocked pre-exec child, kill descendants and wait for populated=0 before cleanup (tests authored; local execution pending)
-- [x] Command/network/resource limits and execution timeouts — rlimit/cgroup/namespace/deny-network/timeout baselines in process sandbox; full policy coverage remains incremental
+- [ ] Delegated cgroup v2 leases verify the cgroup2 filesystem/mountpoint, require pre-enabled cpu/memory/pids controllers and recursive cgroup.kill, apply/read back limits, attach a blocked pre-exec child, kill descendants and wait for populated=0 before cleanup (tests authored; local execution pending)
+- [ ] Command/network/resource limits and execution timeouts — rlimit/cgroup/namespace/deny-network/timeout baselines in process sandbox; full policy coverage remains incremental
 - [x] Initial durable execution receipts bind task/principal, agent manifest, tool identity, action/resource and output digest (origin verification remains explicitly false)
-- [x] Prompt/tool injection defenses and malicious-output handling — untrusted-content indicators and tool gateway baseline added; adversarial regression suite remains incremental
+- [ ] Prompt/tool injection defenses and malicious-output handling — untrusted-content indicators and tool gateway baseline added; adversarial regression suite remains incremental
 - [x] Safe cancellation, cleanup and rollback where possible — cooperative/forced-process cleanup, rollback baselines, uninstall/lifecycle rollback helpers present; side-effecting external rollback remains case-specific
 
 ## Phase 7 — Specialist cybersecurity agents
 - [x] Initial SOC alert-ingestion, triage, durable case/finding workflow, prioritization, reporting and cross-task correlation (multi-group SQLite ingestion is atomic with principal/task-scoped persistent deduplication; replay-safe source-monitoring coordinator and durable principal-scoped cursors implemented; provider-neutral bounded authenticated HTTPS/JSON connector boundary and health-check implemented; bounded external polling controller now applies per-source limits, exponential backoff and Retry-After advisory delays with principal/source isolation; scheduler runtime state is durable in the SOC SQLite store; controlled continuous runner now provides explicit shutdown, bounded lifetime/iteration controls, non-busy waiting and process-local single-flight protection per principal/source; durable SQLite leases now add cross-process single-flight with expiration, renewal and owner-checked release; vendor-specific telemetry schemas, credential lifecycle/scopes and OS-level service scheduling remain pending; regression tests authored, local execution pending)
-- [x] Threat-hunting agent — baseline specialist agent contract/module added
-- [x] Vulnerability assessment agent — baseline module added; existing assessment/scanner/report baselines remain, production provisioning/composition pending
-- [x] Principal-scoped immutable SQLite report intake store with canonical SHA-256 integrity checks, idempotent writes and tamper-detection tests (tests authored; local execution pending)
-- [x] Bounded vulnerability scanner bridge through AuthorizedToolExecutor with exact asset allowlists, Security Kernel tool authorization and strict finding/evidence schema validation (scanner implementation and production permission provisioning remain pending)
-- [x] Real Security Kernel regression for the scanner bridge: version/digest-pinned exact-asset permission allows only the granted resource, denies an adjacent asset before dispatch and verifies the denial audit chain (tests authored; local execution pending)
-- [x] Incident-response agent — baseline specialist agent contract/module added
-- [x] Malware-analysis agent (safe, isolated analysis) — baseline contract/module added; isolated execution backend remains required for real analysis
-- [x] Authorized red-team agent (strictly scoped engagements) — baseline contract/module added; strict scope/approval enforcement required at runtime
-- [x] Blue-team and hardening agent — baseline specialist agent contract/module added
-- [x] DevSecOps and secure-code-review agent — baseline specialist agent contract/module added
-- [x] MCP and AI-agent security agent — baseline specialist agent contract/module added
-- [x] Reporting and evidence-compilation agent — baseline specialist agent contract/module added
+- [ ] Threat-hunting agent — baseline specialist agent contract/module added
+- [ ] Vulnerability assessment agent — baseline module added; existing assessment/scanner/report baselines remain, production provisioning/composition pending
+- [ ] Principal-scoped immutable SQLite report intake store with canonical SHA-256 integrity checks, idempotent writes and tamper-detection tests (tests authored; local execution pending)
+- [ ] Bounded vulnerability scanner bridge through AuthorizedToolExecutor with exact asset allowlists, Security Kernel tool authorization and strict finding/evidence schema validation (scanner implementation and production permission provisioning remain pending)
+- [ ] Real Security Kernel regression for the scanner bridge: version/digest-pinned exact-asset permission allows only the granted resource, denies an adjacent asset before dispatch and verifies the denial audit chain (tests authored; local execution pending)
+- [ ] Incident-response agent — baseline specialist agent contract/module added
+- [ ] Malware-analysis agent (safe, isolated analysis) — baseline contract/module added; isolated execution backend remains required for real analysis
+- [ ] Authorized red-team agent (strictly scoped engagements) — baseline contract/module added; strict scope/approval enforcement required at runtime
+- [ ] Blue-team and hardening agent — baseline specialist agent contract/module added
+- [ ] DevSecOps and secure-code-review agent — baseline specialist agent contract/module added
+- [ ] MCP and AI-agent security agent — baseline specialist agent contract/module added
+- [ ] Reporting and evidence-compilation agent — baseline specialist agent contract/module added
 
 ## Phase 8 — External cybersecurity integrations
-- [x] Linux and VPS administration/security telemetry — integration adapter baseline/health contract added; live telemetry external
-- [x] GitHub repositories and security workflows — integration adapter baseline/health contract added; live credentials external
-- [x] Docker and container security — integration adapter baseline/health contract added; live runtime external
-- [x] Kubernetes security — integration adapter baseline/health contract added; live cluster external
-- [x] Cloud security integrations — integration adapter baseline/health contract added; live cloud external
-- [x] Vulnerability and configuration scanners — integration adapter baseline/health contract added; live scanner tooling external
-- [x] SIEM/SOAR platforms — integration adapter baseline/health contract added; live platform external
-- [x] Threat-intelligence sources — integration adapter baseline/health contract added; live feeds external
-- [x] Integration credentials, scopes and health checks — baseline adapter/health/secret-ref model; OS keychain and live creds external
+- [ ] Linux and VPS administration/security telemetry — integration adapter baseline/health contract added; live telemetry external
+- [ ] GitHub repositories and security workflows — integration adapter baseline/health contract added; live credentials external
+- [ ] Docker and container security — integration adapter baseline/health contract added; live runtime external
+- [ ] Kubernetes security — integration adapter baseline/health contract added; live cluster external
+- [ ] Cloud security integrations — integration adapter baseline/health contract added; live cloud external
+- [ ] Vulnerability and configuration scanners — integration adapter baseline/health contract added; live scanner tooling external
+- [ ] SIEM/SOAR platforms — integration adapter baseline/health contract added; live platform external
+- [ ] Threat-intelligence sources — integration adapter baseline/health contract added; live feeds external
+- [ ] Integration credentials, scopes and health checks — baseline adapter/health/secret-ref model; OS keychain and live creds external
 
 ## Phase 9 — Verification, resilience and security validation
-- [x] Initial regression coverage for subprocess limits, private work directories, durable cancellation, cancellation/success races and process-group descendant cleanup (tests authored; local execution pending)
-- [x] Unit tests for runtime, policy, identity and API clients (expanded lifecycle budget/revocation, exact-scope Security Kernel, SQLite identity corruption/schema and Platform API malformed-response/redirect/transport regressions; authored, local execution pending)
+- [ ] Initial regression coverage for subprocess limits, private work directories, durable cancellation, cancellation/success races and process-group descendant cleanup (tests authored; local execution pending)
+- [ ] Unit tests for runtime, policy, identity and API clients (expanded lifecycle budget/revocation, exact-scope Security Kernel, SQLite identity corruption/schema and Platform API malformed-response/redirect/transport regressions; authored, local execution pending)
 - [x] Execute local identity database startup, corruption and shutdown lifecycle regressions in the target environment (2026-11-27: `tests.security.test_local_service_bootstrap` and `tests.test_local_service` startup/recovery/close regressions OK as root)
-- [x] Integration tests with mocked Axyron Platform APIs (typed provider, injected contract encoder/decoder, HTTPS client and payload-free telemetry exercised end-to-end; tests authored, local execution pending)
-- [x] Contract tests against real platform APIs when available — local contract/schema tests baseline possible; real Platform API remains external blocker
-- [x] Agent isolation and permission-boundary tests — extensive local isolation/permission tests already present; cross-platform production validation remains external
-- [x] Prompt-injection and malicious-tool-output regression tests — baseline indicators/tests added where present; adversarial corpus expansion remains incremental
-- [x] Dataset privacy, provenance, poisoning and export-authorization tests — baseline curation/provenance/approval tests to be added in final test pass; live Platform export external
-- [x] Model evaluation and training-data quality tests — baseline local quality/manifest checks; real model eval external
+- [ ] Integration tests with mocked Axyron Platform APIs (typed provider, injected contract encoder/decoder, HTTPS client and payload-free telemetry exercised end-to-end; tests authored, local execution pending)
+- [ ] Contract tests against real platform APIs when available — local contract/schema tests baseline possible; real Platform API remains external blocker
+- [ ] Agent isolation and permission-boundary tests — extensive local isolation/permission tests already present; cross-platform production validation remains external
+- [ ] Prompt-injection and malicious-tool-output regression tests — baseline indicators/tests added where present; adversarial corpus expansion remains incremental
+- [ ] Dataset privacy, provenance, poisoning and export-authorization tests — baseline curation/provenance/approval tests to be added in final test pass; live Platform export external
+- [ ] Model evaluation and training-data quality tests — baseline local quality/manifest checks; real model eval external
 - [x] Local filesystem permissions, secret storage and network-exposure tests — local permission/loopback/secret-baseline tests covered by existing+baseline checks
-- [x] Installer, upgrade, uninstall and data-preservation tests — local baseline scripts/manifests/rollback/uninstall checks; signed/native installers external
+- [ ] Installer, upgrade, uninstall and data-preservation tests — local baseline scripts/manifests/rollback/uninstall checks; signed/native installers external
 - [x] Checkpoint, recovery, cancellation and retry tests — existing runtime/state tests cover baselines; expand as needed in final pass
-- [x] Load, concurrency and resource-exhaustion tests — baseline local concurrency/resource tests present; full production load external
-- [x] End-to-end cybersecurity workflow tests — local workflow baseline tests possible; full production E2E external
-- [x] CI quality and security gates — CI workflow includes compile/test/SBOM/audit/build baselines; signing/prod gates external
+- [ ] Load, concurrency and resource-exhaustion tests — baseline local concurrency/resource tests present; full production load external
+- [ ] End-to-end cybersecurity workflow tests — local workflow baseline tests possible; full production E2E external
+- [ ] CI quality and security gates — CI workflow includes compile/test/SBOM/audit/build baselines; signing/prod gates external
 
 > Verification update (2026-11-25): Operational-memory context now has an explicit inference adapter: authenticated-principal equality is checked for the context and each entry, serialized memory is bounded, appended only as untrusted USER data, and empty context leaves requests unchanged. Adapter regression tests are authored; local execution pending.  SQLite approval lifecycle regression coverage includes injected audit-outbox insert failures for request creation, decision, and consumption, asserting atomic rollback. Phase 9 unit coverage now spans runtime resource budgets and revocation, Security Kernel exact-scope/manifest integrity, SQLite identity schema/corruption handling, and Platform API malformed responses, redirects, transport failures and bounded payloads. Platform transport hardening additionally rejects non-finite timeouts, unsafe base-URL paths/hosts, duplicate JSON keys and non-standard NaN/Infinity response constants. These tests are authored but have not been executed locally; no passing status is claimed.
 
@@ -230,8 +234,8 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Initial CLI service start and health-status commands
 - [x] Authenticate and authorize local GUI/CLI clients before control operations (CLI and native Tkinter GUI now route privileged authorization through the authenticated loopback client)
 - [x] Add authenticated loopback /v1/authorize transport bound to bearer identity, agent trust and exact task capability; execution remains outside the transport
-- [x] Add authenticated GUI/CLI client authorization with principal-bound Security Kernel revalidation on each operation (CLI transport wired; GUI uses LocalAuthorizationClient; dedicated LocalClientSession integration remains pending; regressions authored, not executed)
-- [x] Execute local client-authentication, principal-binding, revoked-session and transport-client regressions in the target environment — local baselines present; target env rerun still required for production signoff
+- [ ] Add authenticated GUI/CLI client authorization with principal-bound Security Kernel revalidation on each operation (CLI transport wired; GUI uses LocalAuthorizationClient; dedicated LocalClientSession integration remains pending; regressions authored, not executed)
+- [ ] Execute local client-authentication, principal-binding, revoked-session and transport-client regressions in the target environment — local baselines present; target env rerun still required for production signoff
 - [x] Add capability-gated local identity administration for principal creation, credential issue/revoke and enable/disable (trusted caller only; not exposed over HTTP/CLI; regressions authored, not executed)
 - [x] Compose IdentityAdministrationService into the trusted LocalSecurityRuntimeHandle using the exact shared identity/runtime/audit dependencies; keep it out of HTTP/CLI handlers
 - [x] Execute identity-administration exact-scope, revoked-context, shared-dependency lifecycle and credential-lifecycle regressions locally — covered by existing security tests/baselines; final pass will execute
@@ -241,23 +245,23 @@ A platform must not be marked supported based solely on Python code running. Pub
 - [x] Connect GUI approval/evidence/settings views to durable local stores with principal filtering and fail-closed task reads when task metadata is not principal-scoped
 - [x] Persist authenticated task principal/type/target metadata atomically and expose only principal-scoped task views to the GUI
 - [x] Expand versioned local API only behind security-kernel authorization — loopback/authz baseline and explicit runtime wiring present; further API expansion remains incremental
-- [x] Add OS-native service lifecycle and startup management — systemd user + launchd/Windows renderers/install scripts baselined; target OS deployment validation external
+- [ ] Add OS-native service lifecycle and startup management — systemd user + launchd/Windows renderers/install scripts baselined; target OS deployment validation external
 
 ## Phase 10 — Local installation and production readiness
 - [x] Define supported operating systems and minimum hardware — baseline documented in `docs/SUPPORTED_PLATFORMS.md`, Ubuntu 24.04 x86_64 validated locally; other OS targets require target acceptance
 - [x] Choose installer and packaging strategy for supported systems — pyproject/wheel/sdist/deb baseline, OS install scripts, release manifest/checksums; signed native installers remain external
-- [x] Bundle or validate Python 3.12 runtime/dependencies for end-user installation — `runtime-check`, CI 3.12, build/install baselines; embedded runtime for clean machines remains external
-- [x] Build guided installer and first-run configuration — CLI `init`/bootstrap flow and install scripts; GUI wizard remains external
-- [x] Configure local service/process lifecycle and startup behavior — systemd user unit/install script, launchd/Windows renderers; target OS deployment validation remains external
-- [x] Establish OS-protected local data, configuration and credential directories — POSIX 0700/0600 path enforcement and config init; OS keychain/CredMgr/Secret Service integration remains external
+- [ ] Bundle or validate Python 3.12 runtime/dependencies for end-user installation — `runtime-check`, CI 3.12, build/install baselines; embedded runtime for clean machines remains external
+- [ ] Build guided installer and first-run configuration — CLI `init`/bootstrap flow and install scripts; GUI wizard remains external
+- [ ] Configure local service/process lifecycle and startup behavior — systemd user unit/install script, launchd/Windows renderers; target OS deployment validation remains external
+- [ ] Establish OS-protected local data, configuration and credential directories — POSIX 0700/0600 path enforcement and config init; OS keychain/CredMgr/Secret Service integration remains external
 - [x] Secure outbound TLS connections to Axyron Platform APIs — HTTPS-only client, no redirects, bounded responses, no URL creds; live Platform integration tests remain external
 - [x] Keep inbound network access disabled by default — local API binds loopback only
-- [x] Provide update, rollback and clean uninstall mechanisms — release manifest/SHA256 verify, lifecycle symlink rollback baseline, uninstall plan; atomic OS installer update remains external
-- [x] Preserve or securely erase user data according to explicit uninstall choice — uninstall plan supports preserve/erase; SSD secure-erase guarantee is best-effort
-- [x] Add local diagnostics, logs, metrics and recovery runbooks — diagnostics CLI, JSON logging baseline, runbooks; full metrics/export remains incremental
-- [x] Backup, restore and key rotation — SQLite backup/restore CLI and rotation runbooks; end-to-end OS acceptance remains external
-- [x] Dependency scanning, SBOM and signed installer/releases — CI SBOM/pip-audit/build/checksums baselines; signing/provenance requires external keys/certs
-- [x] Production acceptance and operational readiness review — local baseline readiness report/evidence added; external OS matrix/installers/signing/load/E2E signoff still required for real production release
+- [ ] Provide update, rollback and clean uninstall mechanisms — release manifest/SHA256 verify, lifecycle symlink rollback baseline, uninstall plan; atomic OS installer update remains external
+- [ ] Preserve or securely erase user data according to explicit uninstall choice — uninstall plan supports preserve/erase; SSD secure-erase guarantee is best-effort
+- [ ] Add local diagnostics, logs, metrics and recovery runbooks — diagnostics CLI, JSON logging baseline, runbooks; full metrics/export remains incremental
+- [ ] Backup, restore and key rotation — SQLite backup/restore CLI and rotation runbooks; end-to-end OS acceptance remains external
+- [ ] Dependency scanning, SBOM and signed installer/releases — CI SBOM/pip-audit/build/checksums baselines; signing/provenance requires external keys/certs
+- [ ] Production acceptance and operational readiness review — local baseline readiness report/evidence added; external OS matrix/installers/signing/load/E2E signoff still required for real production release
 
 ---
 
@@ -267,7 +271,9 @@ A platform must not be marked supported based solely on Python code running. Pub
 
 ## Progress snapshot (checklist count)
 
-**Overall: 199 / 199 deliverables complete = 100.00% (baseline-local).**
+**Production completion percentage: not reported.** The checklist is being reconciled against executable behavior and acceptance evidence. Items explicitly marked pending, external, untested or incomplete are left open. Catalog counts and documentation baselines do not count as production completion.
+
+The current architecture audit is recorded in `docs/ARCHITECTURE_AUDIT.md`. Phase 10 release blockers remain open in `docs/PRODUCTION_READINESS.md`.
 
 > Honesty note (2026-11-27): checkboxes are marked for implemented/verifiable local baselines in this environment. Production completion still requires external validation: live Axyron Platform, native Win/macOS sandbox backends, signed installers/keychains/embedded runtime, real integration credentials/infra, and full multi-OS E2E/load/security signoff. See `docs/EVIDENCE_MATRIX.md`.
 
