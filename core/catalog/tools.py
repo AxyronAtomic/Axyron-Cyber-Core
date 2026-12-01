@@ -189,6 +189,7 @@ def h_code_search(args=None, **kwargs):
         try:
             p=candidate.resolve(strict=True)
             p.relative_to(Path.cwd().resolve())
+            p.relative_to(root)
         except (OSError, ValueError):
             continue
         if ".git" in p.relative_to(Path.cwd().resolve()).parts or not p.is_file():
@@ -246,9 +247,9 @@ def h_dependency_analyzer(args=None, **kwargs):
     path=_text(args.get("path","."),"path")
     p=_safe_workspace_path(path)
     if not p.exists() or not p.is_dir(): raise ValueError("dependency path must be an existing directory")
-    py=p/"pyproject.toml"
+    py=_safe_workspace_path(str(p/"pyproject.toml"))
     deps=[]
-    if py.exists():
+    if py.exists() and py.is_file():
         t=py.read_text(encoding="utf-8", errors="ignore")
         deps=re.findall(r'"([A-Za-z0-9_.-]+(?:[><=!~].*)?)"',t)
     return _ok("dependency_analyzer",path=str(p),dependencies=deps[:200])
