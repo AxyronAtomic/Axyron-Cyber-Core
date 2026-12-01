@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from core.contracts import AgentManifest
 from core.permissions.tool_executor import AuthorizedToolExecutor, ToolInvocation
 from core.platform.capabilities import PlatformCapabilityGrant, PlatformCapabilitySet
-from core.permissions.tool_registry import ToolManifest
+from core.permissions.tool_registry import ToolManifest, handler_digest
 
 
 class _AllowAuthorizer:
@@ -31,7 +31,7 @@ class PlatformCapabilityExecutorBoundaryTests(unittest.TestCase):
                 name="Restricted",
                 version="1.0.0",
                 provenance="test",
-                handler_digest="",
+                handler_digest=handler_digest(lambda **_kwargs: None),
                 input_schema=None,
                 output_schema=None,
             ),
