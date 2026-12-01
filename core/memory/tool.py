@@ -36,7 +36,7 @@ class AuthorizedMemoryManagerTool:
             raise PermissionError("authenticated-task-required")
 
         action = arguments.get("action")
-        if action not in {"stats", "verify", "search"}:
+        if not isinstance(action, str) or action not in {"stats", "verify", "search"}:
             raise ValueError("unsupported memory action")
 
         case_id = arguments.get("case_id")
