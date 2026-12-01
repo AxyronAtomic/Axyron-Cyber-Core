@@ -14,7 +14,7 @@ import sys
 print(Path(sys.argv[2]).resolve().relative_to(Path(sys.argv[1]).resolve()).as_posix())
 PY
 )"
-EXPECTED="$(awk -v path="$ART_REL" '$2 == path {print $1; exit}' "$SUMS")"
+EXPECTED="$(awk -v path="$ART_REL" '{ sub(/^\.\//, "", $2); if ($2 == path) {print $1; exit} }' "$SUMS")"
 [ -n "$EXPECTED" ] || { echo "artifact is not listed in checksum manifest: $ART" >&2; exit 4; }
 ACTUAL="$(sha256sum "$ART" | awk '{print $1}')"
 [ "$EXPECTED" = "$ACTUAL" ] || { echo "sha256 mismatch: $ART" >&2; exit 4; }
