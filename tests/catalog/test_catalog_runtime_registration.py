@@ -1,4 +1,5 @@
 import unittest
+from dataclasses import replace
 from core.audit import InMemoryAuditTrail
 from core.contracts import TaskRequest
 from core.event_bus.bus import EventBus
@@ -11,6 +12,8 @@ from core.policy_engine.kernel import SecurityKernelAuthorizer
 from core.state.store import InMemoryStateStore
 from core.catalog.registries import AgentRegistry, ToolCatalogRegistry
 from core.catalog.bootstrap import register_catalog_tools, register_catalog_agents
+from core.catalog.agent_runtime import CatalogTaskAgent
+from core.permissions.tool_executor import AuthorizedToolExecutor
 
 class CatalogRuntimeRegistrationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -28,6 +31,28 @@ class CatalogRuntimeRegistrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ntools,68)
         self.assertEqual(len(ids),80)
         self.assertEqual(len(getattr(self.tool_registry, "_items")),68)
+
+    async def test_skill_cannot_use_tool_outside_agent_manifest(self):
+        register_catalog_tools(self.tool_registry,self.tools)
+        agent_spec=self.agents.list_agents()[0]
+        skill=self.agents.list_skills(agent_spec.agent_id)[0]
+        # shell_executor exists globally but is not in this agent's manifest.
+        untrusted_skill=replace(skill,allowed_tools=("shell_executor",))
+        executor=AuthorizedToolExecutor(authorizer=self.kernel,registry=self.tool_registry)
+        runtime=CatalogTaskAgent(
+            agent_spec,agents=self.agents,tools=self.tools,executor=executor,
+        )
+        result=runtime._execute_skill(
+            TaskRequest(agent_spec.supported_tasks[0],"authorized.example","alice"),
+            untrusted_skill,
+            {"target":"authorized.example","parameters":{}},
+            auth_context=self.ctx,
+        )
+        self.assertEqual(result["status"],"blocked")
+        self.assertEqual(
+            result["errors"][0]["error"],
+            "tool_not_allowed_by_agent_manifest",
+        )
 
     async def test_catalog_skill_cannot_override_authorized_task_target(self):
         register_catalog_tools(self.tool_registry,self.tools)
