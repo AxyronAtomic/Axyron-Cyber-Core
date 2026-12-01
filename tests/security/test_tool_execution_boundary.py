@@ -43,6 +43,12 @@ class AuthorizedToolExecutorTests(unittest.TestCase):
         self.assertEqual(calls, [])
 
         permissions.grant(ToolPermission("p1", "scanner", "portscan", "execute", "host-1"))
+        with self.assertRaises(PermissionError):
+            executor.execute(
+                ToolInvocation("scanner", manifest, "portscan", "execute", "host-1"),
+                "host-1",
+            )
+        self.assertEqual(calls, [])
         self.assertEqual(
             executor.execute(
                 ToolInvocation("scanner", manifest, "portscan", "execute", "host-1"),
