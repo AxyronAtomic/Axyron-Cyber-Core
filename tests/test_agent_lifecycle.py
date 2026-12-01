@@ -4,6 +4,7 @@ import unittest
 import asyncio
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 from core.contracts import AgentManifest, TaskRequest, TaskStatus
 from core.event_bus.bus import EventBus
@@ -125,12 +126,15 @@ class AgentLifecycleTests(unittest.TestCase):
                         memory_store=store,
                     )
                     engine.register(agent)
+                    auth_context = SimpleNamespace(
+                        principal=SimpleNamespace(principal_id="alice"),
+                    )
                     scoped = await engine.submit(TaskRequest(
                         "inventory", "localhost", "alice", {"case_id": "case-a"},
-                    ))
+                    ), auth_context=auth_context)
                     unscoped = await engine.submit(TaskRequest(
                         "inventory", "localhost", "alice",
-                    ))
+                    ), auth_context=auth_context)
                     self.assertEqual(scoped.status, TaskStatus.SUCCEEDED)
                     self.assertEqual(unscoped.status, TaskStatus.SUCCEEDED)
                     self.assertEqual(
