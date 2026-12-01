@@ -223,7 +223,15 @@ class CorePlatformConnection:
                     raise PlatformAPIError("Axyron Platform returned an invalid Core capability grant") from None
             self._capabilities.replace(tuple(grants))
             self._capability_installation_id = installation_id
+            self._platform_unreachable = False
             return self._capabilities
+        except Exception:
+            # Never retain a previously fetched grant snapshot after a failed
+            # refresh: a grant may have been revoked while this client was offline.
+            self._capabilities.replace(())
+            self._capability_installation_id = None
+            self._platform_unreachable = True
+            raise
         finally:
             self._end_operation()
 
