@@ -18,7 +18,7 @@ from core.licensing.state import LocalLicenseStateStore
 from core.platform.client import PlatformAPIClient, PlatformAPIError
 from core.platform.capabilities import PlatformCapabilityGrant, PlatformCapabilitySet
 from core.platform.inference import PlatformChatInferenceProvider
-from core.platform.oauth import authorize_in_browser
+from core.licensing.oauth import authorize_in_browser
 from core.platform.session import EphemeralPlatformSession
 
 
