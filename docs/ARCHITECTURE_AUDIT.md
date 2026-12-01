@@ -82,6 +82,12 @@ The other 394 skills retain explicit mappings. Explicit mapping is necessary but
 
 **Correction:** the default handler now always reports unavailable. The local service injects `AuthorizedMemoryManagerTool`, which derives principal and task identity from the authenticated `ToolInvocation`, selects only the trusted per-user operational-memory database, scopes searches to the principal and current task/case, verifies the local hash chain, redacts returned content and rejects caller-supplied identity/path fields.
 
+### 2.8 Configured task-state database was not propagated
+
+**Defect:** `serve(state_db=...)` opened the configured database for startup validation, but `LocalSecurityRuntime.submit_catalog_task()` always opened the default state database. A service configured with a custom state path could therefore split task persistence between two files.
+
+**Correction:** the configured state path is now passed into `LocalSecurityRuntime` and used for catalog submissions. When an externally supplied security runtime is used, a conflicting `state_db` argument is rejected rather than silently writing to a different database.
+
 ## 3. Current tool maturity inventory
 
 The 70 default handler definitions fall into three broad source-level categories. These are code-review classifications, not results of executed tests.
