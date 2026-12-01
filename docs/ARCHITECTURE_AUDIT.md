@@ -80,7 +80,7 @@ The other 394 skills retain explicit mappings. Explicit mapping is necessary but
 
 **Defect:** the default `memory_manager` handler accepted `db_path` and `principal_id` from tool arguments. If a memory database were configured, a caller could select another principal ID and attempt to read that principal's records. The path was confined to the workspace but was still caller-selected.
 
-**Correction:** the default handler now always reports unavailable. The local service injects `AuthorizedMemoryManagerTool`, which derives principal and task identity from the authenticated `ToolInvocation`, selects only the trusted per-user operational-memory database, scopes searches to the principal and current task/case, verifies the local hash chain, redacts returned content and rejects caller-supplied identity/path fields.
+**Correction:** the default handler now always reports unavailable. The local service injects `AuthorizedMemoryManagerTool`, which derives principal and task identity from the authenticated `ToolInvocation`, selects only the trusted per-user operational-memory database, scopes searches to the principal and current task/case, writes an audit event before reading, verifies the local hash chain, redacts returned content and rejects caller-supplied identity/path fields. Missing/failing audit storage aborts the read.
 
 ### 2.8 Configured task-state database was not propagated
 
