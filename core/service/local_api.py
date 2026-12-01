@@ -1,4 +1,4 @@
-"""Read-only loopback health endpoint and lifecycle-managed local workers."""
+"""Authenticated loopback security API and lifecycle-managed local workers."""
 from __future__ import annotations
 
 import asyncio
@@ -36,6 +36,7 @@ _LOG = logging.getLogger(__name__)
 class _Handler(BaseHTTPRequestHandler):
     server_version = "AxyronCoreLocal/0.1"
     runtime: LocalSecurityRuntime | None = None
+    catalog_enabled: bool = False
     _rate_lock = threading.Lock()
     _rate: dict[str, list[float]] = {}
 
@@ -83,6 +84,15 @@ class _Handler(BaseHTTPRequestHandler):
         runtime = self.runtime
         if runtime is None:
             self._json(503, {"error": "security-runtime-unavailable"})
+            return
+        if path == "/v1/catalog/submit" and not self.catalog_enabled:
+            if not self._audit_http(
+                runtime, principal_id=None, action="http.catalog.submit",
+                resource=path, allowed=False, reason="catalog-disabled",
+            ):
+                self._json(503, {"error": "audit-unavailable"})
+                return
+            self._json(404, {"error": "catalog-disabled"})
             return
         ip = self.client_address[0] if self.client_address else 'unknown'
         now_t=time.time()
@@ -596,7 +606,6 @@ def serve(
     owns_security = security_runtime is None
     security = None
     server = None
-    catalog_evidence_store = None
     try:
         security = security_runtime or initialize_local_security_runtime(
             identity_db=identity_db,
@@ -613,23 +622,7 @@ def serve(
         if active_license_guard is not None:
             active_license_guard.verify_startup()
         _Handler.runtime = security.runtime
-        if catalog:
-            from core.service.catalog_wiring import build_catalog_runtime
-            from core.orchestrator.engine import Orchestrator
-            from core.event_bus.bus import EventBus
-            from core.evidence.sqlite_store import SQLiteEvidenceStore
-            from core.state.paths import default_evidence_db_path, prepare_state_directory
-            # Catalog endpoints are not exposed over HTTP; wiring is explicit programmatic composition.
-            catalog_evidence_store = SQLiteEvidenceStore(
-                prepare_state_directory(default_evidence_db_path())
-            )
-            _catalog_orchestrator = Orchestrator(authorizer=security.runtime.authorizer, state=store, events=EventBus())
-            build_catalog_runtime(
-                orchestrator=_catalog_orchestrator,
-                authorizer=security.runtime.authorizer,
-                evidence_store=catalog_evidence_store,
-                audit_trail=security.runtime.audit,
-            )
+        _Handler.catalog_enabled = catalog
         server = ThreadingHTTPServer((host, port), _Handler)
         if assessment_outbox_service is not None:
             assessment_outbox_service.start()
@@ -641,8 +634,7 @@ def serve(
         finally:
             if server is not None:
                 server.server_close()
-            if catalog_evidence_store is not None:
-                catalog_evidence_store.close()
+            _Handler.catalog_enabled = False
             if owns_security and security is not None:
                 security.close()
             store.close()
