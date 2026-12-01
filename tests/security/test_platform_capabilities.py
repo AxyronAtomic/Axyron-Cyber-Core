@@ -102,6 +102,26 @@ class PlatformCapabilityTests(unittest.TestCase):
                 resource="asset:example.com:host",
             )
 
+    def test_replacing_snapshot_with_revoked_empty_state_denies(self):
+        grant = self.grant
+        capabilities = PlatformCapabilitySet((grant,))
+        capabilities.require(
+            agent_id=grant.agent_id,
+            skill_id=grant.skill_id,
+            tool_id=grant.tool_id,
+            action=grant.action,
+            resource="asset:example.com:host",
+        )
+        capabilities.replace(())
+        with self.assertRaises(PermissionError):
+            capabilities.require(
+                agent_id=grant.agent_id,
+                skill_id=grant.skill_id,
+                tool_id=grant.tool_id,
+                action=grant.action,
+                resource="asset:example.com:host",
+            )
+
     def test_empty_snapshot_denies_by_default(self):
         empty = PlatformCapabilitySet()
         self.assertFalse(empty.allows(
