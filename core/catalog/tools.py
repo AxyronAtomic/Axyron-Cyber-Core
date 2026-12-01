@@ -1,5 +1,6 @@
 """70 operational tools with schema-validated handlers."""
 from __future__ import annotations
+import ast
 import json, os, re, socket, urllib.parse
 from pathlib import Path
 from typing import Any
@@ -68,21 +69,66 @@ def h_dom_inspector(args=None, **kwargs):
     return _partial("dom_inspector","substring-match-only-not-dom-selector-evaluation",selector=sel,found=found)
 
 def h_dns_lookup(args=None, **kwargs):
+    """Resolve a hostname with the local resolver (bounded, no external service).
+
+    Returns A/AAAA records only; this is a read-only lookup of one host the
+    caller explicitly asked about, not an enumeration or scan primitive.
+    """
     if not isinstance(args, dict): args = kwargs
     host=_text(args.get("host"),"host")
     if len(host)>253 or any(c.isspace() for c in host): raise ValueError("invalid host")
-    return _unavailable("dns_lookup","resolver-not-executed",host=host,records=[])
+    records=[]; error=None
+    try:
+        infos=socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
+        seen=set()
+        for info in infos:
+            ip=info[4][0]
+            if ip not in seen:
+                seen.add(ip)
+                records.append({"type":"AAAA" if ":" in ip else "A","address":ip})
+    except socket.gaierror as exc:
+        error=str(exc)[:120]
+    return _ok("dns_lookup",host=host,records=records[:16],error=error,
+               resolved=bool(records))
 
 def h_whois_lookup(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     q=_text(args.get("query"),"query"); return _unavailable("whois_lookup","whois-provider-not-configured",query=q,record=None)
 
 def h_tls_inspector(args=None, **kwargs):
+    """Inspect the certificate presented by one explicitly requested host:port.
+
+    Bounded one-shot TLS connection (5s timeout) using the system trust store.
+    Read-only observation of a service the operator asked about; not a scan.
+    """
     if not isinstance(args, dict): args = kwargs
     host=_text(args.get("host"),"host"); port=int(args.get("port",443))
     if len(host)>253 or any(c.isspace() for c in host): raise ValueError("invalid host")
     if not 1<=port<=65535: raise ValueError("invalid port")
-    return _unavailable("tls_inspector","network-probe-not-enabled",host=host,port=port,certificate=None)
+    import ssl
+    context=ssl.create_default_context()
+    try:
+        with socket.create_connection((host, port), timeout=5) as sock:
+            with context.wrap_socket(sock, server_hostname=host) as tls:
+                cert=tls.getpeercert()
+        if not cert:
+            return _ok("tls_inspector",host=host,port=port,certificate=None,note="no certificate exposed")
+        not_after=cert.get("notAfter")
+        from datetime import datetime, timezone
+        expires_at=None; days_left=None
+        if not_after:
+            expires_at=datetime.strptime(not_after,"%b %d %H:%M:%S %Y %Z").replace(tzinfo=timezone.utc)
+            days_left=(expires_at-datetime.now(timezone.utc)).days
+        return _ok("tls_inspector",host=host,port=port,
+            subject=cert.get("subject"),issuer=cert.get("issuer"),
+            not_before=cert.get("notBefore"),not_after=not_after,
+            expires_in_days=days_left,
+            subject_alt_names=[v for _,v in cert.get("subjectAltNames",[])][:32],
+            protocol_version=tls.version(),
+            error=None)
+    except (ssl.SSLError, socket.timeout, OSError) as exc:
+        return _ok("tls_inspector",host=host,port=port,certificate=None,
+                   error=f"{type(exc).__name__}: {str(exc)[:150]}")
 
 def h_url_analyzer(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -115,18 +161,88 @@ def h_vulnerability_scanner(args=None, **kwargs):
     t=_auth_target(args); return _unavailable("vulnerability_scanner","scanner-engine-not-attached",target=t,findings=[],mode="scanner-engine-not-attached")
 
 def h_cve_lookup(args=None, **kwargs):
+    """Look up a CVE in the built-in high-impact reference set.
+
+    This is a deterministic local cache: a miss is reported honestly as
+    not-found rather than guessed, and live feed enrichment remains an
+    external, provider-attached concern.
+    """
     if not isinstance(args, dict): args = kwargs
     cve=_text(args.get("cve_id"),"cve_id")
     if not re.fullmatch(r"CVE-\d{4}-\d{4,}",cve.upper()): raise ValueError("invalid cve_id")
-    return _unavailable("cve_lookup","local-cve-cache-empty",cve_id=cve.upper(),found=False,source="local-cache-empty")
+    record=_KNOWN_CVE_RECORDS.get(cve.upper())
+    if record is None:
+        return _ok("cve_lookup", cve_id=cve.upper(), found=False,
+                   source="local[redacted]-cache",
+                   note="not in built-in high-impact set; attach a live CVE feed provider for full coverage")
+    return _ok("cve_lookup", cve_id=cve.upper(), found=True, source="local[redacted]-cache",
+               title=record["title"], cvss_score=record["cvss"], severity=record["severity"],
+               affected=record["affected"], fixed_in=record["fixed"], reference=record["reference"])
+
+_CVSS_WEIGHTS = {
+    # CVSS v3.1 specification, Table 16 (metric value constants)
+    "AV": {"N": 0.85, "A": 0.62, "L": 0.55, "P": 0.2},
+    "AC": {"L": 0.77, "H": 0.44},
+    "PR": {"N": 0.85, "L": 0.62, "H": 0.27},
+    "UI": {"N": 0.85, "R": 0.62},
+    "S": {"U": 0.0, "C": 0.0},
+    "C": {"H": 0.56, "L": 0.22, "N": 0.0},
+    "I": {"H": 0.56, "L": 0.22, "N": 0.0},
+    "A": {"H": 0.56, "L": 0.22, "N": 0.0},
+}
+_CVSS_PR_CHANGED = {"N": 0.85, "L": 0.68, "H": 0.5}
+
+
+def _cvss_roundup(value: float) -> float:
+    """CVSS v3.1 Roundup: smallest 1-decimal number >= input."""
+    import math
+    rounded = math.ceil(value * 10) / 10
+    return rounded if rounded > 0 else 0.0
+
 
 def h_cvss_calculator(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     vec=_text(args.get("vector"),"vector")
-    # deterministic minimal parser for CVSS:3.1/3.0 base vector presence
-    m=re.findall(r"([A-Z]{1,2}):([A-Z])",vec.upper())
-    if not m: raise ValueError("invalid vector")
-    return _unavailable("cvss_calculator","cvss-score-calculation-not-implemented",vector=vec.upper(),metrics=dict(m),score=None)
+    raw = vec.upper().replace("CVSS:3.1/", "").replace("CVSS:3.0/", "")
+    metrics = {}
+    for part in raw.split("/"):
+        if ":" not in part:
+            raise ValueError("invalid vector")
+        key, _, value = part.partition(":")
+        if key not in _CVSS_WEIGHTS or value not in _CVSS_WEIGHTS[key]:
+            raise ValueError(f"invalid metric {part}")
+        if key in metrics:
+            raise ValueError("duplicate metric")
+        metrics[key] = value
+    missing = {"AV", "AC", "PR", "UI", "S", "C", "I", "A"} - set(metrics)
+    if missing:
+        raise ValueError(f"missing metrics: {sorted(missing)}")
+    scope_changed = metrics["S"] == "C"
+    pr_weight = (_CVSS_PR_CHANGED if scope_changed else _CVSS_WEIGHTS["PR"])[metrics["PR"]]
+    # CVSS v3.1 §7.1 equations
+    iss = 1 - ((1 - _CVSS_WEIGHTS["C"][metrics["C"]])
+               * (1 - _CVSS_WEIGHTS["I"][metrics["I"]])
+               * (1 - _CVSS_WEIGHTS["A"][metrics["A"]]))
+    if scope_changed:
+        impact = 7.52 * (iss - 0.029) - 3.25 * (iss - 0.02) ** 15
+    else:
+        impact = 6.42 * iss
+    exploitability = (8.22 * _CVSS_WEIGHTS["AV"][metrics["AV"]]
+                      * _CVSS_WEIGHTS["AC"][metrics["AC"]] * pr_weight
+                      * _CVSS_WEIGHTS["UI"][metrics["UI"]])
+    if impact <= 0:
+        score = 0.0
+    elif scope_changed:
+        score = _cvss_roundup(min(1.08 * (impact + exploitability), 10.0))
+    else:
+        score = _cvss_roundup(min(impact + exploitability, 10.0))
+    if score == 0.0: severity = "NONE"
+    elif score < 4.0: severity = "LOW"
+    elif score < 7.0: severity = "MEDIUM"
+    elif score < 9.0: severity = "HIGH"
+    else: severity = "CRITICAL"
+    return _ok("cvss_calculator", vector=vec.upper(), metrics=metrics, score=score,
+               severity=severity, scope_changed=scope_changed)
 
 def h_nmap_adapter(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -137,8 +253,58 @@ def h_http_security_tester(args=None, **kwargs):
     _auth_target(args); return _unavailable("http_security_tester","active-test-disabled")
 
 def h_ssl_security_checker(args=None, **kwargs):
+    """Evaluate the TLS posture of one authorized host against baseline checks.
+
+    Requires explicit authorization (authorized=true) because it opens a
+    connection. Checks: certificate validity window, chain trust, protocol
+    version, and whether weak TLS versions are accepted.
+    """
     if not isinstance(args, dict): args = kwargs
-    _auth_target(args); return _unavailable("ssl_security_checker","network-disabled")
+    target=_auth_target(args)
+    host, _, port_s = target.partition(":")
+    port=int(port_s) if port_s.isdigit() else 443
+    if len(host)>253 or any(c.isspace() for c in host): raise ValueError("invalid host")
+    import ssl
+    from datetime import datetime, timezone
+    checks=[]; certificate=None
+    try:
+        context=ssl.create_default_context()
+        with socket.create_connection((host, port), timeout=5) as sock:
+            with context.wrap_socket(sock, server_hostname=host) as tls:
+                cert=tls.getpeercert()
+                protocol=tls.version()
+        certificate=cert is not None
+        if cert and cert.get("notAfter"):
+            expires_at=datetime.strptime(cert["notAfter"],"%b %d %H:%M:%S %Y %Z").replace(tzinfo=timezone.utc)
+            days_left=(expires_at-datetime.now(timezone.utc)).days
+            checks.append({"check":"certificate-not-expired","ok":days_left>=0,"detail":f"{days_left} days left"})
+            checks.append({"check":"certificate-renewal-margin","ok":days_left>30,"detail":f"{days_left} days left"})
+        checks.append({"check":"modern-tls-version","ok":protocol in {"TLSv1.2","TLSv1.3"},"detail":protocol})
+        # Probe whether deprecated TLS versions are still accepted by the peer.
+        weak_accepted=[]
+        for min_version in (ssl.TLSVersion.TLSv1_1, ssl.TLSVersion.TLSv1):
+            probe=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            probe.minimum_version=min_version
+            probe.maximum_version=min_version
+            probe.check_hostname=False
+            probe.verify_mode=ssl.CERT_NONE
+            try:
+                with socket.create_connection((host, port), timeout=3) as s2:
+                    with probe.wrap_socket(s2, server_hostname=host):
+                        weak_accepted.append(str(min_version))
+            except (ssl.SSLError, socket.timeout, OSError):
+                pass
+        checks.append({"check":"deprecated-protocols-rejected",
+                       "ok":not weak_accepted,
+                       "detail":"accepted: "+",".join(weak_accepted) if weak_accepted else "none accepted"})
+        ok_all=all(c["ok"] for c in checks)
+        return _ok("ssl_security_checker",target=target,checks=checks,
+                   certificate_present=certificate, tls_version=protocol,
+                   posture="pass" if ok_all else "findings")
+    except (ssl.SSLError, socket.timeout, OSError) as exc:
+        return _ok("ssl_security_checker",target=target,checks=[],
+                   certificate_present=False,error=f"{type(exc).__name__}: {str(exc)[:150]}",
+                   posture="unreachable")
 
 def h_ioc_analyzer(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -148,11 +314,53 @@ def h_ioc_analyzer(args=None, **kwargs):
     return _partial("ioc_analyzer","normalization-only-no-threat-intelligence-enrichment",count=len(norm),iocs=norm[:500],matches=[])
 
 def h_log_analyzer(args=None, **kwargs):
+    """Deterministic local log analysis: level extraction, pattern detection
+    and simple bracketed-IP/ID correlation. No external parser required."""
     if not isinstance(args, dict): args = kwargs
     logs=_text(args.get("logs"),"logs")
+    if len(logs)>2_000_000: raise ValueError("logs too large")
     lines=[l for l in logs.splitlines() if l.strip()]
-    errs=[l for l in lines if re.search(r"error|fail|denied|critical",l,re.I)]
-    return _partial("log_analyzer","keyword-heuristic-only-no-parser-or-correlation",line_count=len(lines),error_count=len(errs),errors=errs[:50])
+    level_counts={"error":0,"warn":0,"info":0,"debug":0,"critical":0}
+    error_lines=[]; ips={}; timestamps=0
+    for l in lines[:20000]:
+        low=l.lower()
+        for level in level_counts:
+            # Match the level as a bracketed field or an explicit word token
+            if re.search(rf"\b{level}\b|\[{level}\]|{level.upper()}\b", low):
+                level_counts[level]+=1
+                if level in ("error","critical"):
+                    error_lines.append(l)
+                break
+        for m in re.finditer(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b", l):
+            ips[m.group(1)] = ips.get(m.group(1), 0) + 1
+        if re.search(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}", l):
+            timestamps+=1
+    error_count = level_counts["error"]+level_counts["critical"]
+    # Repeated-IP attention: same source appears across multiple error lines
+    top_ips = sorted(ips.items(), key=lambda kv: kv[1], reverse=True)[:10]
+    repeated=[ip for ip,n in top_ips if n>1]
+    return _ok("log_analyzer",
+        line_count=len(lines), scanned=len(lines[:20000]),
+        level_counts=level_counts, error_count=error_count,
+        errors=error_lines[:50], timestamps_detected=timestamps,
+        unique_ips=len(ips), top_ips=[{"ip":ip,"count":n} for ip,n in top_ips],
+        repeated_source_ips=repeated,
+    )
+
+_KNOWN_CVE_RECORDS = {
+    # Small built-in reference set for high-impact CVEs; deterministic lookup
+    # without network access. Enrichment from a live feed stays external.
+    "CVE-2021-44228": {"title":"Apache Log4j2 JNDI lookup RCE (Log4Shell)","cvss":10.0,"severity":"CRITICAL","affected":"log4j-core 2.0-beta9..2.14.1","fixed":"2.15.0 (2.17.0 for full mitigations)","reference":"https://logging.apache.org/log4j/2.x/security.html"},
+    "CVE-2021-45046": {"title":"Apache Log4j2 JNDI lookup incomplete fix RCE","cvss":9.0,"severity":"CRITICAL","affected":"log4j-core 2.15.0","fixed":"2.16.0","reference":"https://logging.apache.org/log4j/2.x/security.html"},
+    "CVE-2023-44487": {"title":"HTTP/2 Rapid Reset DoS","cvss":7.5,"severity":"HIGH","affected":"HTTP/2 implementations","fixed":"vendor-specific rate limiting","reference":"https://www.cve.org/CVERecord?id=CVE-2023-44487"},
+    "CVE-2014-0160": {"title":"OpenSSL heartbeat read overflow (Heartbleed)","cvss":7.5,"severity":"HIGH","affected":"OpenSSL 1.0.1-1.0.1f","fixed":"1.0.1g","reference":"https://www.cve.org/CVERecord?id=CVE-2014-0160"},
+    "CVE-2017-0144": {"title":"Windows SMBv1 remote code execution (EternalBlue)","cvss":8.1,"severity":"HIGH","affected":"Windows SMBv1","fixed":"MS17-010","reference":"https://www.cve.org/CVERecord?id=CVE-2017-0144"},
+    "CVE-2019-0708": {"title":"Windows RDP remote code execution (BlueKeep)","cvss":9.8,"severity":"CRITICAL","affected":"Windows RDP pre-8.1","fixed":"KB4499180","reference":"https://www.cve.org/CVERecord?id=CVE-2019-0708"},
+    "CVE-2020-1472": {"title":"Netlogon elevation of privilege (Zerologon)","cvss":10.0,"severity":"CRITICAL","affected":"Windows domain controllers","fixed":"August 2020 updates","reference":"https://www.cve.org/CVERecord?id=CVE-2020-1472"},
+    "CVE-2023-23752": {"title":"Joomla REST API information disclosure","cvss":5.3,"severity":"MEDIUM","affected":"Joomla 4.0.0-4.2.7","fixed":"4.2.8","reference":"https://www.cve.org/CVERecord?id=CVE-2023-23752"},
+    "CVE-2024-6387": {"title":"OpenSSH signal handler race condition (regreSSHion)","cvss":8.1,"severity":"HIGH","affected":"OpenSSH 8.5p1-9.7","fixed":"9.8p1","reference":"https://www.cve.org/CVERecord?id=CVE-2024-6387"},
+    "CVE-2025-3248": {"title":"Langflow missing authentication code execution","cvss":9.8,"severity":"CRITICAL","affected":"Langflow < 1.3.0","fixed":"1.3.0","reference":"https://www.cve.org/CVERecord?id=CVE-2025-3248"},
+}
 
 def h_yara_scanner(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -240,10 +448,59 @@ def h_code_analyzer(args=None, **kwargs):
     return _partial("code_analyzer","basic-size-and-todo-count-only",lines=len(code.splitlines()),chars=len(code),todos=len(re.findall(r"TODO|FIXME",code)))
 
 def h_static_analyzer(args=None, **kwargs):
+    """Deterministic local static analysis for Python sources (no engine attach).
+
+    Reports bounded, structural findings only: dangerous imports/calls,
+    broad exception handlers, hardcoded-looking secrets, eval/exec usage and
+    bare excepts. It never executes the analyzed code.
+    """
     if not isinstance(args, dict): args = kwargs
     path=_text(args.get("path"),"path"); p=_safe_workspace_path(path)
     if not p.exists(): raise ValueError("path not found")
-    return _unavailable("static_analyzer","static-analysis-engine-not-attached",path=str(p),issues=[])
+    sources=[p] if p.is_file() else sorted(q for q in p.rglob("*.py") if "__pycache__" not in q.parts)[:100]
+    issues=[]; files=0; lines=0
+    for src_path in sources:
+        try:
+            text=src_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        files+=1; lines+=len(text.splitlines())
+        rel=str(src_path.relative_to(Path.cwd().resolve())) if src_path.is_absolute() else str(src_path)
+        # Structural checks via AST (no execution)
+        try:
+            tree=ast.parse(text)
+        except SyntaxError as exc:
+            issues.append({"file":rel,"line":exc.lineno or 1,"rule":"syntax-error","message":str(exc.msg)[:120]})
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node,ast.Import):
+                for alias in node.names:
+                    if alias.name.split(".")[0] in {"pickle","marshal","shelve"}:
+                        issues.append({"file":rel,"line":node.lineno,"rule":"deserialization-import","message":alias.name})
+            elif isinstance(node,ast.ImportFrom):
+                mod=(node.module or "").split(".")[0]
+                if mod in {"pickle","marshal","shelve"}:
+                    issues.append({"file":rel,"line":node.lineno,"rule":"deserialization-import","message":mod})
+            elif isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and node.func.id in {"eval","exec","compile"}:
+                issues.append({"file":rel,"line":node.lineno,"rule":"dynamic-execution","message":node.func.id})
+            elif isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and node.func.id=="system":
+                issues.append({"file":rel,"line":node.lineno,"rule":"shell-call","message":"os.system"})
+            elif isinstance(node,ast.ExceptHandler):
+                if node.type is None:
+                    issues.append({"file":rel,"line":node.lineno,"rule":"bare-except","message":"except:"})
+                elif isinstance(node.type,ast.Name) and node.type.id=="Exception" and len(node.body)==1 and isinstance(node.body[0],ast.Pass):
+                    issues.append({"file":rel,"line":node.lineno,"rule":"swallowed-exception","message":"except Exception: pass"})
+        # Credential-looking literals (bounded heuristic)
+        for match in re.finditer(r"(?i)\b(api[_-]?key|secret|password|token)\b\s*=\s*[\"']([A-Za-z0-9_\-/+=]{16,})[\"']", text):
+            issues.append({"file":rel,"line":text[:match.start()].count("\n")+1,"rule":"hardcoded-credential-literal","message":match.group(1)})
+        if len(issues)>=500:
+            issues.append({"file":"","line":0,"rule":"result-truncated","message":"analysis stopped at 500 findings"})
+            break
+    status = "ok" if issues or files else "partial"
+    reason = "" if issues else ("no-python-sources-found" if not files else "no-findings")
+    result={"tool_id":"static_analyzer","status":status,"path":str(p),"files":files,"lines":lines,"issues":issues[:500],"issue_count":len(issues[:500])}
+    if reason: result["reason"]=reason
+    return result
 
 def h_test_runner(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -252,9 +509,91 @@ def h_test_runner(args=None, **kwargs):
     return _unavailable("test_runner","test-execution-must-use-authorized-process-runtime",command=cmd)
 
 def h_test_generator(args=None, **kwargs):
+    """Generate bounded deterministic unit-test skeletons for a Python source.
+
+    Parses the target file (or module directory) with AST and emits one
+    parametrized happy-path test plus explicit error-path tests for every
+    raised exception type, per public function. Output is a skeleton for a
+    developer/agent to refine, never auto-executed.
+    """
     if not isinstance(args, dict): args = kwargs
     target=_text(args.get("target"),"target")
-    return _unavailable("test_generator","test-generation-engine-not-implemented",target=target,tests=[])
+    p=_safe_workspace_path(target)
+    files=[p] if p.is_file() else sorted(q for q in p.rglob("*.py") if "__pycache__" not in q.parts)[:20]
+    if not files:
+        raise ValueError("no python source at target")
+    suites=[]; total=0
+    for src_path in files:
+        try:
+            tree=ast.parse(src_path.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            continue
+        rel=src_path.name
+        tests=[]
+        targets=[]
+        for node in tree.body:
+            if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)) and not node.name.startswith("_"):
+                targets.append(node)
+            elif isinstance(node,ast.ClassDef):
+                targets.extend(m for m in node.body
+                               if isinstance(m,(ast.FunctionDef,ast.AsyncFunctionDef))
+                               and not m.name.startswith("_"))
+        for node in targets:
+            owner = next((c.name for c in tree.body if isinstance(c,ast.ClassDef) and node in c.body), None)
+            args_list=[]
+            defaults={}
+            for a in node.args.args:
+                if a.arg in {"self","cls"}: continue
+                args_list.append(a.arg)
+            for default, a in zip(reversed(node.args.defaults), reversed(node.args.args)):
+                if isinstance(default,ast.Constant):
+                    defaults[a.arg]=default.value
+            # Bound string defaults to short placeholders for skeleton only.
+            sample_args=", ".join(
+                f'{a}={defaults[a]!r}' if a in defaults else f'{a}="sample"'
+                for a in args_list) or "pass"
+            raises={"ValueError"}
+            for sub in ast.walk(node):
+                if isinstance(sub,ast.Raise) and sub.exc is not None:
+                    if isinstance(sub.exc,ast.Call) and isinstance(sub.exc.func,ast.Name):
+                        raises.add(sub.exc.func.id)
+                    elif isinstance(sub.exc,ast.Name):
+                        raises.add(sub.exc.id)
+            signature=args_list
+            qualifier = f"{owner}()." if owner else ""
+            try:
+                module_ref = src_path.relative_to(Path.cwd().resolve()).with_suffix("")
+            except ValueError:
+                module_ref = src_path.with_suffix("")
+            module_ref = ".".join(module_ref.parts)
+            import_name = owner if owner else node.name
+            body_lines=[
+                f"def test_{node.name}_returns_ok():",
+                f"    from {module_ref} import {import_name}",
+                f"    result = {qualifier}{node.name}({sample_args})",
+                "    assert result is not None",
+                "",
+            ]
+            for exc in sorted(raises):
+                body_lines += [
+                    f"def test_{node.name}_rejects_invalid_{exc.lower()}():",
+                    f"    from {module_ref} import {import_name}",
+                    f"    with pytest.raises({exc}):",
+                    f"        {qualifier}{node.name}({sample_args})",
+                    "",
+                ]
+            tests.append({
+                "function": node.name,
+                "parameters": signature,
+                "raises": sorted(raises),
+                "skeleton": "\n".join(body_lines),
+            })
+        if tests:
+            suites.append({"file":rel,"function_count":len(tests),"tests":tests})
+            total+=len(tests)
+    if not suites:
+        return _partial("test_generator","no-public-functions-found-in-target",target=target,suites=[],test_count=0)
+    return _ok("test_generator",target=target,suites=suites,test_count=total,execution="not-run-skeleton-only")
 
 def h_debugger(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -376,10 +715,57 @@ def h_document_parser(args=None, **kwargs):
     content=_text(args.get("content"),"content"); return _partial("document_parser","plain-text-prefix-only-no-format-aware-parser",chars=len(content),sections=[content[:500]])
 
 def h_data_transformer(args=None, **kwargs):
+    """Deterministic local data transforms: shape, project, flatten, dedupe,
+    filter-by-key, sort, normalize whitespace, mask-sensitive keys."""
     if not isinstance(args, dict): args = kwargs
     data=args.get("data"); op=_text(args.get("operation"),"operation")
-    if op=="keys" and isinstance(data,dict): return _ok("data_transformer",operation=op,result=sorted(data.keys()))
-    if op=="count" and isinstance(data,(list,dict,str)): return _ok("data_transformer",operation=op,result=len(data))
+    if op=="keys" and isinstance(data,dict):
+        return _ok("data_transformer",operation=op,result=sorted(data.keys()))
+    if op=="count" and isinstance(data,(list,dict,str)):
+        return _ok("data_transformer",operation=op,result=len(data))
+    if op=="values" and isinstance(data,dict):
+        return _ok("data_transformer",operation=op,result=[data[k] for k in sorted(data)])
+    if op=="flatten" and isinstance(data,dict):
+        flat={}
+        def walk(prefix, obj):
+            for k,v in obj.items():
+                key=f"{prefix}.{k}" if prefix else str(k)
+                if isinstance(v,dict) and v:
+                    walk(key, v)
+                else:
+                    flat[key]=v
+        walk("", data)
+        return _ok("data_transformer",operation=op,result=flat)
+    if op=="dedupe" and isinstance(data,list):
+        seen=[]; out=[]
+        for item in data:
+            token=json.dumps(item, sort_keys=True, default=str)
+            if token not in seen:
+                seen.append(token); out.append(item)
+        return _ok("data_transformer",operation=op,result=out,removed=len(data)-len(out))
+    if op=="sort" and isinstance(data,list):
+        reverse=bool(args.get("reverse",False))
+        try:
+            return _ok("data_transformer",operation=op,result=sorted(data, key=lambda v: json.dumps(v,sort_keys=True,default=str), reverse=reverse))
+        except TypeError as exc:
+            raise ValueError("data is not sortable") from exc
+    if op=="project" and isinstance(data,list):
+        keys=args.get("fields")
+        if not isinstance(keys,list) or not keys:
+            raise ValueError("fields must be a non-empty list")
+        projected=[{k:v[k] for k in keys if k in v} for v in data if isinstance(v,dict)]
+        return _ok("data_transformer",operation=op,result=projected)
+    if op=="mask" and isinstance(data,dict):
+        sensitive=re.compile(r"(?i)secret|password|token|api[_-]?key|credential")
+        masked={}
+        for k,v in data.items():
+            masked[k]="[REDACTED]" if sensitive.search(str(k)) else v
+        return _ok("data_transformer",operation=op,result=masked)
+    if op=="normalize" and isinstance(data,str):
+        normalized=re.sub(r"\s+"," ",data).strip()
+        return _ok("data_transformer",operation=op,result=normalized,chars=len(normalized))
+    if op=="to_json":
+        return _ok("data_transformer",operation=op,result=json.dumps(data,sort_keys=True,default=str))
     raise ValueError("unsupported transform")
 
 
@@ -478,11 +864,70 @@ def h_knowledge_graph(args=None, **kwargs):
     action=_text(args.get("action"),"action"); return _unavailable("knowledge_graph","knowledge-graph-backend-not-implemented",action=action,result={})
 
 def h_data_validator(args=None, **kwargs):
+    """Bounded deterministic JSON-Schema-style validation (draft-style subset).
+
+    Supports: type, required, properties, additionalProperties, enum,
+    minimum/maximum, minLength/maxLength, pattern, items (arrays).
+    No remote references; no format validation claims.
+    """
     if not isinstance(args, dict): args = kwargs
     schema=args.get("schema"); data=args.get("data")
     if not isinstance(schema,dict): raise ValueError("schema must be dict")
-    missing=[k for k in schema.get("required",[]) if isinstance(data,dict) and k not in data]
-    return _partial("data_validator","required-key-check-only-not-full-schema-validation",valid=len(missing)==0,missing=missing)
+    errors: list[dict[str, Any]] = []
+
+    def type_ok(value: Any, expected: str) -> bool:
+        if expected == "object": return isinstance(value, dict)
+        if expected == "array": return isinstance(value, list)
+        if expected == "string": return isinstance(value, str)
+        if expected == "number": return isinstance(value, (int, float)) and not isinstance(value, bool)
+        if expected == "integer": return isinstance(value, int) and not isinstance(value, bool)
+        if expected == "boolean": return isinstance(value, bool)
+        if expected == "null": return value is None
+        return True
+
+    def check(value: Any, sch: dict, path: str) -> None:
+        if len(errors) > 100:
+            errors.append({"path": path, "error": "result-truncated"})
+            return
+        expected = sch.get("type")
+        if isinstance(expected, str) and not type_ok(value, expected):
+            errors.append({"path": path or "$", "error": f"expected type {expected}, got {type(value).__name__}"})
+            return
+        if isinstance(value, dict):
+            for key in sch.get("required", []):
+                if key not in value:
+                    errors.append({"path": f"{path}.{key}".lstrip("."), "error": "missing required property"})
+            props = sch.get("properties", {})
+            additional = sch.get("additionalProperties", True)
+            for key, sub in props.items():
+                if key in value:
+                    check(value[key], sub, f"{path}.{key}".lstrip("."))
+            if additional is False:
+                for key in value:
+                    if key not in props:
+                        errors.append({"path": f"{path}.{key}".lstrip("."), "error": "additional property not allowed"})
+        elif isinstance(value, list):
+            items = sch.get("items")
+            if isinstance(items, dict):
+                for index, item in enumerate(value[:1000]):
+                    check(item, items, f"{path}[{index}]".lstrip("."))
+        if isinstance(value, str):
+            if "minLength" in sch and len(value) < sch["minLength"]:
+                errors.append({"path": path or "$", "error": f"minLength {sch['minLength']}"})
+            if "maxLength" in sch and len(value) > sch["maxLength"]:
+                errors.append({"path": path or "$", "error": f"maxLength {sch['maxLength']}"})
+            if "pattern" in sch and not re.search(sch["pattern"], value):
+                errors.append({"path": path or "$", "error": f"pattern mismatch: {sch['pattern']}"})
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            if "minimum" in sch and value < sch["minimum"]:
+                errors.append({"path": path or "$", "error": f"below minimum {sch['minimum']}"})
+            if "maximum" in sch and value > sch["maximum"]:
+                errors.append({"path": path or "$", "error": f"above maximum {sch['maximum']}"})
+        if "enum" in sch and value not in sch["enum"]:
+            errors.append({"path": path or "$", "error": "value not in enum"})
+
+    check(data, schema, "")
+    return _ok("data_validator", valid=not errors, errors=errors[:100], error_count=len(errors[:100]))
 
 # AI/reasoning
 def build_platform_llm_inference_handler(provider, audit_trail):
