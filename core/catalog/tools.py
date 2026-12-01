@@ -889,8 +889,39 @@ def h_debugger(args=None, **kwargs):
                next_actions=[h["checks"][0] for h in hypotheses[:3]])
 
 def h_profiler(args=None, **kwargs):
+    """Deterministic local profiling for a Python source file via AST.
+
+    Reports function inventory, parameter counts and static complexity
+    (branch/loop counts) as a structural profile. No code execution.
+    """
     if not isinstance(args, dict): args = kwargs
-    target=_text(args.get("target"),"target"); return _unavailable("profiler","profiler-runtime-not-attached",target=target,profile=None)
+    target=_text(args.get("target"),"target")
+    p=_safe_workspace_path(target)
+    if not p.exists() or not p.is_file():
+        raise ValueError("target must be an existing Python file")
+    try:
+        tree=ast.parse(p.read_text(encoding="utf-8", errors="replace"))
+    except SyntaxError as exc:
+        raise ValueError(f"target is not valid Python: {exc.msg}") from exc
+    functions=[]
+    classes=[]
+    complexity={"branches":0,"loops":0,"functions":0}
+    for node in ast.walk(tree):
+        if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)):
+            complexity["functions"]+=1
+            params=len(node.args.args)
+            raises=len([n for n in ast.walk(node) if isinstance(n,ast.Raise)])
+            functions.append({"name":node.name,"params":params,"raises":raises,"line":node.lineno})
+        elif isinstance(node,ast.ClassDef):
+            methods=len([n for n in node.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef))])
+            classes.append({"name":node.name,"methods":methods})
+        elif isinstance(node,(ast.If,ast.IfExp)):
+            complexity["branches"]+=1
+        elif isinstance(node,(ast.For,ast.While,ast.AsyncFor)):
+            complexity["loops"]+=1
+    return _ok("profiler",target=str(p),function_count=len(functions),
+               functions=functions[:100],classes=classes[:50],complexity=complexity,
+               mode="static-structural-no-execution")
 
 def h_dependency_analyzer(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -905,10 +936,31 @@ def h_dependency_analyzer(args=None, **kwargs):
     return _partial("dependency_analyzer","pyproject-regex-extraction-only-not-a-resolved-dependency-graph",path=str(p),dependencies=deps[:200])
 
 def h_package_manager(args=None, **kwargs):
+    """Read-only installed-package inspection via importlib.metadata.
+
+    list: bounded installed distribution inventory. inspect: one package's
+    version/metadata. No install/uninstall capability is exposed.
+    """
     if not isinstance(args, dict): args = kwargs
     action=_text(args.get("action"),"action"); pkg=args.get("package")
     if action not in {"list","inspect"}: raise PermissionError("only list/inspect allowed by default")
-    return _unavailable("package_manager","package-manager-adapter-not-attached",action=action,package=pkg)
+    from importlib import metadata as md
+    if action=="list":
+        dists=[]
+        for dist in sorted(md.distributions(), key=lambda d: (d.metadata.get("Name") or ""))[:300]:
+            name=dist.metadata.get("Name")
+            if name:
+                dists.append({"name":name,"version":dist.version})
+        return _ok("package_manager",action=action,packages=dists,count=len(dists))
+    name=_text(pkg,"package")
+    try:
+        dist=md.distribution(name)
+    except md.PackageNotFoundError:
+        return _ok("package_manager",action=action,package=name,found=False)
+    requires=dist.requires or []
+    return _ok("package_manager",action=action,package=name,found=True,
+               version=dist.version,summary=(dist.metadata.get("Summary") or "")[:300],
+               requires=requires[:50])
 
 def h_git_manager(args=None, **kwargs):
     """Read-only git inspection over the workspace repository via subprocess.
@@ -1013,8 +1065,33 @@ def h_ci_cd_manager(args=None, **kwargs):
     action=_text(args.get("action"),"action"); return _unavailable("ci_cd_manager","ci-cd-adapter-not-attached",action=action)
 
 def h_monitoring_client(args=None, **kwargs):
+    """Deterministic local runtime metrics with no external dependency.
+
+    Exposes process-level counters (CPU seconds, RSS, fd count, uptime) and
+    load average where the OS provides them. A live metrics provider can be
+    attached externally, but basic diagnostics are real and local.
+    """
     if not isinstance(args, dict): args = kwargs
-    q=_text(args.get("query","status"),"query"); return _unavailable("monitoring_client","metrics-provider-not-attached",query=q,metrics=[])
+    q=_text(args.get("query","status"),"query")
+    metrics={}
+    import resource
+    rusage=resource.getrusage(resource.RUSAGE_SELF)
+    metrics["cpu_user_seconds"]=round(rusage.ru_utime,3)
+    metrics["cpu_system_seconds"]=round(rusage.ru_stime,3)
+    metrics["max_rss_kib"]=rusage.ru_maxrss
+    try:
+        fd_count=len(os.listdir("/proc/self/fd"))
+        metrics["open_fds"]=fd_count
+    except OSError:
+        pass
+    try:
+        load1, load5, load15 = os.getloadavg()
+        metrics["load_avg"]=[round(load1,2),round(load5,2),round(load15,2)]
+    except (OSError, AttributeError):
+        pass
+    metrics["page_faults_minor"]=rusage.ru_minflt
+    metrics["page_faults_major"]=rusage.ru_majflt
+    return _ok("monitoring_client",query=q,metrics=metrics,source="local-runtime")
 
 def h_log_collector(args=None, **kwargs):
     """Collect bounded recent lines from local log sources.
@@ -1053,29 +1130,160 @@ def h_log_collector(args=None, **kwargs):
 
 # data/knowledge
 def h_sql_executor(args=None, **kwargs):
+    """Execute a bounded read-only query against an explicit local SQLite path.
+
+    The database must be provided by the caller (db_path), must be inside the
+    workspace, and is opened with URI mode=ro (no writes possible). Multi-
+    statement and mutating statements are rejected before execution.
+    """
     if not isinstance(args, dict): args = kwargs
     query=_text(args.get("query"),"query")
     if len(query)>4000: raise ValueError("query too long")
-    if re.search(r"\b(drop|delete|insert|update|alter|create|grant|revoke|truncate)\b",query,re.I): raise PermissionError("read-only SQL by default")
-    return _unavailable("sql_executor","database-connection-not-configured",query=query,rows=[])
+    stripped=query.strip().rstrip(";").strip()
+    if ";" in stripped:
+        raise PermissionError("single-statement read-only SQL only")
+    if re.search(r"\b(drop|delete|insert|update|alter|create|grant|revoke|truncate|attach|detach|pragma|vacuum)\b",stripped,re.I):
+        raise PermissionError("read-only SQL by default")
+    db_path=args.get("db_path")
+    if not isinstance(db_path,str) or not db_path.strip():
+        return _unavailable("sql_executor","explicit-local-sqlite-db-path-required",query=query,rows=[])
+    import sqlite3
+    p=_safe_workspace_path(db_path)
+    if not p.exists() or not p.is_file():
+        raise ValueError("db_path must be an existing SQLite file inside the workspace")
+    try:
+        conn=sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=5)
+        try:
+            cursor=conn.execute(stripped)
+            rows=cursor.fetchmany(200)
+            columns=[d[0] for d in cursor.description] if cursor.description else []
+            return _ok("sql_executor",query=stripped,columns=columns,
+                       rows=[[str(cell)[:200] for cell in row] for row in rows],
+                       row_count=len(rows),db_path=str(p),mode="read-only")
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        return _ok("sql_executor",query=stripped,error=f"{type(exc).__name__}: {str(exc)[:150]}",rows=[],db_path=str(p))
 
 def h_database_manager(args=None, **kwargs):
+    """Read-only inspection of an explicit local SQLite database.
+
+    Supports schema listing, table row counts and index inventory. Opening is
+    URI mode=ro; mutating actions are refused here (they belong to an
+    authorized mutating runtime with approval).
+    """
     if not isinstance(args, dict): args = kwargs
-    action=_text(args.get("action"),"action"); return _unavailable("database_manager","database-adapter-not-attached",action=action)
+    action=_text(args.get("action"),"action")
+    if action not in {"schema","tables","stats"}: raise PermissionError("read-only database actions")
+    db_path=args.get("db_path")
+    if not isinstance(db_path,str) or not db_path.strip():
+        return _unavailable("database_manager","explicit-local-sqlite-db-path-required",action=action)
+    import sqlite3
+    p=_safe_workspace_path(db_path)
+    if not p.exists() or not p.is_file():
+        raise ValueError("db_path must be an existing SQLite file inside the workspace")
+    try:
+        conn=sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=5)
+        try:
+            tables=[r[0] for r in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+            if action=="tables":
+                return _ok("database_manager",action=action,db_path=str(p),tables=tables,table_count=len(tables))
+            stats=[]
+            for table in tables[:100]:
+                try:
+                    count=conn.execute(f"SELECT COUNT(*) FROM \"{table}\"").fetchone()[0]
+                except sqlite3.Error:
+                    count=None
+                stats.append({"table":table,"rows":count})
+            indexes=[{"name":r[0],"table":r[1]} for r in conn.execute(
+                "SELECT name, tbl_name FROM sqlite_master WHERE type='index' ORDER BY name")]
+            if action=="stats":
+                return _ok("database_manager",action=action,db_path=str(p),stats=stats,indexes=indexes[:100])
+            schema=[]
+            for table in tables[:100]:
+                cols=[{"name":c[1],"type":c[2]} for c in conn.execute(f'PRAGMA table_info("{table}")')]
+                schema.append({"table":table,"columns":cols})
+            return _ok("database_manager",action=action,db_path=str(p),schema=schema,table_count=len(tables))
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        return _ok("database_manager",action=action,db_path=str(p),
+                   error=f"{type(exc).__name__}: {str(exc)[:150]}")
 
 def h_vector_search(args=None, **kwargs):
+    """Deterministic local lexical vector search over caller-provided documents.
+
+    Embeds documents as term-frequency vectors (cosine similarity) in request
+    scope — a real, bounded, dependency-free similarity search. Learned model
+    embeddings remain an external provider boundary and are never faked.
+    """
     if not isinstance(args, dict): args = kwargs
-    q=_text(args.get("query"),"query"); return _unavailable("vector_search","vector-index-not-attached",query=q,results=[])
+    q=_text(args.get("query"),"query")
+    documents=args.get("documents",[])
+    top_k=args.get("top_k",5)
+    if not isinstance(documents,list) or len(documents)>1000:
+        raise ValueError("documents must be a list with at most 1000 items")
+    if isinstance(top_k,bool) or not isinstance(top_k,int) or not 1<=top_k<=100:
+        raise ValueError("top_k must be an integer from 1 to 100")
+    def terms(text:str)->dict[str,int]:
+        counts={}
+        for tok in re.findall(r"[a-z0-9]{2,}", text.lower())[:5000]:
+            counts[tok]=counts.get(tok,0)+1
+        return counts
+    q_vec=terms(q)
+    scored=[]
+    for index, doc in enumerate(documents[:1000]):
+        if isinstance(doc,str):
+            text=doc
+        elif isinstance(doc,dict) and isinstance(doc.get("text"),str):
+            text=doc["text"]
+        else:
+            continue
+        d_vec=terms(text)
+        common=set(q_vec)&set(d_vec)
+        dot=sum(q_vec[t]*d_vec[t] for t in common)
+        q_norm=sum(v*v for v in q_vec.values())**0.5
+        d_norm=sum(v*v for v in d_vec.values())**0.5
+        cosine=dot/(q_norm*d_norm) if q_norm and d_norm else 0.0
+        scored.append({"index":index,"score":round(cosine,4),
+                       "snippet":text[:200],"overlap_terms":sorted(common)[:20]})
+    scored=[s for s in scored if s["score"]>0]
+    scored.sort(key=lambda s: s["score"], reverse=True)
+    return _ok("vector_search",query=q,results=scored[:top_k],
+               documents_searched=len(documents[:1000]),method="term-frequency-cosine",
+               model_embeddings="external-provider-not-attached")
 
 def h_embedding_generator(args=None, **kwargs):
+    """Generate deterministic local term-frequency embeddings.
+
+    Produces a bounded sparse TF vector over normalized tokens with a stable
+    dimensionality cap. This is a real lexical embedding (not a learned model)
+    and is labeled as such: learned embeddings require an external provider.
+    """
     if not isinstance(args, dict): args = kwargs
     text=_text(args.get("text"),"text")
-    return _unavailable(
-        "embedding_generator",
-        "real-embedding-model-not-configured",
-        input_chars=len(text),
-        vector=None,
-    )
+    if len(text)>100_000: raise ValueError("text too large")
+    dim_cap=args.get("dimensions",256)
+    if isinstance(dim_cap,bool) or not isinstance(dim_cap,int) or not 8<=dim_cap<=4096:
+        raise ValueError("dimensions must be an integer from 8 to 4096")
+    tokens=re.findall(r"[a-z0-9]{2,}", text.lower())
+    counts={}
+    for tok in tokens:
+        counts[tok]=counts.get(tok,0)+1
+    # Deterministic projection into a fixed-size vector: token hash -> bucket.
+    vector=[0.0]*dim_cap
+    for tok,count in counts.items():
+        bucket=int.from_bytes(tok.encode("utf-8"),"big") % dim_cap
+        vector[bucket]+=float(count)
+    norm=sum(v*v for v in vector)**0.5
+    if norm:
+        vector=[round(v/norm,6) for v in vector]
+    return _ok("embedding_generator",input_chars=len(text),token_count=len(tokens),
+               unique_tokens=len(counts),dimensions=dim_cap,
+               vector=vector,normalized=bool(norm),
+               method="term-frequency-hash-projection",
+               learned_model="external-provider-not-attached")
 
 def h_document_parser(args=None, **kwargs):
     """Parse bounded text documents into structure: sections, key:value pairs,
@@ -1411,12 +1619,69 @@ def h_llm_inference(args=None, **kwargs):
     return {"tool_id":"llm_inference","status":"unavailable","prompt_chars":len(prompt),"output":"","mode":"platform-provider-not-attached","reason":"authenticated Platform provider required"}
 
 def h_model_registry(args=None, **kwargs):
+    """Report the locally observable model surface, not a live catalog.
+
+    The connected Platform model catalog is the authoritative source and
+    remains an external provider; this handler exposes the runtime's actual
+    inference configuration (provider kind, capability binding) and honestly
+    reports the live list as unavailable when no Platform connection exists.
+    """
     if not isinstance(args, dict): args = kwargs
-    action=_text(args.get("action"),"action"); return _unavailable("model_registry","model-catalog-provider-not-attached",action=action,models=[])
+    action=_text(args.get("action"),"action")
+    if action not in {"list","status"}: raise PermissionError("model registry is read-only")
+    provider=getattr(args.get("provider"), "__class__", None)
+    provider_kind=None
+    if provider is not None:
+        provider_kind=f"{provider.__module__}.{provider.__qualname__}"
+    import os
+    env_hint=bool(os.environ.get("AXYRON_PLATFORM_URL"))
+    return _ok("model_registry",action=action,local_provider_kind=provider_kind,
+               platform_env_configured=env_hint,models=[],
+               live_catalog="requires-authenticated-platform-connection")
 
 def h_model_evaluator(args=None, **kwargs):
+    """Evaluate a model's outputs against a caller-supplied labeled dataset.
+
+    Supports deterministic metrics only: exact-match accuracy, precision/
+    recall/F1 for binary labels, and refusal rate. The evaluation runs on
+    caller-provided predictions; it does not call the model itself.
+    """
     if not isinstance(args, dict): args = kwargs
-    model=_text(args.get("model"),"model"); return _unavailable("model_evaluator","evaluation-dataset-and-engine-not-configured",model=model,metrics={})
+    model=_text(args.get("model"),"model")
+    cases=args.get("cases",[])
+    if not isinstance(cases,list) or not cases or len(cases)>1000:
+        raise ValueError("cases must be a non-empty list with at most 1000 items")
+    total=0; exact=0; tp=fp=tn=fn=0; refusals=0
+    labels_seen=set()
+    for case in cases[:1000]:
+        if not isinstance(case,dict):
+            raise ValueError("each case must be an object")
+        expected=case.get("expected"); produced=case.get("produced")
+        if expected is None or produced is None:
+            raise ValueError("each case needs expected and produced")
+        total+=1
+        exp=str(expected).strip().lower(); got=str(produced).strip().lower()
+        if got in {"refused","refusal","declined"}: refusals+=1
+        if exp==got:
+            exact+=1
+        if exp in {"true","false"} and got in {"true","false"}:
+            labels_seen.update({exp,got})
+            e=exp=="true"; g=got=="true"
+            if e and g: tp+=1
+            elif e and not g: fn+=1
+            elif not e and g: fp+=1
+            else: tn+=1
+    metrics={"count":total,"exact_match":round(exact/total,4) if total else 0.0,
+             "refusal_rate":round(refusals/total,4) if total else 0.0}
+    if labels_seen:
+        precision=tp/(tp+fp) if (tp+fp) else 0.0
+        recall=tp/(tp+fn) if (tp+fn) else 0.0
+        f1=2*precision*recall/(precision+recall) if (precision+recall) else 0.0
+        metrics.update({"binary_labels":sorted(labels_seen),"tp":tp,"fp":fp,"tn":tn,"fn":fn,
+                        "precision":round(precision,4),"recall":round(recall,4),"f1":round(f1,4)})
+    return _ok("model_evaluator",model=model,metrics=metrics,
+               mode="caller-provided-predictions-only",
+               live_engine="external-provider-not-attached")
 
 def h_reasoning_engine(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
