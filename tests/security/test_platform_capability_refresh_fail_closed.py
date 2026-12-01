@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 from core.platform.capabilities import PlatformCapabilityGrant, PlatformCapabilitySet
 from core.platform.connection import CorePlatformConnection
+from core.platform.client import PlatformAPIError
 
 
 class FakeState:
@@ -43,7 +44,7 @@ class PlatformCapabilityRefreshFailClosedTests(unittest.TestCase):
         )
         connection._capabilities = PlatformCapabilitySet((grant,))
 
-        with self.assertRaisesRegex(Exception, "connect and activate"):
+        with self.assertRaisesRegex(PlatformAPIError, "connect and activate"):
             asyncio.run(connection.refresh_capabilities())
 
         self.assertEqual(connection.capabilities.grants, ())
