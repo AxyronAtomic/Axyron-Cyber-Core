@@ -48,6 +48,52 @@ class EvidenceCatalogWiringTests(unittest.TestCase):
         self.assertNotIn("task_id", mapped)
         self.assertNotIn("owner", mapped)
 
+    def test_agent_executor_binds_permission_resource_to_exact_case(self):
+        from types import SimpleNamespace
+        from core.catalog.agent_runtime import CatalogTaskAgent
+        from core.catalog.model import AgentSpec, SkillSpec
+        from core.contracts import TaskRequest
+
+        class FakeAgents:
+            def get_skill(self, _skill_id):
+                return None
+
+        class FakeTools:
+            def get(self, _tool_id):
+                return SimpleNamespace(handler=object())
+
+        class CapturingExecutor:
+            invocation = None
+            def execute(self, invocation):
+                self.invocation = invocation
+                return {"status": "ok"}
+
+        agent = AgentSpec(
+            agent_id="agent.evidence", name="Evidence", domain="cybersecurity",
+            description="test", skills=("skill.evidence",),
+            supported_tasks=("task.evidence",), allowed_tools=("evidence_store",),
+            permissions=("control.audit",),
+            input_schema={"type": "object"}, output_schema={"type": "object"},
+        )
+        skill = SkillSpec(
+            skill_id="skill.evidence", name="Evidence", description="test",
+            agent_id="agent.evidence", input_schema={"type": "object"},
+            output_schema={"type": "object"}, required_permissions=("control.audit",),
+            allowed_tools=("evidence_store",),
+        )
+        executor = CapturingExecutor()
+        runtime = CatalogTaskAgent(agent, agents=FakeAgents(), tools=FakeTools(), executor=executor)
+        result = runtime._execute_skill(
+            TaskRequest("task.evidence", "general-target", "alice"),
+            skill,
+            {"target": "general-target", "parameters": {
+                "action": "list", "case_id": "case-A",
+            }},
+        )
+        self.assertEqual(result["tool_result"]["status"], "ok")
+        self.assertEqual(executor.invocation.resource, "case:case-A")
+        self.assertEqual(executor.invocation.platform_resource, "case:case-A")
+
     def test_default_catalog_does_not_claim_evidence_storage_available(self):
         from core.catalog.tools import h_evidence_store
         result = h_evidence_store({"action": "store"})
