@@ -8,10 +8,9 @@ class CatalogLLMInferenceToolTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=True):
             res=spec.handler({'prompt':'hello'})
         self.assertEqual(res['mode'],'platform-provider-not-attached')
-        self.assertEqual(res['status'],'ok')
+        self.assertEqual(res['status'],'unavailable')
 
     def test_injected_platform_provider_is_used_without_environment_runtime(self):
-        import asyncio
         from core.catalog.bootstrap import register_catalog_tools
         from core.permissions.tool_registry import ToolRegistry
         from core.platform.inference import InferenceResult
