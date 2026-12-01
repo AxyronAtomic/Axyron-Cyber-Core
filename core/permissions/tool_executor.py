@@ -117,10 +117,26 @@ class AuthorizedToolExecutor:
             raise ValueError("provide either invocation.arguments or positional/keyword args, not both")
 
         def authorize_and_dispatch(registered) -> Any:
+            # Validate shape before consuming any Platform call quota. Invalid
+            # payloads must not be able to exhaust a user's authorized budget.
+            call_args = args
+            call_kwargs = kwargs
+            if registered.manifest.input_schema is not None:
+                payload = invocation.arguments if invocation.arguments is not None else kwargs
+                if args:
+                    raise ToolSchemaError("positional args are not allowed for schema-validated tools")
+                try:
+                    validate_schema(payload, registered.manifest.input_schema)
+                except ToolSchemaError as exc:
+                    raise ValueError(f"tool input schema validation failed: {exc}") from exc
+                call_args = ()
+                call_kwargs = payload
+
             if self._platform_capabilities is not None:
                 _, approval_required = self._platform_grant_for(invocation)
-                # Consume the call quota exactly once, inside the guarded dispatch
-                # and immediately before local policy authorization.
+                # Consume once after schema validation but before Security Kernel
+                # approval, so an exhausted Platform grant cannot consume a
+                # single-use human approval.
                 self._platform_capabilities.require(
                     agent_id=invocation.agent_id,
                     skill_id=invocation.skill_id,
@@ -137,18 +153,6 @@ class AuthorizedToolExecutor:
             )
             if not decision.allowed:
                 raise PermissionError(f"Tool invocation denied: {decision.reason}")
-            call_args = args
-            call_kwargs = kwargs
-            if registered.manifest.input_schema is not None:
-                payload = invocation.arguments if invocation.arguments is not None else kwargs
-                if args:
-                    raise ToolSchemaError("positional args are not allowed for schema-validated tools")
-                try:
-                    validate_schema(payload, registered.manifest.input_schema)
-                except ToolSchemaError as exc:
-                    raise ValueError(f"tool input schema validation failed: {exc}") from exc
-                call_args = ()
-                call_kwargs = payload
             started_at = datetime.now(timezone.utc)
             if callable(getattr(registered.handler, "execute_authorized", None)):
                 if call_args:
