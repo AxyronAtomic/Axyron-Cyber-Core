@@ -188,28 +188,28 @@ SKILL_REQUIRED_TOOLS = {
     "skill.documentation_engineering.architecture_documentation": ["reasoning_engine"],
     "skill.documentation_engineering.code_documentation": ["code_writer"],
     "skill.documentation_engineering.documentation_consistency_audit": ["audit_logger"],
-    "skill.web_research.multi_source_research": ["web_scraper"],
+    "skill.web_research.multi_source_research": ["web_search"],
     "skill.web_research.source_verification": ["test_generator"],
     "skill.web_research.information_extraction": ["web_scraper"],
-    "skill.web_research.research_synthesis": ["web_scraper"],
+    "skill.web_research.research_synthesis": ["reasoning_engine"],
     "skill.web_research.evidence_based_reporting": ["evidence_store"],
     "skill.web_automation.browser_automation": ["task_scheduler"],
     "skill.web_automation.form_automation": ["task_scheduler"],
     "skill.web_automation.workflow_automation": ["task_scheduler"],
     "skill.web_automation.browser_state_management": ["task_scheduler"],
     "skill.web_automation.automation_error_recovery": ["task_scheduler"],
-    "skill.web_scraping.html_extraction": ["web_scraper"],
+    "skill.web_scraping.html_extraction": ["html_parser"],
     "skill.web_scraping.dom_analysis": ["reasoning_engine"],
-    "skill.web_scraping.structured_data_extraction": ["web_scraper"],
-    "skill.web_scraping.pagination_handling": ["web_scraper"],
+    "skill.web_scraping.structured_data_extraction": ["html_parser"],
+    "skill.web_scraping.pagination_handling": ["web_browser"],
     "skill.web_scraping.scraping_quality_validation": ["evidence_store"],
     "skill.seo.technical_seo_audit": ["audit_logger"],
-    "skill.seo.keyword_research": ["web_scraper"],
-    "skill.seo.metadata_optimization": ["web_scraper"],
+    "skill.seo.keyword_research": ["web_search"],
+    "skill.seo.metadata_optimization": ["reasoning_engine"],
     "skill.seo.structured_data_validation": ["evidence_store"],
     "skill.seo.search_performance_analysis": ["profiler"],
     "skill.ui_ux.user_journey_analysis": ["reasoning_engine"],
-    "skill.ui_ux.interface_usability_evaluation": ["web_scraper"],
+    "skill.ui_ux.interface_usability_evaluation": ["reasoning_engine"],
     "skill.ui_ux.interaction_design": ["reasoning_engine"],
     "skill.ui_ux.design_system_analysis": ["reasoning_engine"],
     "skill.ui_ux.accessibility_review": ["code_analyzer"],
@@ -256,7 +256,7 @@ SKILL_REQUIRED_TOOLS = {
     "skill.linux_systems.process_management": ["process_manager"],
     "skill.linux_systems.linux_performance_analysis": ["profiler"],
     "skill.linux_systems.filesystem_diagnostics": ["debugger"],
-    "skill.linux_systems.system_service_management": ["monitoring_client"],
+    "skill.linux_systems.system_service_management": ["shell_executor"],
     "skill.linux_systems.linux_hardening": ["shell_executor"],
     "skill.windows_systems.windows_event_analysis": ["reasoning_engine"],
     "skill.windows_systems.powershell_automation": ["shell_executor"],
@@ -417,7 +417,7 @@ SKILL_REQUIRED_TOOLS = {
 
 EXPECTED_SKILL_COUNT = 400
 
-FALLBACK_REVIEW_REQUIRED = frozenset(["skill.threat_hunting.hypothesis_driven_hunting","skill.threat_hunting.behavioral_anomaly_detection","skill.threat_hunting.lateral_movement_detection","skill.python_engineering.type_safety","skill.web_research.multi_source_research","skill.web_research.information_extraction","skill.web_research.research_synthesis","skill.web_scraping.html_extraction","skill.web_scraping.structured_data_extraction","skill.web_scraping.pagination_handling","skill.seo.keyword_research","skill.seo.metadata_optimization","skill.ui_ux.interface_usability_evaluation","skill.content_intelligence.content_classification","skill.content_intelligence.entity_extraction","skill.content_intelligence.semantic_content_search","skill.content_intelligence.knowledge_organization","skill.linux_systems.system_service_management","skill.network_infrastructure.network_reliability","skill.ai_architect.model_selection","skill.ai_architect.ai_resource_optimization","skill.ai_architect.ai_system_evaluation","skill.ai_security.ai_data_leakage_prevention","skill.ai_security.model_abuse_detection","skill.machine_learning.dataset_preparation","skill.machine_learning.model_training","skill.machine_learning.hyperparameter_optimization","skill.model_fine_tuning.fine_tuning_dataset_engineering","skill.model_fine_tuning.training_configuration","skill.model_fine_tuning.checkpoint_evaluation","skill.ai_evaluation.tool_use_evaluation","skill.ai_evaluation.model_quality_reporting","skill.critical_thinking.assumption_detection","skill.critical_thinking.argument_evaluation","skill.critical_thinking.counterargument_generation","skill.critical_thinking.bias_detection","skill.decision_intelligence.decision_tree_construction","skill.decision_intelligence.uncertainty_evaluation","skill.research_intelligence.research_question_formulation","skill.research_intelligence.hypothesis_generation","skill.research_intelligence.research_gap_identification","skill.problem_solving.problem_decomposition","skill.problem_solving.solution_generation","skill.predictive_intelligence.forecasting","skill.predictive_intelligence.scenario_simulation","skill.predictive_intelligence.probability_estimation","skill.data_science.feature_engineering","skill.data_science.statistical_modeling","skill.data_science.data_visualization","skill.business_intelligence.kpi_engineering","skill.business_intelligence.dashboard_generation","skill.business_intelligence.operational_reporting"])
+FALLBACK_REVIEW_REQUIRED = frozenset(["skill.threat_hunting.hypothesis_driven_hunting","skill.threat_hunting.behavioral_anomaly_detection","skill.threat_hunting.lateral_movement_detection","skill.python_engineering.type_safety","skill.web_research.information_extraction","skill.content_intelligence.content_classification","skill.content_intelligence.entity_extraction","skill.content_intelligence.semantic_content_search","skill.content_intelligence.knowledge_organization","skill.network_infrastructure.network_reliability","skill.ai_architect.model_selection","skill.ai_architect.ai_resource_optimization","skill.ai_architect.ai_system_evaluation","skill.ai_security.ai_data_leakage_prevention","skill.ai_security.model_abuse_detection","skill.machine_learning.dataset_preparation","skill.machine_learning.model_training","skill.machine_learning.hyperparameter_optimization","skill.model_fine_tuning.fine_tuning_dataset_engineering","skill.model_fine_tuning.training_configuration","skill.model_fine_tuning.checkpoint_evaluation","skill.ai_evaluation.tool_use_evaluation","skill.ai_evaluation.model_quality_reporting","skill.critical_thinking.assumption_detection","skill.critical_thinking.argument_evaluation","skill.critical_thinking.counterargument_generation","skill.critical_thinking.bias_detection","skill.decision_intelligence.decision_tree_construction","skill.decision_intelligence.uncertainty_evaluation","skill.research_intelligence.research_question_formulation","skill.research_intelligence.hypothesis_generation","skill.research_intelligence.research_gap_identification","skill.problem_solving.problem_decomposition","skill.problem_solving.solution_generation","skill.predictive_intelligence.forecasting","skill.predictive_intelligence.scenario_simulation","skill.predictive_intelligence.probability_estimation","skill.data_science.feature_engineering","skill.data_science.statistical_modeling","skill.data_science.data_visualization","skill.business_intelligence.kpi_engineering","skill.business_intelligence.dashboard_generation","skill.business_intelligence.operational_reporting"])
 
 def validate_skill_tool_declarations(skill_ids: set[str]) -> None:
     missing = sorted(skill_ids - SKILL_REQUIRED_TOOLS.keys())
