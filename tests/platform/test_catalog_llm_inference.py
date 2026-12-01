@@ -147,6 +147,22 @@ class CatalogLLMInferenceToolTests(unittest.TestCase):
         with self.assertRaisesRegex(PermissionError, "AuthorizedToolExecutor"):
             registry.get("llm_inference").handler({"prompt": "hello"})
 
+    def test_stale_registry_handler_is_not_silently_retained(self):
+        from core.catalog.bootstrap import register_catalog_tools
+
+        class FakeProvider:
+            async def generate(self, request):
+                raise AssertionError("provider must not be called")
+
+        registry = ToolRegistry()
+        register_catalog_tools(registry)
+        with self.assertRaisesRegex(RuntimeError, "stale or unauthenticated provider"):
+            register_catalog_tools(
+                registry,
+                inference_provider=FakeProvider(),
+                audit_trail=InMemoryAuditTrail(),
+            )
+
     def test_legacy_environment_provider_is_disabled(self):
         from core.platform.runtime import build_platform_inference_provider, generate_text
         import os
