@@ -1,4 +1,9 @@
-"""Domain-specific deterministic skill handlers for catalog skills."""
+"""Legacy deterministic demonstration templates for catalog skill IDs.
+
+These helpers fabricate bounded summaries from caller-supplied fields. They do
+not perform cybersecurity operations, do not authorize actions and are not used
+by CatalogTaskAgent. Never count their output as operational skill execution.
+"""
 from __future__ import annotations
 import re
 from typing import Any
