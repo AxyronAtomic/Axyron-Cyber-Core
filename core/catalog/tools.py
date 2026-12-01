@@ -1753,8 +1753,27 @@ def h_task_scheduler(args=None, **kwargs):
 
 # security ops/control
 def h_policy_engine(args=None, **kwargs):
+    """Offline policy preview through the real risk classifier.
+
+    Explains what the local policy WOULD require for an action/resource
+    (risk level, approval requirement, deny-by-default posture). This is a
+    consultative check only: the authoritative decision is the Security
+    Kernel at execution time, and this handler can never grant anything.
+    """
     if not isinstance(args, dict): args = kwargs
-    action=_text(args.get("action"),"action"); return _unavailable("policy_engine","security-kernel-is-the-authoritative-policy-engine",action=action,decision="deny-by-default")
+    action_name=_text(args.get("action_name"),"action_name")
+    resource=_text(args.get("resource"),"resource")
+    principal_id=_text(args.get("principal_id"),"principal_id")
+    from core.policy_engine.risk import RiskClassifier
+    classifier=RiskClassifier()
+    assessment=classifier.classify(action_name, resource)
+    return _ok("policy_engine",action="preview",principal_id=principal_id,
+               action_name=action_name,resource=resource,
+               risk_level=assessment.level.value,
+               approval_required=assessment.approval_required,
+               reasons=list(assessment.reasons),
+               authoritative_engine="SecurityKernelAuthorizer",
+               preview_only=True)
 
 def h_permission_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -1783,16 +1802,48 @@ def h_evidence_store(args=None, **kwargs):
     )
 
 def h_approval_manager(args=None, **kwargs):
+    """Read-only pending-approval visibility over an injected approval gate.
+
+    Decisions and consumption remain exclusive to the Security Kernel path;
+    this handler only lists what a human still needs to review.
+    """
     if not isinstance(args, dict): args = kwargs
-    action=_text(args.get("action"),"action"); return _unavailable("approval_manager","approval-store-runtime-not-attached",action=action)
+    action=_text(args.get("action"),"action")
+    if action not in {"list"}: raise PermissionError("approval store is read-only here")
+    gate=args.get("approval_gate")
+    if gate is None or not callable(getattr(gate,"recover",None)):
+        return _unavailable("approval_manager","approval-gate-not-attached",action=action)
+    pending=gate.recover()
+    items=[{"approval_id":p.approval_id,"task_id":p.task_id,"action":p.action,
+            "resource":p.resource,"risk_level":p.risk_level,
+            "expires_at":p.expires_at.isoformat()} for p in pending[:50]]
+    return _ok("approval_manager",action=action,pending=items,count=len(items))
 
 def h_sandbox_executor(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     cmd=_text(args.get("command"),"command"); return _unavailable("sandbox_executor","production-sandbox-runtime-not-enforced",command=cmd)
 
 def h_incident_manager(args=None, **kwargs):
+    """Read-only SOC incident/case visibility over an explicitly provided store.
+
+    The case store must be injected by the composition; this handler exposes
+    principal-scoped listing/summary only. Creation and mutation stay behind
+    the authorized persistence path (AssessmentPersistenceAdapter / triage).
+    """
     if not isinstance(args, dict): args = kwargs
-    action=_text(args.get("action"),"action"); return _unavailable("incident_manager","soc-incident-runtime-not-attached",action=action)
+    action=_text(args.get("action"),"action")
+    if action not in {"list","summary"}: raise PermissionError("incident store is read-only here")
+    store=args.get("case_store")
+    principal_id=args.get("principal_id")
+    if not isinstance(principal_id,str) or not principal_id.strip():
+        return _unavailable("incident_manager","principal-scoped-store-required",action=action)
+    if store is None or not callable(getattr(store,"list_cases",None)):
+        return _unavailable("incident_manager","soc-case-store-not-attached",action=action,principal_id=principal_id)
+    cases=store.list_cases(principal_id=principal_id, limit=100)
+    summaries=[{"case_id":c.case_id,"status":str(c.status),"title":c.title[:120],
+                "created_at":c.created_at.isoformat()} for c in cases[:50]]
+    return _ok("incident_manager",action=action,principal_id=principal_id,
+               cases=summaries,count=len(summaries))
 
 
 def build_tool_specs(*, evidence_handler=None, memory_handler=None) -> list[ToolSpec]:
