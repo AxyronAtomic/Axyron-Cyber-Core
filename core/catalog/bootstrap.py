@@ -8,6 +8,19 @@ from core.platform.capabilities import PlatformCapabilitySet
 
 def register_catalog_tools(tool_registry: ToolRegistry, catalog: ToolCatalogRegistry | None = None, inference_provider=None, audit_trail=None) -> int:
     catalog = catalog or ToolCatalogRegistry()
+    if inference_provider is not None:
+        existing = tool_registry.get("llm_inference")
+        if existing is not None:
+            current = existing.handler
+            if not (
+                callable(getattr(current, "execute_authorized", None))
+                and getattr(current, "provider", None) is inference_provider
+                and getattr(current, "audit_trail", None) is audit_trail
+            ):
+                raise RuntimeError(
+                    "tool registry already contains a different llm_inference handler; "
+                    "refusing to retain a stale or unauthenticated provider"
+                )
     count = 0
     for spec in catalog.list_tools():
         if spec.handler is None: continue
