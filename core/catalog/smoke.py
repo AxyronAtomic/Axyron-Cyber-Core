@@ -38,7 +38,7 @@ async def run_catalog_smoke(agent_id: str | None = None):
     if skill.allowed_tools:
         ex=AuthorizedToolExecutor(authorizer=kernel, registry=tools)
         for tid in skill.allowed_tools[:2]:
-            inv=ToolInvocation(agent_id=agent.agent_id, agent_manifest=orch._agents[agent.agent_id].manifest, tool_id=tid, action='execute', resource='*' if tool_risk(tid)=='read_only' else f'tool:{tid}:approved:smoke', task_id='smoke', principal_id='smoke-user', arguments={})
+            inv=ToolInvocation(agent_id=agent.agent_id, agent_manifest=orch._agents[agent.agent_id].manifest, tool_id=tid, action='execute', resource='*' if tool_risk(tid)=='read_only' else f'tool:{tid}:approved:smoke', task_id='smoke', principal_id='smoke-user', auth_context=ctx, arguments={})
             try:
                 # safe no-arg not possible for most; report authorization state only
                 dec=ex.authorize(inv)
