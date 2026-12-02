@@ -27,7 +27,7 @@ async def run_domain_smoke(*, domains:list[str]|None=None, limit_per_domain:int=
                 auth=r.get("tool_auth",{})
                 if status=="PASS" and any((not v.get("authorized")) for v in auth.values()):
                     status="PARTIAL"
-                dom_rows.append({"agent_id":a.agent_id,"skill_id":r.get("skill_id"),"status":status,"tool_auth":auth,"error":r.get("error")})
+                dom_rows.append({"agent_id":a.agent_id,"skill_id":r.get("skill_id"),"status":status,"tool_auth":auth,"error":r.get("error"),"output":r.get("output")})
             except Exception as e:
                 status="FAIL"; dom_rows.append({"agent_id":a.agent_id,"status":"FAIL","error":f"{type(e).__name__}:{e}"})
             if status=="FAIL": dom_status="FAIL"
