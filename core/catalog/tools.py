@@ -940,13 +940,14 @@ def h_dependency_analyzer(args=None, **kwargs):
         return _partial("dependency_analyzer","pyproject-toml-not-found",path=str(p))
     if not lockfile.is_file():
         return _partial("dependency_analyzer","uv-lockfile-missing-run-uv-lock-during-install",path=str(p))
-    uv=shutil.which("uv")
+    candidates=[
+        Path(sys.prefix)/("Scripts/uv.exe" if os.name=="nt" else "bin/uv"),
+        Path(sys.prefix)/("Scripts/uv" if os.name=="nt" else "bin/uv"),
+    ]
+    # Prefer the pinned executable bundled with this CORE installation.
+    uv=next((str(candidate) for candidate in candidates if candidate.is_file()),None)
     if not uv:
-        candidates=[
-            Path(sys.prefix)/("Scripts/uv.exe" if os.name=="nt" else "bin/uv"),
-            Path(sys.prefix)/("Scripts/uv" if os.name=="nt" else "bin/uv"),
-        ]
-        uv=next((str(candidate) for candidate in candidates if candidate.is_file()),None)
+        uv=shutil.which("uv")
     if not uv:
         return _unavailable("dependency_analyzer","uv-executable-not-installed")
     try:
