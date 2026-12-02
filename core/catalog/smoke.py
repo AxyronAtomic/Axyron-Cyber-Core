@@ -30,7 +30,7 @@ async def run_catalog_smoke(agent_id: str | None = None):
     from core.catalog.tool_policy import tool_risk
     for tid in skill.allowed_tools:
         m=tools.get(tid).manifest
-        resource='*' if tool_risk(tid)=='read_only' else f"tool:{tid}:approved:*"
+        resource='*' if tool_risk(tid)=='read_only' else 'approved:*'
         tps.grant(ToolPermission(f"smoke-tool:{agent.agent_id}:{tid}",agent.agent_id,tid,'execute',resource,True,m.version,m.handler_digest))
     from core.catalog.tool_policy import tool_risk
     from core.permissions.tool_executor import AuthorizedToolExecutor, ToolInvocation
@@ -38,7 +38,7 @@ async def run_catalog_smoke(agent_id: str | None = None):
     if skill.allowed_tools:
         ex=AuthorizedToolExecutor(authorizer=kernel, registry=tools)
         for tid in skill.allowed_tools[:2]:
-            inv=ToolInvocation(agent_id=agent.agent_id, agent_manifest=orch._agents[agent.agent_id].manifest, tool_id=tid, action='execute', resource='*' if tool_risk(tid)=='read_only' else f'tool:{tid}:approved:smoke', task_id='smoke', principal_id='smoke-user', auth_context=ctx, arguments={})
+            inv=ToolInvocation(agent_id=agent.agent_id, agent_manifest=orch._agents[agent.agent_id].manifest, tool_id=tid, action='execute', resource='*' if tool_risk(tid)=='read_only' else 'approved:smoke', task_id='smoke', principal_id='smoke-user', auth_context=ctx, arguments={})
             try:
                 # safe no-arg not possible for most; report authorization state only
                 dec=ex.authorize(inv)
