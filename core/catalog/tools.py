@@ -1,7 +1,7 @@
 """70 operational tools with schema-validated handlers."""
 from __future__ import annotations
 import ast
-import json, os, re, socket, urllib.parse
+import json, os, re, socket, urllib.parse, shutil, subprocess, sys
 from pathlib import Path
 from typing import Any
 from core.catalog.model import ToolSpec
@@ -924,16 +924,52 @@ def h_profiler(args=None, **kwargs):
                mode="static-structural-no-execution")
 
 def h_dependency_analyzer(args=None, **kwargs):
+    """Read-only resolved Python dependency graph via Astral uv.
+
+    Requires a current uv.lock. --locked prevents the analyzer from changing
+    project files or silently resolving a different dependency set.
+    """
     if not isinstance(args, dict): args = kwargs
     path=_text(args.get("path","."),"path")
     p=_safe_workspace_path(path)
-    if not p.exists() or not p.is_dir(): raise ValueError("dependency path must be an existing directory")
-    py=_safe_workspace_path(str(p/"pyproject.toml"))
-    deps=[]
-    if py.exists() and py.is_file():
-        t=py.read_text(encoding="utf-8", errors="ignore")
-        deps=re.findall(r'"([A-Za-z0-9_.-]+(?:[><=!~].*)?)"',t)
-    return _partial("dependency_analyzer","pyproject-regex-extraction-only-not-a-resolved-dependency-graph",path=str(p),dependencies=deps[:200])
+    if not p.exists() or not p.is_dir():
+        raise ValueError("dependency path must be an existing directory")
+    pyproject=p/"pyproject.toml"
+    lockfile=p/"uv.lock"
+    if not pyproject.is_file():
+        return _partial("dependency_analyzer","pyproject-toml-not-found",path=str(p))
+    if not lockfile.is_file():
+        return _partial("dependency_analyzer","uv-lockfile-missing-run-uv-lock-during-install",path=str(p))
+    uv=shutil.which("uv")
+    if not uv:
+        candidates=[
+            Path(sys.prefix)/("Scripts/uv.exe" if os.name=="nt" else "bin/uv"),
+            Path(sys.prefix)/("Scripts/uv" if os.name=="nt" else "bin/uv"),
+        ]
+        uv=next((str(candidate) for candidate in candidates if candidate.is_file()),None)
+    if not uv:
+        return _unavailable("dependency_analyzer","uv-executable-not-installed")
+    try:
+        completed=subprocess.run(
+            [uv,"tree","--locked","--all-groups","--all-extras","--format","tree"],
+            cwd=str(p),capture_output=True,text=True,timeout=45,check=False,
+            env={**os.environ,"UV_NO_PROGRESS":"1","NO_COLOR":"1"},
+        )
+    except subprocess.TimeoutExpired:
+        return _partial("dependency_analyzer","uv-tree-timeout",path=str(p),timeout_seconds=45)
+    except OSError as exc:
+        return _unavailable("dependency_analyzer","uv-execution-failed",error=str(exc)[:240])
+    if completed.returncode != 0:
+        detail=(completed.stderr or completed.stdout or "uv tree failed").strip()[:2000]
+        return _partial("dependency_analyzer","uv-lock-invalid-or-resolution-failed",
+                        path=str(p),exit_code=completed.returncode,diagnostic=detail)
+    tree=(completed.stdout or "").strip()
+    if not tree:
+        return _partial("dependency_analyzer","uv-returned-empty-dependency-tree",path=str(p))
+    return _ok("dependency_analyzer",path=str(p),resolver="astral-uv",
+               lockfile=str(lockfile),lockfile_validated=True,
+               dependency_tree=tree[:40000],tree_truncated=len(tree)>40000,
+               dependency_lines=len(tree.splitlines()),read_only=True)
 
 def h_package_manager(args=None, **kwargs):
     """Read-only installed-package inspection via importlib.metadata.
