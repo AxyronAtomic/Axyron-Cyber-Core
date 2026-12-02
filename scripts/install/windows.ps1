@@ -21,7 +21,7 @@ if (-not (Test-Path $Uv)) { throw "uv installer did not create the expected exec
 if ($LASTEXITCODE -ne 0) { throw "uv version check failed." }
 & $Uv lock --project $RepoRoot
 if ($LASTEXITCODE -ne 0) { throw "uv could not resolve and write the project lockfile." }
-& $Uv sync --project $RepoRoot --python (Join-Path $Venv "Scripts\python.exe") --no-dev
+& $Uv sync --project $RepoRoot --python (Join-Path $Venv "Scripts\python.exe") --no-dev --no-editable
 if ($LASTEXITCODE -ne 0) { throw "uv dependency installation failed." }
 
 if (Test-Path $Config) {
