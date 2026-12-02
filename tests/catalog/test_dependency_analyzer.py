@@ -55,8 +55,9 @@ class DependencyAnalyzerTests(unittest.TestCase):
             "uv-lockfile-missing-run-uv-lock-during-install",
         )
 
+    @patch("core.catalog.tools.sys.prefix", "/nonexistent/axyron-core-test-venv")
     @patch("core.catalog.tools.shutil.which", return_value=None)
-    def test_missing_uv_is_unavailable(self, _which):
+    def test_missing_uv_is_unavailable(self, _which, _prefix):
         root = self._project()
 
         result = h_dependency_analyzer({"path": str(root)})
