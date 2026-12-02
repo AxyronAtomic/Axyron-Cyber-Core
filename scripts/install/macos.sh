@@ -12,8 +12,13 @@ KEYS="$TRUST_DIR/core-license-keys.json"
 mkdir -p "$CONFIG_DIR" "$TRUST_DIR"
 chmod 700 "$PREFIX" "$CONFIG_DIR" "$TRUST_DIR"
 python3 -m venv "$VENV"
-"$VENV/bin/pip" install --upgrade pip
-"$VENV/bin/pip" install .
+export UV_INSTALL_DIR="$VENV/bin"
+export UV_NO_MODIFY_PATH=1
+export UV_PROJECT_ENVIRONMENT="$VENV"
+curl --proto '=https' --tlsv1.2 -LsSf https://astral.sh/uv/0.13.6/install.sh | sh
+"$VENV/bin/uv" --version
+"$VENV/bin/uv" lock --project "$ROOT_DIR"
+"$VENV/bin/uv" sync --project "$ROOT_DIR" --python "$VENV/bin/python" --no-dev
 
 if [[ ! -e "$CONFIG" ]]; then
   cat > "$CONFIG" <<EOF
