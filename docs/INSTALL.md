@@ -13,7 +13,7 @@ python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install uv==0.13.6
 uv lock
-UV_PROJECT_ENVIRONMENT=.venv uv sync --python .venv/bin/python --no-dev
+UV_PROJECT_ENVIRONMENT=.venv uv sync --python .venv/bin/python --no-dev --no-editable
 ```
 
 The supported OS install scripts (`scripts/install/linux.sh`, `macos.sh`, and `windows.ps1`) install the pinned Astral `uv` executable inside the application's virtual environment, resolve the project and create/update `uv.lock`, then install from that resolved graph. No global `uv` installation is required. The `dependency_analyzer` catalog tool uses `uv tree --locked` to inspect the resolved direct/transitive dependency graph without changing the analyzed project. It returns `PARTIAL` when the lockfile is missing/stale and does not silently resolve or rewrite it.
