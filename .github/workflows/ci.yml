@@ -27,8 +27,32 @@ jobs:
       - name: Catalog domain smoke report
         run: |
           mkdir -p dist
-          python -m core.cli catalog-domain-smoke --limit-per-domain 1 > dist/catalog-domain-smoke.json
+          if python -m core.cli catalog-domain-smoke --limit-per-domain 1 > dist/catalog-domain-smoke.json; then
+            echo "Catalog domain smoke passed."
+          else
+            smoke_exit=$?
+            echo "Catalog domain smoke failed (exit ${smoke_exit}). Domain diagnostics:"
+            python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("dist/catalog-domain-smoke.json").read_text(encoding="utf-8"))
+          print(json.dumps(report.get("summary", {}), indent=2))
+          for domain, result in report.get("domains", {}).items():
+              print(f"DOMAIN {domain}: {result.get('status')}")
+              for agent in result.get("agents", []):
+                  if agent.get("status") == "FAIL":
+                      print(f"  FAIL agent={agent.get('agent_id')} skill={agent.get('skill_id')} error={agent.get('error')}")
+          PY
+            exit "${smoke_exit}"
+          fi
           python -m core.cli catalog-matrix-report --output dist/matrix-80x400x68.json --smoke dist/catalog-domain-smoke.json
+      - name: Upload catalog diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: catalog-diagnostics
+          path: dist/catalog-domain-smoke.json
+          if-no-files-found: ignore
       - name: SBOM
         run: |
           mkdir -p dist
