@@ -18,7 +18,7 @@ export UV_PROJECT_ENVIRONMENT="$VENV"
 curl --proto '=https' --tlsv1.2 -LsSf https://astral.sh/uv/0.13.6/install.sh | sh
 "$VENV/bin/uv" --version
 "$VENV/bin/uv" lock --project "$ROOT_DIR"
-"$VENV/bin/uv" sync --project "$ROOT_DIR" --python "$VENV/bin/python" --no-dev
+"$VENV/bin/uv" sync --project "$ROOT_DIR" --python "$VENV/bin/python" --no-dev --no-editable
 
 if [[ ! -e "$CONFIG" ]]; then
   cat > "$CONFIG" <<EOF
