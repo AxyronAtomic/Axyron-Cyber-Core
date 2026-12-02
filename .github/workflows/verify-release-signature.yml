@@ -1,0 +1,99 @@
+name: Verify signed CORE release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag de GitHub Release que se va a verificar"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify-release-signature:
+    name: Verify Ed25519 signature and artifact hashes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout trusted keyring from main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Axyron-Core verification dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install .
+
+      - name: Download published release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          gh release download "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --dir dist
+
+      - name: Verify manifest signature and every artifact hash
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path, PurePosixPath
+          from core.service.update import read_manifest
+
+          manifest_path = Path("dist/release-manifest.json")
+          if not manifest_path.is_file():
+              raise SystemExit("FAIL: release-manifest.json is missing from the GitHub Release assets")
+
+          manifest = read_manifest(manifest_path)
+          keyring_path = Path("config/trusted_license_keys.json")
+          keyring = json.loads(keyring_path.read_text(encoding="utf-8"))
+
+          trusted_key_id = None
+          for key_id, encoded_key in keyring.items():
+              if not isinstance(encoded_key, str):
+                  continue
+              try:
+                  import base64
+                  padded = encoded_key + "=" * (-len(encoded_key) % 4)
+                  public_key = base64.urlsafe_b64decode(padded)
+              except Exception:
+                  continue
+              if len(public_key) == 32 and manifest.verify_signature(public_key):
+                  trusted_key_id = key_id
+                  break
+
+          if trusted_key_id is None:
+              raise SystemExit("FAIL: manifest signature does not match any Ed25519 key pinned in config/trusted_license_keys.json")
+
+          print(f"PASS: Ed25519 manifest signature verified with trusted key ID: {trusted_key_id}")
+
+          for entry in manifest.artifacts:
+              relative = PurePosixPath(entry.artifact)
+              expected = Path("dist").joinpath(*relative.parts)
+              if not expected.is_file():
+                  matches = [p for p in Path("dist").rglob(relative.name) if p.is_file()]
+                  if len(matches) != 1:
+                      raise SystemExit(
+                          f"FAIL: expected exactly one downloaded asset for {entry.artifact!r}; found {len(matches)}"
+                      )
+                  expected = matches[0]
+
+              if not manifest.verify_sha256(expected):
+                  raise SystemExit(f"FAIL: SHA-256 mismatch or path not declared in manifest: {expected}")
+
+              print(f"PASS: SHA-256 verified: {entry.artifact}")
+
+          print(f"SUCCESS: release {manifest.version} signature and {len(manifest.artifacts)} artifact hash(es) verified")
+          PY
