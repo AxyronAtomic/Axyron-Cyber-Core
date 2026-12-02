@@ -10,8 +10,19 @@ $Keys = Join-Path $TrustDir "core-license-keys.json"
 
 New-Item -ItemType Directory -Force -Path $ConfigDir, $TrustDir | Out-Null
 python -m venv $Venv
-& "$Venv\Scripts\pip.exe" install --upgrade pip
-& "$Venv\Scripts\pip.exe" install .
+$UvInstallDir = Join-Path $Venv "Scripts"
+$env:UV_INSTALL_DIR = $UvInstallDir
+$env:UV_NO_MODIFY_PATH = "1"
+$env:UV_PROJECT_ENVIRONMENT = $Venv
+Invoke-Expression (Invoke-RestMethod https://astral.sh/uv/0.13.6/install.ps1)
+$Uv = Join-Path $UvInstallDir "uv.exe"
+if (-not (Test-Path $Uv)) { throw "uv installer did not create the expected executable: $Uv" }
+& $Uv --version
+if ($LASTEXITCODE -ne 0) { throw "uv version check failed." }
+& $Uv lock --project $RepoRoot
+if ($LASTEXITCODE -ne 0) { throw "uv could not resolve and write the project lockfile." }
+& $Uv sync --project $RepoRoot --python (Join-Path $Venv "Scripts\python.exe") --no-dev
+if ($LASTEXITCODE -ne 0) { throw "uv dependency installation failed." }
 
 if (Test-Path $Config) {
     $ConfigData = Get-Content -Raw -Path $Config | ConvertFrom-Json
