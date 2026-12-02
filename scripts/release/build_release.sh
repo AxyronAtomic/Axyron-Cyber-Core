@@ -23,28 +23,54 @@ fi
 
 python3 - <<'PY'
 from pathlib import Path
+import base64
 import hashlib
 import json
+import os
+import tomllib
+
+from core.service.update import ReleaseArtifact, ReleaseManifest, write_manifest
 
 dist = Path("dist")
 patterns = ("*.whl", "*.tar.gz", "*.deb", "*.rpm", "*.msi", "*.pkg")
 artifacts = sorted({p for pattern in patterns for p in dist.rglob(pattern) if p.is_file()})
 if not artifacts:
     raise SystemExit("No release artifacts were produced")
+
 lines = []
-manifest = []
+entries = []
 for artifact in artifacts:
     digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
     relative = artifact.relative_to(dist).as_posix()
     lines.append(f"{digest}  {relative}")
-    manifest.append({"artifact": relative, "sha256": digest})
+    entries.append(ReleaseArtifact(artifact=relative, sha256=digest))
+
 (dist / "SHA256SUMS").write_text("\n".join(lines) + "\n", encoding="utf-8")
-(dist / "release-manifest.json").write_text(
-    json.dumps({"version": __import__("tomllib").loads(Path("pyproject.toml").read_text())["project"]["version"],
-                "artifacts": manifest}, indent=2) + "\n",
-    encoding="utf-8",
-)
-print(f"Manifest covers {len(artifacts)} artifact(s)")
+version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
+manifest = ReleaseManifest(version=version, artifacts=tuple(entries))
+
+# The existing protected CORE Ed25519 private key is supplied only at build
+# time. It is never written to the repository or release output.
+private_pem = os.environ.get("AXYRON_CORE_LICENSE_PRIVATE_KEY")
+if private_pem:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    private_pem = private_pem.replace("\\n", "\n").encode("utf-8")
+    private_key = serialization.load_pem_private_key(private_pem, password=None)
+    if not isinstance(private_key, Ed25519PrivateKey):
+        raise SystemExit("Configured CORE signing key is not Ed25519")
+    signature = base64.b64encode(private_key.sign(manifest.signing_payload())).decode("ascii")
+    manifest = ReleaseManifest(
+        version=manifest.version,
+        artifacts=manifest.artifacts,
+        signature=signature,
+    )
+    write_manifest(dist / "release-manifest.json", manifest)
+    print(f"Signed release manifest with existing CORE Ed25519 key ({len(entries)} artifact(s))")
+else:
+    write_manifest(dist / "release-manifest.json", manifest)
+    print(f"WARNING: unsigned release manifest ({len(entries)} artifact(s)); not production-ready")
 PY
 
-echo "Unsigned release artifacts prepared in dist/. Verify hashes and signatures before distribution."
+echo "Release artifacts prepared in dist/. Production distribution requires a valid manifest signature and verified hashes."
