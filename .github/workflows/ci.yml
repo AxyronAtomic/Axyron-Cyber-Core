@@ -20,6 +20,28 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e .[dev] build pip-audit cyclonedx-bom
+      - name: Dependency graph resolver and analyzer
+        run: |
+          python -m pip install uv==0.13.6
+          uv lock
+          uv tree --locked --all-groups --all-extras --format tree
+          python - <<'PY'
+          from core.catalog.tools import h_dependency_analyzer
+
+          result = h_dependency_analyzer({"path": "."})
+          if result.get("status") != "ok":
+              raise SystemExit(
+                  "Dependency analyzer did not produce a resolved graph: "
+                  f"{result.get('status')} / {result.get('reason')}"
+              )
+          if result.get("resolver") != "astral-uv" or not result.get("dependency_tree"):
+              raise SystemExit("Dependency analyzer returned an incomplete graph.")
+          print(
+              "Dependency analyzer PASS: "
+              f"{result['dependency_lines']} resolved tree lines; "
+              f"lockfile validated={result['lockfile_validated']}"
+          )
+          PY
       - name: Lint/compile
         run: python -m compileall -q core security integrations tests
       - name: Test
