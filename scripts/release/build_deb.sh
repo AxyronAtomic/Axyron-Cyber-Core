@@ -74,6 +74,16 @@ OUT_DIR="$ROOT_DIR/dist/pkg"
 ROOT="$OUT_DIR/deb/axyron-core_${VER}_${ARCH}"
 PACKAGE="$OUT_DIR/axyron-core_${VER}_${ARCH}.deb"
 
+# The build removes its per-version staging root. Reject symlinked path
+# components first so a pre-existing dist/pkg/deb link cannot redirect that
+# destructive cleanup outside the checkout.
+for path_component in "$ROOT_DIR/dist" "$OUT_DIR" "$OUT_DIR/deb" "$ROOT"; do
+  if [[ -L "$path_component" ]]; then
+    echo "Refusing symlink in Debian build output path: $path_component" >&2
+    exit 4
+  fi
+done
+
 rm -rf "$ROOT"
 mkdir -p "$ROOT/DEBIAN" "$ROOT/opt/axyron-core" "$ROOT/usr/bin" \
   "$ROOT/usr/lib/systemd/user" "$ROOT/usr/lib/axyron-core" \
