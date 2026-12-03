@@ -191,31 +191,36 @@ class CorePlatformConnection:
         if not isinstance(principal_id, str) or not principal_id.strip():
             raise ValueError("a non-empty authenticated principal_id is required")
         with self._lifecycle_lock:
-            bound = self._bound_capability_sets.get(principal_id)
+            bound_sets = getattr(self, "_bound_capability_sets", None)
+            if bound_sets is None:
+                bound_sets = {}
+                self._bound_capability_sets = bound_sets
+            bound = bound_sets.get(principal_id)
             if bound is None:
-                for previous in self._bound_capability_sets.values():
+                for previous in bound_sets.values():
                     previous.replace(())
-                self._bound_capability_sets.clear()
+                bound_sets.clear()
                 bound = PlatformCapabilitySet(
                     self._capabilities.grants,
                     principal_id=principal_id,
-                    principal_provider=self._principal_binder,
+                    principal_provider=getattr(self, "_principal_binder", None),
                 )
-                self._bound_capability_sets[principal_id] = bound
+                bound_sets[principal_id] = bound
             return bound
 
     def _replace_capabilities(self, grants: tuple[PlatformCapabilityGrant, ...]) -> None:
         """Refresh the source snapshot and every runtime-bound view."""
         self._capabilities.replace(grants)
         with self._lifecycle_lock:
-            for bound in self._bound_capability_sets.values():
+            for bound in getattr(self, "_bound_capability_sets", {}).values():
                 bound.replace(grants)
 
     def _bound_capabilities(self) -> PlatformCapabilitySet:
         """Resolve and reuse the current authenticated principal's live view."""
-        if self._principal_binder is None:
+        principal_binder = getattr(self, "_principal_binder", None)
+        if principal_binder is None:
             return self._capabilities
-        principal_id = self._principal_binder()
+        principal_id = principal_binder()
         if not isinstance(principal_id, str) or not principal_id.strip():
             return PlatformCapabilitySet()
         return self.capabilities_for_principal(principal_id)
