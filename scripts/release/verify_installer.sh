@@ -45,4 +45,21 @@ case "$ART" in
     ;;
 esac
 
+# Optional detached Cosign signature verification. Production callers must set
+# AXYRON_RELEASE_REQUIRE_COSIGN=1 and provision the public key out-of-band.
+COSIGN_PUBLIC_KEY="${AXYRON_RELEASE_COSIGN_PUBLIC_KEY:-}"
+COSIGN_SIGNATURE="${ART}.sig"
+REQUIRE_COSIGN="${AXYRON_RELEASE_REQUIRE_COSIGN:-0}"
+
+if [ "$REQUIRE_COSIGN" = "1" ] || [ -n "$COSIGN_PUBLIC_KEY" ] || [ -f "$COSIGN_SIGNATURE" ]; then
+  [ -n "$COSIGN_PUBLIC_KEY" ] || { echo "AXYRON_RELEASE_COSIGN_PUBLIC_KEY is required for signature verification" >&2; exit 6; }
+  [ -f "$COSIGN_PUBLIC_KEY" ] || { echo "Cosign public key file is missing" >&2; exit 6; }
+  [ -f "$COSIGN_SIGNATURE" ] || { echo "Cosign signature is missing: $COSIGN_SIGNATURE" >&2; exit 6; }
+  command -v cosign >/dev/null 2>&1 || { echo "cosign is required to verify signed release artifacts" >&2; exit 6; }
+  cosign verify-blob --key "$COSIGN_PUBLIC_KEY" --signature "$COSIGN_SIGNATURE" "$ART" >/dev/null
+elif [ "$REQUIRE_COSIGN" != "0" ]; then
+  echo "AXYRON_RELEASE_REQUIRE_COSIGN must be 0 or 1" >&2
+  exit 6
+fi
+
 echo "checksum and container verification passed: $ART"
