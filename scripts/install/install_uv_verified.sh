@@ -30,7 +30,10 @@ esac
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/axyron-uv.XXXXXXXX")"
 chmod 700 "$tmp"
-trap 'rm -rf -- "$tmp"' EXIT HUP INT TERM
+trap 'rm -rf -- "$tmp"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 archive="$tmp/$asset"
 url="https://github.com/astral-sh/uv/releases/download/0.13.6/$asset"
 curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 "$url" -o "$archive"
