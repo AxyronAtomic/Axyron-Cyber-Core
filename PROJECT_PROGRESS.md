@@ -413,3 +413,10 @@ evidencia verificable de firma, provenance y bootstrap de confianza.
   sesión; no se generaron, leyeron ni publicaron claves reales. El porcentaje
   del proyecto no cambia.
 
+## CAREER 1 — Release trust chain (continuation)
+
+- **1.1:** treated as completed per the project owner's explicit status; not reopened here.
+- **1.2:** the existing tag-triggered `release-signed` worker signs the release manifest with the protected Ed25519 publisher key and signs distributable artifacts with the independent Cosign publisher key. It verifies signatures before uploading the bundle. The worker has not been executed; operational acceptance remains pending.
+- **1.3:** added GitHub artifact build-provenance attestation generation to the same release worker, using its OIDC identity and scoped `id-token: write` / `attestations: write` permissions. Added per-distributable `gh attestation verify` before upload. Implementation is committed; an actual tag release and independent verification are still required for closure.
+- **1.4:** the validated atomic public-keyring provisioning utility and installer hooks exist. The real publisher keyring still must be delivered through an independently authenticated channel and verified on a clean client before closure.
+- No tests, builds, or GitHub Actions workflows were run. No completion percentage was increased because runtime evidence is still outstanding.
