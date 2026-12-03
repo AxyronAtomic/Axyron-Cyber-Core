@@ -673,3 +673,10 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Se añadió comparación de identidad, tamaño, `mtime_ns` y `ctime_ns` antes/después de copiar desde el descriptor abierto; una fuente que cambie durante la copia provoca rechazo.
 - Commit de código: `e9e0500c7e609195335f9902e184379d73f48b92`.
 - No se ejecutaron pruebas concurrentes ni se realizó provisión. Las carreras de ancestros del destino continúan abiertas. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
+
+
+### CAREER 2 — endurecer ruta destructiva del builder Debian (2026-12-03)
+
+- El builder rechaza enlaces simbólicos preexistentes en los componentes de su ruta de salida antes de eliminar el staging por versión.
+- Commit de código: `68acedb22674ffb726144a73a93ba3b46bca5b60`.
+- Revisión estática solamente; no se ejecutó el builder ni se creó un paquete. Las carreras concurrentes del filesystem no se consideran resueltas. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
