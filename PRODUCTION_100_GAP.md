@@ -377,3 +377,11 @@ Los instaladores Linux y macOS interpolaban PREFIX directamente dentro de un blo
 - El verificador conserva la rama Python para validar archivos `.whl`; esa rama no se usa en la instalación `.deb`. No se afirma que todos los tipos de artefacto puedan verificarse sin Python.
 - Commits: `scripts/install/install_verified_deb.sh` `97654e21a18955070ec2f343f413c6c8fcc9f7ab` y `16741ae90e3d8014ea12fdeb222206071e5b6afc`; `scripts/release/verify_installer.sh` `9245ce5795d0148fc9822cc1125cfc3b97b89363`.
 - No se ejecutaron scripts, Cosign, dpkg, instalaciones ni pruebas de carrera de archivos. Revisión estática únicamente; sin incremento de progreso. Carrera 2 sigue ABIERTA.
+
+
+### CAREER 2 — serialización segura de servicios nativos por OS (2026-12-03)
+
+- Auditoría estática de `core/service/os_service.py` encontró interpolación directa de argumentos y rutas dentro del XML plist de launchd: valores con `&`, `<` o `>` podían generar plist inválido y contenido controlado podía alterar el documento. También detectó que el generador de comandos Windows usaba `shlex.quote` (reglas POSIX) para una línea de comandos de Windows y aceptaba nombres de servicio sin validar.
+- Corregido: el plist ahora se serializa con `plistlib`, valida etiqueta, argumentos, rutas absolutas y caracteres permitidos por XML 1.0; los comandos Windows validan el nombre y la ruta absoluta, y usan `subprocess.list2cmdline` para quoting de Windows.
+- Commits: plist macOS `03ba8663335527da56234d9c77cff3ed71cec306`; quoting Windows `1cd2362b84da63d4ea12ed5e354b1f37d661e2fa`.
+- Esto solo corrige renderizadores. No crea ni registra launchd/Windows Service; siguen pendientes instaladores y ciclo de vida nativo. No se ejecutaron tests ni se generaron/registraron servicios. Sin incremento de progreso; Carrera 2 permanece ABIERTA.
