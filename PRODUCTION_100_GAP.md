@@ -280,3 +280,8 @@ El wrapper instalador usaba el mismo trap de limpieza para EXIT, HUP, INT y TERM
 ### Hallazgo adicional — detectar cambios concurrentes en la fuente del keyring (auditoría estática, 2026-12-03)
 
 Aunque el provisionador ya copiaba desde un descriptor abierto una sola vez, otro proceso podía modificar el contenido del mismo archivo durante la lectura. Se añadió comparación de identidad, tamaño, `mtime_ns` y `ctime_ns` mediante `fstat` antes y después de la copia; si cambian, se rechaza el provisionamiento. Esto reduce la posibilidad de aceptar una fuente mutada durante la lectura, pero no sustituye el uso de un directorio de destino protegido mediante operaciones relativas a descriptor ni resuelve las carreras de ancestros. No se ejecutaron pruebas concurrentes ni se provisionó un keyring.
+
+
+### Hallazgo adicional — ruta de salida del builder Debian (revisión estática, 2026-12-03)
+
+`scripts/release/build_deb.sh` elimina recursivamente el directorio staging por versión bajo `dist/pkg/deb`. Si un componente preexistente de esa ruta era un enlace simbólico, la limpieza podía redirigirse fuera del árbol esperado. Ahora el script rechaza componentes simbólicos en `dist`, `dist/pkg`, `dist/pkg/deb` y el directorio staging antes de ejecutar `rm -rf`. Es una defensa contra enlaces preexistentes; no se afirma que elimine carreras concurrentes de filesystem. No se ejecutó el builder ni se generó un paquete.
