@@ -11,12 +11,12 @@ import os
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-private_pem = os.environ.get("AXYRON_CORE_LICENSE_PRIVATE_KEY")
+private_pem = os.environ.get("AXYRON_RELEASE_MANIFEST_PRIVATE_KEY")
 if not private_pem:
     if os.environ.get("AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE") == "1":
         print("Explicit development-only unsigned release mode enabled")
     else:
-        raise SystemExit("AXYRON_CORE_LICENSE_PRIVATE_KEY is required; refusing unsigned production release")
+        raise SystemExit("AXYRON_RELEASE_MANIFEST_PRIVATE_KEY is required; refusing unsigned production release")
 else:
     try:
         key = serialization.load_pem_private_key(private_pem.replace("\\n", "\n").encode("utf-8"), password=None)
@@ -92,7 +92,7 @@ manifest = ReleaseManifest(version=version, artifacts=tuple(entries))
 
 # The existing protected CORE Ed25519 private key is supplied only at build
 # time. It is never written to the repository or release output.
-private_pem = os.environ.get("AXYRON_CORE_LICENSE_PRIVATE_KEY")
+private_pem = os.environ.get("AXYRON_RELEASE_MANIFEST_PRIVATE_KEY")
 if private_pem:
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -110,7 +110,7 @@ if private_pem:
         signature=signature,
     )
     write_manifest(dist / "release-manifest.json", manifest)
-    print(f"Signed and locally verified release manifest with existing CORE Ed25519 key ({len(entries)} artifact(s))")
+    print(f"Signed and locally verified release manifest with dedicated release-manifest Ed25519 key ({len(entries)} artifact(s))")
 else:
     write_manifest(dist / "release-manifest.json", manifest)
     print(f"WARNING: unsigned release manifest ({len(entries)} artifact(s)); not production-ready")
