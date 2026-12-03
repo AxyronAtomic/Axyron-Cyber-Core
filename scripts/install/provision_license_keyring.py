@@ -85,6 +85,18 @@ def main() -> int:
         finally:
             os.close(temp_fd)
 
+        source_after = os.fstat(source_fd)
+        source_before_identity = (
+            source_info.st_dev, source_info.st_ino, source_info.st_size,
+            source_info.st_mtime_ns, source_info.st_ctime_ns,
+        )
+        source_after_identity = (
+            source_after.st_dev, source_after.st_ino, source_after.st_size,
+            source_after.st_mtime_ns, source_after.st_ctime_ns,
+        )
+        if source_before_identity != source_after_identity:
+            raise SystemExit("Trusted source changed while it was being copied; refusing provisioning.")
+
         os.chmod(temporary, 0o600)
         copied_keys = load_trusted_public_keys(temporary)
         if not copied_keys:
