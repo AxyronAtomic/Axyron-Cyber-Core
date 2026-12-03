@@ -233,3 +233,8 @@ resultados y commit). El estado "100% producción" se alcanza cuando:
 ### Hallazgo adicional — renderizado de rutas systemd (auditoría estática, 2026-12-03)
 
 core/service/systemd.py generaba EnvironmentFile= concatenando la ruta sin el escape usado para otros campos. Además, las rutas no escapaban %, que systemd interpreta como especificadores. Una ruta válida con espacios podía romper el valor y una ruta con % podía expandirse de forma inesperada. Corregido: EnvironmentFile pasa por el validador/escapador común y los paths convierten % en %%. El mismo contrato rechaza rutas no absolutas. Cambio revisado estáticamente; no se generó ni instaló ninguna unidad y no se ejecutaron tests. No implica aceptación de 2.1–2.7.
+
+
+### Hallazgo adicional — aislamiento del launcher Debian (auditoría estática, 2026-12-03)
+
+El wrapper /usr/bin/axyron-core heredaba PYTHONPATH del entorno del usuario/systemd y lo añadía al path de importación del servicio. Eso permitía que módulos externos al paquete se cargaran antes/después de los módulos de la aplicación. Corregido: el launcher elimina PYTHONHOME y PYTHONUSERBASE, fija PYTHONPATH exclusivamente a /opt/axyron-core y desactiva el user site con PYTHONNOUSERSITE=1. La corrección reduce la inyección por variables heredadas, pero no equivale a aislamiento completo del intérprete ni a aceptación del paquete. No se construyó ni instaló el .deb y no se ejecutaron pruebas.
