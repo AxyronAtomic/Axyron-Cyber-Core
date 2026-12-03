@@ -420,3 +420,45 @@ evidencia verificable de firma, provenance y bootstrap de confianza.
 - **1.3:** added GitHub artifact build-provenance attestation generation to the same release worker, using its OIDC identity and scoped `id-token: write` / `attestations: write` permissions. Added per-distributable `gh attestation verify` before upload. Implementation is committed; an actual tag release and independent verification are still required for closure.
 - **1.4:** the validated atomic public-keyring provisioning utility and installer hooks exist. The real publisher keyring still must be delivered through an independently authenticated channel and verified on a clean client before closure.
 - No tests, builds, or GitHub Actions workflows were run. No completion percentage was increased because runtime evidence is still outstanding.
+
+### CAREER 1 — pendientes exactos para cerrar la cadena de confianza (2026-12-03)
+
+Esta lista es el registro operativo de cierre de la Carrera 1. Complementa los
+ítems 1.1–1.4 anteriores; no los sustituye ni declara completada la carrera.
+La implementación de bootstrap de la clave pública de manifiestos ya está
+registrada en `docs/RELEASE.md`. Lo que falta demostrar/terminar es:
+
+- [ ] **C1.5 — instalación limpia y persistencia del trust anchor:** instalar
+  desde cero en Linux, Windows y macOS; comprobar que cada instalador descarga
+  la clave pública Ed25519 desde el endpoint HTTPS de AXYRON Platform, valida
+  formato/algoritmo y la escribe atómicamente en la ruta de confianza esperada.
+  Verificar permisos, actualización segura, comportamiento ante red caída,
+  respuesta inválida, redirect, clave ausente y rutas personalizadas
+  (incluido PREFIX en Linux). Confirmar que CLI y actualizador leen exactamente
+  ese mismo archivo y no una copia o ruta alternativa.
+- [ ] **C1.6 — publicación real firmada desde Platform:** completar y ejecutar
+  el flujo autorizado de publicación para que, después de fijar los hashes
+  finales de los artefactos, genere el manifiesto definitivo y lo firme con
+  `AXYRON_RELEASE_MANIFEST_PRIVATE_KEY` almacenada exclusivamente en Railway.
+  La clave privada no se descarga al cliente, no se incorpora al artefacto y
+  no se expone mediante un endpoint público de firma. Registrar evidencia de
+  manifiesto, firma y hashes de una release real.
+- [ ] **C1.7 — verificación end-to-end y gate del actualizador:** verificar una
+  release real en Cyber-Core usando automáticamente la clave pública
+  provisionada en C1.5. Confirmar aceptación de la release legítima y rechazo
+  de manifiesto alterado, firma inválida/ausente, hash distinto, clave
+  incorrecta y trust anchor ausente. Confirmar que el actualizador verifica
+  antes de activar, instalar o ejecutar cualquier artefacto y que no existe
+  ruta alternativa que omita el gate.
+
+**Criterio de cierre de C1.5–C1.7:** evidencia reproducible en los tres sistemas
+operativos soportados; una release real firmada por Platform; verificación
+correcta desde una instalación limpia; rechazo fail-closed de todos los casos
+negativos. Mantener la Carrera 1 ABIERTA hasta cumplirlo.
+
+**Restricciones de ejecución:** trabajar en `main`; no ejecutar tests, builds,
+instaladores ni GitHub Actions/CI sin autorización expresa. No incrementar el
+porcentaje por documentación o implementación no verificada. Mantener todas
+las claves privadas exclusivamente en sus entornos protegidos.
+
+Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
