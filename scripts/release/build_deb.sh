@@ -76,13 +76,16 @@ PACKAGE="$OUT_DIR/axyron-core_${VER}_${ARCH}.deb"
 
 rm -rf "$ROOT"
 mkdir -p "$ROOT/DEBIAN" "$ROOT/opt/axyron-core" "$ROOT/usr/bin" \
-  "$ROOT/usr/lib/systemd/user" "$ROOT/usr/share/doc/axyron-core" \
-  "$ROOT/etc/axyron-core/trust"
+  "$ROOT/usr/lib/systemd/user" "$ROOT/usr/lib/axyron-core" \
+  "$ROOT/usr/share/doc/axyron-core" "$ROOT/etc/axyron-core/trust"
 
 cp -a core security integrations pyproject.toml README.md "$ROOT/opt/axyron-core/"
 if [[ -d config ]]; then cp -a config "$ROOT/opt/axyron-core/"; fi
 if [[ -d docs ]]; then cp -a docs "$ROOT/opt/axyron-core/"; fi
 cp -a "$RUNTIME_DIR" "$ROOT/opt/axyron-core/runtime"
+install -m 0644 scripts/install/provision_license_keyring.py \
+  "$ROOT/usr/lib/axyron-core/provision_license_keyring.py"
+chmod 0755 "$ROOT/etc/axyron-core" "$ROOT/etc/axyron-core/trust"
 
 cat > "$ROOT/DEBIAN/control" <<EOF
 Package: axyron-core
@@ -144,6 +147,21 @@ at build time through AXYRON_PYTHON_RUNTIME_DIR.
 Publisher signature verification is mandatory before installation. Use
 scripts/install/install_verified_deb.sh with the independently provisioned
 Cosign public key and the matching SHA256SUMS file.
+
+Before enabling the user service, provision the independently authenticated
+license PUBLIC-key keyring (never a private key):
+
+  sudo env PYTHONPATH=/opt/axyron-core \\
+    /opt/axyron-core/runtime/bin/python3.12 \\
+    /usr/lib/axyron-core/provision_license_keyring.py \\
+    --source /secure/operator-channel/core-license-keys.json \\
+    --destination /etc/axyron-core/trust/core-license-keys.json \\
+    --public-readable
+
+The trust directory is mode 0755 and the public keyring is mode 0644 so the
+unprivileged systemd user service can read it. The keyring must be delivered
+through an independently authenticated operator channel. Do not enable the
+service until provisioning succeeds.
 EOF
 
 chmod 0644 "$ROOT/DEBIAN/control"
