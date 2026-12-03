@@ -45,6 +45,11 @@ progreso por código/documentación sin evidencia operacional.
 
 ## 2. Instaladores nativos y ciclo de vida por OS (P0/P1)
 
+### Integración obligatoria ARPS en esta carrera
+
+El plan maestro completo está en `docs/ARPS_IMPLEMENTATION_MASTER_PLAN.md`. Se incorpora ARPS al alcance de instalación/desinstalación sin confundir numeraciones: la Carrera 2 de este documento es el ciclo de vida por OS; ARPS tiene su propia secuencia de diez carreras. La integración de ARPS en instaladores, servicios, autoprotección, limpieza y recuperación corresponde a ARPS Carrera 9 y depende de las carreras ARPS 1–8. Por tanto, esta Carrera 2 de producción no se cerrará hasta integrar y aceptar los controles ARPS aplicables en cada OS soportado. No se adelantarán las carreras ARPS 2–8 fuera de orden ni se afirmará integración antes de existir implementación real. La Carrera 10 ARPS contiene la validación adversarial final.
+
+
 | # | Estado | Qué falta | Base actual | Criterio de aceptación |
 |---|---|---|---|---|
 | 2.1 | **EN CURSO — empaquetador autónomo preparado, sin aceptación** | **Instalador .deb firmado** con runtime y dependencias reproducibles | `scripts/release/build_deb.sh` ahora exige un bundle CPython 3.12 relocatable, cryptography >=49.0.1 y arquitectura nativa coincidente; empaqueta el runtime y elimina la dependencia de Python del sistema. No produce paquete sin bundle. La unidad systemd del paquete ahora arranca con `--require-license` y exige el keyring público local `/etc/axyron-core/trust/core-license-keys.json`; crea el directorio de estado del usuario antes del servicio y monta el trust path solo lectura. Sin keyring válido el servicio no debe arrancar. Firma, ABI, instalación limpia, upgrade y uninstall siguen pendientes. | Bundle obtenido de origen confiable, fijado por hash/firma; instalación limpia sin Python preinstalado, upgrade/uninstall y firma verificados en cada OS/arquitectura objetivo. |
