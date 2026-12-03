@@ -55,6 +55,7 @@ class LocalSecurityRuntime:
         tool_permissions: ToolPermissionSet | None = None,
         license_guard=None,
         inference_provider=None,
+        cloud_manager_handler=None,
         platform_capabilities: PlatformCapabilitySet | None = None,
         state_db_path: str | Path | None = None,
     ) -> None:
@@ -73,6 +74,7 @@ class LocalSecurityRuntime:
             raise TypeError("state_db_path must be a string or Path")
         self.state_db_path = Path(state_db_path).expanduser() if state_db_path is not None else None
         self.inference_provider = inference_provider
+        self.cloud_manager_handler = cloud_manager_handler
         self.platform_capabilities = platform_capabilities
         self.license_guard = license_guard
         self.identities = identities
@@ -191,6 +193,7 @@ class LocalSecurityRuntime:
                 evidence_store=evidence_store,
                 audit_trail=self.audit,
                 memory_store=memory_store,
+                cloud_manager_handler=self.cloud_manager_handler,
             )
             res=await orch.submit(task, auth_context=auth_context, approval_id=approval_id)
             return {"task_id": res.task_id, "status": res.status.value, "output": res.output, "error": res.error}
