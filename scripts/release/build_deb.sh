@@ -100,7 +100,11 @@ cat > "$ROOT/usr/bin/axyron-core" <<'EOF'
 #!/bin/sh
 set -eu
 APP_ROOT="/opt/axyron-core"
-export PYTHONPATH="$APP_ROOT${PYTHONPATH:+:$PYTHONPATH}"
+# Do not inherit Python import paths or user-site configuration from the
+# systemd user manager; they could inject modules into the service.
+unset PYTHONHOME PYTHONUSERBASE
+export PYTHONPATH="$APP_ROOT"
+export PYTHONNOUSERSITE=1
 exec "$APP_ROOT/runtime/bin/python3.12" -m core.cli "$@"
 EOF
 chmod 0755 "$ROOT/usr/bin/axyron-core"
