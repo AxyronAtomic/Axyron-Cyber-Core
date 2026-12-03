@@ -20,6 +20,7 @@ try {
     }
 
     Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
     $Zip = [IO.Compression.ZipFile]::OpenRead($Archive)
     try {
         foreach ($Name in @("uv-x86_64-pc-windows-msvc/uv.exe", "uv-x86_64-pc-windows-msvc/uvx.exe")) {
@@ -29,20 +30,36 @@ try {
             }
             $Leaf = [IO.Path]::GetFileName($Name)
             $Destination = Join-Path $InstallDir $Leaf
-            $Temporary = Join-Path $TempRoot ($Leaf + ".tmp")
-            $InputStream = $Entry.Open()
+            if (Test-Path -LiteralPath $Destination) {
+                $Existing = Get-Item -LiteralPath $Destination -Force
+                if ($Existing.PSIsContainer -or (($Existing.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) {
+                    throw "Refusing non-regular uv destination: $Destination"
+                }
+            }
+            $Temporary = Join-Path $InstallDir (".uv-" + [Guid]::NewGuid().ToString("N") + ".tmp")
             try {
-                $OutputStream = New-Object IO.FileStream($Temporary, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+                $InputStream = $Entry.Open()
                 try {
-                    $InputStream.CopyTo($OutputStream)
-                    $OutputStream.Flush($true)
+                    $OutputStream = New-Object IO.FileStream($Temporary, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+                    try {
+                        $InputStream.CopyTo($OutputStream)
+                        $OutputStream.Flush($true)
+                    } finally {
+                        $OutputStream.Dispose()
+                    }
                 } finally {
-                    $OutputStream.Dispose()
+                    $InputStream.Dispose()
+                }
+                if (Test-Path -LiteralPath $Destination) {
+                    [IO.File]::Replace($Temporary, $Destination, $null)
+                } else {
+                    [IO.File]::Move($Temporary, $Destination)
                 }
             } finally {
-                $InputStream.Dispose()
+                if (Test-Path -LiteralPath $Temporary) {
+                    Remove-Item -LiteralPath $Temporary -Force
+                }
             }
-            Move-Item -LiteralPath $Temporary -Destination $Destination -Force
         }
     } finally {
         $Zip.Dispose()
