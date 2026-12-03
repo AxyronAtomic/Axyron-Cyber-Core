@@ -24,7 +24,28 @@ done
   exit 2
 }
 
-# Verify publisher signature and the exact artifact hash before pip sees the wheel.
+# Verify the detached Cosign signature before the artifact reaches pip.
+# The public key must be provisioned independently of this release.
+COSIGN_PUBLIC_KEY="${AXYRON_RELEASE_COSIGN_PUBLIC_KEY:-$PREFIX/trust/axyron-release-cosign.pub}"
+COSIGN_SIGNATURE="${WHEEL}.sig"
+[[ -f "$COSIGN_PUBLIC_KEY" && ! -L "$COSIGN_PUBLIC_KEY" ]] || {
+  echo "Independently provisioned Cosign public key is missing or symlinked: $COSIGN_PUBLIC_KEY" >&2
+  exit 3
+}
+[[ -f "$COSIGN_SIGNATURE" && ! -L "$COSIGN_SIGNATURE" ]] || {
+  echo "Detached artifact signature is missing or symlinked: $COSIGN_SIGNATURE" >&2
+  exit 3
+}
+command -v cosign >/dev/null 2>&1 || {
+  echo "Cosign is required to verify the release artifact before staging." >&2
+  exit 3
+}
+cosign verify-blob --key "$COSIGN_PUBLIC_KEY" --signature "$COSIGN_SIGNATURE" "$WHEEL" >/dev/null || {
+  echo "Cosign signature verification failed; artifact will not be passed to pip." >&2
+  exit 4
+}
+
+# Also verify the signed CORE release manifest and the exact artifact digest.
 VERIFY_JSON="$("$BASE_VENV/bin/axyron-core" verify-release \
   --manifest "$MANIFEST" --artifact "$WHEEL" --public-key "$PUBLIC_KEY")" || {
   echo "Release signature/hash verification failed; nothing was staged." >&2
