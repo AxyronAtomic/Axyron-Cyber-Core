@@ -15,7 +15,6 @@ SUMS="${2:?Usage: install_verified_deb.sh <package.deb> <SHA256SUMS>}"
   exit 2
 }
 : "${AXYRON_RELEASE_COSIGN_PUBLIC_KEY:?Set the independently provisioned Cosign public key path}"
-: "${AXYRON_RELEASE_COSIGN_PUBLIC_KEY:?Cosign public key is required}"
 
 bash "$ROOT_DIR/scripts/release/verify_installer.sh" "$DEB" "$SUMS"
 command -v dpkg >/dev/null 2>&1 || {
