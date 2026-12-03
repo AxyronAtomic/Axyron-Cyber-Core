@@ -278,12 +278,15 @@ operation with a known-good rollback target and a real service health check.
 
 ## Protected signing key requirement
 
-The release script now checks the protected `AXYRON_CORE_LICENSE_PRIVATE_KEY`
-before installing build dependencies or deleting prior output. It must parse
-as an Ed25519 private key. The key is read only from the process environment;
-it is never printed, written to the repository, or included in the artifact.
-The generated signature is verified with the corresponding public key before
-the manifest is written.
+The release script checks `AXYRON_RELEASE_MANIFEST_PRIVATE_KEY` before
+installing build dependencies or deleting prior output. It must parse as an
+Ed25519 private key and is used only to sign the release manifest. It is
+separate from `AXYRON_CORE_LICENSE_PRIVATE_KEY`, which belongs exclusively to
+AXYRON Platform/Railway for customer license issuance and must never be added
+to Cyber-Core or its GitHub Actions secrets. The release key is read only
+from the process environment; it is never printed, written to the repository,
+or included in the artifact. The generated signature is verified locally
+with the corresponding public key before the manifest is written.
 
 Unsigned development artifacts require the explicit opt-in
 `AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE=1`. This flag is not a production
@@ -300,8 +303,8 @@ production signing credentials and do not run this signing job.
 Configure these repository or organization Actions secrets before creating a
 production version tag:
 
-- `AXYRON_CORE_LICENSE_PRIVATE_KEY`: the existing protected Ed25519 PEM key
-  used to sign the release manifest.
+- `AXYRON_RELEASE_MANIFEST_PRIVATE_KEY`: a dedicated Ed25519 PEM key used
+  only to sign the release manifest. It must not be the CORE license key.
 - `AXYRON_RELEASE_COSIGN_PRIVATE_KEY`: the Cosign private-key file contents
   (including any required encrypted-key passphrase handling supported by the
   installed Cosign version).
@@ -310,10 +313,11 @@ production version tag:
 - `AXYRON_RELEASE_COSIGN_PASSWORD`: optional passphrase when the Cosign
   private key is encrypted; omit it for an unencrypted protected key.
 
-The worker fails closed if any secret is missing. It writes Cosign key
-material only to permission-restricted files under the ephemeral runner
-temporary directory, passes the CORE manifest key only through the process
-environment, builds the release with `scripts/release/build_release.sh`,
+The worker fails closed if any required release-signing secret is missing.
+It writes Cosign key material only to permission-restricted files under the
+ephemeral runner temporary directory, passes the dedicated release-manifest
+key only through the process environment, builds the release with
+`scripts/release/build_release.sh`,
 then verifies every distributable artifact with
 `scripts/release/verify_installer.sh` before uploading the signed bundle as
 a workflow artifact. Temporary Cosign key files are removed in an
