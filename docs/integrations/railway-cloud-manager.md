@@ -1,37 +1,35 @@
 # Railway cloud_manager integration
 
-The Cyber-Core `cloud_manager` catalog tool currently supports Railway read-only queries.
+The Cyber-Core `cloud_manager` agent accesses Railway **through the authenticated AXYRON ATOMIC API**. Customers do not create, request, store, or configure Railway tokens.
 
-## Credential setup
+## Production credential
 
-Create a Railway **project token** for the specific project/environment that Cyber-Core should inspect. Configure it in the local Cyber-Core runtime environment:
+The Railway Project Access Token is an operator-owned infrastructure credential. It belongs only in the Railway production environment of the AXYRON ATOMIC API service, under the variable name:
 
-```bash
-export RAILWAY_PROJECT_TOKEN="your-project-token"
+```text
+RAILWAY_PROJECT_TOKEN
 ```
 
-For account/workspace-wide project discovery, use an account or workspace API token instead:
+Use a project-scoped token restricted to the AXYRON ATOMIC project and production environment. Never place it in Cyber-Core client installations, customer settings, source code, GitHub artifacts, or agent prompts. The API reads the secret at request time and never returns it.
 
-```bash
-export RAILWAY_API_TOKEN="your-account-or-workspace-token"
-```
+## Request path
 
-On Windows PowerShell, use `$env:RAILWAY_PROJECT_TOKEN = "your-project-token"` or `$env:RAILWAY_API_TOKEN = "your-account-or-workspace-token"`. The adapter deliberately does not reuse the ambiguous Railway CLI `RAILWAY_TOKEN` variable.
+1. A customer signs in to AXYRON ATOMIC using the existing Core OAuth/PKCE flow.
+2. The installed Core runtime keeps the short-lived Platform bearer token in process memory.
+3. The authorized `cloud_manager` tool sends its bounded request to `POST /api/admin/cloud/railway/query`.
+4. The API requires an authenticated administrator and `admin:read` permission.
+5. The API uses its Railway-held project token to query Railway GraphQL and returns only project/service/deployment metadata.
 
-Do not commit tokens, place them in source files, include them in logs, or expose them to agent prompts. Prefer the project token because it limits the integration to one environment. If both variables are set, `RAILWAY_PROJECT_TOKEN` takes precedence.
+If the Platform bridge or Core license/session is unavailable, the tool fails closed. No customer-side Railway credential fallback exists.
 
-## Supported actions
+## Supported read-only actions
 
-All actions require `provider: "railway"`.
+- `list`: list the scoped project's services and environments.
+- `describe`: retrieve basic project, service, and environment metadata.
+- `status`: retrieve up to 25 recent deployments, optionally filtered by environment and service.
 
-- `list`: with an account/workspace token and no `project_id`, lists accessible projects; with a project ID (or project token), lists that project's services and environments.
-- `describe`: returns the selected project's basic details, services, and environments.
-- `status`: returns up to 25 recent deployments, optionally filtered by environment and service.
+Mutating actions are rejected. The integration does not deploy, restart, stop, delete, modify variables, change service configuration, or return environment-variable values.
 
-Optional arguments: `project_id`, `environment_id`, `service_id`, and `limit` (1–25). A project token is constrained to its own project and environment; the adapter rejects a different `project_id` or `environment_id` before making the scoped query.
+## Validation
 
-## Security boundary
-
-The adapter sends GraphQL **queries only** to Railway's public API endpoint. It contains no mutation operations, does not invoke a shell or Railway CLI, does not list or return environment-variable values, and never returns the configured token. Unsupported actions are rejected. Railway's own token scopes remain the final authorization boundary.
-
-The integration does not deploy, restart, stop, delete, modify variables, or change service configuration.
+Unit tests cover the isolated GraphQL adapter and scope enforcement. Production readiness additionally requires a live authenticated read through the API using the Railway secret configured in the API's production environment. A missing secret must remain an explicit unavailable state; it must never be replaced with a placeholder or silently marked healthy.
