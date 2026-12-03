@@ -26,6 +26,19 @@ elif [[ "$FRAGMENT_PATH" == /usr/lib/systemd/user/* || "$FRAGMENT_PATH" == /lib/
   exit 4
 fi
 
+# Do not disable a different provider's unit merely because it shares the
+# service name. Only the exact user-config unit managed by this script is ours.
+if [[ -n "$FRAGMENT_PATH" && "$FRAGMENT_PATH" != "$UNIT_PATH" ]]; then
+  echo "axyron-core.service resolves to an unmanaged unit: $FRAGMENT_PATH" >&2
+  echo "No changes were made; inspect the unit owner before uninstalling." >&2
+  exit 4
+fi
+
+if [[ -L "$UNIT_PATH" ]]; then
+  echo "The user unit path is a symlink; refusing to disable or remove it." >&2
+  exit 4
+fi
+
 if ! systemctl --user disable --now axyron-core.service; then
   echo "Could not stop and disable axyron-core.service; unit and data were left untouched." >&2
   exit 3
