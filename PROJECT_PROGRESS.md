@@ -708,3 +708,11 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - El staging de paquete, manifiesto y firma reintenta interrupciones EINTR en lectura/escritura; comprueba tamaño copiado e identidad/metadata del descriptor antes y después. Una fuente modificada durante la copia provoca aborto antes de verificación/instalación.
 - Commit de código: `191a4c9df1910f34fd7316164307863d9b304e05`.
 - Revisión estática únicamente. No se ejecutaron tests, Cosign, dpkg ni instaladores. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
+
+
+### CAREER 2 — alinear ruta del keyring en upgrades (2026-12-03)
+
+- Detectado: las migraciones Linux/macOS/Windows dejaban intacta una ruta `license_public_keys_path` antigua aunque el instalador provisionara el keyring bajo el `PREFIX` actual.
+- Corregido: los tres instaladores fijan ahora esa propiedad a la ruta administrada por la instalación actual, conservando el resto de la configuración.
+- Commits de código: Linux `eb788ccc680d23e76663fb787ec9debc11beb61e`; macOS `2d4958a6bbdcfaef5950dd13e5ad6e07fbf8c645`; Windows `f075cca4443e2135506f33fb411f803314efa18c`.
+- Revisión estática; no se ejecutaron instaladores ni pruebas de migración. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
