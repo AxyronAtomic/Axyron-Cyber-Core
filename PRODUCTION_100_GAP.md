@@ -360,3 +360,11 @@ Los instaladores Linux y macOS interpolaban PREFIX directamente dentro de un blo
 - Sigue pendiente el lockfile versionado: los instaladores continúan ejecutando `uv lock` en el equipo cliente. También siguen pendientes los instaladores nativos y servicios por OS, pruebas de instalación/upgrade/rollback/uninstall y validación del runtime descargado.
 - Commits de código: Linux `528c606b`, `940acba9`; macOS `78d2ed79`, `eb3dfaba`; Windows `b564f2cf`.
 - No se ejecutaron scripts, descargas, builds, PowerShell, tests ni instalaciones. Revisión estática únicamente; sin incremento de progreso. Carrera 2 permanece ABIERTA.
+
+
+### CAREER 2 — corregir ejecución del intérprete en rutas con espacios (2026-12-03)
+
+- Revisión posterior a integrar CPython administrado detectó que el bloque Python embebido de configuración en Linux/macOS invocaba `$VENV/bin/python` sin comillas. El `PREFIX` predeterminado de macOS contiene `Application Support`, por lo que el shell dividía la ruta y abortaba antes de migrar `service.json`.
+- Corregido en ambos instaladores: el ejecutable del venv se invoca como `"$VENV/bin/python"`, preservando prefijos con espacios.
+- Commits: Linux `5ec82ba02a16f749b9b4af81c05297585d07f482`; macOS `54cc517afb0aa3c07fd4d11ce7d546efb9695298`.
+- Revisión estática únicamente; no se ejecutaron shellcheck ni instaladores en rutas con espacios. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
