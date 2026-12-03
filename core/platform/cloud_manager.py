@@ -89,10 +89,14 @@ class AuthorizedCloudManagerTool:
         skill_id = getattr(invocation, "skill_id", None)
         resource = getattr(invocation, "platform_resource", None) or getattr(invocation, "resource", None)
         installation_id = self._installation_id_provider()
+        project_id = arguments.get("project_id")
         if (not isinstance(skill_id, str) or not skill_id.strip()
                 or not isinstance(resource, str) or not resource.strip()
-                or not isinstance(installation_id, str) or not installation_id.strip()):
+                or not isinstance(installation_id, str) or not installation_id.strip()
+                or not isinstance(project_id, str) or not project_id.strip()):
             raise PermissionError("cloud-manager-platform-capability-context-required")
+        if resource != f"railway:project:{project_id}":
+            raise PermissionError("cloud-manager-resource-must-match-project-scope")
 
         try:
             self._license_guard.verify()
