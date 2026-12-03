@@ -6,8 +6,8 @@ cd "$ROOT_DIR"
 
 VER="${1:-0.1.0}"
 ARCH="${2:-amd64}"
+RUNTIME_DIR="${AXYRON_PYTHON_RUNTIME_DIR:-}"
 
-# Reject values that could escape the package metadata or output paths.
 if [[ ! "$VER" =~ ^[0-9][A-Za-z0-9.+:~_-]*$ ]]; then
   echo "Invalid Debian package version: $VER" >&2
   exit 2
@@ -21,17 +21,123 @@ case "$ARCH" in
 esac
 
 for required in core security integrations pyproject.toml README.md; do
-  if [[ ! -e "$required" ]]; then
+  [[ -e "$required" ]] || {
     echo "Required package source is missing: $required" >&2
     exit 2
-  fi
+  }
 done
+
+# A production .deb must be self-contained. Never fall back to the host's
+# Python, apt's python3-cryptography, or a network bootstrap at install time.
+[[ -n "$RUNTIME_DIR" ]] || {
+  echo "AXYRON_PYTHON_RUNTIME_DIR must point to a prebuilt, relocatable CPython 3.12 runtime bundle." >&2
+  exit 3
+}
+[[ -d "$RUNTIME_DIR" && ! -L "$RUNTIME_DIR" ]] || {
+  echo "Python runtime bundle must be a real directory, not a symlink." >&2
+  exit 3
+}
+RUNTIME_DIR="$(cd "$RUNTIME_DIR" && pwd -P)"
+PYTHON="$RUNTIME_DIR/bin/python3.12"
+[[ -x "$PYTHON" ]] || {
+  echo "Runtime bundle is missing executable bin/python3.12." >&2
+  exit 3
+}
+PYTHON_REAL="$(realpath -e "$PYTHON")"
+case "$PYTHON_REAL" in
+  "$RUNTIME_DIR"/*) ;;
+  *)
+    echo "Runtime interpreter resolves outside the supplied runtime bundle." >&2
+    exit 3
+    ;;
+esac
+
+RUNTIME_INFO="$("$PYTHON" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
+[[ "$RUNTIME_INFO" == "3.12" ]] || {
+  echo "Bundled runtime must be Python 3.12; found $RUNTIME_INFO." >&2
+  exit 3
+}
+"$PYTHON" -c 'import cryptography; from importlib.metadata import version; v=tuple(int(x) for x in version("cryptography").split(".")[:2]); assert v >= (49, 0), version("cryptography")' || {
+  echo "Bundled runtime must contain cryptography >= 49.0.1." >&2
+  exit 3
+}
+
+# Cross-architecture packaging is rejected: the runtime must match the host
+# package architecture. Build each architecture on a matching native runner.
+HOST_ARCH="$(dpkg --print-architecture)"
+[[ "$HOST_ARCH" == "$ARCH" ]] || {
+  echo "Host architecture ($HOST_ARCH) does not match requested package architecture ($ARCH)." >&2
+  exit 3
+}
 
 OUT_DIR="$ROOT_DIR/dist/pkg"
 ROOT="$OUT_DIR/deb/axyron-core_${VER}_${ARCH}"
 PACKAGE="$OUT_DIR/axyron-core_${VER}_${ARCH}.deb"
 
 rm -rf "$ROOT"
-mkdir -p "$ROOT/DEBIAN" "$ROOT/opt/axyron-core" "$ROOT/usr/bin" "$ROOT/usr/lib/systemd/user" "$ROOT/usr/share/doc/axyron-core"
+mkdir -p "$ROOT/DEBIAN" "$ROOT/opt/axyron-core" "$ROOT/usr/bin" \
+  "$ROOT/usr/lib/systemd/user" "$ROOT/usr/share/doc/axyron-core"
 
-# Never emit a partial package: copy failures are fatal (no 
+cp -a core security integrations pyproject.toml README.md "$ROOT/opt/axyron-core/"
+if [[ -d config ]]; then cp -a config "$ROOT/opt/axyron-core/"; fi
+if [[ -d docs ]]; then cp -a docs "$ROOT/opt/axyron-core/"; fi
+cp -a "$RUNTIME_DIR" "$ROOT/opt/axyron-core/runtime"
+
+cat > "$ROOT/DEBIAN/control" <<EOF
+Package: axyron-core
+Version: $VER
+Section: utils
+Priority: optional
+Architecture: $ARCH
+Depends: libc6, ca-certificates
+Maintainer: Axyron Atomic
+Description: Axyron local cybersecurity engine
+ Self-contained CPython 3.12 runtime; no system Python dependency.
+EOF
+
+cat > "$ROOT/usr/bin/axyron-core" <<'EOF'
+#!/bin/sh
+set -eu
+APP_ROOT="/opt/axyron-core"
+export PYTHONPATH="$APP_ROOT${PYTHONPATH:+:$PYTHONPATH}"
+exec "$APP_ROOT/runtime/bin/python3.12" -m core.cli "$@"
+EOF
+chmod 0755 "$ROOT/usr/bin/axyron-core"
+
+cat > "$ROOT/usr/lib/systemd/user/axyron-core.service" <<'EOF'
+[Unit]
+Description=Axyron Cyber-Core local security service
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/axyron-core serve
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.local/share/axyron-core
+
+[Install]
+WantedBy=default.target
+EOF
+
+cat > "$ROOT/usr/share/doc/axyron-core/README.Debian" <<EOF
+Axyron Cyber-Core $VER
+
+This package embeds CPython 3.12 and its cryptography dependency. It does not
+install or modify the host Python environment. The runtime bundle was supplied
+at build time through AXYRON_PYTHON_RUNTIME_DIR.
+
+Publisher signature verification is mandatory before installation. Use
+scripts/install/install_verified_deb.sh with the independently provisioned
+Cosign public key and the matching SHA256SUMS file.
+EOF
+
+chmod 0644 "$ROOT/DEBIAN/control"
+dpkg-deb --build --root-owner-group "$ROOT" "$PACKAGE" >/dev/null
+dpkg-deb --field "$PACKAGE" Package Version Architecture Depends
+echo "Created self-contained Debian package: $PACKAGE"
+echo "NOTE: package signing and clean-OS install/upgrade/uninstall acceptance remain separate release gates."
