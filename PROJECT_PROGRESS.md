@@ -372,3 +372,17 @@ evidencia verificable de firma, provenance y bootstrap de confianza.
 - No se ejecutaron tests, builds, lint, CI ni instaladores; tampoco se
   generaron/consumieron claves o firmas reales. El progreso porcentual no
   cambia.
+
+
+### CAREER 1 — bootstrap de confianza multiplataforma (2026-12-03)
+- **1.4 — avance de implementación:** los instaladores Linux, Windows y
+  macOS aceptan ahora una fuente externa indicada por el operador mediante
+  `AXYRON_CORE_LICENSE_KEYRING_SOURCE` y llaman al mismo provisionador
+  validado, con escritura atómica y permisos restringidos.
+- La fuente sigue siendo responsabilidad del operador y debe llegar por un
+  canal autenticado independiente; no se descarga ni se confía en el keyring
+  desde el mismo artefacto de release.
+- **1.4 sigue sin aceptación final:** falta recibir el keyring real del
+  publicador y comprobar activación en una instalación limpia en cada OS
+  soportado.
+- No se ejecutaron instaladores, tests, builds, lint ni CI.
