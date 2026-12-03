@@ -35,8 +35,9 @@ if ($env:AXYRON_CORE_LICENSE_KEYRING_SOURCE) {
 
 # Fetch and pin only the release-verification PUBLIC key from AXYRON Platform.
 # Installation stops if Platform cannot provide the authenticated trust anchor.
-$Python = Join-Path $Venv "Scripts\\python.exe"
-& $Python (Join-Path $RepoRoot "scripts\\install\\provision_release_public_key.py") $ReleasePublicKey
+$Python = Join-Path (Join-Path $Venv "Scripts") "python.exe"
+$ReleaseKeyProvisioner = Join-Path (Join-Path $RepoRoot "scripts") "install\provision_release_public_key.py"
+& $Python $ReleaseKeyProvisioner $ReleasePublicKey
 if ($LASTEXITCODE -ne 0) { throw "AXYRON Platform release public-key provisioning failed." }
 if (Test-Path $Config) {
     $ConfigData = Get-Content -Raw -Path $Config | ConvertFrom-Json
@@ -47,7 +48,18 @@ $ConfigData | Add-Member -NotePropertyName license_required -NotePropertyValue $
 if (-not $ConfigData.license_public_keys_path) {
     $ConfigData | Add-Member -NotePropertyName license_public_keys_path -NotePropertyValue $Keys -Force
 }
-$ConfigData | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 $Config
+# Write UTF-8 without BOM: Python utf-8 JSON readers reject a BOM.
+$ConfigJson = ConvertTo-Json -InputObject $ConfigData -Depth 10
+$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$ConfigTemp = "$Config.tmp-$PID"
+try {
+    [System.IO.File]::WriteAllText($ConfigTemp, $ConfigJson + [Environment]::NewLine, $Utf8NoBom)
+    Move-Item -LiteralPath $ConfigTemp -Destination $Config -Force
+} finally {
+    if (Test-Path -LiteralPath $ConfigTemp) {
+        Remove-Item -LiteralPath $ConfigTemp -Force
+    }
+}
 
 # Restrict configuration and trust anchors to this Windows account and SYSTEM.
 $Identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
