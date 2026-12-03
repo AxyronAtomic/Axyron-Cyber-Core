@@ -24,6 +24,13 @@ if ($LASTEXITCODE -ne 0) { throw "uv could not resolve and write the project loc
 & $Uv sync --project $RepoRoot --python (Join-Path $Venv "Scripts\python.exe") --no-dev --no-editable
 if ($LASTEXITCODE -ne 0) { throw "uv dependency installation failed." }
 
+# Optional first-client bootstrap from an independently authenticated source.
+if ($env:AXYRON_CORE_LICENSE_KEYRING_SOURCE) {
+    $Python = Join-Path $Venv "Scripts\python.exe"
+    & $Python (Join-Path $RepoRoot "scripts\install\provision_license_keyring.py") --source $env:AXYRON_CORE_LICENSE_KEYRING_SOURCE --destination $Keys
+    if ($LASTEXITCODE -ne 0) { throw "Trusted CORE license keyring provisioning failed." }
+}
+
 if (Test-Path $Config) {
     $ConfigData = Get-Content -Raw -Path $Config | ConvertFrom-Json
 } else {
