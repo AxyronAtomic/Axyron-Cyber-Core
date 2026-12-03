@@ -4,6 +4,28 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
 
+# Production release signing is fail-closed. An unsigned build is permitted
+# only when the operator explicitly marks it as a development artifact.
+python3 - <<'PY'
+import os
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+private_pem = os.environ.get("AXYRON_CORE_LICENSE_PRIVATE_KEY")
+if not private_pem:
+    if os.environ.get("AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE") == "1":
+        print("Explicit development-only unsigned release mode enabled")
+    else:
+        raise SystemExit("AXYRON_CORE_LICENSE_PRIVATE_KEY is required; refusing unsigned production release")
+else:
+    try:
+        key = serialization.load_pem_private_key(private_pem.replace("\\n", "\n").encode("utf-8"), password=None)
+    except Exception:
+        raise SystemExit("Configured CORE signing key could not be loaded") from None
+    if not isinstance(key, Ed25519PrivateKey):
+        raise SystemExit("Configured CORE signing key is not Ed25519")
+PY
+
 VERSION="$(python3 - <<'PY'
 import tomllib
 from pathlib import Path
@@ -60,14 +82,16 @@ if private_pem:
     private_key = serialization.load_pem_private_key(private_pem, password=None)
     if not isinstance(private_key, Ed25519PrivateKey):
         raise SystemExit("Configured CORE signing key is not Ed25519")
-    signature = base64.b64encode(private_key.sign(manifest.signing_payload())).decode("ascii")
+    signature_bytes = private_key.sign(manifest.signing_payload())
+    private_key.public_key().verify(signature_bytes, manifest.signing_payload())
+    signature = base64.b64encode(signature_bytes).decode("ascii")
     manifest = ReleaseManifest(
         version=manifest.version,
         artifacts=manifest.artifacts,
         signature=signature,
     )
     write_manifest(dist / "release-manifest.json", manifest)
-    print(f"Signed release manifest with existing CORE Ed25519 key ({len(entries)} artifact(s))")
+    print(f"Signed and locally verified release manifest with existing CORE Ed25519 key ({len(entries)} artifact(s))")
 else:
     write_manifest(dist / "release-manifest.json", manifest)
     print(f"WARNING: unsigned release manifest ({len(entries)} artifact(s)); not production-ready")
