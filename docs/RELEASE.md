@@ -288,3 +288,40 @@ the manifest is written.
 Unsigned development artifacts require the explicit opt-in
 `AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE=1`. This flag is not a production
 release mode and must never be used to claim a shippable signed release.
+
+## GitHub Actions signed release worker (1.2)
+
+The existing `.github/workflows/ci.yml` contains a dedicated
+`release-signed` job. It runs only for pushed version tags matching
+`v*`, and only after the existing test and Linux/macOS/Windows installer
+jobs succeed. Ordinary branch pushes and pull requests do not receive
+production signing credentials and do not run this signing job.
+
+Configure these repository or organization Actions secrets before creating a
+production version tag:
+
+- `AXYRON_CORE_LICENSE_PRIVATE_KEY`: the existing protected Ed25519 PEM key
+  used to sign the release manifest.
+- `AXYRON_RELEASE_COSIGN_PRIVATE_KEY`: the Cosign private-key file contents
+  (including any required encrypted-key passphrase handling supported by the
+  installed Cosign version).
+- `AXYRON_RELEASE_COSIGN_PUBLIC_KEY`: the matching Cosign public-key file
+  contents.
+
+The worker fails closed if any secret is missing. It writes Cosign key
+material only to permission-restricted files under the ephemeral runner
+temporary directory, passes the CORE manifest key only through the process
+environment, builds the release with `scripts/release/build_release.sh`,
+then verifies every distributable artifact with
+`scripts/release/verify_installer.sh` before uploading the signed bundle as
+a workflow artifact. Temporary Cosign key files are removed in an
+always-run cleanup step.
+
+The job does not create a GitHub Release or publish to a package registry; it
+stores a 90-day workflow artifact for operator review and controlled
+distribution. A tag-triggered workflow execution is still required to prove
+that the configured secrets, Cosign installation, build, signing, verification
+and artifact upload work together. No real signing run is claimed by this
+documentation change. Keep signing secrets limited to trusted repository
+administrators and protect production tags with repository rulesets.
+
