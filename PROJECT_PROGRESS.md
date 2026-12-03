@@ -694,3 +694,10 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Si systemd devuelve un `FragmentPath` vacío o distinto de la ruta local administrada, el desinstalador aborta sin ejecutar `disable --now`.
 - Commit de código: `8deffd1434aabbbcb2fad25f12f773559f6da564`.
 - Revisión estática; no se ejecutaron systemd ni el desinstalador. Las carreras concurrentes de rutas no se consideran resueltas. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
+
+
+### CAREER 2 — fijar endpoint exacto del trust anchor de releases (2026-12-03)
+
+- El provisionador de la clave pública Cosign ahora rechaza puertos no estándar, rutas distintas, query, fragment y credenciales; solo acepta el endpoint HTTPS exacto de AXYRON Platform.
+- Commit de código: `bf6acef3cc8b6fba102cfdc26df8675fa9ac1ffe`.
+- Revisión estática; no se consultó la API ni se ejecutó el provisionador. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
