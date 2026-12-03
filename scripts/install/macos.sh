@@ -20,6 +20,12 @@ curl --proto '=https' --tlsv1.2 -LsSf https://astral.sh/uv/0.13.6/install.sh | s
 "$VENV/bin/uv" lock --project "$ROOT_DIR"
 "$VENV/bin/uv" sync --project "$ROOT_DIR" --python "$VENV/bin/python" --no-dev --no-editable
 
+# Optional first-client bootstrap from an independently authenticated source.
+if [[ -n "${AXYRON_CORE_LICENSE_KEYRING_SOURCE:-}" ]]; then
+  "$VENV/bin/python" "$ROOT_DIR/scripts/install/provision_license_keyring.py" \
+    --source "$AXYRON_CORE_LICENSE_KEYRING_SOURCE" --destination "$KEYS"
+fi
+
 if [[ ! -e "$CONFIG" ]]; then
   cat > "$CONFIG" <<EOF
 {
