@@ -1,3 +1,13 @@
+## CAREER 2 — Debian service fail-closed correction (2026-12-03)
+
+- Auditóse la unidad systemd generada por `scripts/release/build_deb.sh`: arrancaba `axyron-core serve` sin `--require-license`, por lo que el servicio empaquetado no exigía el gate de licencia que sí aplican los instaladores interactivos.
+- Corregido: la unidad ahora exige `--require-license` y el keyring público `/etc/axyron-core/trust/core-license-keys.json`; el directorio de estado del usuario se prepara antes del arranque y el trust path se declara de solo lectura.
+- La instalación queda deliberadamente bloqueada hasta que el operador provisiona el keyring por un canal autenticado. No se ha creado ni distribuido ninguna clave.
+- **No ejecutado:** builds, tests, paquetes, instalaciones ni GitHub Actions. La corrección es estática y aún requiere aceptación en Debian limpio.
+- **Progreso: sin cambios.** La Carrera 2 permanece ABIERTA; el .deb no está aceptado para producción.
+
+---
+
 ## RELEASE 1.1 — integración de cuota y firma pendiente
 
 - La ejecución de cada skill exige entitlement explícito de agente y skill antes del dispatch, además de los grants por herramienta y el Security Kernel.
