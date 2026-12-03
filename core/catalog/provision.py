@@ -24,8 +24,8 @@ class CatalogProvisionResult:
 def _safe_cap_id(principal_id:str, agent_id:str, task_type:str)->str:
     return f"catalog:{principal_id}:{agent_id}:{task_type}"
 
-def _safe_tool_perm_id(principal_id:str, agent_id:str, tool_id:str)->str:
-    return f"catalog-tool:{principal_id}:{agent_id}:{tool_id}:execute"
+def _safe_tool_perm_id(principal_id:str, agent_id:str, tool_id:str, handler_digest_value:str)->str:
+    return f"catalog-tool:{principal_id}:{agent_id}:{tool_id}:execute:{handler_digest_value}"
 
 
 def provision_catalog_access(*, principal_id:str, agent_ids:list[str] | None=None, domains:list[str]|None=None, tool_ids:list[str]|None=None, tool_handlers:dict[str, Any]|None=None, audit_db:str|Path|None=None, capability_db:str|Path|None=None, tool_permission_db:str|Path|None=None) -> CatalogProvisionResult:
@@ -94,7 +94,10 @@ def provision_catalog_access(*, principal_id:str, agent_ids:list[str] | None=Non
                         risk=tool_risk(tool_id)
                         # fail-closed: mutating/active tools get scoped approval namespace, read-only wildcard
                         tool_resource='*' if risk=='read_only' else f"tool:{tool_id}:approved:*"
-                        pid=_safe_tool_perm_id(principal_id,agent.agent_id,tool_id)
+                        # Retire the pre-fingerprint permission ID used by older provisioning.
+                        # The current grant is keyed by the exact registered handler digest.
+                        tps.revoke(f"catalog-tool:{principal_id}:{agent.agent_id}:{tool_id}:execute")
+                        pid=_safe_tool_perm_id(principal_id,agent.agent_id,tool_id,rt.manifest.handler_digest)
                         perm=ToolPermission(pid,agent.agent_id,tool_id,"execute",tool_resource,True,rt.manifest.version,rt.manifest.handler_digest)
                         try:
                             tps.grant(perm); granted_tools.append(pid)
