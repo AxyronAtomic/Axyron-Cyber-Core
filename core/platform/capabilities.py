@@ -156,7 +156,7 @@ class PlatformCapabilitySet:
         except Exception:
             raise PermissionError("platform-usage-reservation-failed") from None
         reservation_id = result.get("reservationId") if isinstance(result, dict) else None
-        if result.get("ok") is not True or not isinstance(reservation_id, str) or not reservation_id:
+        if not isinstance(result, dict) or result.get("ok") is not True or not isinstance(reservation_id, str) or not reservation_id:
             raise PermissionError("platform-usage-reservation-denied")
         return reservation_id
 
