@@ -1,3 +1,14 @@
+## CAREER 2 — ARPS scope incorporated (2026-12-03)
+
+- Se incorporó el plan maestro completo ARPS en `docs/ARPS_IMPLEMENTATION_MASTER_PLAN.md`.
+- Se vinculó expresamente la integración ARPS de instaladores, servicios, autoprotección, limpieza y recuperación con la Carrera 2 de producción; la integración corresponde a ARPS Carrera 9 y depende de ARPS 1–8.
+- Se documentó la distinción para evitar confusión: Carrera 2 de producción = instaladores/ciclo de vida OS; ARPS Carrera 2 = Integrity Guardian. No se mezclan ni se saltan las dependencias.
+- La Carrera 2 de producción no puede cerrarse hasta aceptar la integración ARPS aplicable por OS. El plan ARPS no se considera implementado por haber sido documentado.
+- **No ejecutado:** tests, builds, instaladores, borrados, despliegues ni Actions.
+- **Progreso: sin cambios.** La Carrera 2 sigue ABIERTA.
+
+---
+
 ## CAREER 2 — uninstall safety correction (2026-12-03)
 
 - Auditoría de `core/service/uninstall.py` encontró un falso borrado seguro: sobrescribía como máximo los primeros 4096 bytes, ignoraba errores y luego eliminaba el archivo. Eso no garantiza sanitización, especialmente en SSD, snapshots o sistemas copy-on-write.
