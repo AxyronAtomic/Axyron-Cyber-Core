@@ -16,7 +16,7 @@ from typing import Any, Callable, Mapping
 from core.licensing.keyring import load_trusted_public_keys
 from core.licensing.state import LocalLicenseStateStore
 from core.platform.client import PlatformAPIClient, PlatformAPIError
-from core.platform.capabilities import PlatformCapabilityGrant, PlatformCapabilitySet
+from core.platform.capabilities import PlatformCapabilityGrant, PlatformCapabilitySet, PlatformPlanRule
 from core.platform.inference import PlatformChatInferenceProvider
 from core.licensing.oauth import authorize_in_browser
 from core.platform.session import EphemeralPlatformSession
@@ -117,6 +117,7 @@ class CorePlatformConnection:
         # principal ID; the snapshot denies every unbound or foreign principal.
         self._principal_binder: Callable[[], str | None] | None = principal_binder
         self._capabilities = PlatformCapabilitySet()
+        self._policy_rules: tuple[PlatformPlanRule, ...] = ()
         self._bound_capability_sets: dict[str, PlatformCapabilitySet] = {}
         self._capability_installation_id: str | None = None
         self._platform_unreachable = False
@@ -205,6 +206,7 @@ class CorePlatformConnection:
                     principal_id=principal_id,
                     principal_provider=getattr(self, "_principal_binder", None),
                 )
+                bound.replace_policy(self._policy_rules)
                 bound_sets[principal_id] = bound
             return bound
 
@@ -214,6 +216,14 @@ class CorePlatformConnection:
         with self._lifecycle_lock:
             for bound in getattr(self, "_bound_capability_sets", {}).values():
                 bound.replace(grants)
+
+    def _replace_policy(self, rules: tuple[PlatformPlanRule, ...]) -> None:
+        """Replace plan-level ceilings in the source and principal-bound views."""
+        self._policy_rules = rules
+        self._capabilities.replace_policy(rules)
+        with self._lifecycle_lock:
+            for bound in getattr(self, "_bound_capability_sets", {}).values():
+                bound.replace_policy(rules)
 
     def _bound_capabilities(self) -> PlatformCapabilitySet:
         """Resolve and reuse the current authenticated principal's live view."""
@@ -300,7 +310,49 @@ class CorePlatformConnection:
                     ))
                 except (KeyError, TypeError, ValueError):
                     raise PlatformAPIError("Axyron Platform returned an invalid Core capability grant") from None
+            policy_payload = await self._api.get_json(
+                f"api/core/policy?installationId={installation_id}",
+                bearer_token=self._session(), request_id=f"policy-{installation_id[:24]}",
+            )
+            self._assert_operation_active(generation)
+            if (
+                policy_payload.get("ok") is not True
+                or policy_payload.get("status") != "active"
+                or policy_payload.get("installationId") != installation_id
+                or not isinstance(policy_payload.get("planId"), str)
+            ):
+                raise PlatformAPIError("Axyron Platform returned no active Core plan policy")
+            raw_policy = policy_payload.get("capabilities")
+            if not isinstance(raw_policy, list):
+                raise PlatformAPIError("Axyron Platform returned an invalid Core plan policy")
+            policy_rules: list[PlatformPlanRule] = []
+            for item in raw_policy:
+                if not isinstance(item, dict):
+                    raise PlatformAPIError("Axyron Platform returned an invalid Core plan rule")
+                subject_type = item.get("subjectType")
+                subject_id = item.get("subjectId")
+                access_level = item.get("accessLevel")
+                enabled = item.get("enabled")
+                if (
+                    not isinstance(subject_type, str)
+                    or not isinstance(subject_id, str)
+                    or not isinstance(access_level, str)
+                    or not isinstance(enabled, bool)
+                ):
+                    raise PlatformAPIError("Axyron Platform returned an invalid Core plan rule")
+                try:
+                    policy_rules.append(PlatformPlanRule(
+                        subject_type=subject_type,
+                        subject_id=subject_id,
+                        access_level=access_level,
+                        enabled=enabled,
+                    ))
+                except (TypeError, ValueError):
+                    raise PlatformAPIError("Axyron Platform returned an invalid Core plan rule") from None
+            if len({(rule.subject_type, rule.subject_id) for rule in policy_rules}) != len(policy_rules):
+                raise PlatformAPIError("Axyron Platform returned duplicate Core plan rules")
             self._replace_capabilities(tuple(grants))
+            self._replace_policy(tuple(policy_rules))
             self._capability_installation_id = installation_id
             self._platform_unreachable = False
             return self._capabilities
@@ -308,6 +360,7 @@ class CorePlatformConnection:
             # Never retain a previously fetched grant snapshot after a failed
             # refresh: a grant may have been revoked while this client was offline.
             self._replace_capabilities(())
+            self._replace_policy(())
             self._capability_installation_id = None
             self._platform_unreachable = True
             raise
@@ -342,6 +395,7 @@ class CorePlatformConnection:
             self._assert_operation_active(generation)
             self._session.clear()
             self._replace_capabilities(())
+            self._replace_policy(())
             self._capability_installation_id = None
             self._platform_unreachable = False
             oauth = await authorize_in_browser(
