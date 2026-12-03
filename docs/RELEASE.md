@@ -60,6 +60,46 @@ verification. This repository change adds the verification gate only; it does
 not create or distribute signing keys, sign a release, or establish a trusted
 release-signing environment.
 
+## Mandatory Cosign gate for Linux wheel staging
+
+`scripts/release/stage_verified_linux.sh` now requires a detached Cosign
+signature for the exact wheel before invoking pip. It reads the public key
+from `AXYRON_RELEASE_COSIGN_PUBLIC_KEY` or the independently provisioned
+`$PREFIX/trust/axyron-release-cosign.pub`, and the signature from
+`<wheel>.sig`. Missing, symlinked, or invalid trust material blocks staging.
+The existing Ed25519 signed release-manifest and exact SHA-256 checks remain
+additional independent checks; neither substitutes for Cosign.
+
+## First-client license keyring bootstrap
+
+The pinned CORE license keyring must be obtained through an independently
+authenticated operator channel. Do not package it beside an untrusted release
+and do not accept it from an activation response. The provisioning utility
+validates every key ID and canonical Ed25519 public-key encoding, writes via
+a temporary file, re-validates the copied bytes, and atomically replaces the
+destination with owner-only permissions.
+
+Linux installation can provision it when the operator supplies the trusted
+source file:
+
+```bash
+AXYRON_CORE_LICENSE_KEYRING_SOURCE=/secure/operator-channel/core-license-keys.json \
+  bash scripts/install/linux.sh
+```
+
+For an already installed client, or on Windows/macOS after dependencies are
+available, invoke the same utility with the platform's Python executable:
+
+```bash
+python scripts/install/provision_license_keyring.py \
+  --source /secure/operator-channel/core-license-keys.json \
+  --destination /path/to/axyron-core/trust/core-license-keys.json
+```
+
+After provisioning, activate using the existing `core-activate` command.
+This implements the local bootstrap mechanism; it does not claim that the
+publisher has supplied or independently authenticated a real customer keyring.
+
 ## Supported targets and current status
 
 See `docs/INSTALL_MATRIX.md`. The current scripts install from source into a Python virtual environment. They are not yet self-contained signed Windows, macOS, or Linux installers. Windows Service/launchd integration, native packaging, signing, notarization, update and rollback acceptance remain open.
