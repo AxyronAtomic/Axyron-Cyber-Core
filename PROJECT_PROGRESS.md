@@ -300,3 +300,25 @@ port_scanner/service_detector/vulnerability_scanner/nmap/http_security_tester
 ### Criterio de cierre
 La carrera no se marcará completa hasta que los ítems aplicables tengan
 evidencia verificable de firma, provenance y bootstrap de confianza.
+
+
+### Continuación de CAREER 1 — 2026-12-03
+- **1.2 — avance de implementación:** `stage_verified_linux.sh` ahora exige
+  firma detached Cosign válida del wheel antes de invocar pip. La clave pública
+  se obtiene de un path de confianza independiente; se mantienen además la
+  verificación Ed25519 del manifiesto y el SHA-256 exacto. El verificador
+  general también admite el modo Cosign fail-closed documentado previamente.
+- **1.4 — mecanismo implementado, operación externa pendiente:**
+  `scripts/install/provision_license_keyring.py` valida el keyring, comprueba
+  las claves Ed25519, copia a un temporal, vuelve a validar y hace reemplazo
+  atómico con permisos privados. `scripts/install/linux.sh` permite
+  provisionarlo durante la instalación cuando el operador entrega una fuente
+  independiente mediante `AXYRON_CORE_LICENSE_KEYRING_SOURCE`.
+- Se documentó el procedimiento para Linux y la utilidad reutilizable en
+  Windows/macOS en `docs/RELEASE.md`.
+- **1.3 permanece pendiente:** no se generó provenance SLSA nivel 2+ ni se
+  modificó/ejecutó GitHub Actions.
+- **No se ejecutaron tests, builds, lint ni CI**, según la instrucción vigente.
+  No se generaron claves, no se firmaron releases reales y no se conectó una
+  fuente externa de keyring. Por tanto 1.2 y 1.4 aún no cumplen sus criterios
+  completos de aceptación y la Carrera 1 continúa abierta.
