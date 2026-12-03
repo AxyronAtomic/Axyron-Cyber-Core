@@ -255,6 +255,8 @@ jobs:
           subject-path: |
             dist/**
       - name: Verify SLSA provenance for every distributable
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
