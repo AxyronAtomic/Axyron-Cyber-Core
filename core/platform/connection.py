@@ -153,6 +153,11 @@ class CorePlatformConnection:
         """Return the callable token provider; it never exposes token contents."""
         return self._session
 
+    def cloud_manager_tool(self):
+        """Create the read-only Railway adapter bound to this live Platform session."""
+        from core.platform.cloud_manager import AuthorizedCloudManagerTool
+        return AuthorizedCloudManagerTool(self._api, self._session, self.license_guard)
+
     @property
     def license_guard(self) -> VerifiedLocalLicenseGuard:
         """Return the local signed-lease guard for Security Kernel composition."""
