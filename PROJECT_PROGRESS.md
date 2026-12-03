@@ -770,3 +770,12 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Corregido el quoting en ambos instaladores. Commits: Linux `5ec82ba02a16f749b9b4af81c05297585d07f482`; macOS `54cc517afb0aa3c07fd4d11ce7d546efb9695298`.
 - No se ejecutaron scripts ni pruebas de rutas con espacios. Revisión estática únicamente.
 - **Progreso: sin cambios.** Carrera 2 permanece ABIERTA.
+
+
+### CAREER 2 — instalador Debian verificado sin Python del sistema (2026-12-03)
+
+- Eliminada la dependencia de `python3` en el camino `.deb`: el instalador stagea paquete, manifiesto y firma con herramientas del sistema; el verificador calcula la ruta relativa con `realpath`/Bash. La firma Cosign y SHA-256 se verifican sobre el paquete staged que luego recibe `dpkg`.
+- Se conserva la validación Python para `.whl` en el verificador genérico; no participa en la instalación Debian.
+- Commits: `97654e21a18955070ec2f343f413c6c8fcc9f7ab`, `16741ae90e3d8014ea12fdeb222206071e5b6afc`, `9245ce5795d0148fc9822cc1125cfc3b97b89363`.
+- No se ejecutaron scripts, Cosign, dpkg ni instalaciones. Revisión estática únicamente.
+- **Progreso: sin cambios.** Carrera 2 permanece ABIERTA.
