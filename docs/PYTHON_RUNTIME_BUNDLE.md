@@ -86,3 +86,24 @@ acceptance still requires validating provenance/attestation and the complete
 runtime on the declared minimum Linux distributions. This script covers
 Linux x86_64 only; other architectures need separate pinned artifacts and
 wheel selection.
+
+
+## Cross-platform installer runtime (managed, per installation)
+
+The Linux, macOS, and Windows bootstrap scripts now install the verified
+standalone uv binary first, then ask uv to provision CPython `3.12.16` with
+`--managed-python` into `$PREFIX/python` (or the Windows equivalent
+`%LOCALAPPDATA%\Axyron-Core\python`). They create the application virtual
+environment from that exact managed interpreter and use the environment's
+Python for subsequent provisioning/configuration steps. The scripts no longer
+invoke `python` or `python3` from the target machine before bootstrapping.
+
+This is a per-installation managed runtime downloaded by uv, not a runtime
+embedded inside a signed MSI/EXE/PKG or the generic shell bootstrap itself.
+The target still needs network access to the upstream Python distribution
+when provisioning. The runtime is pinned to CPython `3.12.16`; uv's
+managed-Python selection is explicitly required so a system interpreter is not
+silently substituted. Clean-machine execution, supported OS/architecture
+coverage, runtime download integrity behavior, upgrade/rollback and removal
+remain unverified release gates. The separate Debian `.deb` runtime-bundle
+builder remains its own Linux x86_64 packaging path.
