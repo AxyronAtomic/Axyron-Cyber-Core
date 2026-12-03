@@ -42,3 +42,47 @@ This contract is not a runtime downloader or runtime producer. The trusted
 runtime acquisition, pinning, reproducible assembly, ABI audit, Cosign
 signature, and clean-machine acceptance are still open. A package produced
 from an unverified bundle is not a production release.
+
+
+## Pinned Linux x86_64 acquisition
+
+`scripts/release/fetch_python_runtime_linux_amd64.sh` prepares the first
+supported runtime bundle without requiring Python 3.12 on the destination
+machine. It is a build-time tool and must be run on a Linux x86_64 build host.
+
+Pinned CPython source artifact:
+- Project: `astral-sh/python-build-standalone`
+- Immutable release tag: `20261201`
+- Distribution: CPython `3.12.16`, `x86_64-unknown-linux-gnu`, `install_only`
+- SHA-256:
+  `ed82eead6b80ced86c75b6c7ecaa204e2dc4cb5b780eea0475f68414595afe55`
+
+The acquisition tool validates the archive digest before extraction, rejects
+unexpected archive roots and unsafe paths, and uses Python 3.12's tar data
+filter. It then fetches fixed versions of the runtime wheels:
+- `cryptography==51.0.0`
+- `cffi==2.0.0`
+- `pycparser==2.23`
+
+For each wheel, it reads the SHA-256 published in the corresponding PyPI
+release JSON over HTTPS, downloads only the exact named wheel from
+`files.pythonhosted.org`, checks the digest, and installs the verified
+wheelhouse offline into the embedded runtime. It validates imports and
+installed versions before returning the bundle.
+
+Run:
+
+```bash
+bash scripts/release/fetch_python_runtime_linux_amd64.sh
+AXYRON_PYTHON_RUNTIME_DIR="$PWD/dist/runtime/python-3.12.16-linux-x86_64" \
+  bash scripts/release/build_deb.sh 0.1.0 amd64
+```
+
+The first command only prepares the runtime; it does not build or sign a
+package. It does not replace independent publisher-signature verification
+of the upstream release or package. The CPython archive is pinned by digest;
+the upstream release tag is reported as GitHub-verified, but production
+acceptance still requires validating provenance/attestation and the complete
+runtime on the declared minimum Linux distributions. This script covers
+Linux x86_64 only; other architectures need separate pinned artifacts and
+wheel selection.
