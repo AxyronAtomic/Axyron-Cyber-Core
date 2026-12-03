@@ -4,22 +4,28 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
 PREFIX="${PREFIX:-$HOME/Library/Application Support/Axyron-Core}"
 VENV="$PREFIX/venv"
+UV_DIR="$PREFIX/bin"
+PYTHON_INSTALL_DIR="$PREFIX/python"
 CONFIG_DIR="$PREFIX/config"
 TRUST_DIR="$PREFIX/trust"
 CONFIG="$CONFIG_DIR/service.json"
 KEYS="$TRUST_DIR/core-license-keys.json"
 RELEASE_PUBLIC_KEY="$TRUST_DIR/axyron-release-ed25519.pub"
 
-mkdir -p "$CONFIG_DIR" "$TRUST_DIR"
-chmod 700 "$PREFIX" "$CONFIG_DIR" "$TRUST_DIR"
-python3 -m venv "$VENV"
-export UV_INSTALL_DIR="$VENV/bin"
+mkdir -p "$CONFIG_DIR" "$TRUST_DIR" "$UV_DIR" "$PYTHON_INSTALL_DIR"
+chmod 700 "$PREFIX" "$CONFIG_DIR" "$TRUST_DIR" "$UV_DIR" "$PYTHON_INSTALL_DIR"
+# uv is a verified standalone binary; use it to provision the pinned CPython
+# runtime so installation does not depend on a preinstalled system Python.
+export UV_INSTALL_DIR="$UV_DIR"
+export UV_PYTHON_INSTALL_DIR="$PYTHON_INSTALL_DIR"
 export UV_NO_MODIFY_PATH=1
 export UV_PROJECT_ENVIRONMENT="$VENV"
 bash "$ROOT_DIR/scripts/install/install_uv_verified.sh"
-"$VENV/bin/uv" --version
-"$VENV/bin/uv" lock --project "$ROOT_DIR"
-"$VENV/bin/uv" sync --project "$ROOT_DIR" --python "$VENV/bin/python" --no-dev --no-editable
+"$UV_DIR/uv" --version
+"$UV_DIR/uv" python install 3.12.16 --managed-python
+"$UV_DIR/uv" venv --python 3.12.16 --managed-python "$VENV"
+"$UV_DIR/uv" lock --project "$ROOT_DIR"
+"$UV_DIR/uv" sync --project "$ROOT_DIR" --python "$VENV/bin/python" --no-dev --no-editable
 
 # Optional first-client bootstrap from an independently authenticated source.
 if [[ -n "${AXYRON_CORE_LICENSE_KEYRING_SOURCE:-}" ]]; then
