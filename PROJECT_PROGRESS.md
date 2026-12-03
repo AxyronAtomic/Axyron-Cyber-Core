@@ -345,3 +345,30 @@ evidencia verificable de firma, provenance y bootstrap de confianza.
   activación en un cliente limpio.
 - No se ejecutaron tests, builds ni CI; no se generaron ni utilizaron claves
   reales. No se incrementa el porcentaje.
+
+
+### CAREER 1 — endurecimiento del gate de instalación (2026-12-03)
+- **1.2 — más cobertura de ejecución:** `verify_installer.sh` ahora exige
+  Cosign por defecto y rechaza clave pública, firma o binario ausentes,
+  symlinks y firmas inválidas. El único bypass es el modo explícito de
+  desarrollo sin distribución.
+- Se eliminó el rechazo prematuro de MSI/PKG en el verificador genérico:
+  ahora se comprueba la firma detached Cosign; la validación nativa
+  Authenticode/Developer ID/notarización permanece separada y pendiente en
+  sus carreras de sistema operativo.
+- Se añadió `scripts/install/install_verified_deb.sh`, que verifica hash y
+  firma antes de invocar `dpkg -i`, evitando ejecutar scripts del paquete
+  antes de validar la autenticidad del publicador.
+- Se consolidó `docs/RELEASE.md` para eliminar instrucciones antiguas que
+  describían el verificador como opcional.
+- **1.2 sigue sin aceptación completa:** no hay evidencia de un release real
+  firmado con claves de producción ni de ejecución en instaladores/CI reales.
+- **1.3 sigue pendiente:** no se generó attestation SLSA 2+; requiere un
+  builder confiable y una ejecución de release autorizada. No se modificó
+  ni ejecutó GitHub Actions/CI.
+- **1.4 sigue parcialmente implementado:** la herramienta de provisión y el
+  hook Linux existen; falta una keyring de licencias real autenticada por
+  canal independiente y una activación comprobada en cliente limpio.
+- No se ejecutaron tests, builds, lint, CI ni instaladores; tampoco se
+  generaron/consumieron claves o firmas reales. El progreso porcentual no
+  cambia.
