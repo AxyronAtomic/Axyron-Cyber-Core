@@ -17,8 +17,13 @@ def _unit_path(value: str) -> str:
     if not path.is_absolute():
         raise ValueError("systemd writable paths must be absolute")
     raw = str(path)
-    # systemd unit-file path escaping for whitespace and backslashes.
-    return raw.replace("\\", "\\x5c").replace(" ", "\\x20").replace("\t", "\\x09")
+    # Prevent systemd token splitting and specifier expansion in filesystem paths.
+    return (
+        raw.replace("\\", "\\x5c")
+        .replace(" ", "\\x20")
+        .replace("\t", "\\x09")
+        .replace("%", "%%")
+    )
 
 
 def render_systemd_user_unit(
@@ -66,9 +71,9 @@ def render_systemd_user_unit(
         unique_paths = sorted({_unit_path(p) for p in read_write_paths})
         lines.append("ReadWritePaths=" + " ".join(unique_paths))
     if env_file:
-        if "\n" in env_file:
+        if "\n" in env_file or "\r" in env_file:
             raise ValueError("env_file must be a single-line path")
-        lines.append(f"EnvironmentFile={env_file}")
+        lines.append(f"EnvironmentFile={_unit_path(env_file)}")
     for key, value in sorted((environment or {}).items()):
         if not key.replace("_", "").isalnum() or not key[0].isalpha():
             raise ValueError("invalid systemd environment variable name")
