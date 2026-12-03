@@ -25,8 +25,23 @@ class RejectRedirects(HTTPRedirectHandler):
 def fetch_public_key() -> bytes:
     url = os.environ.get("AXYRON_RELEASE_PUBLIC_KEY_URL", DEFAULT_URL).strip()
     parsed = urlparse(url)
-    if parsed.scheme != "https" or parsed.hostname != "api.axyronatomic.com" or parsed.username or parsed.password:
-        raise ValueError("Release public-key URL must use the trusted AXYRON Platform HTTPS host")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("Release public-key URL has an invalid port") from exc
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname != "api.axyronatomic.com"
+        or port not in (None, 443)
+        or parsed.username
+        or parsed.password
+        or parsed.path != "/api/core/release/public-key"
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError(
+            "Release public-key URL must use the exact trusted AXYRON Platform HTTPS endpoint"
+        )
     request = Request(url, headers={"Accept": "application/json", "User-Agent": "Axyron-Core-Installer/1"})
     opener = build_opener(HTTPSHandler(context=ssl.create_default_context()), RejectRedirects())
     with opener.open(request, timeout=15) as response:
