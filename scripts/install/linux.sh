@@ -16,7 +16,7 @@ python3 -m venv "$VENV"
 export UV_INSTALL_DIR="$VENV/bin"
 export UV_NO_MODIFY_PATH=1
 export UV_PROJECT_ENVIRONMENT="$VENV"
-curl --proto '=https' --tlsv1.2 -LsSf https://astral.sh/uv/0.13.6/install.sh | sh
+bash "$ROOT_DIR/scripts/install/install_uv_verified.sh"
 "$VENV/bin/uv" --version
 "$VENV/bin/uv" lock --project "$ROOT_DIR"
 "$VENV/bin/uv" sync --project "$ROOT_DIR" --python "$VENV/bin/python" --no-dev --no-editable
