@@ -258,7 +258,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t artifacts < <(find dist -type f \\( -name '*.whl' -o -name '*.tar.gz' -o -name '*.deb' -o -name '*.rpm' -o -name '*.msi' -o -name '*.pkg' \\) -print | sort)
+          mapfile -t artifacts < <(find dist -type f \( -name '*.whl' -o -name '*.tar.gz' -o -name '*.deb' -o -name '*.rpm' -o -name '*.msi' -o -name '*.pkg' \) -print | sort)
           test "${#artifacts[@]}" -gt 0 || { echo "No distributable artifacts found for provenance verification" >&2; exit 4; }
           for artifact in "${artifacts[@]}"; do
             gh attestation verify "$artifact" --repo "$GITHUB_REPOSITORY"
