@@ -368,3 +368,12 @@ Los instaladores Linux y macOS interpolaban PREFIX directamente dentro de un blo
 - Corregido en ambos instaladores: el ejecutable del venv se invoca como `"$VENV/bin/python"`, preservando prefijos con espacios.
 - Commits: Linux `5ec82ba02a16f749b9b4af81c05297585d07f482`; macOS `54cc517afb0aa3c07fd4d11ce7d546efb9695298`.
 - Revisión estática únicamente; no se ejecutaron shellcheck ni instaladores en rutas con espacios. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
+
+
+### CAREER 2 — quitar Python del sistema del flujo de instalación .deb verificado (2026-12-03)
+
+- Auditoría de `install_verified_deb.sh` encontró que, antes de instalar el paquete que incluye su propio CPython, invocaba `python3` para calcular rutas y copiar el artefacto a staging. Además, `verify_installer.sh` usaba `python3` para calcular la ruta relativa del artefacto. Esto contradice el objetivo de instalar en un equipo sin Python del sistema.
+- Corregido: el flujo `.deb` usa `realpath`, Bash, `cp`, `sha256sum`, `dpkg-deb` y Cosign; preserva la ruta relativa del paquete dentro del directorio del manifiesto, copia paquete/manifiesto/firma a staging privado y verifica/instala exactamente el paquete staged. La firma Cosign se verifica sobre los bytes staged antes de `dpkg`.
+- El verificador conserva la rama Python para validar archivos `.whl`; esa rama no se usa en la instalación `.deb`. No se afirma que todos los tipos de artefacto puedan verificarse sin Python.
+- Commits: `scripts/install/install_verified_deb.sh` `97654e21a18955070ec2f343f413c6c8fcc9f7ab` y `16741ae90e3d8014ea12fdeb222206071e5b6afc`; `scripts/release/verify_installer.sh` `9245ce5795d0148fc9822cc1125cfc3b97b89363`.
+- No se ejecutaron scripts, Cosign, dpkg, instalaciones ni pruebas de carrera de archivos. Revisión estática únicamente; sin incremento de progreso. Carrera 2 sigue ABIERTA.
