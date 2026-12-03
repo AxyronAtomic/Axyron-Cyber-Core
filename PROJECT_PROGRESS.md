@@ -462,3 +462,27 @@ porcentaje por documentación o implementación no verificada. Mantener todas
 las claves privadas exclusivamente en sus entornos protegidos.
 
 Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
+
+
+## CAREER 2 — Instaladores nativos y ciclo de vida por OS (2026-12-03)
+
+- **Carrera iniciada en main.** Se auditó el empaquetador Debian existente y se
+  detectó un fallo importante: los errores al copiar el código se ocultaban con
+  `|| true`, permitiendo producir un paquete incompleto.
+- **2.1 — EN CURSO, NO CERRADO:** `scripts/release/build_deb.sh` ahora falla
+  ante fuentes obligatorias ausentes o errores de copia, valida versión y
+  arquitecturas Debian permitidas, configura el lanzador con `PYTHONPATH`,
+  incluye documentación/configuración cuando existen e inspecciona la metadata
+  del .deb generado. Commit: `a97ad844af65a8c8c86d2c16248ea384020e504d`.
+- **Bloqueo identificado:** el .deb todavía depende del Python del sistema y
+  del paquete `python3-cryptography`; por tanto, no cumple instalación offline
+  en máquinas limpias. Requiere resolver 2.4 (runtime embebido + wheels) antes
+  de poder aceptar 2.1.
+- **2.2–2.7:** siguen pendientes; no se declara ningún instalador nativo,
+  servicio, actualización, desinstalación ni matriz OS como producción validada.
+- Se actualizó el estado detallado de la sección 2 en
+  `PRODUCTION_100_GAP.md`. Commit:
+  `952c0d5ebcfb8bb756830fb81ea3b3f857f110cf`.
+- No se ejecutaron tests, builds, instaladores ni GitHub Actions/CI. No se
+  incrementa el porcentaje del proyecto; el cambio requiere validación
+  posterior y evidencia de instalación real.
