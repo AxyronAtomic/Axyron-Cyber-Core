@@ -65,6 +65,7 @@ def main() -> int:
     dsm = commands.add_parser("catalog-domain-smoke", help="run deterministic smoke by domain")
     dsm.add_argument("--domain", action="append", default=None)
     dsm.add_argument("--limit-per-domain", type=int, default=1)
+    cav = commands.add_parser("catalog-approval-validation", help="validate selected high-risk catalog tools with isolated one-shot CI approvals")
     mx = commands.add_parser("catalog-matrix-report", help="write 80x400x68 matrix report")
     mx.add_argument("--output", required=True)
     mx.add_argument("--smoke", default=None)
@@ -296,6 +297,15 @@ def main() -> int:
             return 2
         print(json.dumps(r, indent=2, default=str))
         return 0 if r.get('summary',{}).get('FAIL',1)==0 else 1
+    if args.command == "catalog-approval-validation":
+        from core.catalog.approval_validation import run_catalog_approval_validation
+        try:
+            r=run_catalog_approval_validation()
+        except Exception as exc:
+            print(f"Axyron-Core catalog-approval-validation failed: {type(exc).__name__}: {exc}")
+            return 2
+        print(json.dumps(r, indent=2, default=str))
+        return 0 if r.get("ok") and r.get("audit_chain_valid") else 1
     if args.command == "catalog-matrix-report":
         from core.catalog.matrix_report import write_matrix_report
         try:
