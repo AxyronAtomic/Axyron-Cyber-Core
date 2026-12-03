@@ -21,10 +21,7 @@ class RailwayAPIError(RuntimeError):
 
 def _token_config() -> tuple[str | None, str | None]:
     project_token = os.environ.get("RAILWAY_PROJECT_TOKEN", "").strip()
-    account_token = (
-        os.environ.get("RAILWAY_API_TOKEN", "").strip()
-        or os.environ.get("RAILWAY_TOKEN", "").strip()
-    )
+    account_token = os.environ.get("RAILWAY_API_TOKEN", "").strip()
     if project_token:
         return project_token, "project"
     if account_token:
@@ -118,6 +115,8 @@ def railway_read(action: str, *, project_id: str | None = None,
     project_id, scoped_environment = _project_scope(project_id)
     if not project_id:
         raise RailwayAPIError("project-id-required-for-token-scope")
+    if environment_id and scoped_environment and environment_id != scoped_environment:
+        raise RailwayAPIError("environment-id-outside-token-scope")
 
     if action in {"list", "describe"}:
         data = _graphql(
