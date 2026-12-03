@@ -132,6 +132,21 @@ class PlatformCapabilitySet:
     def _plan_allows(
         self, *, agent_id: str, skill_id: str, tool_id: str, risk_level: str
     ) -> bool:
+        # Bind the Platform grant's risk to the authoritative local catalog.
+        # A stale or administrator-misclassified grant must not downgrade a
+        # mutating/active-external/unknown tool into read-only execution.
+        try:
+            from core.catalog.tool_policy import tool_risk
+            catalog_risk = tool_risk(tool_id)
+        except Exception:
+            return False
+        expected_risk = (
+            "read_only" if catalog_risk == "read_only"
+            else "controlled_write" if catalog_risk in {"mutating", "active_external"}
+            else None
+        )
+        if expected_risk is None or risk_level != expected_risk:
+            return False
         # A missing policy snapshot is not an implicit allow.
         if not self._policy_loaded:
             return False
