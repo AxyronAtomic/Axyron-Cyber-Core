@@ -300,3 +300,8 @@ El desinstalador solo rechazaba `FragmentPath` cuando no estaba vacío y diferí
 ### Hallazgo adicional — fijar endpoint exacto del trust anchor de releases (revisión estática, 2026-12-03)
 
 `provision_release_public_key.py` validaba HTTPS y el hostname de la API, pero permitía cambiar puerto, ruta, query o fragment mediante `AXYRON_RELEASE_PUBLIC_KEY_URL`. Eso ampliaba innecesariamente el conjunto de endpoints autorizados para entregar la clave pública raíz de verificación de releases. Ahora exige el endpoint exacto `https://api.axyronatomic.com/api/core/release/public-key`, sin credenciales, query ni fragment y solo puerto HTTPS estándar. No se consultó la API ni se ejecutó el provisionador; la protección de ancestros del destino sigue pendiente.
+
+
+### Hallazgo adicional — staging Debian ante EINTR y mutación concurrente (revisión estática, 2026-12-03)
+
+`install_verified_deb.sh` ya rechazaba escrituras sin progreso, pero las llamadas `read/write` podían abortar ante EINTR y la copia no comprobaba que el archivo fuente permaneciera estable durante el staging. Ahora reintenta únicamente interrupciones EINTR, comprueba tamaño copiado y compara identidad/tamaño/modo/mtime/ctime del descriptor antes y después. Si detecta cambio o copia incompleta, aborta antes de verificar o instalar. Esto reduce riesgos durante la copia; no elimina todas las carreras posibles del filesystem ni sustituye pruebas adversariales. No se ejecutó el instalador, Cosign ni dpkg.
