@@ -327,3 +327,23 @@ and artifact upload work together. No real signing run is claimed by this
 documentation change. Keep signing secrets limited to trusted repository
 administrators and protect production tags with repository rulesets.
 
+## SLSA build provenance (GitHub artifact attestations)
+
+The existing tag-triggered `release-signed` worker generates GitHub build
+provenance attestations for the complete `dist/**` release output after
+artifact signatures and hashes have been verified. The job uses the
+workflow's OIDC identity and the minimum required permissions
+(`id-token: write`, `attestations: write`, and `contents: read`); no
+additional long-lived signing key is introduced for provenance.
+
+Before uploading the release bundle, the worker verifies each distributable
+artifact's attestation against the repository identity with:
+
+```bash
+gh attestation verify <artifact> --repo <owner/repository>
+```
+
+This is the provenance-generation and verification path for item 1.3. It is
+not considered operationally closed until a version-tag release completes
+and the resulting attestations are independently verified. The workflow has
+not been run as part of this change.
