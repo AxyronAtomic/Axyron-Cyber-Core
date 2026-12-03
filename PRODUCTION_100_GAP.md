@@ -323,3 +323,12 @@ Los instaladores Linux y macOS interpolaban PREFIX directamente dentro de un blo
 - Corregido: rechaza reparse points y no-archivos, valida JSON objeto, escribe UTF-8 sin BOM a un temporal exclusivo aleatorio en el mismo directorio, hace Flush(true) y usa File.Replace para actualizar o File.Move para crear.
 - Commit de código: `8999e8f2a9227391bb0d6762a5c96df7145671b5`.
 - No se ejecutó PowerShell ni se probaron ACL, reparse points, interrupciones o reemplazo concurrente. Revisión estática únicamente; Carrera 2 permanece ABIERTA y sin incremento de progreso.
+
+
+### CAREER 2 — bloqueo de reproducibilidad y bootstrap de uv (2026-12-03)
+
+- Auditoría estática de `scripts/install/linux.sh`, `scripts/install/macos.sh` y `scripts/install/windows.ps1` encontró que los tres descargan un instalador remoto de uv y lo ejecutan directamente (Linux/macOS mediante `curl | sh`; Windows mediante `Invoke-Expression`). La versión de la URL está fijada, pero el contenido del instalador no se valida contra un digest/firma independiente antes de ejecutarlo.
+- Los tres scripts ejecutan además `uv lock` durante la instalación del cliente. Como el repositorio no contiene `uv.lock`, el instalador resuelve dependencias en ese momento y genera/modifica un lockfile dentro del checkout. Por tanto, el conjunto de dependencias no queda fijado por la release y la instalación no es reproducible a partir de artefactos publicados.
+- **Estado:** bloqueo de cadena de suministro/reproducibilidad registrado; no se aplicó un parche superficial. Antes de cambiarlo hay que fijar y verificar criptográficamente el bootstrap de uv desde una fuente upstream independiente, generar/revisar un lockfile de release y hacer que los instaladores consuman ese lock sin resolver dependencias en el equipo cliente.
+- Alcance: afecta a los bootstrap Linux/macOS/Windows; no convierte esos scripts en instaladores nativos. No cierra 2.1–2.4 ni reemplaza los requisitos MSI/EXE, PKG/launchd o runtime embebido.
+- **No ejecutado:** no se descargó ni ejecutó uv, no se generó lockfile, no se instalaron dependencias, no se ejecutaron tests/builds/instaladores/Actions. Revisión estática únicamente; sin incremento de progreso. Carrera 2 permanece ABIERTA.
