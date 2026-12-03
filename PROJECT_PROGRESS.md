@@ -658,3 +658,11 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Corregido: abre una sola vez con `O_NOFOLLOW`, valida el descriptor con `fstat`, copia desde ese descriptor a un temporal exclusivo, valida el temporal y realiza reemplazo atómico. Añade límite de 16 KiB, rechaza destinos no regulares y limpia temporales en rutas de error.
 - Commits de código: `72e7567d04e1abda30ef43f7d7c12be21da4373c` y `1913291c9cfa3d0da61027e951fd0cc1f8152561`.
 - La carrera de sustitución de directorios ancestros del destino sigue sin una solución portable demostrada. No se ejecutaron tests ni provisiones. No se incrementa el progreso; Carrera 2 sigue ABIERTA.
+
+
+### CAREER 2 — instalador Debian: abortar ante señales (2026-12-03)
+
+- Auditoría estática detectó que los traps HUP/INT/TERM limpiaban el staging pero no garantizaban terminar el proceso antes de continuar hacia la instalación.
+- Corregido: EXIT limpia; HUP, INT y TERM salen con códigos 129, 130 y 143, respectivamente, y después se ejecuta la limpieza EXIT.
+- Commit de código: `bdafced82f3bc9eebe6db40503e398fc2ea7dbe9`.
+- No se simularon señales ni se ejecutó el instalador/dpkg. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
