@@ -1089,9 +1089,35 @@ def h_kubernetes_manager(args=None, **kwargs):
 
 def h_cloud_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
-    provider=_text(args.get("provider"),"provider"); action=_text(args.get("action"),"action")
-    if action not in {"list","describe","status"}: raise PermissionError("mutating cloud actions disabled")
-    return _unavailable("cloud_manager","cloud-provider-client-not-attached",provider=provider,action=action)
+    provider = _text(args.get("provider"), "provider").strip().lower()
+    action = _text(args.get("action"), "action").strip().lower()
+    if provider != "railway":
+        raise ValueError("cloud_manager currently supports provider='railway' only")
+    if action not in {"list", "describe", "status"}:
+        raise PermissionError("mutating cloud actions disabled")
+    project_id = args.get("project_id")
+    environment_id = args.get("environment_id")
+    service_id = args.get("service_id")
+    for value, name in ((project_id, "project_id"), (environment_id, "environment_id"),
+                        (service_id, "service_id")):
+        if value is not None and (not isinstance(value, str) or not value.strip() or len(value) > 256):
+            raise ValueError(f"{name} must be a non-empty string when provided")
+    limit = args.get("limit", 10)
+    from core.catalog.railway_client import RailwayAPIError, railway_read
+    try:
+        result = railway_read(
+            action,
+            project_id=project_id,
+            environment_id=environment_id,
+            service_id=service_id,
+            limit=limit,
+        )
+    except RailwayAPIError as exc:
+        return _unavailable(
+            "cloud_manager", str(exc), provider="railway", action=action,
+            read_only=True,
+        )
+    return _ok("cloud_manager", provider="railway", read_only=True, **result)
 
 def h_deployment_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
@@ -1925,7 +1951,7 @@ S("file_manager","File Manager","File operations",{"type":"object","required":["
 S("process_manager","Process Manager","Process ops",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":False},anyobj,("infra.process",),handler=h_process_manager),
 S("docker_manager","Docker Manager","Docker ops",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("infra.docker",),handler=h_docker_manager),
 S("kubernetes_manager","Kubernetes Manager","K8s ops",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("infra.k8s",),handler=h_kubernetes_manager),
-S("cloud_manager","Cloud Manager","Cloud ops",{"type":"object","required":["provider","action"],"properties":{"provider":{"type":"string"},"action":{"type":"string"}},"additionalProperties":True},anyobj,("infra.cloud",),handler=h_cloud_manager),
+S("cloud_manager","Cloud Manager","Read-only Railway cloud inventory and deployment status",{"type":"object","required":["provider","action"],"properties":{"provider":{"type":"string","enum":["railway"]},"action":{"type":"string","enum":["list","describe","status"]},"project_id":{"type":"string"},"environment_id":{"type":"string"},"service_id":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":25}},"additionalProperties":False},anyobj,("infra.cloud",),handler=h_cloud_manager),
 S("deployment_manager","Deployment Manager","Deployments",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("infra.deploy",),handler=h_deployment_manager),
 S("ci_cd_manager","CI/CD Manager","CI/CD",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("infra.cicd",),handler=h_ci_cd_manager),
 S("monitoring_client","Monitoring Client","Monitoring",{"type":"object","properties":{"query":{"type":"string"}},"additionalProperties":False},anyobj,("infra.monitor",),handler=h_monitoring_client),
