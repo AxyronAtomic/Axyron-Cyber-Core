@@ -1,3 +1,14 @@
+## RELEASE 1.1 — integración de cuota y firma pendiente
+
+- La ejecución de cada skill exige entitlement explícito de agente y skill antes del dispatch, además de los grants por herramienta y el Security Kernel.
+- Se conectó la reserva y liquidación de unidades de ejecución al ledger de AXYRON Platform; las reservas usan idempotencia y vuelven a validar instalación, suscripción, revocaciones y límites en la transacción.
+- Se endureció la respuesta de reserva para rechazar cuerpos malformados sin provocar excepciones de tipo.
+- El script de release ahora falla antes de compilar si falta la clave Ed25519 protegida o si no es válida. El modo sin firma solo se permite con `AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE=1`, explícitamente para artefactos de desarrollo. La firma generada se verifica localmente antes de escribir el manifiesto.
+- **Estado 1.1: NO CERRADA.** La clave privada protegida no está disponible en el entorno local de Termux; no se debe copiar ni revelar en el chat. No se ha generado ni verificado el artefacto firmado.
+- No se ejecutaron builds ni tests en esta continuación. El porcentaje del proyecto no aumenta por estos cambios sin evidencia de verificación.
+
+---
+
 # Project Progress — Axyron Cyber-Core
 
 Registro por carreras. El porcentaje representa progreso funcional REAL verificado
