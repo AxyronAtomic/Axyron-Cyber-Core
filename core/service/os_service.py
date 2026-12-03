@@ -1,10 +1,10 @@
 """OS service lifecycle helpers: launchd (macOS) and Windows service command."""
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import plistlib
 import re
-import shlex
+import subprocess
 
 
 def _validate_plist_text(value: str, field: str) -> str:
@@ -60,11 +60,21 @@ def render_launchd_plist(*, label: str, program_arguments: list[str], working_di
 
 
 def render_windows_service_commands(*, service_name: str, bin_path: str) -> dict[str, str]:
-    if not service_name or not bin_path:
-        raise ValueError("service_name and bin_path required")
-    qbin = shlex.quote(bin_path) if " " not in bin_path else f'"{bin_path}"'
+    """Render safe sc.exe commands for a native Windows service."""
+    if not isinstance(service_name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", service_name):
+        raise ValueError("service_name contains unsupported characters")
+    if (
+        not isinstance(bin_path, str)
+        or not bin_path
+        or any(ord(char) < 0x20 for char in bin_path)
+        or not PureWindowsPath(bin_path).is_absolute()
+    ):
+        raise ValueError("bin_path must be an absolute Windows executable path without control characters")
+    # subprocess.list2cmdline applies Windows command-line quoting, unlike
+    # shlex.quote (which follows POSIX shell rules and is incorrect for sc.exe).
+    qbin = subprocess.list2cmdline([bin_path])
     return {
-        "install": f'sc.exe create {service_name} binPath= {qbin} start= auto',
+        "install": f"sc.exe create {service_name} binPath= {qbin} start= auto",
         "start": f"sc.exe start {service_name}",
         "stop": f"sc.exe stop {service_name}",
         "delete": f"sc.exe delete {service_name}",
