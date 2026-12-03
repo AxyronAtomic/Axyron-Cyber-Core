@@ -129,6 +129,30 @@ class PlatformCapabilitySet:
             self._policy_rules = {}
             self._policy_loaded = False
 
+    def require_subject(
+        self, *, subject_type: str, subject_id: str, principal_id: str | None = None
+    ) -> PlatformPlanRule:
+        """Require an explicit plan allow before an agent or skill is dispatched."""
+        if subject_type not in {"agent", "skill"} or not isinstance(subject_id, str) or not subject_id.strip():
+            raise PermissionError("platform-plan-subject-invalid")
+        if self._principal_id is None or principal_id != self._principal_id:
+            raise PermissionError("platform-capability-principal-mismatch")
+        if self._principal_provider is not None:
+            try:
+                if self._principal_provider() != self._principal_id:
+                    raise PermissionError("platform-capability-principal-mismatch")
+            except PermissionError:
+                raise
+            except Exception:
+                raise PermissionError("platform-capability-principal-unavailable") from None
+        with self._lock:
+            if not self._policy_loaded:
+                raise PermissionError("platform-plan-policy-not-loaded")
+            rule = self._policy_rules.get((subject_type, subject_id))
+        if not rule or not rule.enabled or rule.access_level not in {"execute", "controlled"}:
+            raise PermissionError("platform-plan-subject-denied")
+        return rule
+
     def _plan_allows(
         self, *, agent_id: str, skill_id: str, tool_id: str, risk_level: str
     ) -> bool:
