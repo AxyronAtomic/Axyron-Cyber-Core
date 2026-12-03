@@ -1,35 +1,63 @@
-"""Provision the AXYRON release-manifest public trust anchor from AXYRON Platform.
-
-The platform sends only the Ed25519 PUBLIC key in
-AXYRON_RELEASE_PUBLIC_KEY_PEM. Never send or accept the private signing key.
-"""
+"""Fetch and provision the public release trust anchor from AXYRON Platform."""
 from __future__ import annotations
 
+import json
 import os
+import ssl
 import sys
 import tempfile
 from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlparse
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+DEFAULT_URL = "https://api.axyronatomic.com/api/core/release/public-key"
+
+
+class RejectRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise HTTPError(req.full_url, code, "Redirects are not accepted for trust-key bootstrap", headers, fp)
+
+
+def fetch_public_key() -> bytes:
+    url = os.environ.get("AXYRON_RELEASE_PUBLIC_KEY_URL", DEFAULT_URL).strip()
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname != "api.axyronatomic.com" or parsed.username or parsed.password:
+        raise ValueError("Release public-key URL must use the trusted AXYRON Platform HTTPS host")
+    request = Request(url, headers={"Accept": "application/json", "User-Agent": "Axyron-Core-Installer/1"})
+    opener = build_opener(ssl.create_default_context(), RejectRedirects())
+    with opener.open(request, timeout=15) as response:
+        if response.status != 200:
+            raise ValueError("Platform did not return a release public key")
+        raw = response.read(16_385)
+    if len(raw) > 16_384:
+        raise ValueError("Platform release-key response is too large")
+    payload = json.loads(raw.decode("utf-8"))
+    if not isinstance(payload, dict) or payload.get("ok") is not True or payload.get("algorithm") != "Ed25519":
+        raise ValueError("Platform release-key response is invalid")
+    value = payload.get("publicKeyPem")
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("Platform response omitted the release public key")
+    return value.replace("\\n", "\n").encode("utf-8")
+
 
 def main() -> int:
-    value = os.environ.get("AXYRON_RELEASE_PUBLIC_KEY_PEM", "")
-    if not value.strip():
-        print("AXYRON_RELEASE_PUBLIC_KEY_PEM was not supplied by AXYRON Platform.", file=sys.stderr)
-        return 2
-
-    raw = value.replace("\\n", "\n").encode("utf-8")
     try:
+        raw = fetch_public_key()
         key = serialization.load_pem_public_key(raw)
-    except Exception:
-        print("Platform release public key is not valid PEM.", file=sys.stderr)
-        return 3
+    except (OSError, ValueError, TypeError, UnicodeError, URLError, HTTPError, json.JSONDecodeError) as exc:
+        print(f"Could not retrieve trusted AXYRON release public key: {exc}", file=sys.stderr)
+        return 2
     if not isinstance(key, Ed25519PublicKey):
         print("Platform release public key must be Ed25519.", file=sys.stderr)
         return 3
 
+    if len(sys.argv) != 2:
+        print("Usage: provision_release_public_key.py DESTINATION", file=sys.stderr)
+        return 2
     destination = Path(sys.argv[1]).expanduser()
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.parent.is_symlink() or destination.is_symlink():
