@@ -2,6 +2,7 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from core.audit.trail import AuditEvent
 from core.permissions.capability import Capability
 from core.permissions.sqlite_store import SQLiteCapabilityStore
@@ -27,7 +28,7 @@ def _safe_tool_perm_id(principal_id:str, agent_id:str, tool_id:str)->str:
     return f"catalog-tool:{principal_id}:{agent_id}:{tool_id}:execute"
 
 
-def provision_catalog_access(*, principal_id:str, agent_ids:list[str] | None=None, domains:list[str]|None=None, tool_ids:list[str]|None=None, audit_db:str|Path|None=None, capability_db:str|Path|None=None, tool_permission_db:str|Path|None=None) -> CatalogProvisionResult:
+def provision_catalog_access(*, principal_id:str, agent_ids:list[str] | None=None, domains:list[str]|None=None, tool_ids:list[str]|None=None, tool_handlers:dict[str, Any]|None=None, audit_db:str|Path|None=None, capability_db:str|Path|None=None, tool_permission_db:str|Path|None=None) -> CatalogProvisionResult:
     if not isinstance(principal_id,str) or not principal_id.strip(): raise ValueError("principal_id required")
     principal_id=principal_id.strip()
     ar=AgentRegistry(); tr=ToolCatalogRegistry()
@@ -52,10 +53,15 @@ def provision_catalog_access(*, principal_id:str, agent_ids:list[str] | None=Non
 
     # build tool registry for digest/version pinning
     treg=ToolRegistry()
+    if tool_handlers is not None and not isinstance(tool_handlers, dict):
+        raise TypeError("tool_handlers must be a dict mapping tool IDs to callable handlers")
     for spec in tr.list_tools():
         if spec.handler is None: continue
-        m=ToolManifest(spec.tool_id,spec.name,"1.0.0","core.catalog.tools",handler_digest(spec.handler),spec.args_schema,spec.output_schema)
-        treg.register(m,spec.handler)
+        handler = (tool_handlers or {}).get(spec.tool_id, spec.handler)
+        if not callable(handler):
+            raise TypeError(f"tool handler for {spec.tool_id} must be callable")
+        m=ToolManifest(spec.tool_id,spec.name,"1.0.0","core.catalog.tools",handler_digest(handler),spec.args_schema,spec.output_schema)
+        treg.register(m,handler)
 
     cap_path=prepare_state_directory(capability_db or default_capability_db_path())
     tool_path=prepare_state_directory(tool_permission_db or default_tool_permission_db_path())
