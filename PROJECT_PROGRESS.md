@@ -596,3 +596,21 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - No se ejecutaron tests, builds, generadores de unidades, servicios ni
   instaladores. Revisión estática únicamente; no se incrementa el progreso.
   Carrera 2 continúa ABIERTA.
+
+
+### CAREER 2 — protección de unidades systemd propiedad de Debian (2026-12-03)
+
+- Auditoría estática detectó que `uninstall_systemd_user.sh` solo conoce la
+  ruta de configuración del usuario, mientras que el paquete `.deb` instala
+  `axyron-core.service` bajo `/usr/lib/systemd/user`. El script podía detener
+  la unidad empaquetada y aun así anunciar que la había eliminado, aunque el
+  archivo seguía bajo propiedad de dpkg.
+- Corregido: consulta `FragmentPath` a systemd y verifica propiedad con
+  `dpkg-query -S`; si la unidad pertenece a un paquete, no modifica nada y
+  dirige al usuario a `apt remove`. Si no puede establecer propiedad para una
+  unidad en rutas de sistema, falla cerrado. Solo elimina la unidad local
+  administrada por el usuario.
+- Commits: código `5e61d51e2bda6a4fdcf334485b9044120355c797`; gap
+  `74ea07ec12518e575987e79bbd78c773a676a750`.
+- No se ejecutaron shellcheck, tests, systemd, dpkg ni uninstallers. Revisión
+  estática únicamente. No se incrementa el progreso; Carrera 2 sigue ABIERTA.
