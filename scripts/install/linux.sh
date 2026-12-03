@@ -59,7 +59,7 @@ except (OSError, json.JSONDecodeError) as exc:
 if not isinstance(data, dict):
     raise SystemExit("CORE service config must be a JSON object")
 data["license_required"] = True
-data.setdefault("license_public_keys_path", keys_path)
+data["license_public_keys_path"] = keys_path
 temporary = config_path.with_suffix(config_path.suffix + ".tmp")
 temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 temporary.replace(config_path)
