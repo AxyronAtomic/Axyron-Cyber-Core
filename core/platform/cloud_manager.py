@@ -16,16 +16,19 @@ class AuthorizedCloudManagerTool:
     """Dispatch bounded Railway reads through the authenticated Platform API."""
 
     def __init__(self, api: PlatformAPIClient, token_provider: Callable[[], str],
-                 license_guard) -> None:
+                 license_guard, installation_id_provider: Callable[[], str | None]) -> None:
         if not isinstance(api, PlatformAPIClient):
             raise TypeError("api must be a PlatformAPIClient")
         if not callable(token_provider):
             raise TypeError("token_provider must be callable")
         if not callable(getattr(license_guard, "verify", None)):
             raise TypeError("a live Core license guard is required")
+        if not callable(installation_id_provider):
+            raise TypeError("an active installation ID provider is required")
         self._api = api
         self._token_provider = token_provider
         self._license_guard = license_guard
+        self._installation_id_provider = installation_id_provider
 
     def __call__(self, *args, **kwargs):
         raise PermissionError("cloud_manager requires AuthorizedToolExecutor context")
@@ -83,12 +86,24 @@ class AuthorizedCloudManagerTool:
             ):
                 raise ValueError(f"{key} must be a non-empty string when provided")
 
+        skill_id = getattr(invocation, "skill_id", None)
+        resource = getattr(invocation, "platform_resource", None) or getattr(invocation, "resource", None)
+        installation_id = self._installation_id_provider()
+        if (not isinstance(skill_id, str) or not skill_id.strip()
+                or not isinstance(resource, str) or not resource.strip()
+                or not isinstance(installation_id, str) or not installation_id.strip()):
+            raise PermissionError("cloud-manager-platform-capability-context-required")
+
         try:
             self._license_guard.verify()
             token = self._token_provider()
             response = self._run(self._api.post_json(
-                "api/admin/cloud/railway/query",
+                "api/cloud/railway/query",
                 {
+                    "installation_id": installation_id,
+                    "agent_id": invocation.agent_id,
+                    "skill_id": skill_id,
+                    "resource": resource,
                     "action": action,
                     "project_id": arguments.get("project_id"),
                     "environment_id": arguments.get("environment_id"),
