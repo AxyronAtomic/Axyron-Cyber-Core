@@ -21,7 +21,28 @@ Use a project-scoped token restricted to the AXYRON ATOMIC project and productio
 5. The API verifies that the authenticated user owns the active installation and that an unexpired, unrevoked capability matches the exact agent, one of the five approved skills, tool, action, risk, and project resource. An ordinary customer does not need `admin:read`.
 6. Only after authorization succeeds does the API use its server-held Railway token to query Railway GraphQL. The requested project must also match the Railway token's actual project scope, and an explicitly scoped environment must match its environment scope.
 
-The legacy `POST /api/admin/cloud/railway/query` route remains available to authenticated administrators with `admin:read`. The customer route does not grant capabilities automatically; an administrator must explicitly issue the per-installation entitlement. If the Platform bridge, grant, Core license, or session is unavailable, the tool fails closed. No customer-side Railway credential fallback exists.
+The legacy `POST /api/admin/cloud/railway/query` route remains available to authenticated administrators with `admin:read`. The customer route does not grant capabilities automatically; an administrator must explicitly issue the per-installation entitlement through `POST /api/admin/core/capabilities` (permission: `billing:manage`). The grant must use `limits: {}`; `max_calls` is rejected by the server route until durable server-side quota accounting exists.
+
+Example grant fields (replace placeholders with the actual account, installation, project and expiry):
+
+```json
+{
+  "userId": "<customer-user-id>",
+  "installationId": "<active-installation-uuid>",
+  "agentId": "agent.cloud_infrastructure_agent",
+  "skillId": "skill.cloud_infrastructure.infrastructure_provisioning",
+  "toolId": "cloud_manager",
+  "action": "tool.execute",
+  "resource": "railway:project:<project-id>",
+  "riskLevel": "read_only",
+  "approvalRequired": false,
+  "limits": {},
+  "expiresAt": "<future-UTC-ISO-timestamp>",
+  "reason": "Explicit Railway read access for this Core installation"
+}
+```
+
+The grant is tied to one approved skill and installation. Issue separate grants for additional approved skills. If the Platform bridge, grant, Core license, or session is unavailable, the tool fails closed. No customer-side Railway credential fallback exists.
 
 ## Supported read-only actions
 
