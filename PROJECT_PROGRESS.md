@@ -620,3 +620,10 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Corregido: el wrapper fuerza `AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE=0` al ejecutar el verificador.
 - Commit de código: `1e75c0d1b7ae9764c02476e5125349603a6a6b65`.
 - No se ejecutaron tests, verificador, dpkg ni instalador. No se incrementa el progreso; Carrera 2 sigue ABIERTA.
+
+### CAREER 2 — desinstalador systemd: propiedad estricta de la unidad (2026-12-03)
+
+- Auditoría estática encontró que el desinstalador podía detener una unidad systemd llamada `axyron-core.service` aunque `FragmentPath` apuntara a una ruta ajena al instalador y no propiedad de dpkg.
+- Corregido: exige coincidencia exacta con la ruta local administrada y rechaza symlink antes de deshabilitar/eliminar.
+- Commit de código: `e8271300fe434a790bd91b5f2bb1de2701f8cb03`.
+- No se ejecutaron tests, systemd, dpkg ni desinstaladores. No se incrementa el progreso; Carrera 2 sigue ABIERTA.
