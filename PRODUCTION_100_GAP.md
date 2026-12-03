@@ -350,3 +350,13 @@ Los instaladores Linux y macOS interpolaban PREFIX directamente dentro de un blo
 - El .deb puede empaquetar un runtime preconstruido, pero el builder no demuestra por sí solo que el bundle sea relocatable/ABI-compatible en las distribuciones mínimas. No confundir ese flujo con los scripts bootstrap multiplataforma.
 - **Estado:** 2.4 sigue PENDIENTE en Windows/macOS y no validado en Linux; 2.1–2.3 siguen sin cierre de aceptación. No se cambió el requisito a Python del sistema ni se ocultó esta dependencia.
 - No se ejecutaron instaladores, runtimes, PowerShell, builds ni pruebas. Revisión estática únicamente; sin incremento de progreso. Carrera 2 sigue ABIERTA.
+
+
+### CAREER 2 — provisión de CPython administrado sin Python del sistema (2026-12-03)
+
+- Corregidos los tres bootstrap: Linux, macOS y Windows instalan primero el binario independiente de uv ya fijado por SHA-256; después provisionan CPython 3.12.16 con `uv python install --managed-python` en un directorio privado dentro de `PREFIX` y crean el venv con `uv venv --python 3.12.16 --managed-python`.
+- Linux/macOS ya no llaman a `python3` para migrar la configuración: usan el intérprete del venv. Windows tampoco invoca Python del sistema. La provisión de claves y configuración posterior usa el runtime administrado.
+- Esto resuelve estáticamente la dependencia de un Python preinstalado en esos tres scripts, pero **no** equivale a incluir Python dentro de un MSI/EXE/PKG: el runtime se descarga durante la instalación mediante uv. Tampoco demuestra aún todas las arquitecturas (Linux helper uv: x86_64; macOS: arm64/x86_64; Windows: x86_64), ni aceptación en máquinas limpias.
+- Sigue pendiente el lockfile versionado: los instaladores continúan ejecutando `uv lock` en el equipo cliente. También siguen pendientes los instaladores nativos y servicios por OS, pruebas de instalación/upgrade/rollback/uninstall y validación del runtime descargado.
+- Commits de código: Linux `528c606b`, `940acba9`; macOS `78d2ed79`, `eb3dfaba`; Windows `b564f2cf`.
+- No se ejecutaron scripts, descargas, builds, PowerShell, tests ni instalaciones. Revisión estática únicamente; sin incremento de progreso. Carrera 2 permanece ABIERTA.
