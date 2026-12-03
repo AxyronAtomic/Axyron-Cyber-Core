@@ -18,17 +18,30 @@ Convención de prioridades:
 
 ## 1. Firmas de release y cadena de confianza (P0)
 
-| # | Qué falta | Dónde está el código base | Criterio de aceptación |
+Estado de la carrera: **ABIERTA**. La implementación de varios mecanismos ya
+existe, pero todavía faltan operaciones reales y evidencia de aceptación. No
+confundir código preparado con una release firmada y verificada en un cliente.
+
+| # | Estado | Qué falta / situación actual | Criterio de aceptación |
 |---|---|---|---|
-| 1.1 | Generar/recibir el **par de claves Ed25519 del publicador** y el keyring pinneado de licencias CORE | `core/licensing/keyring.py` (loader listo), `scripts/release/build_release.sh` (manifest+SHA256), `core/cli.py verify-release` | Artefacto firmado, `axyron-core verify-release` valida firma+hash en instalación limpia; clave pública distribuida por canal independiente |
-| 1.2 | Firma Sigstore/cosign u OS-native de instaladores .deb/.whl/.msi | `scripts/release/verify_installer.sh` (hash verificado) | `cosign verify` pasa en CI y en el instalador antes de ejecutar |
-| 1.3 | Provenance/attestation (SLSA nivel 2+) del build | `.github/workflows/ci.yml` | Attestation generada y verificable con la release |
-| 1.4 | Publicación del keyring de licencias al primer cliente (bootstrap de confianza) | `license_public_keys_path` ya exigido por CLI/GUI | Cliente instala con keyring pinneado y activa su licencia vía `core-activate` |
+| 1.1 | PARCIAL | El endpoint de Platform entrega la clave pública Ed25519 del manifiesto y el provisionador del cliente ya puede descargarla y validarla. La clave privada `AXYRON_RELEASE_MANIFEST_PRIVATE_KEY` permanece exclusivamente en Railway. Falta demostrar el ciclo completo con una release real firmada desde Platform. | Manifiesto final firmado por Platform; firma y SHA-256 válidos al verificar desde una instalación limpia. |
+| 1.2 | IMPLEMENTADO, NO VERIFICADO EN PRODUCCIÓN | El build y los verificadores incorporan firma Cosign fail-closed para artefactos; el worker `release-signed` está preparado para firmar manifiesto y artefactos. Falta configurar/proteger los secretos de producción y ejecutar una release etiquetada real. | Release real firmada; verificación Cosign pasa en cada instalador/destino y rechaza artefactos alterados o firmas ausentes. |
+| 1.3 | IMPLEMENTADO, NO VERIFICADO EN PRODUCCIÓN | El workflow contiene generación y verificación de attestation de provenance mediante GitHub artifact attestations. No se ha ejecutado una release real ni comprobado la attestation publicada. | Attestation SLSA/provenance generada para los artefactos reales y verificada independientemente. |
+| 1.4 | PARCIAL | El provisionador de keyring y los hooks de instalación Linux/Windows/macOS existen. Falta entregar el keyring real de licencias por canal autenticado independiente y comprobar el bootstrap en un cliente limpio. | Cliente limpio recibe el keyring auténtico, valida las claves y completa `core-activate` con una licencia real. |
+| 1.5 | PENDIENTE — instalación limpia del trust anchor | Verificar en Linux, Windows y macOS que el instalador descarga la clave pública Ed25519 desde el endpoint HTTPS de Platform, valida algoritmo/formato y la escribe atómicamente en la ruta esperada. Comprobar permisos, rutas personalizadas (incluido PREFIX Linux), fallo de red, respuesta inválida, redirect y clave ausente. Confirmar que CLI y actualizador leen exactamente el mismo archivo. | Evidencia reproducible en los tres OS; ruta única compartida por instalador, CLI y actualizador; fallos cerrados ante cualquier respuesta no confiable. |
+| 1.6 | PENDIENTE — publicación real firmada desde Platform | Completar y ejecutar el flujo autorizado de publicación: fijar hashes finales, generar manifiesto definitivo y firmarlo con `AXYRON_RELEASE_MANIFEST_PRIVATE_KEY` protegida exclusivamente en Railway. No crear un endpoint público de firma ni copiar la clave privada al cliente, repositorio o artefacto. | Una release real publicada con manifiesto, firma y hashes verificables; evidencia del origen de firma en Platform sin revelar la clave privada. |
+| 1.7 | PENDIENTE — verificación end-to-end y gate del actualizador | Verificar una release real en Cyber-Core usando automáticamente la clave pública provisionada. Probar aceptación legítima y rechazo de manifiesto alterado, firma ausente/inválida, hash distinto, clave incorrecta y trust anchor ausente. Confirmar que el actualizador verifica antes de activar, instalar o ejecutar cualquier artefacto y no ofrece bypass alternativo. | Evidencia reproducible de aceptación/rechazo en los tres OS soportados y prueba de que ningún artefacto se ejecuta antes de validar firma y hash. |
 
-**Responsable:** operador con acceso a infraestructura de firma (no generable
-en este entorno por diseño: la clave de firma jamás debe existir en el repo).
+**Responsable:** operador con acceso autorizado a Platform/Railway y a la
+infraestructura de publicación. Las claves privadas nunca deben existir en el
+repositorio ni distribuirse a los clientes.
 
----
+**Restricciones vigentes:** trabajar en `main`; no ejecutar tests, builds,
+instaladores ni GitHub Actions/CI sin autorización expresa. No aumentar el
+progreso por código/documentación sin evidencia operacional.
+
+**Referencia técnica:** `docs/RELEASE.md` (procedimientos y diseño del flujo).
+**Registro de avances:** `PROJECT_PROGRESS.md` (historial por carrera).
 
 ## 2. Instaladores nativos y ciclo de vida por OS (P0/P1)
 
