@@ -15,7 +15,8 @@ $UvInstallDir = Join-Path $Venv "Scripts"
 $env:UV_INSTALL_DIR = $UvInstallDir
 $env:UV_NO_MODIFY_PATH = "1"
 $env:UV_PROJECT_ENVIRONMENT = $Venv
-Invoke-Expression (Invoke-RestMethod https://astral.sh/uv/0.13.6/install.ps1)
+& (Join-Path $RepoRoot "scripts\\install\\install_uv_verified.ps1")
+if ($LASTEXITCODE -ne 0) { throw "Verified uv bootstrap failed." }
 $Uv = Join-Path $UvInstallDir "uv.exe"
 if (-not (Test-Path $Uv)) { throw "uv installer did not create the expected executable: $Uv" }
 & $Uv --version
