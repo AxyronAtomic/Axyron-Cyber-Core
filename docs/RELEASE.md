@@ -169,3 +169,16 @@ service, migrate user data, restart the service, or claim that the staged
 runtime is production-ready. The currently installed `$PREFIX/venv` remains
 the active runtime. Activation must be implemented as a separate guarded
 operation with a known-good rollback target and a real service health check.
+
+## Protected signing key requirement
+
+The release script now checks the protected `AXYRON_CORE_LICENSE_PRIVATE_KEY`
+before installing build dependencies or deleting prior output. It must parse
+as an Ed25519 private key. The key is read only from the process environment;
+it is never printed, written to the repository, or included in the artifact.
+The generated signature is verified with the corresponding public key before
+the manifest is written.
+
+Unsigned development artifacts require the explicit opt-in
+`AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE=1`. This flag is not a production
+release mode and must never be used to claim a shippable signed release.
