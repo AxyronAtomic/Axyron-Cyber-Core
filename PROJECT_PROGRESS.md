@@ -687,3 +687,10 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - La copia de artefacto/manifiesto/firma ahora rechaza `os.write` con resultado no positivo en vez de repetir indefinidamente.
 - Commit de código: `aaec639e0659009844524aca0bb91600f5e1560b`.
 - Revisión estática; no se ejecutaron instalaciones, pruebas de señales, Cosign ni dpkg. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
+
+
+### CAREER 2 — desinstalador systemd: exigir propiedad demostrada (2026-12-03)
+
+- Si systemd devuelve un `FragmentPath` vacío o distinto de la ruta local administrada, el desinstalador aborta sin ejecutar `disable --now`.
+- Commit de código: `8deffd1434aabbbcb2fad25f12f773559f6da564`.
+- Revisión estática; no se ejecutaron systemd ni el desinstalador. Las carreras concurrentes de rutas no se consideran resueltas. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
