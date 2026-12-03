@@ -634,3 +634,11 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Corregido: copia paquete, manifiesto y firma a un directorio temporal privado usando descriptores `O_NOFOLLOW`; verifica el paquete staged y entrega ese mismo archivo a dpkg. Rechaza paquetes fuera del directorio del manifiesto.
 - Commit de código: `9e21905aa5be186547f33f9c1a2d4062bafa896a`.
 - No se ejecutaron tests, verificador ni dpkg. La robustez ante carreras durante la copia sigue requiriendo pruebas; no se incrementa el progreso. Carrera 2 sigue ABIERTA.
+
+
+### CAREER 2 — Debian: provisionamiento del keyring de licencia (2026-12-03)
+
+- Auditoría estática detectó que la unidad systemd de usuario dependía de un keyring bajo `/etc`, pero el paquete no incluía el provisionador ni documentaba el paso para crearlo. El modo 0600 anterior tampoco permitía lectura por el servicio sin privilegios.
+- Corregido: el .deb incluye `/usr/lib/axyron-core/provision_license_keyring.py`; el provisionador ofrece `--public-readable` (directorio 0755, archivo público 0644); `README.Debian` documenta el procedimiento con runtime embebido y fuente independiente autenticada.
+- Commits de código: provisionador `ffe04972fafe0fc69f5d648b286d899c6b971a1d`; empaquetador `6cebfd475f9e48e87406f9045466b6180bbfcf1a`.
+- No se construyó el .deb ni se ejecutaron tests, instalaciones o servicios. Se mantiene pendiente validar permisos/lectura con usuario real y revisar carreras TOCTOU del provisionador. No se incrementa el progreso; Carrera 2 sigue ABIERTA.
