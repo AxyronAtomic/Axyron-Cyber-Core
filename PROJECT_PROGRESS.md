@@ -666,3 +666,10 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Corregido: EXIT limpia; HUP, INT y TERM salen con códigos 129, 130 y 143, respectivamente, y después se ejecuta la limpieza EXIT.
 - Commit de código: `bdafced82f3bc9eebe6db40503e398fc2ea7dbe9`.
 - No se simularon señales ni se ejecutó el instalador/dpkg. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
+
+
+### CAREER 2 — provisionador: rechazar mutación concurrente de la fuente (2026-12-03)
+
+- Se añadió comparación de identidad, tamaño, `mtime_ns` y `ctime_ns` antes/después de copiar desde el descriptor abierto; una fuente que cambie durante la copia provoca rechazo.
+- Commit de código: `e9e0500c7e609195335f9902e184379d73f48b92`.
+- No se ejecutaron pruebas concurrentes ni se realizó provisión. Las carreras de ancestros del destino continúan abiertas. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
