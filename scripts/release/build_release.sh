@@ -90,8 +90,9 @@ for artifact in artifacts:
 version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
 manifest = ReleaseManifest(version=version, artifacts=tuple(entries))
 
-# The existing protected CORE Ed25519 private key is supplied only at build
-# time. It is never written to the repository or release output.
+# AXYRON Platform supplies its protected release Ed25519 private key only to
+# its publishing process at build/sign time. It is never stored in this repo
+# or included in the client installation or release output.
 private_pem = os.environ.get("AXYRON_RELEASE_MANIFEST_PRIVATE_KEY")
 if private_pem:
     from cryptography.hazmat.primitives import serialization
@@ -100,7 +101,7 @@ if private_pem:
     private_pem = private_pem.replace("\\n", "\n").encode("utf-8")
     private_key = serialization.load_pem_private_key(private_pem, password=None)
     if not isinstance(private_key, Ed25519PrivateKey):
-        raise SystemExit("Configured CORE signing key is not Ed25519")
+        raise SystemExit("Configured Platform release signing key is not Ed25519")
     signature_bytes = private_key.sign(manifest.signing_payload())
     private_key.public_key().verify(signature_bytes, manifest.signing_payload())
     signature = base64.b64encode(signature_bytes).decode("ascii")
