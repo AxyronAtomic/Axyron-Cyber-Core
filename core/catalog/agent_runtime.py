@@ -56,6 +56,18 @@ class CatalogTaskAgent:
         if skill is None or skill.agent_id != self._spec.agent_id:
             raise PermissionError("unknown or unauthorized skill for agent")
 
+        # Plan entitlement is checked before schema handling or any skill/tool
+        # execution. Per-tool Platform grants remain an additional mandatory gate.
+        if self._platform_capabilities is not None:
+            self._platform_capabilities.require_subject(
+                subject_type="agent", subject_id=self._spec.agent_id,
+                principal_id=task.requested_by,
+            )
+            self._platform_capabilities.require_subject(
+                subject_type="skill", subject_id=skill.skill_id,
+                principal_id=task.requested_by,
+            )
+
         payload = task.parameters.get(
             "input",
             {"target": task.target, "parameters": dict(task.parameters)},
