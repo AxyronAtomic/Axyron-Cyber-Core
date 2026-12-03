@@ -28,14 +28,9 @@ if [[ -n "${AXYRON_CORE_LICENSE_KEYRING_SOURCE:-}" ]]; then
 fi
 
 
-# AXYRON Platform supplies only the release-verification PUBLIC key.
-# The private signing key must never be sent to or stored on this client.
-if [[ -n "${AXYRON_RELEASE_PUBLIC_KEY_PEM:-}" ]]; then
-  "$VENV/bin/python" "$ROOT_DIR/scripts/install/provision_release_public_key.py" "$RELEASE_PUBLIC_KEY"
-else
-  echo "WARNING: Platform release public key not supplied; signed update verification remains unavailable." >&2
-fi
-
+# Fetch and pin the release-verification PUBLIC key from AXYRON Platform.
+# The installer fails closed if Platform cannot provide the authenticated key.
+"$VENV/bin/python" "$ROOT_DIR/scripts/install/provision_release_public_key.py" "$RELEASE_PUBLIC_KEY"
 if [[ ! -e "$CONFIG" ]]; then
   cat > "$CONFIG" <<EOF
 {
