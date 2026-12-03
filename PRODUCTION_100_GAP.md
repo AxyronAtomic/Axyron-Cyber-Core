@@ -60,6 +60,12 @@ El plan maestro completo está en `docs/ARPS_IMPLEMENTATION_MASTER_PLAN.md`. Se 
 | 2.6 | **EN CURSO — borrado lógico acotado y preservación endurecidos; flujo completo pendiente** | `core/service/uninstall.py`, `scripts/service/uninstall_systemd_user.sh`; no hay uninstallers nativos Windows/macOS localizados | El plan exige `managed_root` antes de borrar y rechaza symlinks/targets fuera de esa raíz; ya no sobrescribe solo los primeros 4 KiB fingiendo borrado seguro. `secure_erase=True` falla explícitamente porque SSD/snapshots/COW no permiten garantía portable. El script systemd aborta si no puede parar/deshabilitar el servicio. Falta integrar CLI/GUI, limpiar archivos de programa por OS y documentar retención/backups. | Preserve deja datos intactos; remove borra solo rutas gestionadas; fallo de parada no elimina unidad/datos; aceptación en cada OS. El borrado físico requiere procedimiento específico del dispositivo y no se promete desde la app |
 | 2.7 | PENDIENTE | **Matriz OS/hardware soportada y publicada** con pruebas reales por release | `docs/SUPPORTED_PLATFORMS.md`, `docs/INSTALL_MATRIX.md` | Cada release ejecuta el suite en la matriz declarada; resultados publicados |
 
+
+### Auditoría adicional del renderer systemd (revisión estática)
+
+`core/service/systemd.py` ahora rechaza caracteres de control en `ExecStart`, `WorkingDirectory` y valores de entorno; neutraliza la expansión de especificadores `%` en `ExecStart`; y valida nombres de variables con una expresión regular que también maneja correctamente claves vacías o de tipo incorrecto. Esto evita que entradas suministradas al renderer se interpreten como especificadores systemd o provoquen errores de validación no controlados.
+
+Este cambio solo endurece el generador de unidades. No demuestra que la unidad generada sea válida en systemd ni integra el renderer con los instaladores. No se ejecutaron pruebas ni comandos systemd.
 ---
 
 ## 3. Credenciales protegidas por el OS (P0)
