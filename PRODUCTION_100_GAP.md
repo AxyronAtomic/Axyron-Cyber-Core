@@ -275,3 +275,8 @@ El provisionador validaba la ruta de origen y después la abría de nuevo para c
 ### Hallazgo adicional — señales durante la instalación Debian verificada (auditoría estática, 2026-12-03)
 
 El wrapper instalador usaba el mismo trap de limpieza para EXIT, HUP, INT y TERM. Un trap de señal que solo borra el staging no garantiza que el shell termine; podía continuar hacia la verificación/instalación después de recibir una señal. Corregido: EXIT realiza la limpieza y cada señal termina con un código convencional, activando después el trap EXIT. Revisión estática; no se simuló ninguna señal ni se ejecutó dpkg.
+
+
+### Hallazgo adicional — detectar cambios concurrentes en la fuente del keyring (auditoría estática, 2026-12-03)
+
+Aunque el provisionador ya copiaba desde un descriptor abierto una sola vez, otro proceso podía modificar el contenido del mismo archivo durante la lectura. Se añadió comparación de identidad, tamaño, `mtime_ns` y `ctime_ns` mediante `fstat` antes y después de la copia; si cambian, se rechaza el provisionamiento. Esto reduce la posibilidad de aceptar una fuente mutada durante la lectura, pero no sustituye el uso de un directorio de destino protegido mediante operaciones relativas a descriptor ni resuelve las carreras de ancestros. No se ejecutaron pruebas concurrentes ni se provisionó un keyring.
