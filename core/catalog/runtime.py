@@ -79,7 +79,17 @@ class CatalogRuntime:
             return {"action":p.get("action","status")}
         if tool_id=="shell_executor": return {"command":p.get("command","echo ok")}
         if tool_id=="file_manager": return {"action":p.get("action","exists"),"path":p.get("path",".")}
-        if tool_id=="cloud_manager": return {"provider":p.get("provider","local"),"action":p.get("action","status")}
+        if tool_id=="cloud_manager":
+            target_project_id = target.removeprefix("railway:project:") if target.startswith("railway:project:") else None
+            args = {
+                "provider": p.get("provider", "railway"),
+                "action": p.get("action", "status"),
+                "project_id": p.get("project_id", target_project_id),
+            }
+            for key in ("environment_id", "service_id", "limit"):
+                if key in p:
+                    args[key] = p[key]
+            return {key: value for key, value in args.items() if value is not None}
         if tool_id=="monitoring_client": return {"query":p.get("query","status")}
         if tool_id=="log_collector": return {"source":p.get("source","local")}
         if tool_id=="sql_executor": return {"query":p.get("query","SELECT 1")}
