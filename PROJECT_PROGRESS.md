@@ -386,3 +386,30 @@ evidencia verificable de firma, provenance y bootstrap de confianza.
   publicador y comprobar activación en una instalación limpia en cada OS
   soportado.
 - No se ejecutaron instaladores, tests, builds, lint ni CI.
+
+### CAREER 1 — worker de firma integrado en GitHub Actions (2026-12-03)
+- Se reutilizó el workflow existente `.github/workflows/ci.yml`; no se creó un
+  workflow paralelo.
+- Se añadió el job `release-signed`, condicionado a tags de versión `v*`.
+  Depende de que terminen correctamente los jobs existentes de tests e
+  instaladores Linux/macOS/Windows.
+- El job instala Cosign, exige los secretos protegidos para la clave Ed25519
+  del manifiesto y el par de claves Cosign, admite passphrase opcional para
+  clave Cosign cifrada, ejecuta `scripts/release/build_release.sh`, verifica
+  cada artefacto con `scripts/release/verify_installer.sh` y sube el bundle
+  firmado como artefacto de Actions con retención de 90 días.
+- Las claves Cosign se escriben con permisos restringidos en el directorio
+  temporal del runner y se eliminan en un paso `always()`; la clave Ed25519
+  del manifiesto solo se pasa por entorno.
+- Se documentaron los secretos necesarios, la condición de ejecución por tag,
+  el comportamiento fail-closed y el límite actual: el bundle queda como
+  artefacto de Actions; no se publica automáticamente en GitHub Releases ni
+  en un registry.
+- **1.2: IMPLEMENTACIÓN DEL WORKER — PARCIAL.** Falta configurar los secretos
+  reales, proteger los tags de producción y ejecutar una release etiquetada
+  para demostrar firma, verificación y subida reales. No se afirma que exista
+  ya una release firmada.
+- No se ejecutó GitHub Actions, tests, builds ni instaladores desde esta
+  sesión; no se generaron, leyeron ni publicaron claves reales. El porcentaje
+  del proyecto no cambia.
+
