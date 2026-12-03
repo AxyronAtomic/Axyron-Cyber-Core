@@ -61,12 +61,14 @@ def build_desktop_security_runtime(
     if not callable(getattr(provider, "generate", None)):
         raise TypeError("a selected Platform inference provider is required")
 
+    cloud_manager_handler = connection.cloud_manager_tool()
     # Provision only the Cloud Manager agent/tool pair needed by this desktop integration.
-    # The local task capability and tool permission remain durable and auditable.
+    # Fingerprint the exact context-aware handler that the runtime will register.
     provision_catalog_access(
         principal_id=owner_id,
         agent_ids=["agent.cloud_infrastructure_agent"],
         tool_ids=["cloud_manager"],
+        tool_handlers={"cloud_manager": cloud_manager_handler},
     )
 
     handle = initialize_local_security_runtime(
@@ -74,7 +76,7 @@ def build_desktop_security_runtime(
         use_default_capability_db=True,
         use_default_tool_permission_db=True,
         inference_provider=provider,
-        cloud_manager_handler=connection.cloud_manager_tool(),
+        cloud_manager_handler=cloud_manager_handler,
         # Bind Platform grants to exactly this authenticated local principal:
         # the connection snapshot re-resolves the binder on every read.
         platform_capabilities=connection.capabilities_for_principal(owner_id),
