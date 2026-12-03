@@ -315,3 +315,11 @@ Los instaladores Linux, macOS y Windows activaban `license_required=true`, pero 
 ### Hallazgo adicional — serialización segura de service.json en Linux/macOS (revisión estática, 2026-12-03)
 
 Los instaladores Linux y macOS interpolaban PREFIX directamente dentro de un bloque JSON heredoc. Rutas válidas que contuvieran comillas o barras invertidas podían generar JSON inválido. Además, la migración posterior escribía a un nombre temporal predecible y lo reemplazaba sin comprobar que la configuración existente fuera un archivo regular. Corregido: ambos instaladores generan y migran el JSON con json.dumps, rechazan una configuración que sea symlink/no regular, escriben a un temporal exclusivo creado en el mismo directorio, aplican modo 0600, hacen fsync del archivo y del directorio y realizan os.replace. Se conserva el resto de los campos de configuración. Revisión estática únicamente; no se ejecutaron instaladores ni pruebas de rutas especiales o concurrencia. Esto no resuelve carreras de sustitución de directorios ancestros ni cierra 2.3.
+
+
+### CAREER 2 — Windows service config migration hardening (2026-12-03)
+
+- Revisión estática encontró que el instalador PowerShell aceptaba rutas de configuración que fueran reparse points/directorios, no validaba que el JSON existente fuera un objeto y escribía a un temporal predecible con reemplazo no demostrado como atómico.
+- Corregido: rechaza reparse points y no-archivos, valida JSON objeto, escribe UTF-8 sin BOM a un temporal exclusivo aleatorio en el mismo directorio, hace Flush(true) y usa File.Replace para actualizar o File.Move para crear.
+- Commit de código: `8999e8f2a9227391bb0d6762a5c96df7145671b5`.
+- No se ejecutó PowerShell ni se probaron ACL, reparse points, interrupciones o reemplazo concurrente. Revisión estática únicamente; Carrera 2 permanece ABIERTA y sin incremento de progreso.
