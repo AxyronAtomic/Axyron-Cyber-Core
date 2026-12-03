@@ -38,7 +38,7 @@ fi
 # The installer fails closed if Platform cannot provide the authenticated key.
 "$VENV/bin/python" "$ROOT_DIR/scripts/install/provision_release_public_key.py" "$RELEASE_PUBLIC_KEY"
 # Create or migrate service.json with JSON-safe paths and an atomic replacement.
-$VENV/bin/python - "$CONFIG" "$KEYS" <<'PY'
+"$VENV/bin/python" - "$CONFIG" "$KEYS" <<'PY'
 import json
 import os
 import pathlib
