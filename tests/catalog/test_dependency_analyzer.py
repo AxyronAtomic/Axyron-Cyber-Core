@@ -59,7 +59,7 @@ class DependencyAnalyzerTests(unittest.TestCase):
 
     @patch("core.catalog.tools.sys.prefix", "/nonexistent/axyron-core-test-venv")
     @patch("core.catalog.tools.shutil.which", return_value=None)
-    def test_missing_uv_is_unavailable(self, _which, _prefix):
+    def test_missing_uv_is_unavailable(self, _which):
         root = self._project()
 
         result = h_dependency_analyzer({"path": str(root)})
