@@ -99,6 +99,8 @@ class PlatformCapabilitySet:
         *,
         principal_id: str | None = None,
         principal_provider: Callable[[], str | None] | None = None,
+        usage_reserver: Callable[..., Any] | None = None,
+        usage_settler: Callable[..., Any] | None = None,
     ) -> None:
         if principal_id is not None and (
             not isinstance(principal_id, str) or not principal_id.strip()
@@ -106,13 +108,74 @@ class PlatformCapabilitySet:
             raise ValueError("principal_id must be a non-empty string when bound")
         if principal_provider is not None and not callable(principal_provider):
             raise TypeError("principal_provider must be callable")
+        if usage_reserver is not None and not callable(usage_reserver):
+            raise TypeError("usage_reserver must be callable or None")
+        if usage_settler is not None and not callable(usage_settler):
+            raise TypeError("usage_settler must be callable or None")
         self._principal_id = principal_id
         self._principal_provider = principal_provider
+        self._usage_reserver = usage_reserver
+        self._usage_settler = usage_settler
         self._grants = grants
         self._policy_rules: dict[tuple[str, str], PlatformPlanRule] = {}
         self._policy_loaded = False
         self._usage: dict[str, int] = {}
         self._lock = RLock()
+
+    def set_usage_callbacks(
+        self, reserver: Callable[..., Any], settler: Callable[..., Any]
+    ) -> None:
+        if not callable(reserver) or not callable(settler):
+            raise TypeError("usage callbacks must be callable")
+        with self._lock:
+            self._usage_reserver = reserver
+            self._usage_settler = settler
+
+    def _assert_usage_principal(self, principal_id: str) -> None:
+        if self._principal_id is None or principal_id != self._principal_id:
+            raise PermissionError("platform-capability-principal-mismatch")
+        if self._principal_provider is not None:
+            try:
+                if self._principal_provider() != self._principal_id:
+                    raise PermissionError("platform-capability-principal-mismatch")
+            except PermissionError:
+                raise
+            except Exception:
+                raise PermissionError("platform-capability-principal-unavailable") from None
+
+    async def reserve_execution(
+        self, *, agent_id: str, skill_id: str, principal_id: str
+    ) -> str:
+        self._assert_usage_principal(principal_id)
+        with self._lock:
+            reserver = self._usage_reserver
+        if reserver is None:
+            raise PermissionError("platform-usage-accounting-unavailable")
+        try:
+            result = await reserver(agent_id=agent_id, skill_id=skill_id, principal_id=principal_id)
+        except Exception:
+            raise PermissionError("platform-usage-reservation-failed") from None
+        reservation_id = result.get("reservationId") if isinstance(result, dict) else None
+        if result.get("ok") is not True or not isinstance(reservation_id, str) or not reservation_id:
+            raise PermissionError("platform-usage-reservation-denied")
+        return reservation_id
+
+    async def settle_execution(
+        self, *, reservation_id: str, outcome: str, principal_id: str
+    ) -> None:
+        self._assert_usage_principal(principal_id)
+        if outcome not in {"completed", "failed", "canceled"}:
+            raise ValueError("invalid usage outcome")
+        with self._lock:
+            settler = self._usage_settler
+        if settler is None:
+            raise PermissionError("platform-usage-accounting-unavailable")
+        try:
+            result = await settler(reservation_id=reservation_id, outcome=outcome, principal_id=principal_id)
+        except Exception:
+            raise PermissionError("platform-usage-settlement-failed") from None
+        if not isinstance(result, dict) or result.get("ok") is not True:
+            raise PermissionError("platform-usage-settlement-rejected")
 
     def replace_policy(self, rules: tuple[PlatformPlanRule, ...]) -> None:
         if not isinstance(rules, tuple) or any(not isinstance(rule, PlatformPlanRule) for rule in rules):
