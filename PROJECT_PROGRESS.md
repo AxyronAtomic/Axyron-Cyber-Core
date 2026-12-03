@@ -1,3 +1,13 @@
+## CAREER 2 — atomic upgrade/rollback hardening (2026-12-03)
+
+- Auditóse `core/service/lifecycle.py`: ya existían verificación de firma/hash, staging y cambio de punteros `current/previous`, pero el rollback automático no comprobaba que el puntero actual siguiera siendo el release que acababa de fallar y no validaba la salud del servicio restaurado.
+- Corregido: `rollback-release` y `upgrade_release_with_health_check` rechazan un root de releases que sea symlink o no sea directorio; el rollback automático solo actúa si `current` sigue apuntando al release fallido; tras restaurar y reiniciar exige un segundo health check. Si falla, informa intervención manual en vez de afirmar recuperación.
+- Sigue sin existir integración completa de descarga, activación y callbacks OS-specific en un actualizador de producción; tampoco hay aceptación frente a cortes, fallos del servicio o instalación limpia.
+- **No ejecutado:** tests, builds, descargas, instaladores ni Actions.
+- **Progreso: sin cambios.** Carrera 2 permanece ABIERTA; 2.5 está EN CURSO, no completada.
+
+---
+
 ## CAREER 2 — Debian service fail-closed correction (2026-12-03)
 
 - Auditóse la unidad systemd generada por `scripts/release/build_deb.sh`: arrancaba `axyron-core serve` sin `--require-license`, por lo que el servicio empaquetado no exigía el gate de licencia que sí aplican los instaladores interactivos.
