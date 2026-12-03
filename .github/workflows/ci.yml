@@ -238,7 +238,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mapfile -t artifacts < <(find dist -type f \\( -name '*.whl' -o -name '*.tar.gz' -o -name '*.deb' -o -name '*.rpm' -o -name '*.msi' -o -name '*.pkg' \\) -print | sort)
+          mapfile -t artifacts < <(find dist -type f \( -name '*.whl' -o -name '*.tar.gz' -o -name '*.deb' -o -name '*.rpm' -o -name '*.msi' -o -name '*.pkg' \) -print | sort)
           test "${#artifacts[@]}" -gt 0 || { echo "No distributable artifacts found" >&2; exit 3; }
           for artifact in "${artifacts[@]}"; do
             bash scripts/release/verify_installer.sh "$artifact" dist/SHA256SUMS
