@@ -45,15 +45,15 @@ progreso por código/documentación sin evidencia operacional.
 
 ## 2. Instaladores nativos y ciclo de vida por OS (P0/P1)
 
-| # | Qué falta | Base actual | Criterio de aceptación |
-|---|---|---|---|
-| 2.1 | **Instalador .deb firmado** con dependencias declaradas (python3.12, cryptography) | `scripts/release/build_deb.sh`, `dist/pkg/*.deb` sin firmar, `scripts/install/linux.sh` | Instalación limpia en Ubuntu 22.04/24.04 + Debian 12 sin Python preinstalado; upgrade y uninstall probados |
-| 2.2 | **Instalador Windows** (.msi o .exe firmado) + servicio Windows nativo | `scripts/install/windows.ps1`, renderers baseline | Instalación/upgrade/uninstall en Windows 11; servicio arranca al boot; firewall loopback permitido |
-| 2.3 | **Instalador macOS** (.pkg firmado con Developer ID + notarización) + launchd | `scripts/install/macos.sh`, renderers baseline | Instalación/upgrade/uninstall en macOS 14+; launchd user agent operativo |
-| 2.4 | **Runtime Python embebido** para máquinas limpias (embedded CPython + wheels) | `runtime-check` valida; no hay bundle | Instalación en máquina sin Python 3.12 funciona offline |
-| 2.5 | **Update atómico con health gate** (download → verify → switch → health → commit/rollback) | `rollback-release` CLI, symlinks `current/previous` | Update interrumpido deja la versión previa operativa; health gate bloquea commit fallido |
-| 2.6 | **Uninstall con elección explícita** preserve/secure-erase | `core/service/uninstall.py` (plan) | SSD erase con verificación post-borrado; datos preservados legibles tras reinstall |
-| 2.7 | **Matriz OS/hardware soportada y publicada** con pruebas reales por release | `docs/SUPPORTED_PLATFORMS.md`, `docs/INSTALL_MATRIX.md` | Cada release ejecuta el suite en la matriz declarada; resultados publicados |
+| # | Estado | Qué falta | Base actual | Criterio de aceptación |
+|---|---|---|---|---|
+| 2.1 | **EN CURSO — empaquetado Debian endurecido, aún no aceptado** | **Instalador .deb firmado** con dependencias/runtime reproducibles | `scripts/release/build_deb.sh`: se eliminó el silenciamiento de errores de copia, se validan versión/arquitectura y fuentes obligatorias, se verifica metadata del paquete. Sigue dependiendo de Python del sistema y `python3-cryptography`; firma y pruebas limpias pendientes. | Instalación limpia en Ubuntu 22.04/24.04 + Debian 12 sin Python preinstalado; upgrade y uninstall probados; firma del paquete verificada antes de instalar. |
+| 2.2 | PENDIENTE | **Instalador Windows** (.msi o .exe firmado) + servicio Windows nativo | `scripts/install/windows.ps1`, renderers baseline | Instalación/upgrade/uninstall en Windows 11; servicio arranca al boot; firewall loopback permitido |
+| 2.3 | PENDIENTE | **Instalador macOS** (.pkg firmado con Developer ID + notarización) + launchd | `scripts/install/macos.sh`, renderers baseline | Instalación/upgrade/uninstall en macOS 14+; launchd user agent operativo |
+| 2.4 | PENDIENTE — BLOQUEANTE PARA EQUIPOS LIMPIOS | **Runtime Python embebido** para máquinas limpias (embedded CPython + wheels) | `runtime-check` valida; no hay bundle. El .deb actual aún depende del Python del sistema. | Instalación en máquina sin Python 3.12 funciona offline |
+| 2.5 | PENDIENTE | **Update atómico con health gate** (download → verify → switch → health → commit/rollback) | `rollback-release` CLI, symlinks `current/previous` | Update interrumpido deja la versión previa operativa; health gate bloquea commit fallido |
+| 2.6 | PENDIENTE | **Uninstall con elección explícita** preserve/secure-erase | `core/service/uninstall.py` (plan) | SSD erase con verificación post-borrado; datos preservados legibles tras reinstall |
+| 2.7 | PENDIENTE | **Matriz OS/hardware soportada y publicada** con pruebas reales por release | `docs/SUPPORTED_PLATFORMS.md`, `docs/INSTALL_MATRIX.md` | Cada release ejecuta el suite en la matriz declarada; resultados publicados |
 
 ---
 
