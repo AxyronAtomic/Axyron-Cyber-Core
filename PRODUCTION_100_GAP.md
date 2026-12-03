@@ -305,3 +305,8 @@ El desinstalador solo rechazaba `FragmentPath` cuando no estaba vacío y diferí
 ### Hallazgo adicional — staging Debian ante EINTR y mutación concurrente (revisión estática, 2026-12-03)
 
 `install_verified_deb.sh` ya rechazaba escrituras sin progreso, pero las llamadas `read/write` podían abortar ante EINTR y la copia no comprobaba que el archivo fuente permaneciera estable durante el staging. Ahora reintenta únicamente interrupciones EINTR, comprueba tamaño copiado y compara identidad/tamaño/modo/mtime/ctime del descriptor antes y después. Si detecta cambio o copia incompleta, aborta antes de verificar o instalar. Esto reduce riesgos durante la copia; no elimina todas las carreras posibles del filesystem ni sustituye pruebas adversariales. No se ejecutó el instalador, Cosign ni dpkg.
+
+
+### Hallazgo adicional — migración de ruta del keyring en instalaciones existentes (revisión estática, 2026-12-03)
+
+Los instaladores Linux, macOS y Windows activaban `license_required=true`, pero solo rellenaban `license_public_keys_path` si faltaba. Una configuración antigua podía conservar una ruta obsoleta aunque el instalador hubiera provisionado el keyring en el directorio trust gestionado por el `PREFIX` actual; el servicio fallaría al cargar las claves o podría leer un keyring distinto al recién provisionado. Ahora los tres instaladores fijan explícitamente la ruta de keyring gestionada por esa instalación durante la migración. Se preservan los demás campos de configuración. No se ejecutaron instaladores ni se validó la migración en los tres OS.
