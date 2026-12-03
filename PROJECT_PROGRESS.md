@@ -580,3 +580,19 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Esto endurece el launcher del .deb; no demuestra aislamiento total ni integra todavía instalación/activación del servicio. El paquete no está construido ni aceptado.
 - No ejecutado: tests, builds, paquetes, instalaciones ni Actions. Revisión estática únicamente.
 - Progreso: sin cambios. Carrera 2 sigue ABIERTA.
+
+
+### CAREER 2 — systemd renderer input hardening (2026-12-03)
+
+- Auditoría estática de `core/service/systemd.py` detectó que `ExecStart`
+  aceptaba CR/NUL y permitía expansión de especificadores `%`; además, la
+  validación de variables de entorno podía lanzar `IndexError` con una clave
+  vacía y no rechazaba explícitamente tipos/valores con NUL.
+- Corregido: valida `ExecStart`, `WorkingDirectory` y valores de entorno
+  contra caracteres de control; neutraliza `%` en `ExecStart`; y valida los
+  nombres de variables con el patrón `[A-Za-z_][A-Za-z0-9_]*`.
+- Commits: código `44df35083b85d72639b15baf3cc173e2e35f54da`; registro de gap
+  `ef853fe0236b146c4803a6f58f730a25e6e12bc1`.
+- No se ejecutaron tests, builds, generadores de unidades, servicios ni
+  instaladores. Revisión estática únicamente; no se incrementa el progreso.
+  Carrera 2 continúa ABIERTA.
