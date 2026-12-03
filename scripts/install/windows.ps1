@@ -39,20 +39,43 @@ $Python = Join-Path (Join-Path $Venv "Scripts") "python.exe"
 $ReleaseKeyProvisioner = Join-Path (Join-Path $RepoRoot "scripts") "install\provision_release_public_key.py"
 & $Python $ReleaseKeyProvisioner $ReleasePublicKey
 if ($LASTEXITCODE -ne 0) { throw "AXYRON Platform release public-key provisioning failed." }
-if (Test-Path $Config) {
-    $ConfigData = Get-Content -Raw -Path $Config | ConvertFrom-Json
+# Reject reparse points and non-regular existing config before reading it.
+if (Test-Path -LiteralPath $Config) {
+    $ConfigItem = Get-Item -LiteralPath $Config -Force
+    if (($ConfigItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or $ConfigItem.PSIsContainer) {
+        throw "Refusing a reparse point or non-file service config: $Config"
+    }
+    try {
+        $ConfigData = Get-Content -Raw -LiteralPath $Config | ConvertFrom-Json -ErrorAction Stop
+    } catch {
+        throw "Existing CORE service config is invalid JSON: $($_.Exception.Message)"
+    }
+    if ($null -eq $ConfigData -or $ConfigData -is [string] -or $ConfigData -is [array] -or $ConfigData -is [ValueType]) {
+        throw "Existing CORE service config must be a JSON object."
+    }
 } else {
     $ConfigData = [pscustomobject]@{ host = "127.0.0.1"; port = 8765 }
 }
 $ConfigData | Add-Member -NotePropertyName license_required -NotePropertyValue $true -Force
 $ConfigData | Add-Member -NotePropertyName license_public_keys_path -NotePropertyValue $Keys -Force
-# Write UTF-8 without BOM: Python utf-8 JSON readers reject a BOM.
+# Write UTF-8 without BOM to a unique same-directory file, flush it, then replace.
 $ConfigJson = ConvertTo-Json -InputObject $ConfigData -Depth 10
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-$ConfigTemp = "$Config.tmp-$PID"
+$ConfigTemp = Join-Path $ConfigDir (".service.json-" + [Guid]::NewGuid().ToString("N") + ".tmp")
 try {
-    [System.IO.File]::WriteAllText($ConfigTemp, $ConfigJson + [Environment]::NewLine, $Utf8NoBom)
-    Move-Item -LiteralPath $ConfigTemp -Destination $Config -Force
+    $Bytes = $Utf8NoBom.GetBytes($ConfigJson + [Environment]::NewLine)
+    $Stream = New-Object System.IO.FileStream($ConfigTemp, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+    try {
+        $Stream.Write($Bytes, 0, $Bytes.Length)
+        $Stream.Flush($true)
+    } finally {
+        $Stream.Dispose()
+    }
+    if (Test-Path -LiteralPath $Config) {
+        [System.IO.File]::Replace($ConfigTemp, $Config, $null)
+    } else {
+        [System.IO.File]::Move($ConfigTemp, $Config)
+    }
 } finally {
     if (Test-Path -LiteralPath $ConfigTemp) {
         Remove-Item -LiteralPath $ConfigTemp -Force
