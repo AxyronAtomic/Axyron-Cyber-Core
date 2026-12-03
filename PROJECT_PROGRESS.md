@@ -562,3 +562,12 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Se añadió `scripts/release/fetch_python_runtime_linux_amd64.sh`: valida el SHA antes de extraer; restringe el root del tar y usa el filtro seguro de Python 3.12; descarga versiones fijas de cryptography 51.0.0, cffi 2.0.0 y pycparser 2.23; valida los hashes PyPI antes de instalar offline al bundle; verifica imports y versiones.
 - Se documentó el procedimiento en `docs/PYTHON_RUNTIME_BUNDLE.md` y se actualizó el estado 2.4 en `PRODUCTION_100_GAP.md`.
 - **No se ejecutó** el script, no se descargaron binarios, no se construyó el .deb ni se validó ABI/instalación en Debian/Ubuntu. La provenance/attestation upstream y la aceptación en máquinas limpias siguen pendientes. No se incrementa el porcentaje.
+
+
+## CAREER 2 — systemd path escaping hardening (2026-12-03)
+
+- Auditoría estática de core/service/systemd.py detectó que EnvironmentFile= interpolaba la ruta sin escapar espacios y que los paths no neutralizaban %, reservado para expansión de especificadores systemd.
+- Corregido: EnvironmentFile utiliza el escapador común de rutas absolutas; los paths escapan % como %%, además de espacios, tabuladores y barras invertidas.
+- Alcance limitado al renderizado de rutas. No crea ni registra servicios, no integra todavía el instalador Linux con systemd y no cierra ningún criterio de aceptación.
+- No ejecutado: tests, builds, unidades systemd, instaladores ni Actions. Revisión estática únicamente.
+- Progreso: sin cambios. Carrera 2 sigue ABIERTA.
