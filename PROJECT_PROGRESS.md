@@ -322,3 +322,26 @@ evidencia verificable de firma, provenance y bootstrap de confianza.
   No se generaron claves, no se firmaron releases reales y no se conectó una
   fuente externa de keyring. Por tanto 1.2 y 1.4 aún no cumplen sus criterios
   completos de aceptación y la Carrera 1 continúa abierta.
+
+
+### CAREER 1 — avance adicional de firma automática (2026-12-03)
+- `scripts/release/build_release.sh` exige en modo producción una clave
+  privada Cosign protegida y su clave pública correspondiente provisionada
+  independientemente. Firma los artefactos finales y verifica cada firma
+  inmediatamente después de generarla.
+- La única excepción es el modo explícito de artefacto de desarrollo
+  `AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE=1`; no es aceptable para producción.
+- `scripts/release/stage_verified_linux.sh` verifica Cosign antes de pasar
+  el wheel a pip, además de verificar el manifiesto Ed25519 y el SHA-256.
+- Se documentó la invocación del build firmado y el procedimiento de
+  provisión de claves en `docs/RELEASE.md`.
+- **1.2 sigue sin aceptación final:** falta ejecutar un release real con
+  infraestructura de firma autorizada y comprobar firma/verificación en el
+  entorno instalador/CI aplicable.
+- **1.3 sigue pendiente:** SLSA 2+ requiere provenance emitida por un builder
+  confiable; no se activó GitHub Actions ni se generó una attestation.
+- **1.4 sigue parcialmente implementado:** el mecanismo de provisión existe,
+  pero falta recibir una keyring real por canal independiente y completar
+  activación en un cliente limpio.
+- No se ejecutaron tests, builds ni CI; no se generaron ni utilizaron claves
+  reales. No se incrementa el porcentaje.
