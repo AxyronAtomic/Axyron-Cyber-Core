@@ -16,6 +16,8 @@ For account/workspace-wide project discovery, use an account or workspace API to
 export RAILWAY_API_TOKEN="your-account-or-workspace-token"
 ```
 
+On Windows PowerShell, use `$env:RAILWAY_PROJECT_TOKEN = "your-project-token"` or `$env:RAILWAY_API_TOKEN = "your-account-or-workspace-token"`. The adapter deliberately does not reuse the ambiguous Railway CLI `RAILWAY_TOKEN` variable.
+
 Do not commit tokens, place them in source files, include them in logs, or expose them to agent prompts. Prefer the project token because it limits the integration to one environment. If both variables are set, `RAILWAY_PROJECT_TOKEN` takes precedence.
 
 ## Supported actions
@@ -26,7 +28,7 @@ All actions require `provider: "railway"`.
 - `describe`: returns the selected project's basic details, services, and environments.
 - `status`: returns up to 25 recent deployments, optionally filtered by environment and service.
 
-Optional arguments: `project_id`, `environment_id`, `service_id`, and `limit` (1–25). A project token is constrained to its own project and environment.
+Optional arguments: `project_id`, `environment_id`, `service_id`, and `limit` (1–25). A project token is constrained to its own project and environment; the adapter rejects a different `project_id` or `environment_id` before making the scoped query.
 
 ## Security boundary
 
