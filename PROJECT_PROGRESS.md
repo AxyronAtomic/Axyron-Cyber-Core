@@ -650,3 +650,11 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Corregido: `README.Debian` documenta provisionamiento previo y luego `systemctl --user daemon-reload`, `enable --now` y `status`, ejecutados por el usuario propietario y sin sudo.
 - Commit de código/documentación del paquete: `41e07deddc5b8f78f781ba4f68671b8ad4582d66`.
 - No se ejecutó systemd, no se construyó ni instaló el .deb. No se incrementa el progreso; Carrera 2 sigue ABIERTA.
+
+
+### CAREER 2 — provisionador del keyring: validar los mismos bytes que se copian (2026-12-03)
+
+- Auditoría estática detectó que el provisionador validaba la ruta de origen y luego la abría de nuevo para copiarla, dejando una ventana para sustituir el archivo entre ambas operaciones.
+- Corregido: abre una sola vez con `O_NOFOLLOW`, valida el descriptor con `fstat`, copia desde ese descriptor a un temporal exclusivo, valida el temporal y realiza reemplazo atómico. Añade límite de 16 KiB, rechaza destinos no regulares y limpia temporales en rutas de error.
+- Commits de código: `72e7567d04e1abda30ef43f7d7c12be21da4373c` y `1913291c9cfa3d0da61027e951fd0cc1f8152561`.
+- La carrera de sustitución de directorios ancestros del destino sigue sin una solución portable demostrada. No se ejecutaron tests ni provisiones. No se incrementa el progreso; Carrera 2 sigue ABIERTA.
