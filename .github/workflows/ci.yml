@@ -46,6 +46,8 @@ jobs:
         run: python -m compileall -q core security integrations tests
       - name: Test
         run: python -m unittest discover -s tests -t . -p 'test_*.py' -v
+      - name: Catalog approval-backed tool validation
+        run: python -m core.cli catalog-approval-validation
       - name: Catalog domain smoke report
         run: |
           mkdir -p dist
