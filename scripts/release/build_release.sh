@@ -21,9 +21,9 @@ else:
     try:
         key = serialization.load_pem_private_key(private_pem.replace("\\n", "\n").encode("utf-8"), password=None)
     except Exception:
-        raise SystemExit("Configured CORE signing key could not be loaded") from None
+        raise SystemExit("Configured release-manifest signing key could not be loaded") from None
     if not isinstance(key, Ed25519PrivateKey):
-        raise SystemExit("Configured CORE signing key is not Ed25519")
+        raise SystemExit("Configured release-manifest signing key is not Ed25519")
 PY
 
 # Cosign publisher signing is mandatory for production builds. The only
