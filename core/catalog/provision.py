@@ -27,7 +27,7 @@ def _safe_tool_perm_id(principal_id:str, agent_id:str, tool_id:str)->str:
     return f"catalog-tool:{principal_id}:{agent_id}:{tool_id}:execute"
 
 
-def provision_catalog_access(*, principal_id:str, agent_ids:list[str] | None=None, domains:list[str]|None=None, audit_db:str|Path|None=None, capability_db:str|Path|None=None, tool_permission_db:str|Path|None=None) -> CatalogProvisionResult:
+def provision_catalog_access(*, principal_id:str, agent_ids:list[str] | None=None, domains:list[str]|None=None, tool_ids:list[str]|None=None, audit_db:str|Path|None=None, capability_db:str|Path|None=None, tool_permission_db:str|Path|None=None) -> CatalogProvisionResult:
     if not isinstance(principal_id,str) or not principal_id.strip(): raise ValueError("principal_id required")
     principal_id=principal_id.strip()
     ar=AgentRegistry(); tr=ToolCatalogRegistry()
@@ -40,6 +40,15 @@ def provision_catalog_access(*, principal_id:str, agent_ids:list[str] | None=Non
         missing=sorted(set(agent_ids)-{a.agent_id for a in selected})
         if missing: raise ValueError(f"unknown agent_ids: {missing}")
     if not selected: raise ValueError("no agents selected")
+    requested_tool_ids = None
+    if tool_ids is not None:
+        if not tool_ids or any(not isinstance(tool_id, str) or not tool_id.strip() for tool_id in tool_ids):
+            raise ValueError("tool_ids must be a non-empty list of tool identifiers")
+        requested_tool_ids = set(tool_ids)
+        available_tool_ids = {tool_id for agent in selected for tool_id in agent.allowed_tools}
+        missing_tools = sorted(requested_tool_ids - available_tool_ids)
+        if missing_tools:
+            raise ValueError(f"tool_ids are not allowed by selected agents: {missing_tools}")
 
     # build tool registry for digest/version pinning
     treg=ToolRegistry()
@@ -72,6 +81,8 @@ def provision_catalog_access(*, principal_id:str, agent_ids:list[str] | None=Non
                                 raise
                             granted_caps.append(cid)
                     for tool_id in agent.allowed_tools:
+                        if requested_tool_ids is not None and tool_id not in requested_tool_ids:
+                            continue
                         rt=treg.get(tool_id)
                         if rt is None: continue
                         risk=tool_risk(tool_id)
