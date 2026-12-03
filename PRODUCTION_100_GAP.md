@@ -290,3 +290,8 @@ Aunque el provisionador ya copiaba desde un descriptor abierto una sola vez, otr
 ### Hallazgo adicional — escritura incompleta durante staging del paquete Debian (revisión estática, 2026-12-03)
 
 En `scripts/install/install_verified_deb.sh`, el bucle que copia el paquete, manifiesto y firma al staging privado no comprobaba si `os.write` devolvía cero o un valor no positivo. En ese caso podía quedar bloqueado repitiendo una escritura sin progreso. Ahora falla explícitamente y aborta el staging. La verificación sigue consumiendo los bytes staged; no se ejecutaron copias, Cosign ni dpkg.
+
+
+### Hallazgo adicional — desinstalador systemd: ruta de unidad no demostrada (revisión estática, 2026-12-03)
+
+El desinstalador solo rechazaba `FragmentPath` cuando no estaba vacío y difería de la ruta local administrada. Si systemd devolvía un valor vacío, el script continuaba hacia `disable --now` sin demostrar qué unidad estaba controlando. Ahora exige coincidencia exacta entre `FragmentPath` y la ruta de usuario administrada; un valor vacío o distinto aborta sin modificar la unidad. Esto reduce el riesgo de actuar sobre una unidad transitoria, generada o de proveedor desconocido. No se ejecutaron systemd ni el desinstalador; la seguridad frente a sustituciones concurrentes de rutas sigue sin validarse.
