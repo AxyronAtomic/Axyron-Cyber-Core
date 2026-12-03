@@ -315,6 +315,14 @@ class CorePlatformConnection:
                 bearer_token=self._session(), request_id=f"policy-{installation_id[:24]}",
             )
             self._assert_operation_active(generation)
+            if policy_payload.get("ok") is True and policy_payload.get("status") == "inactive":
+                # A Free account or ended subscription is an entitlement denial,
+                # not a network outage. Clear all cached grants immediately.
+                self._replace_capabilities(())
+                self._replace_policy(())
+                self._capability_installation_id = installation_id
+                self._platform_unreachable = False
+                return self._capabilities
             if (
                 policy_payload.get("ok") is not True
                 or policy_payload.get("status") != "active"
