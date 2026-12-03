@@ -1,8 +1,7 @@
-"""Platform-issued capability grants for the local Core policy boundary.
+"""Platform-issued capability grants and plan ceilings for local Core execution.
 
-The Platform is the source of entitlement for a registered installation. This
-module keeps the remote grant data immutable in memory and exposes exact
-agent/skill/tool matching. It never grants a capability by default.
+Platform grants remain mandatory. Plan rules are an additional ceiling and never
+replace approval, risk, resource, license, or principal checks.
 """
 from __future__ import annotations
 
@@ -42,6 +41,49 @@ class PlatformCapabilityGrant:
     def valid(self, now: datetime | None = None) -> bool:
         current = now or datetime.now(timezone.utc)
         return current < self.expires_at
+
+
+@dataclass(frozen=True, slots=True)
+class PlatformPlanRule:
+    subject_type: str
+    subject_id: str
+    access_level: str
+    enabled: bool = True
+
+    def __post_init__(self) -> None:
+        if self.subject_type not in {"agent", "skill", "tool"}:
+            raise ValueError("invalid plan policy subject type")
+        if not isinstance(self.subject_id, str) or not self.subject_id.strip():
+            raise ValueError("subject_id must be a non-empty string")
+        if self.access_level not in {"none", "read", "execute", "controlled"}:
+            raise ValueError("invalid plan policy access level")
+        if not isinstance(self.enabled, bool):
+            raise TypeError("enabled must be boolean")
+
+
+class PlatformCapabilitySet:
+    """Fail-closed in-memory snapshot of Platform grants."""
+
+    def __init__(
+        self,
+        grants: tuple[PlatformCapabilityGrant, ...] = (),
+        *,
+        principal_id: str | None = None,
+        principal_provider: Callable[[], str | None] | None = None,
+    ) -> None:
+        if principal_id is not None and (
+            not isinstance(principal_id, str) or not principal_id.strip()
+        ):
+            raise ValueError("principal_id must be a non-empty string when bound")
+        if principal_provider is not None and not callable(principal_provider):
+            raise TypeError("principal_provider must be callable")
+        self._principal_id = principal_id
+        self._principal_provider = principal_provider
+        self._grants = grants
+        self._policy_rules: dict[tuple[str, str], PlatformPlanRule] = {}
+        self._policy_loaded = False
+        self._usage: dict[str, int] = {}
+        self._lock = RLock()
 
     def replace_policy(self, rules: tuple[PlatformPlanRule, ...]) -> None:
         if not isinstance(rules, tuple) or any(not isinstance(rule, PlatformPlanRule) for rule in rules):
@@ -109,49 +151,6 @@ class PlatformCapabilityGrant:
             prefix = granted[:-1]
             return len(requested) > len(prefix) and requested.startswith(prefix)
         return False
-
-
-@dataclass(frozen=True, slots=True)
-class PlatformPlanRule:
-    subject_type: str
-    subject_id: str
-    access_level: str
-    enabled: bool = True
-
-    def __post_init__(self) -> None:
-        if self.subject_type not in {"agent", "skill", "tool"}:
-            raise ValueError("invalid plan policy subject type")
-        if not isinstance(self.subject_id, str) or not self.subject_id.strip():
-            raise ValueError("subject_id must be a non-empty string")
-        if self.access_level not in {"none", "read", "execute", "controlled"}:
-            raise ValueError("invalid plan policy access level")
-        if not isinstance(self.enabled, bool):
-            raise TypeError("enabled must be boolean")
-
-
-class PlatformCapabilitySet:
-    """Fail-closed in-memory snapshot of Platform grants."""
-
-    def __init__(
-        self,
-        grants: tuple[PlatformCapabilityGrant, ...] = (),
-        *,
-        principal_id: str | None = None,
-        principal_provider: Callable[[], str | None] | None = None,
-    ) -> None:
-        if principal_id is not None and (
-            not isinstance(principal_id, str) or not principal_id.strip()
-        ):
-            raise ValueError("principal_id must be a non-empty string when bound")
-        if principal_provider is not None and not callable(principal_provider):
-            raise TypeError("principal_provider must be callable")
-        self._principal_id = principal_id
-        self._principal_provider = principal_provider
-        self._grants = grants
-        self._policy_rules: dict[tuple[str, str], PlatformPlanRule] = {}
-        self._policy_loaded = False
-        self._usage: dict[str, int] = {}
-        self._lock = RLock()
 
     @property
     def principal_id(self) -> str | None:
