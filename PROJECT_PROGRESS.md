@@ -733,3 +733,13 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Se registró el bloqueo en `PRODUCTION_100_GAP.md`. No se modificaron scripts porque no se ha fijado ni verificado todavía el artefacto upstream de uv ni existe un lockfile de release revisado; sustituirlo sin esas evidencias sería inventar una cadena de confianza.
 - No se descargó/ejecutó uv, no se generó lockfile, no se ejecutaron tests/builds/instaladores/Actions. Revisión estática únicamente.
 - **Progreso: sin cambios.** Carrera 2 sigue ABIERTA.
+
+
+## CAREER 2 — bootstrap uv verificado por SHA-256 (2026-12-03)
+
+- Reemplacé la ejecución de instaladores remotos de Astral en Linux/macOS/Windows por helpers que descargan el archivo binario de uv 0.13.6, validan el SHA-256 fijado por plataforma y extraen únicamente `uv`/`uvx` (o sus ejecutables Windows). Se rechaza arquitectura no soportada y destino inseguro; Windows usa temporales en el directorio de destino y reemplazo al final.
+- Los hashes corresponden a los digest SHA-256 publicados por la API oficial de releases de GitHub; el tag 0.13.6 aparece inmutable y firmado/verificado. Referencia: `docs/UV_BOOTSTRAP.md`.
+- Commits de helpers e integración registrados en `PRODUCTION_100_GAP.md`; documento de bootstrap: `0984d21c`.
+- Sigue abierto el lockfile de dependencias: no existe `uv.lock` versionado y los scripts aún resuelven con `uv lock` en el cliente. No se modificó ese flujo sin un lockfile revisado generado en entorno controlado.
+- No se ejecutaron scripts, descargas, PowerShell, tests, builds, instalaciones ni Actions. Revisión estática únicamente.
+- **Progreso: sin cambios.** Carrera 2 continúa ABIERTA.
