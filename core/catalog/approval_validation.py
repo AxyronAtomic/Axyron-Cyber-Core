@@ -155,13 +155,23 @@ def run_catalog_approval_validation() -> dict[str, Any]:
         )
 
         try:
-            request_decision = executor.authorize(invocation)
-            prefix = "Human approval required: "
-            if request_decision.allowed or not request_decision.reason.startswith(prefix):
+            # Exercise the actual dispatch path: execute() derives approval
+            # requirements from the tool's risk class and asks the Security
+            # Kernel for a one-shot approval before invoking the handler.
+            prefix = "Tool invocation denied: Human approval required: "
+            try:
+                executor.execute(invocation)
+            except PermissionError as exc:
+                denial = str(exc)
+                if not denial.startswith(prefix):
+                    raise PermissionError(
+                        f"expected-scoped-approval-request:{denial}"
+                    ) from exc
+                approval_id = denial[len(prefix):]
+            else:
                 raise PermissionError(
-                    f"expected-scoped-approval-request:{request_decision.reason}"
+                    "expected-scoped-approval-request:tool-executed-without-approval"
                 )
-            approval_id = request_decision.reason[len(prefix):]
             approval_resource = f"tool:{tool_id}:{resource}"
             capabilities.grant(
                 Capability(
