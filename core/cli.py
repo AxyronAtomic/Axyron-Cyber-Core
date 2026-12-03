@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import sys
+from pathlib import Path
 from urllib.error import URLError
 from urllib.request import urlopen
 from core.contracts import AgentManifest, TaskRequest
@@ -11,6 +12,17 @@ from core.service.bootstrap import bootstrap_local_admin
 from core.service.config import load_local_service_config
 from core.service.local_api import serve
 from core.service.local_client import LocalAuthorizationClient
+
+def default_release_public_key_path() -> Path:
+    """Installed trust-anchor path used by the platform-specific installers."""
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+        return base / "Axyron-Core" / "trust" / "axyron-release-ed25519.pub"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "Axyron-Core" / "trust" / "axyron-release-ed25519.pub"
+    base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+    return base / "axyron-core" / "trust" / "axyron-release-ed25519.pub"
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="axyron-core", description="Local cybersecurity engine control")
@@ -20,7 +32,7 @@ def main() -> int:
     manifest = commands.add_parser("verify-release", help="verify publisher signature and artifact sha256")
     manifest.add_argument("--manifest", required=True)
     manifest.add_argument("--artifact", required=True)
-    manifest.add_argument("--public-key", required=True, help="path to an independently provisioned Ed25519 publisher public key (PEM or 32 raw bytes)")
+    manifest.add_argument("--public-key", default=str(default_release_public_key_path()), help="optional override for the installed Ed25519 publisher public key")
     rollback = commands.add_parser("rollback-release", help="switch the managed installation to its previous release")
     rollback.add_argument("--root", required=True, help="managed release root containing current/previous pointers")
     rt = commands.add_parser("runtime-check", help="validate local runtime for installation")
@@ -134,7 +146,6 @@ def main() -> int:
         print(render_diagnostics_json())
         return 0
     if args.command == "verify-release":
-        from pathlib import Path
         from core.service.update import read_manifest
         try:
             key = Path(args.public_key).read_bytes()
