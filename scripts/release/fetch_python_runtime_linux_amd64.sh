@@ -64,6 +64,9 @@ cp -a "$WORK_DIR/unpacked/python/." "$RUNTIME_DIR/"
 
 PYTHON="$RUNTIME_DIR/bin/python3.12"
 "$PYTHON" -c 'import sys; assert sys.version_info[:3] == (3, 12, 16), sys.version'
+if ! "$PYTHON" -m pip --version >/dev/null 2>&1; then
+  "$PYTHON" -m ensurepip --upgrade
+fi
 "$PYTHON" -m pip --version >/dev/null
 
 # Fetch only fixed wheel versions. Their SHA-256 values are read from the
@@ -100,7 +103,9 @@ def get(url: str) -> tuple[bytes, str]:
         return response.read(), final_url
 
 for package, (version, filename) in packages.items():
-    metadata_bytes, _ = get(f"https://pypi.org/pypi/{package}/{version}/json")
+    metadata_bytes, metadata_url = get(f"https://pypi.org/pypi/{package}/{version}/json")
+    if urlparse(metadata_url).hostname != "pypi.org":
+        raise SystemExit(f"Unexpected PyPI metadata host: {metadata_url}")
     metadata = json.loads(metadata_bytes)
     matches = [item for item in metadata["urls"] if item["filename"] == filename]
     if len(matches) != 1:
