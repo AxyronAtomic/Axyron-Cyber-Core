@@ -779,3 +779,11 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Commits: `97654e21a18955070ec2f343f413c6c8fcc9f7ab`, `16741ae90e3d8014ea12fdeb222206071e5b6afc`, `9245ce5795d0148fc9822cc1125cfc3b97b89363`.
 - No se ejecutaron scripts, Cosign, dpkg ni instalaciones. Revisión estática únicamente.
 - **Progreso: sin cambios.** Carrera 2 permanece ABIERTA.
+
+
+### CAREER 2 — endurecer renderizadores launchd y Windows Service (2026-12-03)
+
+- Detectada interpolación XML insegura en el generador plist de macOS y quoting POSIX incorrecto para `sc.exe` en Windows.
+- Corregido con `plistlib` y validación de valores/rutas; Windows ahora valida identificador/ruta y aplica quoting de línea de comandos nativo mediante `subprocess.list2cmdline`.
+- Commits: `03ba8663335527da56234d9c77cff3ed71cec306`, `1cd2362b84da63d4ea12ed5e354b1f37d661e2fa`.
+- Solo renderizadores; no se han integrado launchd ni Windows Service a los instaladores. Sin tests/servicios ejecutados y sin incremento de progreso.
