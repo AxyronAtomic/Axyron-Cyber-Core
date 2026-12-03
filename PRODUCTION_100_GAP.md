@@ -270,3 +270,8 @@ El paquete instala una unidad systemd de usuario, pero el procedimiento Debian n
 ### Hallazgo adicional — evitar doble apertura de la fuente al provisionar el keyring (auditoría estática, 2026-12-03)
 
 El provisionador validaba la ruta de origen y después la abría de nuevo para copiarla. Entre ambas aperturas, un proceso podía sustituir el archivo, por lo que los bytes instalados no tenían por qué ser los mismos que se habían validado. Corregido: abre la fuente una sola vez con `O_NOFOLLOW`, comprueba mediante `fstat` que el descriptor apunta a un archivo regular y copia desde ese mismo descriptor a un temporal exclusivo; valida el temporal antes del reemplazo atómico. Limita el tamaño a 16 KiB, rechaza destinos existentes que no sean archivos regulares y elimina el temporal también ante errores de copia/validación. Queda pendiente resolver de forma portable las carreras de sustitución de directorios ancestros del destino; por tanto, el provisionador no se declara libre de TOCTOU. No se ejecutaron tests ni se provisionó ningún keyring.
+
+
+### Hallazgo adicional — señales durante la instalación Debian verificada (auditoría estática, 2026-12-03)
+
+El wrapper instalador usaba el mismo trap de limpieza para EXIT, HUP, INT y TERM. Un trap de señal que solo borra el staging no garantiza que el shell termine; podía continuar hacia la verificación/instalación después de recibir una señal. Corregido: EXIT realiza la limpieza y cada señal termina con un código convencional, activando después el trap EXIT. Revisión estática; no se simuló ninguna señal ni se ejecutó dpkg.
