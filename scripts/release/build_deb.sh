@@ -57,7 +57,7 @@ RUNTIME_INFO="$("$PYTHON" -c 'import sys; print(f"{sys.version_info.major}.{sys.
   echo "Bundled runtime must be Python 3.12; found $RUNTIME_INFO." >&2
   exit 3
 }
-"$PYTHON" -c 'import cryptography; from importlib.metadata import version; v=tuple(int(x) for x in version("cryptography").split(".")[:2]); assert v >= (49, 0), version("cryptography")' || {
+"$PYTHON" -c 'import cryptography; from importlib.metadata import version; v=tuple(int(x) for x in version("cryptography").split(".")[:3]); assert v >= (49, 0, 1), version("cryptography")' || {
   echo "Bundled runtime must contain cryptography >= 49.0.1." >&2
   exit 3
 }
