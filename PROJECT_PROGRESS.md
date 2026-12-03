@@ -1,3 +1,13 @@
+## CAREER 2 — Windows installer bootstrap correction (2026-12-03)
+
+- Auditoría estática de `scripts/install/windows.ps1` detectó dos defectos: rutas de provisionamiento construidas con separadores duplicados y escritura de `service.json` con `Set-Content -Encoding UTF8`, que en Windows PowerShell 5.1 puede introducir BOM incompatible con lectores Python que usan UTF-8 estricto.
+- Corregido: las rutas se construyen por segmentos con `Join-Path`; la configuración se escribe UTF-8 sin BOM en archivo temporal y se reemplaza al final.
+- Esto solo corrige el bootstrap. Windows aún no tiene instalador MSI/EXE firmado ni registro de servicio Windows nativo; tampoco hay aceptación en equipo limpio.
+- **No ejecutado:** PowerShell, tests, builds, paquetes, instalaciones ni Actions. Cambio revisado estáticamente.
+- **Progreso: sin cambios.** Carrera 2 permanece ABIERTA.
+
+---
+
 ## CAREER 2 — ARPS scope incorporated (2026-12-03)
 
 - Se incorporó el plan maestro completo ARPS en `docs/ARPS_IMPLEMENTATION_MASTER_PLAN.md`.
