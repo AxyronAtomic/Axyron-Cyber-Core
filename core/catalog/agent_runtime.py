@@ -79,7 +79,28 @@ class CatalogTaskAgent:
         except ToolSchemaError as exc:
             raise ValueError(f"skill input invalid: {exc}") from exc
 
-        result = self._execute_skill(task, skill, payload, auth_context=auth_context)
+        usage_reservation_id = None
+        if self._platform_capabilities is not None:
+            usage_reservation_id = await self._platform_capabilities.reserve_execution(
+                agent_id=self._spec.agent_id,
+                skill_id=skill.skill_id,
+                principal_id=task.requested_by,
+            )
+        try:
+            result = self._execute_skill(task, skill, payload, auth_context=auth_context)
+        except BaseException:
+            if usage_reservation_id is not None and self._platform_capabilities is not None:
+                await self._platform_capabilities.settle_execution(
+                    reservation_id=usage_reservation_id, outcome="failed",
+                    principal_id=task.requested_by,
+                )
+            raise
+        else:
+            if usage_reservation_id is not None and self._platform_capabilities is not None:
+                await self._platform_capabilities.settle_execution(
+                    reservation_id=usage_reservation_id, outcome="completed",
+                    principal_id=task.requested_by,
+                )
         result_status = result.get("status") if isinstance(result, dict) else None
         # Preserve the actual tool outcome. In particular, never turn an
         # unavailable/partial tool response into an outer "ok" agent result.
