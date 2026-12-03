@@ -40,6 +40,8 @@ class DependencyAnalyzerTests(unittest.TestCase):
         self.assertIn("cryptography", result["dependency_tree"])
         command = run.call_args.args[0]
         self.assertIn("--locked", command)
+        self.assertIn("--all-groups", command)
+        self.assertNotIn("--all-extras", command)
         self.assertEqual(run.call_args.kwargs["cwd"], str(root))
         self.assertEqual(run.call_args.kwargs["timeout"], 45)
 

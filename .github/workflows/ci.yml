@@ -24,7 +24,7 @@ jobs:
         run: |
           python -m pip install uv==0.13.6
           uv lock
-          uv tree --locked --all-groups --all-extras --format tree
+          uv tree --locked --all-groups
           python - <<'PY'
           from core.catalog.tools import h_dependency_analyzer
 
@@ -156,3 +156,28 @@ jobs:
         with:
           name: dist
           path: dist/
+  installer-smoke:
+    name: Installer smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            shell: bash
+            command: bash scripts/install/linux.sh
+          - os: macos-latest
+            shell: bash
+            command: bash scripts/install/macos.sh
+          - os: windows-latest
+            shell: pwsh
+            command: ./scripts/install/windows.ps1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run platform installer
+        shell: ${{ matrix.shell }}
+        run: ${{ matrix.command }}

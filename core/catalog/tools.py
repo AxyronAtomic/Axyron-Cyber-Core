@@ -952,7 +952,7 @@ def h_dependency_analyzer(args=None, **kwargs):
         return _unavailable("dependency_analyzer","uv-executable-not-installed")
     try:
         completed=subprocess.run(
-            [uv,"tree","--locked","--all-groups","--all-extras","--format","tree"],
+            [uv,"tree","--locked","--all-groups"],
             cwd=str(p),capture_output=True,text=True,timeout=45,check=False,
             env={**os.environ,"UV_NO_PROGRESS":"1","NO_COLOR":"1"},
         )
