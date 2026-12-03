@@ -3,6 +3,12 @@ set -euo pipefail
 
 : "${UV_INSTALL_DIR:?UV_INSTALL_DIR must point to the private installation bin directory}"
 mkdir -p -- "$UV_INSTALL_DIR"
+for target in "$UV_INSTALL_DIR/uv" "$UV_INSTALL_DIR/uvx"; do
+  if [[ -L "$target" || ( -e "$target" && ! -f "$target" ) ]]; then
+    echo "Refusing non-regular uv destination: $target" >&2
+    exit 1
+  fi
+done
 case "$(uname -s):$(uname -m)" in
   Linux:x86_64)
     asset="uv-x86_64-unknown-linux-gnu.tar.gz"
