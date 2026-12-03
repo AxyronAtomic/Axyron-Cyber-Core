@@ -60,6 +60,8 @@ def copy_regular(source, destination):
                 view = memoryview(chunk)
                 while view:
                     written = os.write(out, view)
+                    if written <= 0:
+                        raise OSError(f"Unable to finish staging input: {source}")
                     view = view[written:]
             os.fsync(out)
         finally:
