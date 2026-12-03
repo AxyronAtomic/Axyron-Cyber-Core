@@ -162,6 +162,17 @@ The trust directory is mode 0755 and the public keyring is mode 0644 so the
 unprivileged systemd user service can read it. The keyring must be delivered
 through an independently authenticated operator channel. Do not enable the
 service until provisioning succeeds.
+
+Then, from the same logged-in user account that will run Cyber-Core:
+
+  systemctl --user daemon-reload
+  systemctl --user enable --now axyron-core.service
+  systemctl --user status axyron-core.service --no-pager
+
+The unit is a per-user service. Do not run these commands through sudo.
+If the user manager is not available in the current login session, establish
+a normal user session first; do not bypass the license gate or run the service
+as root.
 EOF
 
 chmod 0644 "$ROOT/DEBIAN/control"
