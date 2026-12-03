@@ -4,7 +4,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from threading import RLock
 
-from core.platform.capabilities import PlatformCapabilitySet
 from core.platform.connection import CorePlatformConnection
 from core.platform.pending import CompletedInferenceStore, PendingInferenceStore, SubmissionIntentStore
 from core.secrets.store import EncryptedFileSecretStore
