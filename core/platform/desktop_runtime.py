@@ -10,6 +10,7 @@ from core.platform.pending import CompletedInferenceStore, PendingInferenceStore
 from core.secrets.store import EncryptedFileSecretStore
 from core.state.paths import default_secret_key_path, default_secrets_db_path
 from core.service.local_api import LocalSecurityRuntimeHandle, initialize_local_security_runtime
+from core.catalog.provision import provision_catalog_access
 
 
 @dataclass(slots=True)
@@ -61,6 +62,14 @@ def build_desktop_security_runtime(
     if not callable(getattr(provider, "generate", None)):
         raise TypeError("a selected Platform inference provider is required")
 
+    # Provision only the Cloud Manager agent/tool pair needed by this desktop integration.
+    # The local task capability and tool permission remain durable and auditable.
+    provision_catalog_access(
+        principal_id=owner_id,
+        agent_ids=["agent.cloud_infrastructure_agent"],
+        tool_ids=["cloud_manager"],
+    )
+
     handle = initialize_local_security_runtime(
         license_guard=connection.license_guard,
         use_default_capability_db=True,
@@ -69,9 +78,7 @@ def build_desktop_security_runtime(
         cloud_manager_handler=connection.cloud_manager_tool(),
         # Bind Platform grants to exactly this authenticated local principal:
         # the connection snapshot re-resolves the binder on every read.
-        platform_capabilities=PlatformCapabilitySet(
-            connection.capabilities.grants, principal_id=owner_id,
-        ),
+        platform_capabilities=connection.capabilities_for_principal(owner_id),
     )
     opened = []
     operation_lock = RLock()
