@@ -34,10 +34,17 @@ def render_systemd_user_unit(
     environment: dict[str, str] | None = None,
     read_write_paths: list[str] | tuple[str, ...] = (),
 ) -> str:
-    if not isinstance(exec_start, str) or not exec_start.strip() or "\n" in exec_start:
-        raise ValueError("exec_start must be a non-empty single-line command")
+    if (
+        not isinstance(exec_start, str)
+        or not exec_start.strip()
+        or any(ch in exec_start for ch in ("\n", "\r", "\x00"))
+    ):
+        raise ValueError("exec_start must be a non-empty command without control characters")
+    # systemd expands % specifiers in ExecStart; double them so caller-supplied
+    # arguments and executable paths are interpreted literally.
+    exec_start = exec_start.replace("%", "%%")
     wd = working_directory or "%h"
-    if "\n" in wd:
+    if not isinstance(wd, str) or any(ch in wd for ch in ("\n", "\r", "\x00")):
         raise ValueError("working_directory must be a single-line path")
     if wd.startswith("/"):
         wd = _unit_path(wd)
@@ -75,10 +82,10 @@ def render_systemd_user_unit(
             raise ValueError("env_file must be a single-line path")
         lines.append(f"EnvironmentFile={_unit_path(env_file)}")
     for key, value in sorted((environment or {}).items()):
-        if not key.replace("_", "").isalnum() or not key[0].isalpha():
+        if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
             raise ValueError("invalid systemd environment variable name")
-        if "\n" in value or "\r" in value:
-            raise ValueError("systemd environment values must be single-line")
+        if not isinstance(value, str) or any(ch in value for ch in ("\n", "\r", "\x00")):
+            raise ValueError("systemd environment values must be strings without control characters")
         escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
         lines.append(f'Environment="{key}={escaped}"')
     lines += [
