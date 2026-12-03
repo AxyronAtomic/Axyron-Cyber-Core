@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-"""Provision the CORE license trust keyring from an independent trusted source."""
 from __future__ import annotations
 
 import argparse
@@ -14,10 +12,15 @@ from core.licensing.keyring import load_trusted_public_keys
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Validate and atomically provision the pinned CORE license public-key keyring."
+        description="Provision the CORE license public-key keyring from an independent trusted source."
     )
     parser.add_argument("--source", required=True, help="independently obtained trusted keyring JSON")
     parser.add_argument("--destination", required=True, help="installation trust directory keyring path")
+    parser.add_argument(
+        "--public-readable",
+        action="store_true",
+        help="make the public trust file readable by the unprivileged service account",
+    )
     args = parser.parse_args()
 
     source = Path(args.source).expanduser()
@@ -29,7 +32,6 @@ def main() -> int:
     if source.resolve() == destination.resolve():
         raise SystemExit("Source and destination must be different files.")
 
-    # Validate structure and canonical Ed25519 public-key encodings before copy.
     keys = load_trusted_public_keys(source)
     if not keys:
         raise SystemExit("Refusing to provision an empty trust keyring.")
@@ -37,7 +39,9 @@ def main() -> int:
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.parent.is_symlink():
         raise SystemExit("Trust directory must not be a symlink.")
-    os.chmod(destination.parent, 0o700)
+    directory_mode = 0o755 if args.public_readable else 0o700
+    file_mode = stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH if args.public_readable else stat.S_IRUSR | stat.S_IWUSR
+    os.chmod(destination.parent, directory_mode)
 
     fd, temporary_name = tempfile.mkstemp(
         prefix=".core-license-keys-", suffix=".tmp", dir=destination.parent
@@ -49,12 +53,11 @@ def main() -> int:
             handle.flush()
             os.fsync(handle.fileno())
         os.chmod(temporary, stat.S_IRUSR | stat.S_IWUSR)
-        # Re-parse the copied bytes before the atomic replacement.
         copied_keys = load_trusted_public_keys(temporary)
         if copied_keys != keys:
             raise SystemExit("Provisioned keyring differs from the validated source.")
         os.replace(temporary, destination)
-        os.chmod(destination, stat.S_IRUSR | stat.S_IWUSR)
+        os.chmod(destination, file_mode)
     finally:
         try:
             temporary.unlink()
@@ -63,6 +66,8 @@ def main() -> int:
 
     print(f"Validated {len(keys)} trusted public key(s) and provisioned keyring: {destination}")
     print("The source must have been obtained through an independently authenticated channel.")
+    if args.public_readable:
+        print("The public trust file is readable by the unprivileged service account.")
     return 0
 
 
