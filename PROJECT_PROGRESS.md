@@ -680,3 +680,10 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - El builder rechaza enlaces simbólicos preexistentes en los componentes de su ruta de salida antes de eliminar el staging por versión.
 - Commit de código: `68acedb22674ffb726144a73a93ba3b46bca5b60`.
 - Revisión estática solamente; no se ejecutó el builder ni se creó un paquete. Las carreras concurrentes del filesystem no se consideran resueltas. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
+
+
+### CAREER 2 — abortar staging Debian si una escritura no progresa (2026-12-03)
+
+- La copia de artefacto/manifiesto/firma ahora rechaza `os.write` con resultado no positivo en vez de repetir indefinidamente.
+- Commit de código: `aaec639e0659009844524aca0bb91600f5e1560b`.
+- Revisión estática; no se ejecutaron instalaciones, pruebas de señales, Cosign ni dpkg. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
