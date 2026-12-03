@@ -28,8 +28,10 @@ fi
 
 # Do not disable a different provider's unit merely because it shares the
 # service name. Only the exact user-config unit managed by this script is ours.
-if [[ -n "$FRAGMENT_PATH" && "$FRAGMENT_PATH" != "$UNIT_PATH" ]]; then
-  echo "axyron-core.service resolves to an unmanaged unit: $FRAGMENT_PATH" >&2
+if [[ "$FRAGMENT_PATH" != "$UNIT_PATH" ]]; then
+  echo "Cannot prove that axyron-core.service is the exact user-managed unit." >&2
+  echo "Resolved FragmentPath: ${FRAGMENT_PATH:-<empty>}" >&2
+  echo "Expected managed path: $UNIT_PATH" >&2
   echo "No changes were made; inspect the unit owner before uninstalling." >&2
   exit 4
 fi
