@@ -743,3 +743,12 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Sigue abierto el lockfile de dependencias: no existe `uv.lock` versionado y los scripts aún resuelven con `uv lock` en el cliente. No se modificó ese flujo sin un lockfile revisado generado en entorno controlado.
 - No se ejecutaron scripts, descargas, PowerShell, tests, builds, instalaciones ni Actions. Revisión estática únicamente.
 - **Progreso: sin cambios.** Carrera 2 continúa ABIERTA.
+
+
+### CAREER 2 — dependencia de Python del sistema y cobertura parcial del runtime (2026-12-03)
+
+- Auditoría estática confirmó que los bootstrap Linux/macOS ejecutan `python3 -m venv` y Windows ejecuta `python -m venv` antes de preparar el entorno. No instalan en equipos sin Python.
+- El productor de runtime disponible solo cubre Linux x86_64, requiere Python 3.12 en el host de construcción y alimenta al builder Debian; faltan productores e integración de runtime para Windows/macOS. La ruta Debian aún necesita validación ABI/relocatability y aceptación en OS limpios.
+- Se registró el gap en `PRODUCTION_100_GAP.md` (commit `3ba2fea24c6284e509cd4d5f0d7590802b1685c9`).
+- No se ejecutaron scripts, builds, instalaciones, PowerShell ni tests. Revisión estática únicamente.
+- **Progreso: sin cambios.** Carrera 2 permanece ABIERTA.
