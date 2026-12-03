@@ -209,10 +209,21 @@ def run_catalog_approval_validation() -> dict[str, Any]:
             if tool_status not in case["expected_tool_status"]:
                 raise ValueError(f"unexpected-tool-status:{tool_status!r}")
 
+            replay_sentinel = None
             if tool_id == "code_writer":
+                workspace = Path(temporary_workspace.name).resolve()
                 written = Path(arguments["path"])
-                if not written.is_file() or written.read_text(encoding="utf-8") != arguments["content"]:
+                if written.is_symlink() or not written.is_file():
+                    raise ValueError("code-writer-temporary-workspace-file-missing-or-symlinked")
+                try:
+                    written.resolve().relative_to(workspace)
+                except ValueError as exc:
+                    raise ValueError("code-writer-wrote-outside-temporary-workspace") from exc
+                if written.read_text(encoding="utf-8") != arguments["content"]:
                     raise ValueError("code-writer-temporary-workspace-verification-failed")
+                # If replay reached the handler, it would overwrite this marker.
+                replay_sentinel = "REPLAY_MUST_NOT_OVERWRITE_THIS_MARKER\\n"
+                written.write_text(replay_sentinel, encoding="utf-8")
 
             # The same approval must not authorize a second invocation.
             try:
@@ -237,6 +248,8 @@ def run_catalog_approval_validation() -> dict[str, Any]:
                 replay_rejected = False
             if not replay_rejected:
                 raise PermissionError("single-use-approval-replay-was-not-rejected")
+            if tool_id == "code_writer" and written.read_text(encoding="utf-8") != replay_sentinel:
+                raise ValueError("code-writer-replay-mutated-temporary-workspace")
 
             status = "PASS" if tool_status == "ok" else "PARTIAL"
             reason = output.get("reason")
