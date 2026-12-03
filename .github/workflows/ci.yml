@@ -215,6 +215,7 @@ jobs:
           CORE_MANIFEST_SIGNING_KEY: ${{ secrets.AXYRON_CORE_LICENSE_PRIVATE_KEY }}
           COSIGN_PRIVATE_KEY: ${{ secrets.AXYRON_RELEASE_COSIGN_PRIVATE_KEY }}
           COSIGN_PUBLIC_KEY: ${{ secrets.AXYRON_RELEASE_COSIGN_PUBLIC_KEY }}
+          COSIGN_KEY_PASSWORD: ${{ secrets.AXYRON_RELEASE_COSIGN_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
@@ -228,6 +229,7 @@ jobs:
           {
             echo "AXYRON_RELEASE_COSIGN_KEY=$RUNNER_TEMP/axyron-release-cosign.key"
             echo "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$RUNNER_TEMP/axyron-release-cosign.pub"
+          if [ -n "$COSIGN_KEY_PASSWORD" ]; then echo "COSIGN_PASSWORD=$COSIGN_KEY_PASSWORD" >> "$GITHUB_ENV"; fi
           } >> "$GITHUB_ENV"
           echo "AXYRON_CORE_LICENSE_PRIVATE_KEY is present; value remains masked and is not written to disk."
       - name: Build and sign release artifacts
