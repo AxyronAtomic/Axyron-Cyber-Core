@@ -1,3 +1,14 @@
+## CAREER 2 — uninstall safety correction (2026-12-03)
+
+- Auditoría de `core/service/uninstall.py` encontró un falso borrado seguro: sobrescribía como máximo los primeros 4096 bytes, ignoraba errores y luego eliminaba el archivo. Eso no garantiza sanitización, especialmente en SSD, snapshots o sistemas copy-on-write.
+- Rehecho el plan: la eliminación destructiva requiere `managed_root` absoluto y existente; solo permite destinos dentro de esa raíz, rechaza symlinks y elimina lógicamente los archivos/directorios administrados. `secure_erase=True` falla explícitamente en vez de prometer algo que no puede garantizar.
+- `scripts/service/uninstall_systemd_user.sh` ya no ignora errores al parar/deshabilitar el servicio: si falla, conserva la unidad y los datos y termina con error.
+- No se encontraron uninstallers nativos Windows/macOS en las rutas auditadas. La integración CLI/GUI y el ciclo completo preserve/remove siguen pendientes.
+- **No ejecutado:** tests, builds, instalaciones, borrados ni Actions.
+- **Progreso: sin cambios.** Carrera 2 sigue ABIERTA; 2.6 está EN CURSO, no aceptada.
+
+---
+
 ## CAREER 2 — atomic upgrade/rollback hardening (2026-12-03)
 
 - Auditóse `core/service/lifecycle.py`: ya existían verificación de firma/hash, staging y cambio de punteros `current/previous`, pero el rollback automático no comprobaba que el puntero actual siguiera siendo el release que acababa de fallar y no validaba la salud del servicio restaurado.
