@@ -507,6 +507,8 @@ class CorePlatformConnection:
             self._assert_operation_active(generation)
             self._platform_unreachable = False
             if payload.get("ok") is not True or payload.get("product") != "axyron-core":
+                self._replace_capabilities(())
+                self._capability_installation_id = None
                 raise PlatformAPIError("Platform returned an invalid CORE license status")
             if payload.get("status") != "active":
                 self._state.clear_lease()
@@ -516,6 +518,8 @@ class CorePlatformConnection:
                 raise PlatformAPIError("CORE subscription is inactive; the local license has been disabled")
             installations = payload.get("installations")
             if not isinstance(installations, list):
+                self._replace_capabilities(())
+                self._capability_installation_id = None
                 raise PlatformAPIError("Platform returned an invalid installation list")
             current = next(
                 (item for item in installations
@@ -535,6 +539,8 @@ class CorePlatformConnection:
                 self._assert_operation_active(generation)
                 return result
             except _activation_module().CoreLicenseActivationError:
+                self._replace_capabilities(())
+                self._capability_installation_id = None
                 self._assert_operation_active(generation)
                 try:
                     latest = await self._api.get_json(
@@ -563,6 +569,8 @@ class CorePlatformConnection:
                         if confirmed_inactive:
                             self._state.clear_lease()
                             self._selected_model_id = None
+                            self._replace_capabilities(())
+                            self._capability_installation_id = None
                             raise PlatformAPIError(
                                 "CORE subscription or this device became inactive during renewal; "
                                 "the local license has been disabled"
