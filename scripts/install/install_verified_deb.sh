@@ -16,7 +16,8 @@ SUMS="${2:?Usage: install_verified_deb.sh <package.deb> <SHA256SUMS>}"
 }
 : "${AXYRON_RELEASE_COSIGN_PUBLIC_KEY:?Set the independently provisioned Cosign public key path}"
 
-bash "$ROOT_DIR/scripts/release/verify_installer.sh" "$DEB" "$SUMS"
+# A production install must never inherit the verifier's local unsigned-dev bypass.
+AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE=0 bash "$ROOT_DIR/scripts/release/verify_installer.sh" "$DEB" "$SUMS"
 command -v dpkg >/dev/null 2>&1 || {
   echo "dpkg is required to install the verified Debian package." >&2
   exit 3
