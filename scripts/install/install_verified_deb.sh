@@ -26,15 +26,15 @@ trap 'exit 143' TERM
 # package bytes even if a caller-controlled source path changes during cp.
 DEB_REAL="$(realpath -e -- "$DEB")"
 SUMS_REAL="$(realpath -e -- "$SUMS")"
-DEB_DIR="$(dirname -- "$DEB_REAL")"
 SUMS_DIR="$(dirname -- "$SUMS_REAL")"
-[[ "$DEB_DIR" == "$SUMS_DIR" ]] || {
-  echo "Package and checksum manifest must be in the same directory." >&2
-  exit 2
-}
-STAGED_DEB="$STAGE/$(basename -- "$DEB_REAL")"
+case "$DEB_REAL" in
+  "$SUMS_DIR"/*) ART_REL="${DEB_REAL#"$SUMS_DIR"/}" ;;
+  *) echo "Package must be located inside the checksum manifest directory." >&2; exit 2 ;;
+esac
+STAGED_DEB="$STAGE/$ART_REL"
 STAGED_SUMS="$STAGE/$(basename -- "$SUMS_REAL")"
 STAGED_SIG="${STAGED_DEB}.sig"
+mkdir -p -- "$(dirname -- "$STAGED_DEB")"
 
 # Stage all three inputs into the private 0700 directory. The staged package,
 # not the caller path, is the exact file verified and passed to dpkg.
