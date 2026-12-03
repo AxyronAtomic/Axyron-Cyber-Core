@@ -762,3 +762,11 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Commits de código: Linux `528c606b225a8463e5f694822def1e60b360f345`, `940acba91c25e8ef3dc63199c292ea6a05cc0dc9`; macOS `78d2ed79676ccad31717be64a197b363d84b1741`, `eb3dfabae1e2abbb4438fdb852595bae2558e9ec`; Windows `b564f2cf1918e93f0d022ae27ab80395c1769702`.
 - No se ejecutaron scripts, descargas, PowerShell, tests, builds ni instalaciones. Revisión estática únicamente.
 - **Progreso: sin cambios.** Carrera 2 permanece ABIERTA.
+
+
+### CAREER 2 — quoting de intérprete administrado en rutas con espacios (2026-12-03)
+
+- Detectado que la migración JSON en Linux/macOS invocaba el Python del venv sin comillas. El `PREFIX` macOS predeterminado incluye `Application Support`, por lo que el comando fallaba por word splitting.
+- Corregido el quoting en ambos instaladores. Commits: Linux `5ec82ba02a16f749b9b4af81c05297585d07f482`; macOS `54cc517afb0aa3c07fd4d11ce7d546efb9695298`.
+- No se ejecutaron scripts ni pruebas de rutas con espacios. Revisión estática únicamente.
+- **Progreso: sin cambios.** Carrera 2 permanece ABIERTA.
