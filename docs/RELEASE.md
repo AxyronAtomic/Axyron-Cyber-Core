@@ -302,60 +302,9 @@ matching public key through the installer/bootstrap contract documented
 above. CI may validate source changes, but production signing and distribution
 remain Platform-side operations.
 
-## SLSA build provenance (GitHub artifact attestations)
+## Build provenance
 
-The existing tag-triggered `release-signed` worker generates GitHub build
-provenance attestations for the complete `dist/**` release output after
-artifact signatures and hashes have been verified. The job uses the
-workflow's OIDC identity and the minimum required permissions
-(`id-token: write`, `attestations: write`, and `contents: read`); no
-additional long-lived signing key is introduced for provenance.
-
-Before uploading the release bundle, the worker verifies each distributable
-artifact's attestation against the repository identity with:
-
-```bash
-gh attestation verify <artifact> --repo <owner/repository>
-```
-
-This is the provenance-generation and verification path for item 1.3. It is
-not considered operationally closed until a version-tag release completes
-and the resulting attestations are independently verified. The workflow has
-not been run as part of this change.
-
-
-## AXYRON Platform release-key delivery to local Cyber-Core
-
-The release-manifest signing private key stays exclusively in the protected
-AXYRON Platform publishing service. Cyber-Core installers accept only the
-matching Ed25519 PUBLIC key through the
-`AXYRON_RELEASE_PUBLIC_KEY_PEM` environment variable supplied by that
-trusted platform-side installer/bootstrap process.
-
-Linux, macOS, and Windows installers call
-`scripts/install/provision_release_public_key.py`. It rejects non-Ed25519
-keys, canonicalizes the public key as PEM, and atomically writes it to the
-local trust directory as `axyron-release-ed25519.pub`. The Linux/macOS
-default is `$PREFIX/trust/axyron-release-ed25519.pub`; Windows uses
-`%LOCALAPPDATA%\\Axyron-Core\\trust\\axyron-release-ed25519.pub`.
-The Linux signed-wheel staging flow already reads this trust-anchor path.
-The public key is not secret; the private key is never accepted by this
-provisioner, written to disk on the client, embedded in an installer, or
-distributed to customers.
-
-Platform-side delivery contract:
-
-1. Keep the Ed25519 private key only in the protected AXYRON Platform release
-   signing service.
-2. Derive its matching Ed25519 public key and provide the PEM public-key
-   value to the installer/bootstrap process as
-   `AXYRON_RELEASE_PUBLIC_KEY_PEM`.
-3. Do not send the private key, license-signing key, or Cosign private key.
-4. If the variable is absent, installation emits a warning and release
-   verification remains unavailable; do not enable production updates until
-   the trust anchor has been provisioned and a signed manifest verifies.
-
-This change implements the Cyber-Core receiver and local trust-anchor
-provisioning. It does not create the Platform API/secret configuration or
-prove a live end-to-end delivery; those must be configured and verified on
-the AXYRON Platform side.
+Production release provenance must be generated and retained by the AXYRON
+Platform publishing service. GitHub Actions is not the production release
+signer or publisher. Do not configure the release-manifest private key as an
+Actions secret.
