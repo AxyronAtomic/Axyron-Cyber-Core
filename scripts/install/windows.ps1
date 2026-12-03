@@ -45,9 +45,7 @@ if (Test-Path $Config) {
     $ConfigData = [pscustomobject]@{ host = "127.0.0.1"; port = 8765 }
 }
 $ConfigData | Add-Member -NotePropertyName license_required -NotePropertyValue $true -Force
-if (-not $ConfigData.license_public_keys_path) {
-    $ConfigData | Add-Member -NotePropertyName license_public_keys_path -NotePropertyValue $Keys -Force
-}
+$ConfigData | Add-Member -NotePropertyName license_public_keys_path -NotePropertyValue $Keys -Force
 # Write UTF-8 without BOM: Python utf-8 JSON readers reject a BOM.
 $ConfigJson = ConvertTo-Json -InputObject $ConfigData -Depth 10
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
