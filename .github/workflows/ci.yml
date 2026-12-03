@@ -156,28 +156,39 @@ jobs:
         with:
           name: dist
           path: dist/
-  installer-smoke:
-    name: Installer smoke (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+  installer-linux:
+    name: Installer smoke (Linux)
+    runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            shell: bash
-            command: bash scripts/install/linux.sh
-          - os: macos-latest
-            shell: bash
-            command: bash scripts/install/macos.sh
-          - os: windows-latest
-            shell: pwsh
-            command: ./scripts/install/windows.ps1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run platform installer
-        shell: ${{ matrix.shell }}
-        run: ${{ matrix.command }}
+      - name: Run Linux installer
+        run: bash scripts/install/linux.sh
+
+  installer-macos:
+    name: Installer smoke (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run macOS installer
+        run: bash scripts/install/macos.sh
+
+  installer-windows:
+    name: Installer smoke (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run Windows installer
+        shell: pwsh
+        run: ./scripts/install/windows.ps1
