@@ -119,7 +119,10 @@ PY
 # Sign every distributable artifact only after the final bytes and checksum
 # manifest exist. Cosign private material remains outside the repository.
 if [[ -n "$COSIGN_KEY" ]]; then
-  mapfile -t RELEASE_ARTIFACTS < <(find dist -type f \( -name '*.whl' -o -name '*.tar.gz' -o -name '*.deb' -o -name '*.rpm' -o -name '*.msi' -o -name '*.pkg' \) -print | sort)
+  RELEASE_ARTIFACTS=()
+  while IFS= read -r artifact; do
+    RELEASE_ARTIFACTS+=("$artifact")
+  done < <(find dist -type f \( -name '*.whl' -o -name '*.tar.gz' -o -name '*.deb' -o -name '*.rpm' -o -name '*.msi' -o -name '*.pkg' \) -print | sort)
   [[ "${#RELEASE_ARTIFACTS[@]}" -gt 0 ]] || { echo "No release artifacts found for signing." >&2; exit 3; }
   for artifact in "${RELEASE_ARTIFACTS[@]}"; do
     cosign sign-blob --key "$COSIGN_KEY" \
