@@ -171,7 +171,13 @@ def upgrade_release_with_health_check(
     a restart and a separate bounded health check against the running app.
     This module does not guess OS-specific service commands or health endpoints.
     """
-    paths = LifecyclePaths(Path(root).expanduser().resolve())
+    requested_root = Path(root).expanduser()
+    if requested_root.is_symlink():
+        raise ValueError("release root must not be a symlink")
+    root_path = requested_root.resolve()
+    if root_path.exists() and not root_path.is_dir():
+        raise ValueError("release root must be a directory")
+    paths = LifecyclePaths(root_path)
     if not paths.current.is_symlink():
         raise RuntimeError("safe upgrade requires an existing managed current release")
     current = paths.current.resolve(strict=True)
