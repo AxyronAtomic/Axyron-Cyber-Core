@@ -307,6 +307,8 @@ production version tag:
   installed Cosign version).
 - `AXYRON_RELEASE_COSIGN_PUBLIC_KEY`: the matching Cosign public-key file
   contents.
+- `AXYRON_RELEASE_COSIGN_PASSWORD`: optional passphrase when the Cosign
+  private key is encrypted; omit it for an unencrypted protected key.
 
 The worker fails closed if any secret is missing. It writes Cosign key
 material only to permission-restricted files under the ephemeral runner
