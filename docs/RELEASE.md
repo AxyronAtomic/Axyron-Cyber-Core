@@ -49,6 +49,29 @@ signing and must never be used for a production release. The private key is
 read by Cosign from the protected path and is not copied into the repository
 or release artifacts.
 
+## Fail-closed artifact verification gate
+
+`scripts/release/verify_installer.sh` now requires a valid detached Cosign
+signature by default for every supported distributable artifact. It also
+checks the SHA-256 manifest and inspects the archive/package structure where
+supported. The verifier rejects a missing, symlinked, or invalid signature,
+missing public key, or missing Cosign executable. The only bypass is the
+explicit local-development setting
+`AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE=1`; this setting is never valid for
+a production distribution.
+
+Example production verification:
+
+```bash
+AXYRON_RELEASE_COSIGN_PUBLIC_KEY=/secure/trust/axyron-release-cosign.pub \
+  bash scripts/release/verify_installer.sh dist/<artifact> dist/SHA256SUMS
+```
+
+For `.msi` and `.pkg`, Cosign verifies the release publisher's detached
+signature, but does not replace native Windows Authenticode or macOS
+Developer ID/notarization verification. Those OS-native checks remain
+separate acceptance requirements under the installer career.
+
 ## Detached Cosign signatures (release artifact gate)
 
 The release verifier supports a detached Cosign blob signature for every
