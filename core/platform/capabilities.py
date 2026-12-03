@@ -43,6 +43,44 @@ class PlatformCapabilityGrant:
         current = now or datetime.now(timezone.utc)
         return current < self.expires_at
 
+    def replace_policy(self, rules: tuple[PlatformPlanRule, ...]) -> None:
+        if not isinstance(rules, tuple) or any(not isinstance(rule, PlatformPlanRule) for rule in rules):
+            raise TypeError("rules must be a tuple of PlatformPlanRule")
+        mapped = {(rule.subject_type, rule.subject_id): rule for rule in rules}
+        if len(mapped) != len(rules):
+            raise ValueError("duplicate plan policy rule")
+        with self._lock:
+            self._policy_rules = mapped
+            self._policy_loaded = True
+
+    def clear_policy(self) -> None:
+        with self._lock:
+            self._policy_rules = {}
+            self._policy_loaded = False
+
+    def _plan_allows(
+        self, *, agent_id: str, skill_id: str, tool_id: str, risk_level: str
+    ) -> bool:
+        # A missing policy snapshot is not an implicit allow.
+        if not self._policy_loaded:
+            return False
+        agent = self._policy_rules.get(("agent", agent_id))
+        skill = self._policy_rules.get(("skill", skill_id))
+        tool = self._policy_rules.get(("tool", tool_id))
+        if not agent or not agent.enabled or agent.access_level not in {"execute", "controlled"}:
+            return False
+        if not skill or not skill.enabled or skill.access_level not in {"execute", "controlled"}:
+            return False
+        if not tool or not tool.enabled:
+            return False
+        if tool.access_level == "read":
+            return risk_level == "read_only"
+        if tool.access_level == "execute":
+            return risk_level in {"read_only", "proposal"}
+        if tool.access_level == "controlled":
+            return risk_level in {"read_only", "proposal", "controlled_write"}
+        return False
+
     def allows(
         self,
         *,
@@ -73,6 +111,24 @@ class PlatformCapabilityGrant:
         return False
 
 
+@dataclass(frozen=True, slots=True)
+class PlatformPlanRule:
+    subject_type: str
+    subject_id: str
+    access_level: str
+    enabled: bool = True
+
+    def __post_init__(self) -> None:
+        if self.subject_type not in {"agent", "skill", "tool"}:
+            raise ValueError("invalid plan policy subject type")
+        if not isinstance(self.subject_id, str) or not self.subject_id.strip():
+            raise ValueError("subject_id must be a non-empty string")
+        if self.access_level not in {"none", "read", "execute", "controlled"}:
+            raise ValueError("invalid plan policy access level")
+        if not isinstance(self.enabled, bool):
+            raise TypeError("enabled must be boolean")
+
+
 class PlatformCapabilitySet:
     """Fail-closed in-memory snapshot of Platform grants."""
 
@@ -92,6 +148,8 @@ class PlatformCapabilitySet:
         self._principal_id = principal_id
         self._principal_provider = principal_provider
         self._grants = grants
+        self._policy_rules: dict[tuple[str, str], PlatformPlanRule] = {}
+        self._policy_loaded = False
         self._usage: dict[str, int] = {}
         self._lock = RLock()
 
@@ -135,6 +193,9 @@ class PlatformCapabilitySet:
                 tool_id=tool_id,
                 action=action,
                 resource=resource,
+            ) and self._plan_allows(
+                agent_id=agent_id, skill_id=skill_id, tool_id=tool_id,
+                risk_level=grant.risk_level,
             )
             for grant in self._grants
         )
@@ -166,6 +227,9 @@ class PlatformCapabilitySet:
                 action=action,
                 resource=resource,
                 now=now,
+            ) and self._plan_allows(
+                agent_id=agent_id, skill_id=skill_id, tool_id=tool_id,
+                risk_level=grant.risk_level,
             ):
                 return grant
         return None
