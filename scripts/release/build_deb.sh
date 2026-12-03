@@ -111,7 +111,11 @@ After=network.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/axyron-core serve
+# Never start a packaged customer service without the local signed-license
+# keyring. Provision this public-key file through the authenticated operator
+# channel before enabling the service; missing/invalid trust fails closed.
+ExecStartPre=/usr/bin/install -d -m 0700 %h/.local/share/axyron-core
+ExecStart=/usr/bin/axyron-core serve --require-license --license-public-keys /etc/axyron-core/trust/core-license-keys.json
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=true
@@ -119,6 +123,7 @@ PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=read-only
 ReadWritePaths=%h/.local/share/axyron-core
+ReadOnlyPaths=/etc/axyron-core/trust
 
 [Install]
 WantedBy=default.target
