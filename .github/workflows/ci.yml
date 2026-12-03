@@ -203,6 +203,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -247,6 +249,20 @@ jobs:
           done
           test -s dist/release-manifest.json
           test -s dist/SHA256SUMS
+      - name: Generate SLSA build provenance attestations
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/**
+      - name: Verify SLSA provenance for every distributable
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t artifacts < <(find dist -type f \\( -name '*.whl' -o -name '*.tar.gz' -o -name '*.deb' -o -name '*.rpm' -o -name '*.msi' -o -name '*.pkg' \\) -print | sort)
+          test "${#artifacts[@]}" -gt 0 || { echo "No distributable artifacts found for provenance verification" >&2; exit 4; }
+          for artifact in "${artifacts[@]}"; do
+            gh attestation verify "$artifact" --repo "$GITHUB_REPOSITORY"
+          done
       - name: Upload signed release bundle
         uses: actions/upload-artifact@v4
         with:
