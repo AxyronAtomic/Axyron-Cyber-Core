@@ -72,37 +72,27 @@ signature, but does not replace native Windows Authenticode or macOS
 Developer ID/notarization verification. Those OS-native checks remain
 separate acceptance requirements under the installer career.
 
-## Detached Cosign signatures (release artifact gate)
+## Detached Cosign signature verification
 
-The release verifier supports a detached Cosign blob signature for every
-artifact. Keep the Cosign private key only in the protected release-signing
-environment; never commit it, upload it as a release asset, or place it in an
-installer. Provision the matching public key independently to the verifier.
-
-On the protected signing machine, after building and hashing the artifact:
+Production release artifacts are signed by `scripts/release/build_release.sh`
+using the protected operator key. The matching public key must be provisioned
+independently. The release artifact verifier is fail-closed by default:
 
 ```bash
-cosign sign-blob --key /secure/release/cosign.key \
-  --output-signature dist/<artifact>.sig dist/<artifact>
-```
-
-The signature file must be published beside the exact artifact as
-`<artifact>.sig`. Verify in production mode with:
-
-```bash
-AXYRON_RELEASE_REQUIRE_COSIGN=1 \
 AXYRON_RELEASE_COSIGN_PUBLIC_KEY=/secure/trust/axyron-release-cosign.pub \
   bash scripts/release/verify_installer.sh dist/<artifact> dist/SHA256SUMS
 ```
 
-When production mode is enabled, a missing public key, signature, or Cosign
-binary is a hard failure. Supplying `AXYRON_RELEASE_COSIGN_PUBLIC_KEY`
-also enables signature verification without forcing production mode, which is
-useful for staged validation. The legacy checksum/container-only path remains
-available for local development and is **not** production authenticity
-verification. This repository change adds the verification gate only; it does
-not create or distribute signing keys, sign a release, or establish a trusted
-release-signing environment.
+The verifier checks the exact artifact digest and detached Cosign signature.
+The explicit `AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE=1` bypass is only for
+local development and is never a production acceptance path. MSI/PKG Cosign
+verification does not replace native Authenticode, Developer ID, or
+notarization checks, which remain separate OS-specific requirements.
+
+The Debian wrapper `scripts/install/install_verified_deb.sh` runs this
+verification before invoking `dpkg -i`, so package maintainer scripts cannot
+run before publisher authenticity and checksum verification. The Linux wheel
+staging command applies the same ordering before pip receives the wheel.
 
 ## Mandatory Cosign gate for Linux wheel staging
 
