@@ -331,3 +331,16 @@ The private key is never requested from the client, written to client disk,
 embedded in an installer, or distributed to customers. Platform-side signing
 uses the private key; local verification uses only the public key.
 
+## Carrera 1 — cierre pendiente: entrega y verificación end-to-end
+
+**Estado: ABIERTA.** La separación de claves y la entrega HTTP de la clave pública ya están implementadas. El endpoint de Platform fue consultado en producción y devolvió la clave pública Ed25519 esperada. Eso confirma la entrega de la clave, pero **no** demuestra todavía que una release real sea firmada por Platform y aceptada por el cliente.
+
+Al retomar esta carrera, continuar directamente con los puntos pendientes siguientes. No repetir los bloques ya completados ni marcar la carrera como cerrada hasta cumplir todos los criterios:
+
+- [ ] **C1.5 — Instalación limpia por sistema operativo:** instalar Cyber-Core desde cero en equipos limpios Linux, Windows y macOS. Confirmar que cada instalador obtiene la clave desde `https://api.axyronatomic.com/api/core/release/public-key`, la valida y la guarda en la ruta de confianza que realmente consulta `verify-release` y el actualizador. Comprobar también rutas personalizadas (por ejemplo, `PREFIX` en Linux) y permisos del archivo. La instalación debe fallar de forma segura si Platform no entrega una clave válida.
+- [ ] **C1.6 — Firma de manifiestos desde Platform:** implementar o completar el flujo de publicación/firma en AXYRON Platform para que firme el manifiesto final con `AXYRON_RELEASE_MANIFEST_PRIVATE_KEY` después de fijar los hashes de los artefactos. La clave privada debe permanecer en Railway; no crear un endpoint público de firma sin autenticación/autorización, límites y validación del manifiesto/artefactos. No usar ni reutilizar `AXYRON_CORE_LICENSE_PRIVATE_KEY` ni las claves Cosign para esta firma Ed25519.
+- [ ] **C1.7 — Verificación end-to-end del cliente:** obtener una release/manifiesto firmado realmente por Platform y verificarlo en Cyber-Core usando la clave pública provisionada por el instalador, sin pasar manualmente `--public-key`. Confirmar aceptación de manifiesto y artefacto legítimos y rechazo de firma alterada, manifiesto alterado, hash incorrecto, clave ausente o clave incorrecta. Confirmar que el flujo real de actualización consume esa misma trust anchor antes de activar/ejecutar cualquier artefacto.
+
+**Criterio de cierre de Carrera 1:** C1.5, C1.6 y C1.7 completados con evidencia reproducible en los tres sistemas operativos soportados; la clave privada nunca sale de Railway; el cliente valida firma y hash antes de confiar en la release. Hasta entonces, el estado sigue siendo **ABIERTA — pendiente de validación posterior a la instalación**.
+
+**Restricciones al retomar:** no ejecutar tests automatizados ni GitHub Actions sin autorización expresa; no copiar, imprimir ni descargar la clave privada; trabajar directamente sobre `main`.
