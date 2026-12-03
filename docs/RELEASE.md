@@ -28,6 +28,38 @@ The verifier requires the artifact to appear in the checksum manifest and valida
 - Installation/update tooling must verify publisher authenticity before executing or replacing an installed version. Hash-only verification is insufficient for production.
 - Do not mark a release as production-ready until signatures verify on each target OS and install/upgrade/rollback have been validated on that OS.
 
+## Detached Cosign signatures (release artifact gate)
+
+The release verifier supports a detached Cosign blob signature for every
+artifact. Keep the Cosign private key only in the protected release-signing
+environment; never commit it, upload it as a release asset, or place it in an
+installer. Provision the matching public key independently to the verifier.
+
+On the protected signing machine, after building and hashing the artifact:
+
+```bash
+cosign sign-blob --key /secure/release/cosign.key \
+  --output-signature dist/<artifact>.sig dist/<artifact>
+```
+
+The signature file must be published beside the exact artifact as
+`<artifact>.sig`. Verify in production mode with:
+
+```bash
+AXYRON_RELEASE_REQUIRE_COSIGN=1 \
+AXYRON_RELEASE_COSIGN_PUBLIC_KEY=/secure/trust/axyron-release-cosign.pub \
+  bash scripts/release/verify_installer.sh dist/<artifact> dist/SHA256SUMS
+```
+
+When production mode is enabled, a missing public key, signature, or Cosign
+binary is a hard failure. Supplying `AXYRON_RELEASE_COSIGN_PUBLIC_KEY`
+also enables signature verification without forcing production mode, which is
+useful for staged validation. The legacy checksum/container-only path remains
+available for local development and is **not** production authenticity
+verification. This repository change adds the verification gate only; it does
+not create or distribute signing keys, sign a release, or establish a trusted
+release-signing environment.
+
 ## Supported targets and current status
 
 See `docs/INSTALL_MATRIX.md`. The current scripts install from source into a Python virtual environment. They are not yet self-contained signed Windows, macOS, or Linux installers. Windows Service/launchd integration, native packaging, signing, notarization, update and rollback acceptance remain open.
