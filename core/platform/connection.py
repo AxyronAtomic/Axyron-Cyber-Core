@@ -9,6 +9,7 @@ from __future__ import annotations
 import time
 import json
 import threading
+import uuid
 from datetime import datetime, timezone
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
@@ -117,6 +118,7 @@ class CorePlatformConnection:
         # principal ID; the snapshot denies every unbound or foreign principal.
         self._principal_binder: Callable[[], str | None] | None = principal_binder
         self._capabilities = PlatformCapabilitySet()
+        self._capabilities.set_usage_callbacks(self._reserve_platform_usage, self._settle_platform_usage)
         self._policy_rules: tuple[PlatformPlanRule, ...] = ()
         self._bound_capability_sets: dict[str, PlatformCapabilitySet] = {}
         self._capability_installation_id: str | None = None
@@ -205,10 +207,48 @@ class CorePlatformConnection:
                     self._capabilities.grants,
                     principal_id=principal_id,
                     principal_provider=getattr(self, "_principal_binder", None),
+                    usage_reserver=self._reserve_platform_usage,
+                    usage_settler=self._settle_platform_usage,
                 )
                 bound.replace_policy(self._policy_rules)
                 bound_sets[principal_id] = bound
             return bound
+
+    async def _reserve_platform_usage(
+        self, *, agent_id: str, skill_id: str, principal_id: str
+    ) -> dict[str, Any]:
+        if not self._session.active:
+            raise PlatformAPIError("Platform session is not active")
+        snapshot = self._state.snapshot()
+        installation_id = snapshot.installation_id
+        if not installation_id:
+            raise PlatformAPIError("Core installation is not registered")
+        key = "core-exec:" + uuid.uuid4().hex
+        return await self._api.post_json(
+            "api/core/usage/reservations",
+            {"installationId": installation_id, "agentId": agent_id,
+             "skillId": skill_id, "idempotencyKey": key},
+            bearer_token=self._session(),
+            request_id="usage-reserve-" + key[-20:],
+            idempotency_key=key,
+        )
+
+    async def _settle_platform_usage(
+        self, *, reservation_id: str, outcome: str, principal_id: str
+    ) -> dict[str, Any]:
+        if not self._session.active:
+            raise PlatformAPIError("Platform session is not active")
+        snapshot = self._state.snapshot()
+        installation_id = snapshot.installation_id
+        if not installation_id:
+            raise PlatformAPIError("Core installation is not registered")
+        return await self._api.post_json(
+            f"api/core/usage/reservations/{reservation_id}/settle",
+            {"installationId": installation_id, "outcome": outcome},
+            bearer_token=self._session(),
+            request_id="usage-settle-" + reservation_id[:20],
+            idempotency_key="usage-settle:" + reservation_id,
+        )
 
     def _replace_capabilities(self, grants: tuple[PlatformCapabilityGrant, ...]) -> None:
         """Refresh the source snapshot and every runtime-bound view."""
