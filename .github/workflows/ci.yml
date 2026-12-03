@@ -214,14 +214,14 @@ jobs:
         uses: sigstore/cosign-installer@v3.8.2
       - name: Prepare protected signing material
         env:
-          CORE_MANIFEST_SIGNING_KEY: ${{ secrets.AXYRON_CORE_LICENSE_PRIVATE_KEY }}
+          MANIFEST_SIGNING_KEY: ${{ secrets.AXYRON_RELEASE_MANIFEST_PRIVATE_KEY }}
           COSIGN_PRIVATE_KEY: ${{ secrets.AXYRON_RELEASE_COSIGN_PRIVATE_KEY }}
           COSIGN_PUBLIC_KEY: ${{ secrets.AXYRON_RELEASE_COSIGN_PUBLIC_KEY }}
           COSIGN_KEY_PASSWORD: ${{ secrets.AXYRON_RELEASE_COSIGN_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$CORE_MANIFEST_SIGNING_KEY" || { echo "Missing AXYRON_CORE_LICENSE_PRIVATE_KEY secret" >&2; exit 2; }
+          test -n "$MANIFEST_SIGNING_KEY" || { echo "Missing AXYRON_RELEASE_MANIFEST_PRIVATE_KEY secret" >&2; exit 2; }
           test -n "$COSIGN_PRIVATE_KEY" || { echo "Missing AXYRON_RELEASE_COSIGN_PRIVATE_KEY secret" >&2; exit 2; }
           test -n "$COSIGN_PUBLIC_KEY" || { echo "Missing AXYRON_RELEASE_COSIGN_PUBLIC_KEY secret" >&2; exit 2; }
           umask 077
@@ -233,10 +233,9 @@ jobs:
             echo "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$RUNNER_TEMP/axyron-release-cosign.pub"
           if [ -n "$COSIGN_KEY_PASSWORD" ]; then echo "COSIGN_PASSWORD=$COSIGN_KEY_PASSWORD" >> "$GITHUB_ENV"; fi
           } >> "$GITHUB_ENV"
-          echo "AXYRON_CORE_LICENSE_PRIVATE_KEY is present; value remains masked and is not written to disk."
       - name: Build and sign release artifacts
         env:
-          AXYRON_CORE_LICENSE_PRIVATE_KEY: ${{ secrets.AXYRON_CORE_LICENSE_PRIVATE_KEY }}
+          AXYRON_RELEASE_MANIFEST_PRIVATE_KEY: ${{ secrets.AXYRON_RELEASE_MANIFEST_PRIVATE_KEY }}
         run: bash scripts/release/build_release.sh
       - name: Verify every signed artifact before publication
         shell: bash
