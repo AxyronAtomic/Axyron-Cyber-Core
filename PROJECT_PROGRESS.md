@@ -501,3 +501,12 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - No se adquirió ni fijó un runtime upstream; no se inventaron hashes ni firmas.
 - No se ejecutaron tests, builds, paquetes, instaladores ni GitHub Actions/CI.
 - No se incrementa el porcentaje. La firma del .deb, auditoría ABI, instalación limpia, upgrade, rollback y uninstall continúan pendientes.
+
+
+## CAREER 2 — adquisición de runtime Linux x86_64
+**Estado:** IMPLEMENTACIÓN AÑADIDA · **Fecha:** 2026-12-03 · Rama: `main`
+
+- Se verificó el origen upstream: release inmutable `20261201` de `astral-sh/python-build-standalone`, CPython 3.12.16 para `x86_64-unknown-linux-gnu`. El asset de instalación tiene SHA-256 publicado por GitHub: `ed82eead6b80ced86c75b6c7ecaa204e2dc4cb5b780eea0475f68414595afe55`.
+- Se añadió `scripts/release/fetch_python_runtime_linux_amd64.sh`: valida el SHA antes de extraer; restringe el root del tar y usa el filtro seguro de Python 3.12; descarga versiones fijas de cryptography 51.0.0, cffi 2.0.0 y pycparser 2.23; valida los hashes PyPI antes de instalar offline al bundle; verifica imports y versiones.
+- Se documentó el procedimiento en `docs/PYTHON_RUNTIME_BUNDLE.md` y se actualizó el estado 2.4 en `PRODUCTION_100_GAP.md`.
+- **No se ejecutó** el script, no se descargaron binarios, no se construyó el .deb ni se validó ABI/instalación en Debian/Ubuntu. La provenance/attestation upstream y la aceptación en máquinas limpias siguen pendientes. No se incrementa el porcentaje.
