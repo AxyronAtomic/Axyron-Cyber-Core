@@ -8,6 +8,7 @@ CONFIG_DIR="$PREFIX/config"
 TRUST_DIR="$PREFIX/trust"
 CONFIG="$CONFIG_DIR/service.json"
 KEYS="$TRUST_DIR/core-license-keys.json"
+RELEASE_PUBLIC_KEY="$TRUST_DIR/axyron-release-ed25519.pub"
 
 mkdir -p "$CONFIG_DIR" "$TRUST_DIR"
 chmod 700 "$PREFIX" "$CONFIG_DIR" "$TRUST_DIR"
@@ -25,6 +26,15 @@ curl --proto '=https' --tlsv1.2 -LsSf https://astral.sh/uv/0.13.6/install.sh | s
 if [[ -n "${AXYRON_CORE_LICENSE_KEYRING_SOURCE:-}" ]]; then
   "$VENV/bin/python" "$ROOT_DIR/scripts/install/provision_license_keyring.py" \
     --source "$AXYRON_CORE_LICENSE_KEYRING_SOURCE" --destination "$KEYS"
+fi
+
+
+# AXYRON Platform supplies only the release-verification PUBLIC key.
+# The private signing key must never be sent to or stored on this client.
+if [[ -n "${AXYRON_RELEASE_PUBLIC_KEY_PEM:-}" ]]; then
+  "$VENV/bin/python" "$ROOT_DIR/scripts/install/provision_release_public_key.py" "$RELEASE_PUBLIC_KEY"
+else
+  echo "WARNING: Platform release public key not supplied; signed update verification remains unavailable." >&2
 fi
 
 if [[ ! -e "$CONFIG" ]]; then
