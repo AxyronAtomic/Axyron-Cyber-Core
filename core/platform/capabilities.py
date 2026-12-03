@@ -42,6 +42,35 @@ class PlatformCapabilityGrant:
         current = now or datetime.now(timezone.utc)
         return current < self.expires_at
 
+    def allows(
+        self,
+        *,
+        agent_id: str,
+        skill_id: str,
+        tool_id: str,
+        action: str,
+        resource: str,
+        now: datetime | None = None,
+    ) -> bool:
+        if not self.valid(now):
+            return False
+        return (
+            self.agent_id == agent_id
+            and self.skill_id == skill_id
+            and self.tool_id == tool_id
+            and self.action == action
+            and self._resource_matches(self.resource, resource)
+        )
+
+    @staticmethod
+    def _resource_matches(granted: str, requested: str) -> bool:
+        if granted == requested:
+            return True
+        if granted.endswith(":*") and granted.count("*") == 1 and granted.count(":") >= 2:
+            prefix = granted[:-1]
+            return len(requested) > len(prefix) and requested.startswith(prefix)
+        return False
+
 
 @dataclass(frozen=True, slots=True)
 class PlatformPlanRule:
@@ -121,35 +150,6 @@ class PlatformCapabilitySet:
             return risk_level in {"read_only", "proposal"}
         if tool.access_level == "controlled":
             return risk_level in {"read_only", "proposal", "controlled_write"}
-        return False
-
-    def allows(
-        self,
-        *,
-        agent_id: str,
-        skill_id: str,
-        tool_id: str,
-        action: str,
-        resource: str,
-        now: datetime | None = None,
-    ) -> bool:
-        if not self.valid(now):
-            return False
-        return (
-            self.agent_id == agent_id
-            and self.skill_id == skill_id
-            and self.tool_id == tool_id
-            and self.action == action
-            and self._resource_matches(self.resource, resource)
-        )
-
-    @staticmethod
-    def _resource_matches(granted: str, requested: str) -> bool:
-        if granted == requested:
-            return True
-        if granted.endswith(":*") and granted.count("*") == 1 and granted.count(":") >= 2:
-            prefix = granted[:-1]
-            return len(requested) > len(prefix) and requested.startswith(prefix)
         return False
 
     @property
