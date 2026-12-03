@@ -701,3 +701,10 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - El provisionador de la clave pública Cosign ahora rechaza puertos no estándar, rutas distintas, query, fragment y credenciales; solo acepta el endpoint HTTPS exacto de AXYRON Platform.
 - Commit de código: `bf6acef3cc8b6fba102cfdc26df8675fa9ac1ffe`.
 - Revisión estática; no se consultó la API ni se ejecutó el provisionador. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
+
+
+### CAREER 2 — Debian staging: EINTR y estabilidad de fuentes (2026-12-03)
+
+- El staging de paquete, manifiesto y firma reintenta interrupciones EINTR en lectura/escritura; comprueba tamaño copiado e identidad/metadata del descriptor antes y después. Una fuente modificada durante la copia provoca aborto antes de verificación/instalación.
+- Commit de código: `191a4c9df1910f34fd7316164307863d9b304e05`.
+- Revisión estática únicamente. No se ejecutaron tests, Cosign, dpkg ni instaladores. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
