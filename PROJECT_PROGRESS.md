@@ -614,3 +614,9 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
   `74ea07ec12518e575987e79bbd78c773a676a750`.
 - No se ejecutaron shellcheck, tests, systemd, dpkg ni uninstallers. Revisión
   estática únicamente. No se incrementa el progreso; Carrera 2 sigue ABIERTA.
+
+### CAREER 2 — Debian installer: impedir bypass de firma heredado (2026-12-03)
+- Auditoría estática encontró que `install_verified_deb.sh` heredaba `AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE=1`, permitiendo que un entorno de desarrollo omitiera Cosign aunque el usuario invocara el instalador «verified».
+- Corregido: el wrapper fuerza `AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE=0` al ejecutar el verificador.
+- Commit de código: `1e75c0d1b7ae9764c02476e5125349603a6a6b65`.
+- No se ejecutaron tests, verificador, dpkg ni instalador. No se incrementa el progreso; Carrera 2 sigue ABIERTA.
