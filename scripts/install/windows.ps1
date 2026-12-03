@@ -3,16 +3,19 @@ $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 Set-Location $RepoRoot
 $Prefix = if ($env:PREFIX) { $env:PREFIX } else { "$env:LOCALAPPDATA\Axyron-Core" }
 $Venv = Join-Path $Prefix "venv"
+$UvInstallDir = Join-Path $Prefix "bin"
+$PythonInstallDir = Join-Path $Prefix "python"
 $ConfigDir = Join-Path $Prefix "config"
 $TrustDir = Join-Path $Prefix "trust"
 $Config = Join-Path $ConfigDir "service.json"
 $Keys = Join-Path $TrustDir "core-license-keys.json"
 $ReleasePublicKey = Join-Path $TrustDir "axyron-release-ed25519.pub"
 
-New-Item -ItemType Directory -Force -Path $ConfigDir, $TrustDir | Out-Null
-python -m venv $Venv
-$UvInstallDir = Join-Path $Venv "Scripts"
+New-Item -ItemType Directory -Force -Path $ConfigDir, $TrustDir, $UvInstallDir, $PythonInstallDir | Out-Null
+# uv is a verified standalone binary; provision pinned CPython locally so no
+# system Python installation is required on the target machine.
 $env:UV_INSTALL_DIR = $UvInstallDir
+$env:UV_PYTHON_INSTALL_DIR = $PythonInstallDir
 $env:UV_NO_MODIFY_PATH = "1"
 $env:UV_PROJECT_ENVIRONMENT = $Venv
 $UvBootstrap = Join-Path (Join-Path $RepoRoot "scripts") (Join-Path "install" "install_uv_verified.ps1")
@@ -22,6 +25,10 @@ $Uv = Join-Path $UvInstallDir "uv.exe"
 if (-not (Test-Path $Uv)) { throw "uv installer did not create the expected executable: $Uv" }
 & $Uv --version
 if ($LASTEXITCODE -ne 0) { throw "uv version check failed." }
+& $Uv python install 3.12.16 --managed-python
+if ($LASTEXITCODE -ne 0) { throw "Managed CPython 3.12.16 installation failed." }
+& $Uv venv --python 3.12.16 --managed-python $Venv
+if ($LASTEXITCODE -ne 0) { throw "Managed CPython virtual environment creation failed." }
 & $Uv lock --project $RepoRoot
 if ($LASTEXITCODE -ne 0) { throw "uv could not resolve and write the project lockfile." }
 & $Uv sync --project $RepoRoot --python (Join-Path $Venv "Scripts\python.exe") --no-dev --no-editable
