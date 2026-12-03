@@ -194,3 +194,69 @@ jobs:
       - name: Run Windows installer
         shell: pwsh
         run: ./scripts/install/windows.ps1
+
+  release-signed:
+    name: Signed production release (Cosign)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, installer-linux, installer-macos, installer-windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v3.8.2
+      - name: Prepare protected signing material
+        env:
+          CORE_MANIFEST_SIGNING_KEY: ${{ secrets.AXYRON_CORE_LICENSE_PRIVATE_KEY }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.AXYRON_RELEASE_COSIGN_PRIVATE_KEY }}
+          COSIGN_PUBLIC_KEY: ${{ secrets.AXYRON_RELEASE_COSIGN_PUBLIC_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CORE_MANIFEST_SIGNING_KEY" || { echo "Missing AXYRON_CORE_LICENSE_PRIVATE_KEY secret" >&2; exit 2; }
+          test -n "$COSIGN_PRIVATE_KEY" || { echo "Missing AXYRON_RELEASE_COSIGN_PRIVATE_KEY secret" >&2; exit 2; }
+          test -n "$COSIGN_PUBLIC_KEY" || { echo "Missing AXYRON_RELEASE_COSIGN_PUBLIC_KEY secret" >&2; exit 2; }
+          umask 077
+          printf '%s' "$COSIGN_PRIVATE_KEY" > "$RUNNER_TEMP/axyron-release-cosign.key"
+          printf '%s' "$COSIGN_PUBLIC_KEY" > "$RUNNER_TEMP/axyron-release-cosign.pub"
+          chmod 600 "$RUNNER_TEMP/axyron-release-cosign.key" "$RUNNER_TEMP/axyron-release-cosign.pub"
+          {
+            echo "AXYRON_RELEASE_COSIGN_KEY=$RUNNER_TEMP/axyron-release-cosign.key"
+            echo "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$RUNNER_TEMP/axyron-release-cosign.pub"
+          } >> "$GITHUB_ENV"
+          echo "AXYRON_CORE_LICENSE_PRIVATE_KEY is present; value remains masked and is not written to disk."
+      - name: Build and sign release artifacts
+        env:
+          AXYRON_CORE_LICENSE_PRIVATE_KEY: ${{ secrets.AXYRON_CORE_LICENSE_PRIVATE_KEY }}
+        run: bash scripts/release/build_release.sh
+      - name: Verify every signed artifact before publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t artifacts < <(find dist -type f \\( -name '*.whl' -o -name '*.tar.gz' -o -name '*.deb' -o -name '*.rpm' -o -name '*.msi' -o -name '*.pkg' \\) -print | sort)
+          test "${#artifacts[@]}" -gt 0 || { echo "No distributable artifacts found" >&2; exit 3; }
+          for artifact in "${artifacts[@]}"; do
+            bash scripts/release/verify_installer.sh "$artifact" dist/SHA256SUMS
+          done
+          test -s dist/release-manifest.json
+          test -s dist/SHA256SUMS
+      - name: Upload signed release bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: axyron-cyber-core-signed-${{ github.ref_name }}
+          path: |
+            dist/**
+            !dist/**/*.tmp
+          if-no-files-found: error
+          retention-days: 90
+      - name: Remove temporary signing material
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/axyron-release-cosign.key" "$RUNNER_TEMP/axyron-release-cosign.pub"
+
