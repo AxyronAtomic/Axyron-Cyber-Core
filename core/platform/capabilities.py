@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 from threading import RLock
 
 
@@ -81,12 +81,16 @@ class PlatformCapabilitySet:
         grants: tuple[PlatformCapabilityGrant, ...] = (),
         *,
         principal_id: str | None = None,
+        principal_provider: Callable[[], str | None] | None = None,
     ) -> None:
         if principal_id is not None and (
             not isinstance(principal_id, str) or not principal_id.strip()
         ):
             raise ValueError("principal_id must be a non-empty string when bound")
+        if principal_provider is not None and not callable(principal_provider):
+            raise TypeError("principal_provider must be callable")
         self._principal_id = principal_id
+        self._principal_provider = principal_provider
         self._grants = grants
         self._usage: dict[str, int] = {}
         self._lock = RLock()
@@ -118,6 +122,12 @@ class PlatformCapabilitySet:
     ) -> bool:
         if self._principal_id is None or principal_id != self._principal_id:
             return False
+        if self._principal_provider is not None:
+            try:
+                if self._principal_provider() != self._principal_id:
+                    return False
+            except Exception:
+                return False
         return any(
             grant.allows(
                 agent_id=agent_id,
@@ -142,6 +152,12 @@ class PlatformCapabilitySet:
     ) -> PlatformCapabilityGrant | None:
         if self._principal_id is None or principal_id != self._principal_id:
             return None
+        if self._principal_provider is not None:
+            try:
+                if self._principal_provider() != self._principal_id:
+                    return None
+            except Exception:
+                return None
         for grant in self._grants:
             if grant.allows(
                 agent_id=agent_id,
