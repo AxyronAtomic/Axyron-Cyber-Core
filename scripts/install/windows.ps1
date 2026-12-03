@@ -15,7 +15,8 @@ $UvInstallDir = Join-Path $Venv "Scripts"
 $env:UV_INSTALL_DIR = $UvInstallDir
 $env:UV_NO_MODIFY_PATH = "1"
 $env:UV_PROJECT_ENVIRONMENT = $Venv
-& (Join-Path $RepoRoot "scripts\\install\\install_uv_verified.ps1")
+$UvBootstrap = Join-Path (Join-Path $RepoRoot "scripts") (Join-Path "install" "install_uv_verified.ps1")
+& $UvBootstrap
 if ($LASTEXITCODE -ne 0) { throw "Verified uv bootstrap failed." }
 $Uv = Join-Path $UvInstallDir "uv.exe"
 if (-not (Test-Path $Uv)) { throw "uv installer did not create the expected executable: $Uv" }
