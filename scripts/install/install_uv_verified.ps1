@@ -1,0 +1,54 @@
+$ErrorActionPreference = "Stop"
+
+if ([string]::IsNullOrWhiteSpace($env:UV_INSTALL_DIR)) {
+    throw "UV_INSTALL_DIR must point to the private installation bin directory."
+}
+$InstallDir = [IO.Path]::GetFullPath($env:UV_INSTALL_DIR)
+New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+
+$Asset = "uv-x86_64-pc-windows-msvc.zip"
+$ExpectedSha256 = "a2a8820d5eea32f08ef467ef3b7f66883a9b076d5737a2fc2fbb5f458d1bb50f"
+$Url = "https://github.com/astral-sh/uv/releases/download/0.13.6/$Asset"
+$TempRoot = Join-Path ([IO.Path]::GetTempPath()) ("axyron-uv-" + [Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $TempRoot | Out-Null
+try {
+    $Archive = Join-Path $TempRoot $Asset
+    Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $Archive
+    $ActualSha256 = (Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($ActualSha256 -ne $ExpectedSha256) {
+        throw "uv archive SHA-256 mismatch; refusing installation."
+    }
+
+    Add-Type -AssemblyName System.IO.Compression
+    $Zip = [IO.Compression.ZipFile]::OpenRead($Archive)
+    try {
+        foreach ($Name in @("uv-x86_64-pc-windows-msvc/uv.exe", "uv-x86_64-pc-windows-msvc/uvx.exe")) {
+            $Entry = $Zip.GetEntry($Name)
+            if ($null -eq $Entry -or $Entry.Length -le 0) {
+                throw "Verified uv archive is missing expected member: $Name"
+            }
+            $Leaf = [IO.Path]::GetFileName($Name)
+            $Destination = Join-Path $InstallDir $Leaf
+            $Temporary = Join-Path $TempRoot ($Leaf + ".tmp")
+            $InputStream = $Entry.Open()
+            try {
+                $OutputStream = New-Object IO.FileStream($Temporary, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+                try {
+                    $InputStream.CopyTo($OutputStream)
+                    $OutputStream.Flush($true)
+                } finally {
+                    $OutputStream.Dispose()
+                }
+            } finally {
+                $InputStream.Dispose()
+            }
+            Move-Item -LiteralPath $Temporary -Destination $Destination -Force
+        }
+    } finally {
+        $Zip.Dispose()
+    }
+    & (Join-Path $InstallDir "uv.exe") --version
+    if ($LASTEXITCODE -ne 0) { throw "Verified uv binary failed its version check." }
+} finally {
+    Remove-Item -LiteralPath $TempRoot -Recurse -Force -ErrorAction SilentlyContinue
+}
