@@ -1,29 +1,37 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$ROOT_DIR"
+
 VER="${1:-0.1.0}"
 ARCH="${2:-amd64}"
-ROOT="dist/pkg/deb/axyron-core_${VER}_${ARCH}"
+
+# Reject values that could escape the package metadata or output paths.
+if [[ ! "$VER" =~ ^[0-9][A-Za-z0-9.+:~_-]*$ ]]; then
+  echo "Invalid Debian package version: $VER" >&2
+  exit 2
+fi
+case "$ARCH" in
+  amd64|arm64|armhf|i386) ;;
+  *)
+    echo "Unsupported Debian architecture: $ARCH" >&2
+    exit 2
+    ;;
+esac
+
+for required in core security integrations pyproject.toml README.md; do
+  if [[ ! -e "$required" ]]; then
+    echo "Required package source is missing: $required" >&2
+    exit 2
+  fi
+done
+
+OUT_DIR="$ROOT_DIR/dist/pkg"
+ROOT="$OUT_DIR/deb/axyron-core_${VER}_${ARCH}"
+PACKAGE="$OUT_DIR/axyron-core_${VER}_${ARCH}.deb"
+
 rm -rf "$ROOT"
-mkdir -p "$ROOT/DEBIAN" "$ROOT/opt/axyron-core" "$ROOT/usr/bin" "$ROOT/usr/lib/systemd/user"
-cp -r core security integrations pyproject.toml README.md "$ROOT/opt/axyron-core/" 2>/dev/null || true
-cat > "$ROOT/DEBIAN/control" <<EOF
-Package: axyron-core
-Version: ${VER}
-Section: utils
-Priority: optional
-Architecture: ${ARCH}
-Maintainer: Axyron Atomic <support@axyron.local>
-Depends: python3 (>= 3.12)
-Description: Local cybersecurity engine with loopback-only control service
-EOF
-cat > "$ROOT/usr/bin/axyron-core" <<'EOF'
-#!/usr/bin/env bash
-exec /usr/bin/python3 -m core.cli "$@"
-EOF
-chmod 0755 "$ROOT/usr/bin/axyron-core"
-python3 - <<PY
-from core.service.systemd import write_systemd_user_unit
-write_systemd_user_unit("$ROOT/usr/lib/systemd/user/axyron-core.service", exec_start="/usr/bin/axyron-core serve")
-PY
-mkdir -p dist/pkg
-dpkg-deb --build --root-owner-group "$ROOT" "dist/pkg/axyron-core_${VER}_${ARCH}.deb"
+mkdir -p "$ROOT/DEBIAN" "$ROOT/opt/axyron-core" "$ROOT/usr/bin" "$ROOT/usr/lib/systemd/user" "$ROOT/usr/share/doc/axyron-core"
+
+# Never emit a partial package: copy failures are fatal (no 
