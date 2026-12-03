@@ -39,6 +39,13 @@ class RailwayCloudManagerTests(unittest.TestCase):
                 with self.assertRaisesRegex(RailwayAPIError, "outside-token-scope"):
                     railway_read("describe", project_id="other-project")
 
+    def test_project_token_cannot_query_another_environment(self):
+        with patch.dict(os.environ, {"RAILWAY_PROJECT_TOKEN": "project-token"}, clear=True):
+            with patch("core.catalog.railway_client._graphql",
+                       return_value={"projectToken": {"projectId": "p1", "environmentId": "e1"}}):
+                with self.assertRaisesRegex(RailwayAPIError, "environment-id-outside-token-scope"):
+                    railway_read("status", environment_id="other-environment")
+
     def test_missing_token_is_reported_without_network(self):
         with patch.dict(os.environ, {}, clear=True):
             with self.assertRaisesRegex(RailwayAPIError, "token-not-configured"):
