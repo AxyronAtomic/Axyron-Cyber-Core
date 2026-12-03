@@ -332,3 +332,12 @@ Los instaladores Linux y macOS interpolaban PREFIX directamente dentro de un blo
 - **Estado:** bloqueo de cadena de suministro/reproducibilidad registrado; no se aplicó un parche superficial. Antes de cambiarlo hay que fijar y verificar criptográficamente el bootstrap de uv desde una fuente upstream independiente, generar/revisar un lockfile de release y hacer que los instaladores consuman ese lock sin resolver dependencias en el equipo cliente.
 - Alcance: afecta a los bootstrap Linux/macOS/Windows; no convierte esos scripts en instaladores nativos. No cierra 2.1–2.4 ni reemplaza los requisitos MSI/EXE, PKG/launchd o runtime embebido.
 - **No ejecutado:** no se descargó ni ejecutó uv, no se generó lockfile, no se instalaron dependencias, no se ejecutaron tests/builds/instaladores/Actions. Revisión estática únicamente; sin incremento de progreso. Carrera 2 permanece ABIERTA.
+
+
+### CAREER 2 — bootstrap uv verificado por hash (2026-12-03)
+
+- Se sustituyó la ejecución directa de instaladores remotos de Astral por descarga de los binarios oficiales de uv 0.13.6. Linux x86_64, macOS arm64/x86_64 y Windows x86_64 verifican SHA-256 fijados en el repositorio antes de extraer/copiar los ejecutables. Se extraen únicamente los miembros esperados; Windows escribe temporales junto al destino y reemplaza al final.
+- Los hashes se contrastaron con el campo `digest` de los assets del release oficial de GitHub; el release 0.13.6 figura como inmutable y su commit de tag como firmado/verificado. No se ejecutó ni descargó el bootstrap durante esta tarea.
+- Commits: helpers Linux/macOS `724785e5`, corrección de señales `9a18b7a6`, hardening de destino `241d7be6`, helper Windows `2b035a55`, staging Windows `8e68c2f2`, integraciones Linux `f9a8f591`, macOS `0ab850ed`, Windows `cdcb609f` y `a553696a`; contrato `docs/UV_BOOTSTRAP.md` `0984d21c`.
+- **Bloqueo restante:** no existe `uv.lock` versionado y los instaladores todavía ejecutan `uv lock` en el equipo cliente. No se ha generado un lockfile controlado ni cambiado a modo locked; dependencias aún no reproducibles.
+- No se ejecutaron scripts, descargas, PowerShell, pruebas, builds, instalaciones ni Actions. Revisión estática y verificación documental de hashes únicamente. Sin incremento de progreso; Carrera 2 permanece ABIERTA.
