@@ -285,3 +285,8 @@ Aunque el provisionador ya copiaba desde un descriptor abierto una sola vez, otr
 ### Hallazgo adicional — ruta de salida del builder Debian (revisión estática, 2026-12-03)
 
 `scripts/release/build_deb.sh` elimina recursivamente el directorio staging por versión bajo `dist/pkg/deb`. Si un componente preexistente de esa ruta era un enlace simbólico, la limpieza podía redirigirse fuera del árbol esperado. Ahora el script rechaza componentes simbólicos en `dist`, `dist/pkg`, `dist/pkg/deb` y el directorio staging antes de ejecutar `rm -rf`. Es una defensa contra enlaces preexistentes; no se afirma que elimine carreras concurrentes de filesystem. No se ejecutó el builder ni se generó un paquete.
+
+
+### Hallazgo adicional — escritura incompleta durante staging del paquete Debian (revisión estática, 2026-12-03)
+
+En `scripts/install/install_verified_deb.sh`, el bucle que copia el paquete, manifiesto y firma al staging privado no comprobaba si `os.write` devolvía cero o un valor no positivo. En ese caso podía quedar bloqueado repitiendo una escritura sin progreso. Ahora falla explícitamente y aborta el staging. La verificación sigue consumiendo los bytes staged; no se ejecutaron copias, Cosign ni dpkg.
