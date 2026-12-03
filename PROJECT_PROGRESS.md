@@ -486,3 +486,18 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - No se ejecutaron tests, builds, instaladores ni GitHub Actions/CI. No se
   incrementa el porcentaje del proyecto; el cambio requiere validación
   posterior y evidencia de instalación real.
+
+
+## CAREER 2 — Instaladores nativos y ciclo de vida por OS (continuación)
+**Estado:** EN CURSO · **Fecha:** 2026-12-03 · Rama: `main`
+
+### Corrección crítica y cambios
+- Se detectó que `scripts/release/build_deb.sh` estaba físicamente truncado a mitad de una línea; no era ejecutable como script completo. Se reemplazó por una implementación íntegra fail-closed.
+- El builder ya no acepta depender de Python del sistema ni de `python3-cryptography`: exige `AXYRON_PYTHON_RUNTIME_DIR`, CPython 3.12, `cryptography >=49.0.1` y arquitectura nativa coincidente; incluye el runtime dentro del paquete.
+- Se añadió `docs/PYTHON_RUNTIME_BUNDLE.md` con el contrato de bundle relocatable, requisitos de confianza y la interfaz de empaquetado.
+- Se actualizó `PRODUCTION_100_GAP.md`: 2.1 y 2.4 siguen abiertos; no se declara instalación ni runtime verificados.
+
+### Límites y verificaciones pendientes
+- No se adquirió ni fijó un runtime upstream; no se inventaron hashes ni firmas.
+- No se ejecutaron tests, builds, paquetes, instaladores ni GitHub Actions/CI.
+- No se incrementa el porcentaje. La firma del .deb, auditoría ABI, instalación limpia, upgrade, rollback y uninstall continúan pendientes.
