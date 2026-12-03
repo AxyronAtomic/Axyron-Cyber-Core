@@ -26,6 +26,20 @@ else:
         raise SystemExit("Configured CORE signing key is not Ed25519")
 PY
 
+# Cosign publisher signing is mandatory for production builds. The only
+# bypass is the explicit development-only unsigned release switch above.
+COSIGN_KEY="${AXYRON_RELEASE_COSIGN_KEY:-}"
+if [[ "${AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE:-0}" != "1" ]]; then
+  [[ -n "$COSIGN_KEY" && -f "$COSIGN_KEY" && ! -L "$COSIGN_KEY" ]] || {
+    echo "AXYRON_RELEASE_COSIGN_KEY must reference an independently protected regular key file for production releases." >&2
+    exit 2
+  }
+  command -v cosign >/dev/null 2>&1 || {
+    echo "cosign is required for production release signing." >&2
+    exit 2
+  }
+fi
+
 VERSION="$(python3 - <<'PY'
 import tomllib
 from pathlib import Path
@@ -96,5 +110,18 @@ else:
     write_manifest(dist / "release-manifest.json", manifest)
     print(f"WARNING: unsigned release manifest ({len(entries)} artifact(s)); not production-ready")
 PY
+
+# Sign every distributable artifact only after the final bytes and checksum
+# manifest exist. Cosign private material remains outside the repository.
+if [[ -n "$COSIGN_KEY" ]]; then
+  for artifact in "${artifacts[@]}"; do
+    cosign sign-blob --key "$COSIGN_KEY" \
+      --output-signature "${artifact}.sig" "$artifact" >/dev/null
+    cosign verify-blob --key "${AXYRON_RELEASE_COSIGN_PUBLIC_KEY:?Provision the matching public key independently}" \
+      --signature "${artifact}.sig" "$artifact" >/dev/null
+  done
+elif [[ "${AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE:-0}" == "1" ]]; then
+  echo "WARNING: explicit development mode: release artifacts are not Cosign-signed." >&2
+fi
 
 echo "Release artifacts prepared in dist/. Production distribution requires a valid manifest signature and verified hashes."
