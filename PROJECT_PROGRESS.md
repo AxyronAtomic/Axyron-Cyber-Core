@@ -571,3 +571,12 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Alcance limitado al renderizado de rutas. No crea ni registra servicios, no integra todavía el instalador Linux con systemd y no cierra ningún criterio de aceptación.
 - No ejecutado: tests, builds, unidades systemd, instaladores ni Actions. Revisión estática únicamente.
 - Progreso: sin cambios. Carrera 2 sigue ABIERTA.
+
+
+## CAREER 2 — Debian launcher environment isolation (2026-12-03)
+
+- Auditoría estática de scripts/release/build_deb.sh detectó que el wrapper del paquete heredaba PYTHONPATH del entorno del usuario/systemd, permitiendo importar módulos ajenos al paquete.
+- Corregido: elimina PYTHONHOME/PYTHONUSERBASE, fija PYTHONPATH al directorio de la aplicación y desactiva el user site de Python.
+- Esto endurece el launcher del .deb; no demuestra aislamiento total ni integra todavía instalación/activación del servicio. El paquete no está construido ni aceptado.
+- No ejecutado: tests, builds, paquetes, instalaciones ni Actions. Revisión estática únicamente.
+- Progreso: sin cambios. Carrera 2 sigue ABIERTA.
