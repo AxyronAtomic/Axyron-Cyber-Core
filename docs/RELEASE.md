@@ -292,44 +292,15 @@ Unsigned development artifacts require the explicit opt-in
 `AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE=1`. This flag is not a production
 release mode and must never be used to claim a shippable signed release.
 
-## GitHub Actions signed release worker (1.2)
+## Production release signing boundary
 
-The existing `.github/workflows/ci.yml` contains a dedicated
-`release-signed` job. It runs only for pushed version tags matching
-`v*`, and only after the existing test and Linux/macOS/Windows installer
-jobs succeed. Ordinary branch pushes and pull requests do not receive
-production signing credentials and do not run this signing job.
-
-Configure these repository or organization Actions secrets before creating a
-production version tag:
-
-- `AXYRON_RELEASE_MANIFEST_PRIVATE_KEY`: a dedicated Ed25519 PEM key used
-  only to sign the release manifest. It must not be the CORE license key.
-- `AXYRON_RELEASE_COSIGN_PRIVATE_KEY`: the Cosign private-key file contents
-  (including any required encrypted-key passphrase handling supported by the
-  installed Cosign version).
-- `AXYRON_RELEASE_COSIGN_PUBLIC_KEY`: the matching Cosign public-key file
-  contents.
-- `AXYRON_RELEASE_COSIGN_PASSWORD`: optional passphrase when the Cosign
-  private key is encrypted; omit it for an unencrypted protected key.
-
-The worker fails closed if any required release-signing secret is missing.
-It writes Cosign key material only to permission-restricted files under the
-ephemeral runner temporary directory, passes the dedicated release-manifest
-key only through the process environment, builds the release with
-`scripts/release/build_release.sh`,
-then verifies every distributable artifact with
-`scripts/release/verify_installer.sh` before uploading the signed bundle as
-a workflow artifact. Temporary Cosign key files are removed in an
-always-run cleanup step.
-
-The job does not create a GitHub Release or publish to a package registry; it
-stores a 90-day workflow artifact for operator review and controlled
-distribution. A tag-triggered workflow execution is still required to prove
-that the configured secrets, Cosign installation, build, signing, verification
-and artifact upload work together. No real signing run is claimed by this
-documentation change. Keep signing secrets limited to trusted repository
-administrators and protect production tags with repository rulesets.
+GitHub Actions is not the production release signer and must not receive the
+manifest signing private key. The protected AXYRON Platform publishing
+service owns that private key and signs the release manifest after the build
+has produced the final artifact hashes. Cyber-Core clients receive only the
+matching public key through the installer/bootstrap contract documented
+above. CI may validate source changes, but production signing and distribution
+remain Platform-side operations.
 
 ## SLSA build provenance (GitHub artifact attestations)
 
