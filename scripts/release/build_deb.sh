@@ -76,7 +76,8 @@ PACKAGE="$OUT_DIR/axyron-core_${VER}_${ARCH}.deb"
 
 rm -rf "$ROOT"
 mkdir -p "$ROOT/DEBIAN" "$ROOT/opt/axyron-core" "$ROOT/usr/bin" \
-  "$ROOT/usr/lib/systemd/user" "$ROOT/usr/share/doc/axyron-core"
+  "$ROOT/usr/lib/systemd/user" "$ROOT/usr/share/doc/axyron-core" \
+  "$ROOT/etc/axyron-core/trust"
 
 cp -a core security integrations pyproject.toml README.md "$ROOT/opt/axyron-core/"
 if [[ -d config ]]; then cp -a config "$ROOT/opt/axyron-core/"; fi
