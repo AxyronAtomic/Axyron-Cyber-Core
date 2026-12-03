@@ -474,14 +474,14 @@ class CorePlatformConnection:
                 self._assert_operation_active(generation)
                 if exc.status_code is not None:
                     self._platform_unreachable = False
-                    self._capabilities.replace(())
+                    self._replace_capabilities(())
                     self._capability_installation_id = None
                     raise
                 self._platform_unreachable = True
                 # Capability grants are intentionally not accepted from offline cache.
                 # The signed license can permit limited offline operation, but a revoked
                 # or expired Platform capability must not remain usable during grace.
-                self._capabilities.replace(())
+                self._replace_capabilities(())
                 self._capability_installation_id = None
                 verified = self._state.verify_cached_lease(
                     trusted_public_keys=self._keys, now=int(time.time()),
@@ -497,7 +497,7 @@ class CorePlatformConnection:
             if payload.get("status") != "active":
                 self._state.clear_lease()
                 self._selected_model_id = None
-                self._capabilities.replace(())
+                self._replace_capabilities(())
                 self._capability_installation_id = None
                 raise PlatformAPIError("CORE subscription is inactive; the local license has been disabled")
             installations = payload.get("installations")
@@ -511,7 +511,7 @@ class CorePlatformConnection:
             if current is None or current.get("status") != "active":
                 self._state.clear_lease()
                 self._selected_model_id = None
-                self._capabilities.replace(())
+                self._replace_capabilities(())
                 self._capability_installation_id = None
                 raise PlatformAPIError("This CORE device has been revoked or is no longer registered")
             try:
@@ -607,7 +607,7 @@ class CorePlatformConnection:
             self._account_email = None
             self._selected_model_id = None
             self._models = ()
-            self._capabilities.replace(())
+            self._replace_capabilities(())
             self._capability_installation_id = None
 
     def close(self) -> None:
