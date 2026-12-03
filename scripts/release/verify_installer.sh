@@ -36,8 +36,7 @@ case "$ART" in
     rpm -K "$ART" >/dev/null
     ;;
   *.msi|*.pkg)
-    echo "native Authenticode/Developer ID verification is required on the target OS; not verified here" >&2
-    exit 5
+    echo "Cosign verifies publisher authenticity; native Authenticode/Developer ID checks remain a separate target-OS gate." >&2
     ;;
   *)
     echo "unknown artifact type: $ART" >&2
@@ -45,23 +44,31 @@ case "$ART" in
     ;;
 esac
 
-# Optional detached Cosign signature verification. Production callers must set
-# AXYRON_RELEASE_REQUIRE_COSIGN=1 and provision the public key out-of-band.
+# Production artifact verification is fail-closed by default. The only bypass
+# is an explicit local development artifact; never use it for distribution.
 COSIGN_PUBLIC_KEY="${AXYRON_RELEASE_COSIGN_PUBLIC_KEY:-}"
 COSIGN_SIGNATURE="${ART}.sig"
-REQUIRE_COSIGN="${AXYRON_RELEASE_REQUIRE_COSIGN:-0}"
+ALLOW_UNSIGNED_DEV="${AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE:-0}"
 
-case "$REQUIRE_COSIGN" in
+case "$ALLOW_UNSIGNED_DEV" in
   0|1) ;;
-  *) echo "AXYRON_RELEASE_REQUIRE_COSIGN must be 0 or 1" >&2; exit 6 ;;
+  *) echo "AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE must be 0 or 1" >&2; exit 6 ;;
 esac
 
-if [ "$REQUIRE_COSIGN" = "1" ] || [ -n "$COSIGN_PUBLIC_KEY" ] || [ -f "$COSIGN_SIGNATURE" ]; then
-  [ -n "$COSIGN_PUBLIC_KEY" ] || { echo "AXYRON_RELEASE_COSIGN_PUBLIC_KEY is required for signature verification" >&2; exit 6; }
-  [ -f "$COSIGN_PUBLIC_KEY" ] || { echo "Cosign public key file is missing" >&2; exit 6; }
-  [ -f "$COSIGN_SIGNATURE" ] || { echo "Cosign signature is missing: $COSIGN_SIGNATURE" >&2; exit 6; }
-  command -v cosign >/dev/null 2>&1 || { echo "cosign is required to verify signed release artifacts" >&2; exit 6; }
+if [ "$ALLOW_UNSIGNED_DEV" = "1" ]; then
+  echo "WARNING: explicit development mode; Cosign authenticity is not verified." >&2
+else
+  [ -n "$COSIGN_PUBLIC_KEY" ] || { echo "AXYRON_RELEASE_COSIGN_PUBLIC_KEY is required" >&2; exit 6; }
+  [ -f "$COSIGN_PUBLIC_KEY" ] && [ ! -L "$COSIGN_PUBLIC_KEY" ] || {
+    echo "Cosign public key is missing or symlinked" >&2
+    exit 6
+  }
+  [ -f "$COSIGN_SIGNATURE" ] && [ ! -L "$COSIGN_SIGNATURE" ] || {
+    echo "Cosign signature is missing or symlinked: $COSIGN_SIGNATURE" >&2
+    exit 6
+  }
+  command -v cosign >/dev/null 2>&1 || { echo "cosign is required to verify release artifacts" >&2; exit 6; }
   cosign verify-blob --key "$COSIGN_PUBLIC_KEY" --signature "$COSIGN_SIGNATURE" "$ART" >/dev/null
 fi
 
-echo "checksum and container verification passed: $ART"
+echo "checksum, container, and configured publisher-authenticity checks passed: $ART"
