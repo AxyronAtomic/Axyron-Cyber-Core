@@ -21,7 +21,7 @@ Use a project-scoped token restricted to the AXYRON ATOMIC project and productio
 5. The API verifies that the authenticated user owns the active installation and that an unexpired, unrevoked capability matches the exact agent, one of the five approved skills, tool, action, risk, and project resource. An ordinary customer does not need `admin:read`.
 6. Only after authorization succeeds does the API use its server-held Railway token to query Railway GraphQL. The requested project must also match the Railway token's actual project scope, and an explicitly scoped environment must match its environment scope.
 
-The legacy `POST /api/admin/cloud/railway/query` route remains available to authenticated administrators with `admin:read`. The customer route does not grant capabilities automatically; an administrator must explicitly issue the per-installation entitlement through `POST /api/admin/core/capabilities` (permission: `billing:manage`). The grant must use `limits: {}`; `max_calls` is rejected by the server route until durable server-side quota accounting exists.
+The legacy `POST /api/admin/cloud/railway/query` route remains available to authenticated administrators with `admin:read`. The customer route does not grant capabilities automatically; an administrator must explicitly issue the per-installation entitlement through `POST /api/admin/core/capabilities` (permission: `billing:manage`). Every authorized read is recorded as a `consumed` capability event. If `limits.max_calls` is configured, the API enforces it atomically against that durable event ledger.
 
 Example grant fields (replace placeholders with the actual account, installation, project and expiry):
 
