@@ -308,3 +308,26 @@ Production release provenance must be generated and retained by the AXYRON
 Platform publishing service. GitHub Actions is not the production release
 signer or publisher. Do not configure the release-manifest private key as an
 Actions secret.
+
+## AXYRON Platform public-key delivery to local Cyber-Core
+
+The release-manifest signing private key stays exclusively in the protected
+AXYRON Platform API service environment as \`AXYRON_RELEASE_MANIFEST_PRIVATE_KEY\`.
+Cyber-Core installers fetch the matching Ed25519 PUBLIC key from
+\`https://api.axyronatomic.com/api/core/release/public-key\` over HTTPS. The
+endpoint returns only the public key derived by Platform; it never returns
+the private key or the separate license-signing key.
+
+Linux, macOS, and Windows installers call
+\`scripts/install/provision_release_public_key.py\`. It rejects redirects,
+requires the trusted Platform HTTPS hostname, validates the Ed25519 key,
+canonicalizes it as PEM, and atomically writes it to the local trust
+directory as \`axyron-release-ed25519.pub\`. Installation fails closed if the
+endpoint or key is unavailable. The \`verify-release\` CLI command uses this
+installed trust anchor by default; \`--public-key\` remains available only as
+an explicit override.
+
+The private key is never requested from the client, written to client disk,
+embedded in an installer, or distributed to customers. Platform-side signing
+uses the private key; local verification uses only the public key.
+
