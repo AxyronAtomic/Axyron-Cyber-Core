@@ -113,8 +113,8 @@ validates every key ID and canonical Ed25519 public-key encoding, writes via
 a temporary file, re-validates the copied bytes, and atomically replaces the
 destination with owner-only permissions.
 
-Linux installation can provision it when the operator supplies the trusted
-source file:
+Linux, Windows, and macOS installers can provision the keyring when the
+operator supplies the trusted source file in `AXYRON_CORE_LICENSE_KEYRING_SOURCE`:
 
 ```bash
 AXYRON_CORE_LICENSE_KEYRING_SOURCE=/secure/operator-channel/core-license-keys.json \
