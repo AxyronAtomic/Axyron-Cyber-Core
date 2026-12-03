@@ -228,3 +228,8 @@ resultados y commit). El estado "100% producción" se alcanza cuando:
 - Una instalación limpia en un cliente real: instala, activa licencia,
   ejecuta un workflow autorizado completo con evidencia, y actualiza/desinstala
   sin pérdida de datos.
+
+
+### Hallazgo adicional — renderizado de rutas systemd (auditoría estática, 2026-12-03)
+
+core/service/systemd.py generaba EnvironmentFile= concatenando la ruta sin el escape usado para otros campos. Además, las rutas no escapaban %, que systemd interpreta como especificadores. Una ruta válida con espacios podía romper el valor y una ruta con % podía expandirse de forma inesperada. Corregido: EnvironmentFile pasa por el validador/escapador común y los paths convierten % en %%. El mismo contrato rechaza rutas no absolutas. Cambio revisado estáticamente; no se generó ni instaló ninguna unidad y no se ejecutaron tests. No implica aceptación de 2.1–2.7.
