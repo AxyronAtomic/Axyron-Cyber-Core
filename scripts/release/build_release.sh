@@ -34,6 +34,11 @@ if [[ "${AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE:-0}" != "1" ]]; then
     echo "AXYRON_RELEASE_COSIGN_KEY must reference an independently protected regular key file for production releases." >&2
     exit 2
   }
+  COSIGN_PUBLIC_KEY="${AXYRON_RELEASE_COSIGN_PUBLIC_KEY:-}"
+  [[ -n "$COSIGN_PUBLIC_KEY" && -f "$COSIGN_PUBLIC_KEY" && ! -L "$COSIGN_PUBLIC_KEY" ]] || {
+    echo "AXYRON_RELEASE_COSIGN_PUBLIC_KEY must reference the independently provisioned matching public key." >&2
+    exit 2
+  }
   command -v cosign >/dev/null 2>&1 || {
     echo "cosign is required for production release signing." >&2
     exit 2
@@ -114,10 +119,12 @@ PY
 # Sign every distributable artifact only after the final bytes and checksum
 # manifest exist. Cosign private material remains outside the repository.
 if [[ -n "$COSIGN_KEY" ]]; then
-  for artifact in "${artifacts[@]}"; do
+  mapfile -t RELEASE_ARTIFACTS < <(find dist -type f \( -name '*.whl' -o -name '*.tar.gz' -o -name '*.deb' -o -name '*.rpm' -o -name '*.msi' -o -name '*.pkg' \) -print | sort)
+  [[ "${#RELEASE_ARTIFACTS[@]}" -gt 0 ]] || { echo "No release artifacts found for signing." >&2; exit 3; }
+  for artifact in "${RELEASE_ARTIFACTS[@]}"; do
     cosign sign-blob --key "$COSIGN_KEY" \
       --output-signature "${artifact}.sig" "$artifact" >/dev/null
-    cosign verify-blob --key "${AXYRON_RELEASE_COSIGN_PUBLIC_KEY:?Provision the matching public key independently}" \
+    cosign verify-blob --key "$COSIGN_PUBLIC_KEY" \
       --signature "${artifact}.sig" "$artifact" >/dev/null
   done
 elif [[ "${AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE:-0}" == "1" ]]; then
