@@ -642,3 +642,11 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Corregido: el .deb incluye `/usr/lib/axyron-core/provision_license_keyring.py`; el provisionador ofrece `--public-readable` (directorio 0755, archivo público 0644); `README.Debian` documenta el procedimiento con runtime embebido y fuente independiente autenticada.
 - Commits de código: provisionador `ffe04972fafe0fc69f5d648b286d899c6b971a1d`; empaquetador `6cebfd475f9e48e87406f9045466b6180bbfcf1a`.
 - No se construyó el .deb ni se ejecutaron tests, instalaciones o servicios. Se mantiene pendiente validar permisos/lectura con usuario real y revisar carreras TOCTOU del provisionador. No se incrementa el progreso; Carrera 2 sigue ABIERTA.
+
+
+### CAREER 2 — Debian: activación ordenada del servicio de usuario (2026-12-03)
+
+- El paquete instalaba la unidad systemd de usuario, pero el README no indicaba cómo activarla después de provisionar el trust anchor.
+- Corregido: `README.Debian` documenta provisionamiento previo y luego `systemctl --user daemon-reload`, `enable --now` y `status`, ejecutados por el usuario propietario y sin sudo.
+- Commit de código/documentación del paquete: `41e07deddc5b8f78f781ba4f68671b8ad4582d66`.
+- No se ejecutó systemd, no se construyó ni instaló el .deb. No se incrementa el progreso; Carrera 2 sigue ABIERTA.
