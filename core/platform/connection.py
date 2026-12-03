@@ -193,7 +193,14 @@ class CorePlatformConnection:
         with self._lifecycle_lock:
             bound = self._bound_capability_sets.get(principal_id)
             if bound is None:
-                bound = PlatformCapabilitySet(self._capabilities.grants, principal_id=principal_id)
+                for previous in self._bound_capability_sets.values():
+                    previous.replace(())
+                self._bound_capability_sets.clear()
+                bound = PlatformCapabilitySet(
+                    self._capabilities.grants,
+                    principal_id=principal_id,
+                    principal_provider=self._principal_binder,
+                )
                 self._bound_capability_sets[principal_id] = bound
             return bound
 
