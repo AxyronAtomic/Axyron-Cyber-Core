@@ -6,14 +6,12 @@ SUMS="${2:-dist/SHA256SUMS}"
 [ -f "$ART" ] || { echo "missing artifact: $ART" >&2; exit 2; }
 [ -f "$SUMS" ] || { echo "missing checksum manifest: $SUMS" >&2; exit 2; }
 
-SUMS_DIR="$(cd "$(dirname "$SUMS")" && pwd)"
-ART_PATH="$(cd "$(dirname "$ART")" && pwd)/$(basename "$ART")"
-ART_REL="$(python3 - "$SUMS_DIR" "$ART_PATH" <<'PY'
-from pathlib import Path
-import sys
-print(Path(sys.argv[2]).resolve().relative_to(Path(sys.argv[1]).resolve()).as_posix())
-PY
-)"
+SUMS_DIR="$(realpath -e -- "$(dirname -- "$SUMS")")"
+ART_PATH="$(realpath -e -- "$ART")"
+case "$ART_PATH" in
+  "$SUMS_DIR"/*) ART_REL="${ART_PATH#"$SUMS_DIR"/}" ;;
+  *) echo "artifact must be inside the checksum manifest directory: $ART" >&2; exit 4 ;;
+esac
 EXPECTED="$(awk -v path="$ART_REL" '{ sub(/^\.\//, "", $2); if ($2 == path) {print $1; exit} }' "$SUMS")"
 [ -n "$EXPECTED" ] || { echo "artifact is not listed in checksum manifest: $ART" >&2; exit 4; }
 ACTUAL="$(sha256sum "$ART" | awk '{print $1}')"
