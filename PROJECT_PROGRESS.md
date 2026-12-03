@@ -263,3 +263,40 @@ port_scanner/service_detector/vulnerability_scanner/nmap/http_security_tester
   externos deliberados'.
 
 ---
+
+
+---
+
+## CAREER 1 — Release trust chain (in progress)
+**Estado:** EN CURSO · **Fecha:** 2026-12-03
+
+### Trabajo realizado en este avance
+- Se amplió `scripts/release/verify_installer.sh` para verificar firmas
+  detached de Cosign mediante `cosign verify-blob`.
+- Se añadió el modo de verificación de producción
+  `AXYRON_RELEASE_REQUIRE_COSIGN=1`: falla cerrado si falta la clave pública
+  provisionada, la firma del artefacto o el ejecutable Cosign.
+- Se documentó el procedimiento de firma, publicación del archivo
+  `.sig` junto al artefacto y verificación con clave pública provisionada
+  fuera de banda en `docs/RELEASE.md`.
+
+### Estado de los ítems de esta carrera
+- **1.1:** se respeta el cierre declarado por el responsable del proyecto;
+  no se reabre en este avance.
+- **1.2:** PARCIAL — existe verificación Cosign en el script, pero falta
+  generar/provisionar la clave del publicador, firmar artefactos reales y
+  validar la verificación en los sistemas destino.
+- **1.3:** PENDIENTE — falta provenance/attestation SLSA verificable. No se
+  habilitó ni ejecutó GitHub Actions/CI.
+- **1.4:** PENDIENTE — falta distribuir el keyring público de licencias
+  mediante un canal de instalación confiable y probar el bootstrap de un
+  cliente limpio.
+
+### Verificaciones
+- No se ejecutaron tests, builds, lint, CI ni verificaciones de artefactos.
+- No se generaron claves ni firmas reales.
+- No se afirma que la cadena de confianza esté lista para producción.
+
+### Criterio de cierre
+La carrera no se marcará completa hasta que los ítems aplicables tengan
+evidencia verificable de firma, provenance y bootstrap de confianza.
