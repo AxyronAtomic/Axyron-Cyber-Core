@@ -28,6 +28,27 @@ The verifier requires the artifact to appear in the checksum manifest and valida
 - Installation/update tooling must verify publisher authenticity before executing or replacing an installed version. Hash-only verification is insufficient for production.
 - Do not mark a release as production-ready until signatures verify on each target OS and install/upgrade/rollback have been validated on that OS.
 
+### Automated signing during release build
+
+For a production build, `scripts/release/build_release.sh` now requires both
+an independently protected Cosign private-key file and its matching
+independently provisioned public key. It signs every release artifact after
+the final bytes are produced, then immediately verifies each detached
+signature. Example (paths are operator-controlled secure files):
+
+```bash
+AXYRON_RELEASE_COSIGN_KEY=/secure/signing/axyron-release-cosign.key \
+AXYRON_RELEASE_COSIGN_PUBLIC_KEY=/secure/trust/axyron-release-cosign.pub \
+  bash scripts/release/build_release.sh
+```
+
+The build refuses production mode if either key file or the Cosign executable
+is missing. The explicit development-only
+`AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE=1` switch bypasses mandatory Cosign
+signing and must never be used for a production release. The private key is
+read by Cosign from the protected path and is not copied into the repository
+or release artifacts.
+
 ## Detached Cosign signatures (release artifact gate)
 
 The release verifier supports a detached Cosign blob signature for every
