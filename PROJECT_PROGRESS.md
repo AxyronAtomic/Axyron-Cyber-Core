@@ -752,3 +752,13 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Se registró el gap en `PRODUCTION_100_GAP.md` (commit `3ba2fea24c6284e509cd4d5f0d7590802b1685c9`).
 - No se ejecutaron scripts, builds, instalaciones, PowerShell ni tests. Revisión estática únicamente.
 - **Progreso: sin cambios.** Carrera 2 permanece ABIERTA.
+
+
+### CAREER 2 — provisionar runtime Python administrado en los tres bootstrap (2026-12-03)
+
+- Los instaladores Linux/macOS/Windows ya no requieren un Python del sistema al inicio: instalan uv verificado por hash, provisionan CPython 3.12.16 administrado bajo el prefijo privado y crean el venv con `--managed-python`. Las migraciones JSON Linux/macOS también usan el Python del venv.
+- Es runtime administrado descargado en instalación, no runtime embebido en MSI/EXE/PKG. Se documentó esa distinción y la cobertura de arquitecturas; la aceptación en OS limpios y el comportamiento real aún no están probados.
+- Sigue abierto `uv.lock` y la resolución dinámica `uv lock` en clientes; los instaladores nativos, servicios y ciclo de vida OS también siguen pendientes.
+- Commits de código: Linux `528c606b225a8463e5f694822def1e60b360f345`, `940acba91c25e8ef3dc63199c292ea6a05cc0dc9`; macOS `78d2ed79676ccad31717be64a197b363d84b1741`, `eb3dfabae1e2abbb4438fdb852595bae2558e9ec`; Windows `b564f2cf1918e93f0d022ae27ab80395c1769702`.
+- No se ejecutaron scripts, descargas, PowerShell, tests, builds ni instalaciones. Revisión estática únicamente.
+- **Progreso: sin cambios.** Carrera 2 permanece ABIERTA.
