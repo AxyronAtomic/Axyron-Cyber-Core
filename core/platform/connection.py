@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import time
 import json
+import threading
 from datetime import datetime, timezone
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
@@ -116,6 +117,7 @@ class CorePlatformConnection:
         # principal ID; the snapshot denies every unbound or foreign principal.
         self._principal_binder: Callable[[], str | None] | None = principal_binder
         self._capabilities = PlatformCapabilitySet()
+        self._bound_capability_sets: dict[str, PlatformCapabilitySet] = {}
         self._capability_installation_id: str | None = None
         self._platform_unreachable = False
         self._lease_renewal_margin_seconds = 6 * 60 * 60
@@ -156,7 +158,10 @@ class CorePlatformConnection:
     def cloud_manager_tool(self):
         """Create the read-only Railway adapter bound to this live Platform session."""
         from core.platform.cloud_manager import AuthorizedCloudManagerTool
-        return AuthorizedCloudManagerTool(self._api, self._session, self.license_guard)
+        return AuthorizedCloudManagerTool(
+            self._api, self._session, self.license_guard,
+            installation_id_provider=lambda: self._capability_installation_id if self._session.active else None,
+        )
 
     @property
     def license_guard(self) -> VerifiedLocalLicenseGuard:
@@ -181,19 +186,32 @@ class CorePlatformConnection:
         bound = self._bound_capabilities()
         return bound
 
+    def capabilities_for_principal(self, principal_id: str) -> PlatformCapabilitySet:
+        """Return one live capability view whose grants track refresh and revocation."""
+        if not isinstance(principal_id, str) or not principal_id.strip():
+            raise ValueError("a non-empty authenticated principal_id is required")
+        with self._lifecycle_lock:
+            bound = self._bound_capability_sets.get(principal_id)
+            if bound is None:
+                bound = PlatformCapabilitySet(self._capabilities.grants, principal_id=principal_id)
+                self._bound_capability_sets[principal_id] = bound
+            return bound
+
+    def _replace_capabilities(self, grants: tuple[PlatformCapabilityGrant, ...]) -> None:
+        """Refresh the source snapshot and every runtime-bound view."""
+        self._capabilities.replace(grants)
+        with self._lifecycle_lock:
+            for bound in self._bound_capability_sets.values():
+                bound.replace(grants)
+
     def _bound_capabilities(self) -> PlatformCapabilitySet:
-        """Resolve the snapshot principal each time it is requested."""
-        if getattr(self, "_principal_binder", None) is None:
+        """Resolve and reuse the current authenticated principal's live view."""
+        if self._principal_binder is None:
             return self._capabilities
         principal_id = self._principal_binder()
         if not isinstance(principal_id, str) or not principal_id.strip():
-            # An unauthenticated host must not see usable Platform grants.
             return PlatformCapabilitySet()
-        if self._capabilities.principal_id != principal_id:
-            return PlatformCapabilitySet(
-                self._capabilities.grants, principal_id=principal_id,
-            )
-        return self._capabilities
+        return self.capabilities_for_principal(principal_id)
 
     async def refresh_capabilities(self) -> PlatformCapabilitySet:
         """Fetch only active grants bound to this authenticated installation."""
@@ -270,14 +288,14 @@ class CorePlatformConnection:
                     ))
                 except (KeyError, TypeError, ValueError):
                     raise PlatformAPIError("Axyron Platform returned an invalid Core capability grant") from None
-            self._capabilities.replace(tuple(grants))
+            self._replace_capabilities(tuple(grants))
             self._capability_installation_id = installation_id
             self._platform_unreachable = False
             return self._capabilities
         except Exception:
             # Never retain a previously fetched grant snapshot after a failed
             # refresh: a grant may have been revoked while this client was offline.
-            self._capabilities.replace(())
+            self._replace_capabilities(())
             self._capability_installation_id = None
             self._platform_unreachable = True
             raise
