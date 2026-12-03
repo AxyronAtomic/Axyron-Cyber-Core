@@ -716,3 +716,11 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Corregido: los tres instaladores fijan ahora esa propiedad a la ruta administrada por la instalación actual, conservando el resto de la configuración.
 - Commits de código: Linux `eb788ccc680d23e76663fb787ec9debc11beb61e`; macOS `2d4958a6bbdcfaef5950dd13e5ad6e07fbf8c645`; Windows `f075cca4443e2135506f33fb411f803314efa18c`.
 - Revisión estática; no se ejecutaron instaladores ni pruebas de migración. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
+
+
+### CAREER 2 — Windows service config migration hardening (2026-12-03)
+
+- Revisión estática encontró que el instalador PowerShell aceptaba rutas de configuración que fueran reparse points/directorios, no validaba que el JSON existente fuera un objeto y escribía a un temporal predecible con reemplazo no demostrado como atómico.
+- Corregido: rechaza reparse points y no-archivos, valida JSON objeto, escribe UTF-8 sin BOM a un temporal exclusivo aleatorio en el mismo directorio, hace Flush(true) y usa File.Replace para actualizar o File.Move para crear.
+- Commit de código: `8999e8f2a9227391bb0d6762a5c96df7145671b5`.
+- No se ejecutó PowerShell ni se probaron ACL, reparse points, interrupciones o reemplazo concurrente. Revisión estática únicamente; Carrera 2 permanece ABIERTA y sin incremento de progreso.
