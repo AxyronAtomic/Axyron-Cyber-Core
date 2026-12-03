@@ -15,7 +15,10 @@ SUMS="${2:?Usage: install_verified_deb.sh <package.deb> <SHA256SUMS>}"
 # directory. Verification and dpkg then consume the same staged artifact.
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/axyron-deb-install.XXXXXX")"
 chmod 700 "$STAGE"
-trap 'rm -rf -- "$STAGE"' EXIT HUP INT TERM
+trap 'rm -rf -- "$STAGE"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 ART_REL="$(python3 - "$SUMS" "$DEB" <<'PY'
 from pathlib import Path
