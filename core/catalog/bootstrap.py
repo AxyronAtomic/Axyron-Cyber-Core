@@ -6,7 +6,7 @@ from core.permissions.tool_registry import ToolRegistry
 from core.permissions.tool_executor import AuthorizedToolExecutor
 from core.platform.capabilities import PlatformCapabilitySet
 
-def register_catalog_tools(tool_registry: ToolRegistry, catalog: ToolCatalogRegistry | None = None, inference_provider=None, audit_trail=None) -> int:
+def register_catalog_tools(tool_registry: ToolRegistry, catalog: ToolCatalogRegistry | None = None, inference_provider=None, audit_trail=None, cloud_manager_handler=None) -> int:
     catalog = catalog or ToolCatalogRegistry()
     if inference_provider is not None:
         if audit_trail is None:
@@ -29,7 +29,7 @@ def register_catalog_tools(tool_registry: ToolRegistry, catalog: ToolCatalogRegi
     for spec in catalog.list_tools():
         if spec.handler is None: continue
         handler = spec.handler
-        if spec.tool_id == "llm_inference" and inference_provider is not None:
+        if spec.tool_id == "cloud_manager" and cloud_manager_handler is not None:\n            if not callable(getattr(cloud_manager_handler, "execute_authorized", None)):\n                raise TypeError("cloud_manager_handler must implement execute_authorized()")\n            handler = cloud_manager_handler\n        if spec.tool_id == "llm_inference" and inference_provider is not None:
             if audit_trail is None:
                 raise ValueError("audit_trail is required for Platform inference tool wiring")
             from core.catalog.tools import build_platform_llm_inference_handler
