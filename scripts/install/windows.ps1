@@ -33,16 +33,11 @@ if ($env:AXYRON_CORE_LICENSE_KEYRING_SOURCE) {
 }
 
 
-# AXYRON Platform supplies only the release-verification PUBLIC key.
-# The private signing key must never be sent to or stored on this client.
-if ($env:AXYRON_RELEASE_PUBLIC_KEY_PEM) {
-    $Python = Join-Path $Venv "Scripts\\python.exe"
-    & $Python (Join-Path $RepoRoot "scripts\\install\\provision_release_public_key.py") $ReleasePublicKey
-    if ($LASTEXITCODE -ne 0) { throw "AXYRON Platform release public-key provisioning failed." }
-} else {
-    Write-Warning "Platform release public key not supplied; signed update verification remains unavailable."
-}
-
+# Fetch and pin only the release-verification PUBLIC key from AXYRON Platform.
+# Installation stops if Platform cannot provide the authenticated trust anchor.
+$Python = Join-Path $Venv "Scripts\\python.exe"
+& $Python (Join-Path $RepoRoot "scripts\\install\\provision_release_public_key.py") $ReleasePublicKey
+if ($LASTEXITCODE -ne 0) { throw "AXYRON Platform release public-key provisioning failed." }
 if (Test-Path $Config) {
     $ConfigData = Get-Content -Raw -Path $Config | ConvertFrom-Json
 } else {
