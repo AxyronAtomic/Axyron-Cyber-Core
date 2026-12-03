@@ -55,11 +55,12 @@ def main() -> int:
     except OSError:
         raise SystemExit("Trusted source cannot be opened safely.") from None
 
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    if destination.parent.is_symlink():
-        os.close(source_fd)
-        raise SystemExit("Trust directory must not be a symlink.")
+    temporary: Path | None = None
     try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if destination.parent.is_symlink():
+            raise SystemExit("Trust directory must not be a symlink.")
+
         source_info = os.fstat(source_fd)
         if not stat.S_ISREG(source_info.st_mode) or source_info.st_size > _MAX_KEYRING_BYTES:
             raise SystemExit("Trusted source must be a regular file no larger than 16 KiB.")
@@ -84,29 +85,29 @@ def main() -> int:
         finally:
             os.close(temp_fd)
 
+        os.chmod(temporary, 0o600)
+        copied_keys = load_trusted_public_keys(temporary)
+        if not copied_keys:
+            raise SystemExit("Refusing to provision an empty trust keyring.")
+        os.chmod(temporary, file_mode)
+        os.replace(temporary, destination)
+        temporary = None
         try:
-            os.chmod(temporary, 0o600)
-            copied_keys = load_trusted_public_keys(temporary)
-            if not copied_keys:
-                raise SystemExit("Refusing to provision an empty trust keyring.")
-            os.chmod(temporary, file_mode)
-            os.replace(temporary, destination)
+            directory_fd = os.open(destination.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
             try:
-                directory_fd = os.open(destination.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
-                try:
-                    os.fsync(directory_fd)
-                finally:
-                    os.close(directory_fd)
-            except OSError:
-                # Directory fsync is not available on every supported OS.
-                pass
-        finally:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except OSError:
+            # Directory fsync is not available on every supported OS.
+            pass
+    finally:
+        os.close(source_fd)
+        if temporary is not None:
             try:
                 temporary.unlink()
             except FileNotFoundError:
                 pass
-    finally:
-        os.close(source_fd)
 
     print(f"Validated {len(copied_keys)} trusted public key(s) and provisioned keyring: {destination}")
     print("The source must have been obtained through an independently authenticated channel.")
