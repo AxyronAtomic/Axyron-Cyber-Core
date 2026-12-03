@@ -39,9 +39,26 @@ STAGED_SUMS="$STAGE/$(basename "$SUMS")"
 STAGED_SIG="${STAGED_DEB}.sig"
 
 python3 - "$DEB" "$SUMS" "${DEB}.sig" "$STAGED_DEB" "$STAGED_SUMS" "$STAGED_SIG" <<'PY'
+import errno
 import os
 import stat
 import sys
+
+def retry_interrupted(operation, *args):
+    while True:
+        try:
+            return operation(*args)
+        except InterruptedError:
+            continue
+        except OSError as exc:
+            if exc.errno != errno.EINTR:
+                raise
+
+def identity(info):
+    return (
+        info.st_dev, info.st_ino, info.st_mode, info.st_size,
+        info.st_mtime_ns, info.st_ctime_ns,
+    )
 
 def copy_regular(source, destination):
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
@@ -52,17 +69,22 @@ def copy_regular(source, destination):
             raise SystemExit(f"Refusing non-regular input: {source}")
         os.makedirs(os.path.dirname(destination), mode=0o700, exist_ok=True)
         out = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        copied = 0
         try:
             while True:
-                chunk = os.read(fd, 1024 * 1024)
+                chunk = retry_interrupted(os.read, fd, 1024 * 1024)
                 if not chunk:
                     break
+                copied += len(chunk)
                 view = memoryview(chunk)
                 while view:
-                    written = os.write(out, view)
+                    written = retry_interrupted(os.write, out, view)
                     if written <= 0:
                         raise OSError(f"Unable to finish staging input: {source}")
                     view = view[written:]
+            after = os.fstat(fd)
+            if copied != info.st_size or identity(info) != identity(after):
+                raise SystemExit(f"Input changed while being staged: {source}")
             os.fsync(out)
         finally:
             os.close(out)
