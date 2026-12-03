@@ -117,7 +117,13 @@ def install_release(
 
 def rollback_release(*, root: str | Path) -> Path:
     """Atomically switch current to the previous managed release."""
-    paths = LifecyclePaths(Path(root).expanduser().resolve())
+    requested_root = Path(root).expanduser()
+    if requested_root.is_symlink():
+        raise ValueError("release root must not be a symlink")
+    root_path = requested_root.resolve()
+    if root_path.exists() and not root_path.is_dir():
+        raise ValueError("release root must be a directory")
+    paths = LifecyclePaths(root_path)
     if not paths.previous.is_symlink():
         raise RuntimeError("no previous managed release")
     previous = paths.previous.resolve(strict=True)
@@ -134,8 +140,8 @@ def rollback_release(*, root: str | Path) -> Path:
     return previous
 
 
-def _restore_after_failed_upgrade(paths: LifecyclePaths) -> Path:
-    """Restore the previous release and clear the failed release from rollback slot."""
+def _restore_after_failed_upgrade(paths: LifecyclePaths, *, failed_release: Path) -> Path:
+    """Restore the previous release only while current still points at this failed activation."""
     if not paths.previous.is_symlink():
         raise RuntimeError("previous release pointer is missing during automatic rollback")
     previous = paths.previous.resolve(strict=True)
@@ -143,6 +149,8 @@ def _restore_after_failed_upgrade(paths: LifecyclePaths) -> Path:
         raise RuntimeError("previous release pointer is outside managed releases")
     if paths.current.exists() and not paths.current.is_symlink():
         raise RuntimeError("current release path exists but is not a managed symlink")
+    if not paths.current.is_symlink() or paths.current.resolve(strict=True) != failed_release:
+        raise RuntimeError("current release pointer changed during failed upgrade; refusing automatic rollback")
     _replace_symlink(paths.current, previous)
     paths.previous.unlink(missing_ok=True)
     return previous
@@ -182,8 +190,10 @@ def upgrade_release_with_health_check(
             raise RuntimeError("new release failed health check")
     except Exception as upgrade_error:
         try:
-            _restore_after_failed_upgrade(paths)
+            restored = _restore_after_failed_upgrade(paths, failed_release=activated)
             restart_service()
+            if health_check() is not True:
+                raise RuntimeError(f"restored release is not healthy: {restored}")
         except Exception as rollback_error:
             raise RuntimeError(
                 "upgrade failed and automatic rollback/restart was not confirmed; "
