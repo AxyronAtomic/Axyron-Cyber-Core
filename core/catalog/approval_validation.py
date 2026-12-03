@@ -15,7 +15,7 @@ from core.catalog.registries import AgentRegistry, ToolCatalogRegistry
 from core.catalog.bootstrap import register_catalog_tools
 from core.contracts import AgentManifest
 from core.identity import InMemoryIdentityStore, PrincipalType, SecurityPrincipal
-from core.permissions import SQLiteToolPermissionStore, ToolPermissionSet
+from core.permissions import ToolPermissionSet
 from core.permissions.capability import Capability, CapabilitySet
 from core.permissions.tool import ToolPermission
 from core.permissions.tool_executor import AuthorizedToolExecutor, ToolInvocation
@@ -204,6 +204,30 @@ def run_catalog_approval_validation() -> dict[str, Any]:
                 if not written.is_file() or written.read_text(encoding="utf-8") != arguments["content"]:
                     raise ValueError("code-writer-temporary-workspace-verification-failed")
 
+            # The same approval must not authorize a second invocation.
+            try:
+                executor.execute(
+                    ToolInvocation(
+                        agent_id=invocation.agent_id,
+                        agent_manifest=invocation.agent_manifest,
+                        tool_id=invocation.tool_id,
+                        action=invocation.action,
+                        resource=invocation.resource,
+                        task_id=invocation.task_id,
+                        principal_id=invocation.principal_id,
+                        skill_id=invocation.skill_id,
+                        approval_id=approval_id,
+                        auth_context=invocation.auth_context,
+                        arguments=invocation.arguments,
+                    )
+                )
+            except PermissionError:
+                replay_rejected = True
+            else:
+                replay_rejected = False
+            if not replay_rejected:
+                raise PermissionError("single-use-approval-replay-was-not-rejected")
+
             status = "PASS" if tool_status == "ok" else "PARTIAL"
             reason = output.get("reason")
             if tool_status == "unavailable" and not reason:
@@ -217,6 +241,7 @@ def run_catalog_approval_validation() -> dict[str, Any]:
                 "tool_status": tool_status,
                 "reason": reason,
                 "approval": "approved-and-consumed-once",
+                "approval_replay_rejected": replay_rejected,
                 "output_schema_checked": True,
             })
         except Exception as exc:
