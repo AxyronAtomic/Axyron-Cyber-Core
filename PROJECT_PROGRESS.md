@@ -724,3 +724,12 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Corregido: rechaza reparse points y no-archivos, valida JSON objeto, escribe UTF-8 sin BOM a un temporal exclusivo aleatorio en el mismo directorio, hace Flush(true) y usa File.Replace para actualizar o File.Move para crear.
 - Commit de código: `8999e8f2a9227391bb0d6762a5c96df7145671b5`.
 - No se ejecutó PowerShell ni se probaron ACL, reparse points, interrupciones o reemplazo concurrente. Revisión estática únicamente; Carrera 2 permanece ABIERTA y sin incremento de progreso.
+
+
+## CAREER 2 — registrar bloqueo de bootstrap y dependencias reproducibles (2026-12-03)
+
+- Auditoría estática de Linux/macOS/Windows encontró ejecución directa del instalador remoto de uv sin verificación independiente de digest/firma y resolución dinámica de dependencias mediante `uv lock` en cada equipo cliente.
+- El repositorio no contiene `uv.lock`; el instalador genera/modifica ese archivo dentro del checkout. Esto impide atribuir a la release un conjunto de dependencias reproducible.
+- Se registró el bloqueo en `PRODUCTION_100_GAP.md`. No se modificaron scripts porque no se ha fijado ni verificado todavía el artefacto upstream de uv ni existe un lockfile de release revisado; sustituirlo sin esas evidencias sería inventar una cadena de confianza.
+- No se descargó/ejecutó uv, no se generó lockfile, no se ejecutaron tests/builds/instaladores/Actions. Revisión estática únicamente.
+- **Progreso: sin cambios.** Carrera 2 sigue ABIERTA.
