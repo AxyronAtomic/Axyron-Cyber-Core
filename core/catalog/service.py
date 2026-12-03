@@ -17,6 +17,7 @@ def wire_catalog(
     evidence_store=None,
     audit_trail=None,
     memory_store=None,
+    cloud_manager_handler=None,
 ):
     if evidence_store is not None and audit_trail is None:
         raise ValueError("audit_trail is required when evidence storage is enabled")
@@ -76,6 +77,7 @@ def wire_catalog(
     )
     tools_registered = register_catalog_tools(
         tool_registry, tr, inference_provider=inference_provider, audit_trail=audit_trail,
+        cloud_manager_handler=cloud_manager_handler,
     )
     agents = register_catalog_agents(
         orchestrator,
