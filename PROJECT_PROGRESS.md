@@ -627,3 +627,10 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Corregido: exige coincidencia exacta con la ruta local administrada y rechaza symlink antes de deshabilitar/eliminar.
 - Commit de código: `e8271300fe434a790bd91b5f2bb1de2701f8cb03`.
 - No se ejecutaron tests, systemd, dpkg ni desinstaladores. No se incrementa el progreso; Carrera 2 sigue ABIERTA.
+
+### CAREER 2 — Debian: instalar los mismos bytes que se verificaron (2026-12-03)
+
+- Auditoría estática detectó una ventana TOCTOU: se verificaba el .deb en la ruta original y después `sudo dpkg` volvía a abrir esa ruta.
+- Corregido: copia paquete, manifiesto y firma a un directorio temporal privado usando descriptores `O_NOFOLLOW`; verifica el paquete staged y entrega ese mismo archivo a dpkg. Rechaza paquetes fuera del directorio del manifiesto.
+- Commit de código: `9e21905aa5be186547f33f9c1a2d4062bafa896a`.
+- No se ejecutaron tests, verificador ni dpkg. La robustez ante carreras durante la copia sigue requiriendo pruebas; no se incrementa el progreso. Carrera 2 sigue ABIERTA.
