@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPHandler, HTTPSHandler, HTTPRedirectHandler, Request, build_opener
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -28,7 +28,7 @@ def fetch_public_key() -> bytes:
     if parsed.scheme != "https" or parsed.hostname != "api.axyronatomic.com" or parsed.username or parsed.password:
         raise ValueError("Release public-key URL must use the trusted AXYRON Platform HTTPS host")
     request = Request(url, headers={"Accept": "application/json", "User-Agent": "Axyron-Core-Installer/1"})
-    opener = build_opener(ssl.create_default_context(), RejectRedirects())
+    opener = build_opener(HTTPSHandler(context=ssl.create_default_context()), RejectRedirects())
     with opener.open(request, timeout=15) as response:
         if response.status != 200:
             raise ValueError("Platform did not return a release public key")
