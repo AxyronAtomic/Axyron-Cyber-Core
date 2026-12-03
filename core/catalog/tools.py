@@ -1100,29 +1100,12 @@ def h_cloud_manager(args=None, **kwargs):
         )
     if provider != "railway":
         raise ValueError("cloud_manager currently supports provider='railway' only")
-    project_id = args.get("project_id")
-    environment_id = args.get("environment_id")
-    service_id = args.get("service_id")
-    for value, name in ((project_id, "project_id"), (environment_id, "environment_id"),
-                        (service_id, "service_id")):
-        if value is not None and (not isinstance(value, str) or not value.strip() or len(value) > 256):
-            raise ValueError(f"{name} must be a non-empty string when provided")
-    limit = args.get("limit", 10)
-    from core.catalog.railway_client import RailwayAPIError, railway_read
-    try:
-        result = railway_read(
-            action,
-            project_id=project_id,
-            environment_id=environment_id,
-            service_id=service_id,
-            limit=limit,
-        )
-    except RailwayAPIError as exc:
-        return _unavailable(
-            "cloud_manager", str(exc), provider="railway", action=action,
-            read_only=True,
-        )
-    return _ok("cloud_manager", provider="railway", read_only=True, **result)
+    # Production must use the context-aware handler injected by
+    # CorePlatformConnection. Never ask customers to configure Railway tokens.
+    return _unavailable(
+        "cloud_manager", "platform-railway-bridge-not-attached",
+        provider="railway", action=action, read_only=True,
+    )
 
 def h_deployment_manager(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
