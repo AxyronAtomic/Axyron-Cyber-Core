@@ -341,6 +341,8 @@ class CorePlatformConnection:
         try:
             self._assert_operation_active(generation)
             self._session.clear()
+            self._replace_capabilities(())
+            self._capability_installation_id = None
             self._platform_unreachable = False
             oauth = await authorize_in_browser(
                 self._api, web_base_url=self._web_base_url,
@@ -604,6 +606,8 @@ class CorePlatformConnection:
             self._assert_operation_active(generation)
             result = await self._activation.renew(bearer_token=self._session())
             self._assert_operation_active(generation)
+            await self.refresh_capabilities()
+            self._assert_operation_active(generation)
             return result
         finally:
             self._end_operation()
@@ -631,6 +635,8 @@ class CorePlatformConnection:
             self._close_requested = True
             self._lifecycle_generation += 1
             self._session.clear()
+            self._replace_capabilities(())
+            self._capability_installation_id = None
             self._platform_unreachable = False
             self._account_email = None
             self._selected_model_id = None
