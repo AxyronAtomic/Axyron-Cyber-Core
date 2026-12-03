@@ -12,12 +12,15 @@ if ! systemctl --user show-environment >/dev/null 2>&1; then
   exit 2
 fi
 
-systemctl --user disable --now axyron-core.service 2>/dev/null || true
+if ! systemctl --user disable --now axyron-core.service; then
+  echo "Could not stop and disable axyron-core.service; unit and data were left untouched." >&2
+  exit 3
+fi
 if [[ -f "$UNIT_PATH" ]]; then
   rm -- "$UNIT_PATH"
 fi
 systemctl --user daemon-reload
-systemctl --user reset-failed axyron-core.service 2>/dev/null || true
+systemctl --user reset-failed axyron-core.service
 
 echo "Axyron-Core systemd user unit removed."
 echo "Preserved installation, configuration, trust keys, license state, and databases."
