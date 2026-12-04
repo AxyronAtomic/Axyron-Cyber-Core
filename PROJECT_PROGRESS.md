@@ -907,3 +907,12 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Commits: 8ab75cdb, edcd68ae, 5ad6f42f, 1edba8c6, f95e921d, 7be2cc15, 194b41f4, 1542213f.
 - No ejecutado: tests, PowerShell, builders, instaladores, builds, servicios, Windows SCM ni Actions.
 - Progreso: sin cambios. Carrera 2 permanece ABIERTA.
+
+
+## Carrera 2 — endurecimiento de reparse points Windows en Integrity Guardian (2026-12-04)
+
+- Guardian ahora inspecciona symlinks, junctions y FILE_ATTRIBUTE_REPARSE_POINT; usa CreateFileW con FILE_FLAG_OPEN_REPARSE_POINT para abrir el componente final de manifiesto, trust anchor y archivos cubiertos, y valida el descriptor.
+- El generador de manifiestos también rechaza junctions/reparse points visibles en staging Windows.
+- Límite documentado: los directorios intermedios aún se recorren por rutas y conservan riesgo TOCTOU; no se afirma paridad con dir_fd/O_NOFOLLOW POSIX.
+- Commit principal: 0581a8e2; builder: fea68aeb.
+- No se ejecutó Windows ni pruebas. Progreso sin cambios; Carrera 2 permanece ABIERTA.
