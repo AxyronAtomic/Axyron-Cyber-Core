@@ -28,6 +28,7 @@ jobs:
         run: |
           python -m pip install uv==0.13.6
           uv lock
+          uv lock --check
           uv tree --locked --all-groups
           python - <<'PY'
           from core.catalog.tools import h_dependency_analyzer
