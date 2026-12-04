@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -32,9 +34,25 @@ def load_trusted_public_keys(path: str | Path) -> dict[str, bytes]:
         raise ValueError("trusted public key file path is required")
     target = Path(path).expanduser()
     try:
-        if not target.is_file() or target.stat().st_size > _MAX_FILE_BYTES:
-            raise ValueError("trusted public key file is missing or too large")
-        raw = target.read_text(encoding="utf-8")
+        flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NONBLOCK", 0)
+        if os.name == "posix":
+            flags |= getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(target, flags)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > _MAX_FILE_BYTES:
+                raise ValueError("trusted public key file is missing, not regular, or too large")
+            chunks = bytearray()
+            while len(chunks) <= _MAX_FILE_BYTES:
+                chunk = os.read(fd, min(4096, _MAX_FILE_BYTES + 1 - len(chunks)))
+                if not chunk:
+                    break
+                chunks.extend(chunk)
+            if len(chunks) > _MAX_FILE_BYTES:
+                raise ValueError("trusted public key file is too large")
+        finally:
+            os.close(fd)
+        raw = bytes(chunks).decode("utf-8")
         data = json.loads(raw, object_pairs_hook=_unique_pairs)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
         raise ValueError("trusted public key file is invalid or unavailable") from None
