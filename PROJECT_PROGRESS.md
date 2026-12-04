@@ -795,3 +795,11 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Commits: `8e202a77`, `0aeb6cda`, `43575f07`, `510c3d6f`, `99d5d42a`.
 - Pendiente: validar `launchctl` en macOS y añadir uninstall/health/rollback. Windows Service sigue bloqueado: el CLI actual no implementa el protocolo SCM, por lo que no se debe registrar directamente con `sc.exe`.
 - No se ejecutaron pruebas, instalaciones ni servicios. **Progreso: sin cambios.** Carrera 2 continúa ABIERTA.
+
+
+### CAREER 2 — desinstalación controlada del LaunchAgent macOS (2026-12-03)
+
+- Añadido un uninstaller que valida la identidad del plist y el ejecutable de la instalación antes de solicitar `launchctl bootout`. Si no puede descargar el servicio, no elimina la definición. Solo retira el plist; conserva runtime, licencia, configuración, logs y bases de datos.
+- El instalador muestra el comando de desinstalación del agente. Commits `5102c40d` y `2e9fb55d`.
+- Pendiente: validación real/adversarial en macOS y robustez frente a carreras de filesystem. Windows Service sigue sin host SCM nativo. Sin pruebas ni servicios ejecutados.
+- **Progreso: sin cambios.** Carrera 2 permanece ABIERTA.
