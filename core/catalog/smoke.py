@@ -1,4 +1,4 @@
-"""Deterministic local smoke: wire catalog, provision, authorize, execute one skill."""
+""""Deterministic local smoke: wire catalog, provision, authorize, execute one skill."""
 from __future__ import annotations
 import asyncio
 from core.audit import InMemoryAuditTrail
@@ -32,7 +32,6 @@ async def run_catalog_smoke(agent_id: str | None = None):
         m=tools.get(tid).manifest
         resource='*' if tool_risk(tid)=='read_only' else 'approved:*'
         tps.grant(ToolPermission(f"smoke-tool:{agent.agent_id}:{tid}",agent.agent_id,tid,'execute',resource,True,m.version,m.handler_digest))
-    from core.catalog.tool_policy import tool_risk
     from core.permissions.tool_executor import AuthorizedToolExecutor, ToolInvocation
     tool_results={}
     if skill.allowed_tools:
@@ -40,10 +39,28 @@ async def run_catalog_smoke(agent_id: str | None = None):
         for tid in skill.allowed_tools[:2]:
             inv=ToolInvocation(agent_id=agent.agent_id, agent_manifest=orch._agents[agent.agent_id].manifest, tool_id=tid, action='execute', resource='*' if tool_risk(tid)=='read_only' else 'approved:smoke', task_id='smoke', principal_id='smoke-user', auth_context=ctx, arguments={})
             try:
-                # safe no-arg not possible for most; report authorization state only
+                # Authorization is inspected without invoking a handler or bypassing approval.
                 dec=ex.authorize(inv)
                 tool_results[tid]={'authorized':dec.allowed,'reason':dec.reason}
             except Exception as e:
                 tool_results[tid]={'authorized':False,'reason':type(e).__name__}
-    res=await orch.submit(TaskRequest(agent.supported_tasks[0],'example.com','smoke-user',{'skill_id':skill.skill_id,'input':{'target':'example.com','parameters':{}}}), auth_context=ctx)
+
+    # cloud_manager has a deliberately strict schema and must receive a
+    # project-scoped target plus the same project_id in its parameters.
+    smoke_target='example.com'
+    smoke_parameters={}
+    if 'cloud_manager' in skill.allowed_tools:
+        project_id='axyron-ci-smoke'
+        smoke_target=f'railway:project:{project_id}'
+        smoke_parameters={'provider':'railway','action':'status','project_id':project_id}
+
+    res=await orch.submit(
+        TaskRequest(
+            agent.supported_tasks[0],
+            smoke_target,
+            'smoke-user',
+            {'skill_id':skill.skill_id,'input':{'target':smoke_target,'parameters':smoke_parameters}},
+        ),
+        auth_context=ctx,
+    )
     return {"status":res.status.value,"agent_id":agent.agent_id,"skill_id":skill.skill_id,"tool_auth":tool_results,"output":res.output,"error":res.error}
