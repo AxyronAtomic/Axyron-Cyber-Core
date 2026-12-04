@@ -100,9 +100,6 @@ if ($LASTEXITCODE -ne 0) { throw "Could not secure CORE installation directory A
 if ($LASTEXITCODE -ne 0) { throw "Could not secure CORE shared state directory ACLs." }
 $env:AXYRON_CORE_STATE_DIR = $StateDir
 [Environment]::SetEnvironmentVariable("AXYRON_CORE_STATE_DIR", $StateDir, "Machine")
-$env:AXYRON_CORE_STATE_DIR = $StateDir
-[Environment]::SetEnvironmentVariable("AXYRON_CORE_STATE_DIR", $StateDir, "Machine")
-if ($LASTEXITCODE -ne 0) { throw "Could not secure CORE installation directory ACLs." }
 
 # Register a real SCM-managed service host. It remains Manual until the
 # operator provisions/activates a valid license; it never starts an unlicensed core.
