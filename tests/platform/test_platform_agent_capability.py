@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 from core.contracts import TaskRequest
 from core.platform.agent import PlatformInferenceAgent
-from core.platform.capabilities import PlatformCapabilityGrant, PlatformCapabilitySet
+from core.platform.capabilities import PlatformCapabilityGrant, PlatformCapabilitySet, PlatformPlanRule
 from core.platform.inference import InferenceResult
 
 
@@ -47,11 +47,13 @@ class PlatformInferenceAgentCapabilityTests(unittest.TestCase):
             limits={},
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
         )
-        agent = PlatformInferenceAgent(
-            _Provider(), platform_capabilities=PlatformCapabilitySet(
-                (grant,), principal_id="principal-1",
-            )
-        )
+        capabilities = PlatformCapabilitySet((grant,), principal_id="principal-1")
+        capabilities.replace_policy((
+            PlatformPlanRule("agent", grant.agent_id, "execute"),
+            PlatformPlanRule("skill", grant.skill_id, "execute"),
+            PlatformPlanRule("tool", grant.tool_id, "read"),
+        ))
+        agent = PlatformInferenceAgent(_Provider(), platform_capabilities=capabilities)
         result = asyncio.run(agent.execute(self._task()))
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["content"], "untrusted-result")
