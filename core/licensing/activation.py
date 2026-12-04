@@ -5,8 +5,6 @@ Bearer credentials are used only for the request and are never persisted here.
 """
 from __future__ import annotations
 
-import base64
-import json
 import re
 import sys
 import time
@@ -14,7 +12,7 @@ from dataclasses import dataclass
 from typing import Mapping
 from uuid import UUID
 
-from core.licensing.lease import VerifiedLicenseLease, LicenseLeaseError
+from core.licensing.lease import VerifiedLicenseLease, LicenseLeaseError, verify_signed_lease
 from core.licensing.state import LocalLicenseStateStore
 # Import the platform client module directly instead of through the
 # core.platform package __init__: that __init__ re-exports connection, which
@@ -167,16 +165,11 @@ class CoreLicenseActivationClient:
         if not snapshot.installation_id or not snapshot.lease_token:
             raise CoreLicenseActivationError("this device has no cached license lease")
         try:
-            self._state.verify_cached_lease(
+            verified = self._state.verify_cached_lease(
                 trusted_public_keys=self._keys, now=int(time.time()),
                 platform_unreachable=False,
             )
-            parts = snapshot.lease_token.split(".")
-            if len(parts) != 3:
-                raise CoreLicenseActivationError("cached license lease is malformed")
-            payload = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
-            lease_id = payload.get("jti") if isinstance(payload, dict) else None
-            UUID(lease_id)
+            lease_id = verified.jti
             response = await self._api.get_json(
                 f"api/core/installations/{snapshot.installation_id}/lease/status",
                 bearer_token=bearer_token,
@@ -231,8 +224,16 @@ class CoreLicenseActivationClient:
                 or not isinstance(token, str) or not isinstance(key_id, str)
                 or not isinstance(lease_id, str) or key_id not in self._keys):
             raise CoreLicenseActivationError("Platform returned an untrusted or invalid license lease")
+        verified_at = int(time.time()) if now is None else now
         try:
             UUID(lease_id)
+            verified = verify_signed_lease(
+                token, self._keys, expected_device_id=device_id,
+                expected_installation_id=installation_id, now=verified_at,
+                platform_unreachable=False,
+            )
+            if verified.jti != lease_id:
+                raise CoreLicenseActivationError("signed lease ID does not match Platform registry")
             status = await self._api.get_json(
                 f"api/core/installations/{installation_id}/lease/status",
                 bearer_token=bearer_token,
@@ -244,7 +245,6 @@ class CoreLicenseActivationClient:
         if (status.get("ok") is not True or status.get("installationStatus") != "active"
                 or not isinstance(registered, dict) or registered.get("status") != "active"):
             raise CoreLicenseActivationError("Platform did not confirm the issued lease as active")
-        verified_at = int(time.time()) if now is None else now
         lease = self._state.verify_and_store_lease(
             installation_id=installation_id,
             token=token,
