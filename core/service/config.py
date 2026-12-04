@@ -6,6 +6,8 @@ It must never contain secrets, bearer tokens, credentials, or implicit grants.
 from __future__ import annotations
 
 import json
+import os
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -72,9 +74,37 @@ def _optional_path(value: Any, name: str) -> str | None:
     return value.strip()
 
 
+def _read_config_bytes(path: Path, *, max_bytes: int = 64 * 1024) -> bytes:
+    """Read a bounded regular config file without following its final symlink."""
+    flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0)
+    if os.name == "posix":
+        flags |= getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("service config must be a regular file")
+        if info.st_size > max_bytes:
+            raise ValueError("service config exceeds the 64 KiB size limit")
+        chunks = bytearray()
+        while len(chunks) <= max_bytes:
+            chunk = os.read(fd, min(8192, max_bytes + 1 - len(chunks)))
+            if not chunk:
+                break
+            chunks.extend(chunk)
+        if len(chunks) > max_bytes:
+            raise ValueError("service config exceeds the 64 KiB size limit")
+        return bytes(chunks)
+    finally:
+        os.close(fd)
+
+
 def load_local_service_config(path: str | Path) -> LocalServiceConfig:
     config_path = Path(path).expanduser()
-    raw = config_path.read_text(encoding="utf-8")
+    try:
+        raw = _read_config_bytes(config_path).decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError("service config must be valid UTF-8") from exc
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
