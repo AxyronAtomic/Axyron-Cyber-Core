@@ -472,3 +472,6 @@ Los instaladores Linux y macOS interpolaban PREFIX directamente dentro de un blo
 - Archivos: scripts/release/windows-product.wxs, scripts/release/build_windows_msi.ps1, scripts/release/verify_windows_msi.ps1, docs/RELEASE.md.
 - No ejecutado: WiX, PowerShell, SignTool, MSI, tests, servicio, builds ni Actions. Revisión estática únicamente.
 - Progreso sin cambios. Carrera 2 permanece ABIERTA.
+
+
+ACL MSI (revisión estática adicional, 2026-12-04): el producto WiX incluye permisos explícitos para LocalService: lectura/ejecución en el directorio de instalación y control total limitado al directorio state; no se otorga escritura al árbol de programa. Se añade la extensión WixToolset.Util.wixext al comando de compilación. Las ACL efectivas y su herencia todavía deben comprobarse en Windows 11 con instalación y servicio reales.
