@@ -1025,3 +1025,12 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Conserva escritura temporal con modo `0600`, `os.replace` y `fsync` del directorio. La comprobación de componentes es path-based y conserva riesgo residual TOCTOU; requiere endurecimiento/validación nativa adicional.
 - Commit: `8972ac2246696163027d5f54bc41b6f900e08046`.
 - Se releyó el archivo desde `main` y se verificó estáticamente que contiene las comprobaciones. No se ejecutaron Python, launchctl, tests, instaladores ni herramientas macOS. Progreso sin cambios; Carrera 2 sigue ABIERTA.
+
+
+### Carrera 2 — endurecimiento del desinstalador launchd macOS (2026-12-04)
+
+- `scripts/service/uninstall_launchd_user.py` rechaza componentes symlink/no-directorio en el prefijo de instalación y en `Library/LaunchAgents` antes de retirar la definición del servicio.
+- Conserva comprobación del plist por descriptor sin seguir symlinks, atribución a la instalación, unload antes de borrar y verificación de dispositivo/inode para evitar eliminar un reemplazo.
+- Riesgo residual: comprobaciones de ancestros path-based conservan una ventana TOCTOU; la detección de servicio ausente depende del diagnóstico textual de launchctl. No se ejecutó macOS ni launchctl.
+- Commit: `e57325516197e7749f3821c75a2005d8ecdcbea4`.
+- Revisión estática posterior confirmada desde `main`. Progreso sin cambios; Carrera 2 continúa ABIERTA.
