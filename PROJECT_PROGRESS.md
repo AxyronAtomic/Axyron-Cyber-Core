@@ -803,3 +803,11 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - El instalador muestra el comando de desinstalación del agente. Commits `5102c40d` y `2e9fb55d`.
 - Pendiente: validación real/adversarial en macOS y robustez frente a carreras de filesystem. Windows Service sigue sin host SCM nativo. Sin pruebas ni servicios ejecutados.
 - **Progreso: sin cambios.** Carrera 2 permanece ABIERTA.
+
+
+### CAREER 2 — hardening estático del uninstaller launchd (2026-12-03)
+
+- El desinstalador macOS usa descriptor de directorio con `O_NOFOLLOW`, abre el plist sin seguir symlinks y compara dispositivo/inodo antes de retirar únicamente la entrada verificada.
+- Commit: `82cd3fe940e9a312af085f5f909a5436350ef6e1`.
+- La comprobación previa y `unlinkat` todavía tienen una ventana de carrera; falta validación adversarial real en macOS. No se ejecutaron pruebas ni servicios.
+- **Progreso: sin cambios.** Carrera 2 sigue ABIERTA.
