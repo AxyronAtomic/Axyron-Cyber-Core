@@ -46,7 +46,9 @@ def install(prefix: Path) -> Path:
                 existing = plistlib.load(existing_stream)
         except (OSError, plistlib.InvalidFileException, ValueError) as exc:
             raise ValueError("existing launchd plist cannot be safely attributed to Axyron Core") from exc
-        existing_args = existing.get("ProgramArguments") if isinstance(existing, dict) else None
+        if not isinstance(existing, dict):
+            raise ValueError("existing launchd plist root must be a dictionary")
+        existing_args = existing.get("ProgramArguments")
         if (
             existing.get("Label") != LABEL
             or not isinstance(existing_args, list)
