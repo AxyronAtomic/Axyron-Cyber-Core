@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import plistlib
 from pathlib import Path
 import sys
 import tempfile
@@ -39,6 +40,20 @@ def install(prefix: Path) -> Path:
         raise ValueError("existing launchd plist is not a regular file")
 
     executable = prefix / "venv" / "bin" / "axyron-core"
+    if target.exists():
+        try:
+            with target.open("rb") as existing_stream:
+                existing = plistlib.load(existing_stream)
+        except (OSError, plistlib.InvalidFileException, ValueError) as exc:
+            raise ValueError("existing launchd plist cannot be safely attributed to Axyron Core") from exc
+        existing_args = existing.get("ProgramArguments") if isinstance(existing, dict) else None
+        if (
+            existing.get("Label") != LABEL
+            or not isinstance(existing_args, list)
+            or not existing_args
+            or existing_args[0] != str(executable)
+        ):
+            raise ValueError("existing launchd plist belongs to a different installation; refusing overwrite")
     config = prefix / "config" / "service.json"
     if not executable.is_file() or executable.is_symlink():
         raise FileNotFoundError(f"managed CORE executable not found: {executable}")
