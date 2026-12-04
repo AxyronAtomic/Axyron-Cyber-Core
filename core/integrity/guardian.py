@@ -83,11 +83,21 @@ class IntegrityManifest:
     @classmethod
     def read(cls, path: str | Path) -> "IntegrityManifest":
         manifest_path = Path(path)
-        if manifest_path.is_symlink() or not manifest_path.is_file():
-            raise ValueError("integrity manifest must be a regular non-symlink file")
-        if manifest_path.stat().st_size > _MAX_MANIFEST_BYTES:
-            raise ValueError("integrity manifest exceeds size limit")
-        raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+        fd = os.open(manifest_path, flags)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError("integrity manifest must be a regular file")
+            if info.st_size > _MAX_MANIFEST_BYTES:
+                raise ValueError("integrity manifest exceeds size limit")
+            with os.fdopen(fd, "rb", closefd=False) as stream:
+                payload = stream.read(_MAX_MANIFEST_BYTES + 1)
+            if len(payload) > _MAX_MANIFEST_BYTES:
+                raise ValueError("integrity manifest exceeds size limit")
+        finally:
+            os.close(fd)
+        raw = json.loads(payload.decode("utf-8"))
         if not isinstance(raw, dict) or not isinstance(raw.get("files"), list):
             raise ValueError("invalid integrity manifest structure")
         entries = tuple(IntegrityEntry(**item) for item in raw["files"])
