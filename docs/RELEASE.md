@@ -572,3 +572,15 @@ resolves dependencies with uv lock and uv sync on the client, so a release
 operator must not reuse a manifest across non-identical dependency trees.
 A reproducible staged macOS payload, .pkg builder, Developer ID signing,
 notarization, and native install/upgrade/uninstall acceptance remain open.
+
+
+### macOS installer preflight
+
+Before creating the installation layout or provisioning uv/CPython, the macOS
+bootstrap requires both the release-signed Integrity Guardian manifest and
+the independently authenticated Ed25519 public key to exist as regular,
+non-symlink files. Missing or symlinked inputs stop the installer before it
+mutates the client runtime. This preflight does not make the current
+client-side dependency resolution reproducible: `uv lock`/`uv sync`, a
+staged macOS payload, a reviewed lockfile, signed/notarized .pkg packaging,
+and native macOS acceptance remain release blockers.
