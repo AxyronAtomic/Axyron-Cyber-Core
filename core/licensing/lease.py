@@ -109,6 +109,7 @@ def verify_signed_lease(
     now: int,
     platform_unreachable: bool = False,
     last_seen_at: int | None = None,
+    allow_expired: bool = False,
 ) -> VerifiedLicenseLease:
     """Verify a compact EdDSA lease and bind it to this installation/device.
 
@@ -132,6 +133,8 @@ def verify_signed_lease(
         raise ValueError("expected_installation_id is invalid")
     if not isinstance(platform_unreachable, bool):
         raise ValueError("platform_unreachable must be a boolean")
+    if not isinstance(allow_expired, bool):
+        raise ValueError("allow_expired must be a boolean")
 
     parts = token.split(".")
     if len(parts) != 3 or any(not part for part in parts):
@@ -181,6 +184,8 @@ def verify_signed_lease(
         status = "active"
     elif platform_unreachable and now <= offline_until:
         status = "offline_grace"
+    elif allow_expired:
+        status = "expired"
     else:
         raise LicenseLeaseError("license lease expired")
 
