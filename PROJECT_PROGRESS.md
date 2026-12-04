@@ -926,3 +926,12 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Pendiente el builder del payload reproducible y toda aceptación Windows real (ACL, instalación, servicio, upgrade/rollback, uninstall, licencia y Guardian).
 - Commits: c070dbb2, bf5aa70e, a5ff3a0b, 1ffc7e38.
 - No se ejecutó WiX, PowerShell, SignTool, MSI, tests ni Actions. Progreso sin cambios; Carrera 2 sigue abierta.
+
+
+### Ajuste de permisos del MSI Windows (2026-12-04)
+
+- La definición WiX añade permisos explícitos para LocalService: lectura/ejecución en el árbol de instalación y escritura limitada al directorio state.
+- El builder invoca WixToolset.Util.wixext.
+- No se ha compilado el WXS; la semántica/herencia efectiva de ACL debe verificarse en Windows 11 antes de aceptar la carrera.
+- Commits: 1d1fbbf2 (WiX ACL); c905187e (extensión Util).
+- Progreso sin cambios.
