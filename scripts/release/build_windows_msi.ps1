@@ -9,14 +9,24 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
+function Assert-NoReparsePath([string]$Path, [string]$Description) {
+    $full = [IO.Path]::GetFullPath($Path)
+    $root = [IO.Path]::GetPathRoot($full)
+    $cursor = $root
+    $parts = $full.Substring($root.Length).Split([char[]]@('\', '/'), [StringSplitOptions]::RemoveEmptyEntries)
+    foreach ($part in $parts) {
+        $cursor = Join-Path $cursor $part
+        $item = Get-Item -LiteralPath $cursor -Force -ErrorAction Stop
+        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw "$Description path contains a reparse point: $cursor"
+        }
+    }
+    return $full
+}
 function Require-File([string]$Path, [string]$Description) {
-    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
-        throw "$Description is missing: $Path"
-    }
-    $item = Get-Item -LiteralPath $Path -Force
-    if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-        throw "$Description must not be a reparse point: $Path"
-    }
+    $full = Assert-NoReparsePath $Path $Description
+    $item = Get-Item -LiteralPath $full -Force -ErrorAction Stop
+    if ($item.PSIsContainer) { throw "$Description must be a regular file: $full" }
 }
 
 if ($Version -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
@@ -30,7 +40,8 @@ if (-not $env:AXYRON_WINDOWS_SIGN_CERT_THUMBPRINT) {
     throw "AXYRON_WINDOWS_SIGN_CERT_THUMBPRINT is required; unsigned production MSI output is forbidden."
 }
 
-$Payload = (Resolve-Path -LiteralPath $PayloadRoot).Path
+$Payload = Assert-NoReparsePath $PayloadRoot "Payload root"
+if (-not (Get-Item -LiteralPath $Payload -Force).PSIsContainer) { throw "Payload root must be a directory." }
 $Python = Join-Path $Payload "venv\Scripts\python.exe"
 $Config = Join-Path $Payload "config\service.json"
 $Manifest = Join-Path $Payload "share\axyron-core\integrity-manifest.json"
