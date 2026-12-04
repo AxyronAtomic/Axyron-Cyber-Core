@@ -539,3 +539,12 @@ ACL MSI (revisión estática adicional, 2026-12-04): el producto WiX incluye per
 - Se mantiene escritura temporal, permisos `0600`, reemplazo atómico y `fsync` del directorio. La validación de componentes sigue siendo path-based; no elimina todas las carreras TOCTOU frente a un proceso local concurrente. No equivale a una operación completa basada en `openat`/`O_NOFOLLOW` para cada componente.
 - Commit de código: `8972ac2246696163027d5f54bc41b6f900e08046`.
 - Verificación realizada: lectura posterior del archivo en `main` y comprobación de presencia de las validaciones añadidas. No se ejecutó Python, launchctl, macOS, tests ni instalador. No hay aceptación nativa ni incremento de progreso; Carrera 2 permanece ABIERTA.
+
+
+### CAREER 2 — endurecimiento del desinstalador launchd macOS (2026-12-04)
+
+- `scripts/service/uninstall_launchd_user.py` ahora valida cada componente del prefijo de instalación y de `Library/LaunchAgents` con `lstat`, rechazando symlinks y componentes que no sean directorios antes de identificar o retirar el plist.
+- Mantiene apertura del plist con `O_NOFOLLOW`, comprobación del descriptor regular, atribución por `Label` y ejecutable esperado, descarga previa del job y comprobación de inode/dispositivo antes de `unlinkat`.
+- La validación de componentes de ruta sigue siendo path-based y no elimina todas las carreras TOCTOU en ancestros. La interpretación del mensaje de `launchctl` para detectar ausencia también depende del texto devuelto por el OS; cualquier respuesta no reconocida conserva el plist.
+- Commit: `e57325516197e7749f3821c75a2005d8ecdcbea4`.
+- Verificación: archivo releído desde `main` tras el commit. No se ejecutó launchctl, macOS, Python, tests ni uninstall. Sin aceptación operacional ni aumento de progreso; Carrera 2 sigue ABIERTA.
