@@ -10,6 +10,7 @@ import ctypes
 import json
 import os
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -103,17 +104,40 @@ def _run_service(argc, argv) -> None:
         if not _config_path:
             raise RuntimeError("service config path is required")
         config = Path(_config_path)
-        if not config.is_absolute() or not config.is_file():
-            raise RuntimeError("service config must be an existing absolute file")
+        if not config.is_absolute():
+            raise RuntimeError("service config must be an absolute file path")
+        config_stat = config.stat(follow_symlinks=False)
+        if (
+            not stat.S_ISREG(config_stat.st_mode)
+            or getattr(config_stat, "st_file_attributes", 0)
+            & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
+            or config_stat.st_size > 64 * 1024
+        ):
+            raise RuntimeError("service config must be a regular, non-reparse file no larger than 64 KiB")
+        config_data = json.loads(config.read_text(encoding="utf-8"))
+        if not isinstance(config_data, dict):
+            raise RuntimeError("service config must contain a JSON object")
+        if config_data.get("host") != "127.0.0.1":
+            raise RuntimeError("Windows service API must remain bound to loopback")
+        if config_data.get("license_required") is not True:
+            raise RuntimeError("Windows service must require an active license")
+        for key in (
+            "license_public_keys_path",
+            "integrity_manifest_path",
+            "integrity_public_key_path",
+            "integrity_installation_root",
+        ):
+            value = config_data.get(key)
+            if not isinstance(value, str) or not value or not Path(value).is_absolute():
+                raise RuntimeError(f"service config is missing a valid absolute {key}")
+        port = config_data.get("port", 8765)
+        if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+            raise RuntimeError("service config contains an invalid loopback port")
         command = [
             sys.executable, "-m", "core.cli", "serve",
             "--config", str(config),
             "--require-license",
         ]
-        config_data = json.loads(config.read_text(encoding="utf-8"))
-        port = config_data.get("port", 8765)
-        if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
-            raise RuntimeError("service config contains an invalid loopback port")
         _child = subprocess.Popen(
             command,
             creationflags=CREATE_NEW_PROCESS_GROUP,
