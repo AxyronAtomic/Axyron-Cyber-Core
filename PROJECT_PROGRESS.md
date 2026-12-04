@@ -819,3 +819,11 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Commit: `d159031c519aa286ec3fab0174e6726137424a14`.
 - Falta validar el texto de diagnóstico en versiones reales de macOS. No se ejecutó `launchctl` ni pruebas.
 - **Progreso: sin cambios.** Carrera 2 sigue ABIERTA.
+}
+
+### CAREER 2 — ajuste estático del diagnóstico launchctl (2026-12-03)
+
+- Corregido el separador entre stdout y stderr en el clasificador del uninstaller macOS: ahora combina ambas salidas con un salto de línea real.
+- Commit: `f778c10d219f85267e0edf684c5ec85a27c585ad`.
+- No se ejecutaron pruebas ni launchctl. La compatibilidad de diagnósticos aún requiere validación en macOS.
+- **Progreso: sin cambios.** Carrera 2 continúa ABIERTA.
