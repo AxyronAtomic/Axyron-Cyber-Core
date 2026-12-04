@@ -85,6 +85,8 @@ finally:
         pass
 PY
 chmod 600 "$CONFIG"
+# Install the launchd agent definition without starting it before license activation.
+"$VENV/bin/python" "$ROOT_DIR/scripts/service/install_launchd_user.py" --prefix "$PREFIX"
 
 
 echo "CORE installed. Production service config: $CONFIG"
