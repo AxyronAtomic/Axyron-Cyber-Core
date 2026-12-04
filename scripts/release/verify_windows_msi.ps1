@@ -23,7 +23,7 @@ if ($LASTEXITCODE -ne 0) { throw "SignTool rejected the MSI Authenticode signatu
 
 $Installer = New-Object -ComObject WindowsInstaller.Installer
 $Database = $Installer.OpenDatabase($Msi, 0)
-$View = $Database.OpenView("SELECT [Value] FROM [Property] WHERE [Property]='ProductVersion'")
+$View = $Database.OpenView("SELECT Value FROM Property WHERE Property='ProductVersion'")
 $View.Execute()
 $Record = $View.Fetch()
 if ($null -eq $Record -or [string]::IsNullOrWhiteSpace($Record.StringData(1))) {
