@@ -36,8 +36,22 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 
+def _reject_reparse_chain(path: Path) -> None:
+    absolute = Path(os.path.abspath(path))
+    for item in reversed((absolute, *absolute.parents)):
+        if _is_reparse_point(item):
+            raise SystemExit(f"Refusing symlink or reparse point in release output path: {item}")
+
+
 def _atomic_write(path: Path, data: bytes, mode: int) -> None:
+    path = Path(os.path.abspath(path))
+    _reject_reparse_chain(path.parent)
     path.parent.mkdir(parents=True, exist_ok=True)
+    _reject_reparse_chain(path.parent)
+    if path.exists() or path.is_symlink():
+        _reject_reparse_chain(path)
+        if not path.is_file():
+            raise SystemExit(f"Release output must be a regular file: {path}")
     fd, temporary = tempfile.mkstemp(prefix=".integrity-", dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as stream:
@@ -102,6 +116,13 @@ def build(
     root = root.resolve(strict=True)
     if not root.is_dir():
         raise SystemExit("Integrity installation root must be a real directory")
+
+    manifest_path = Path(os.path.abspath(manifest_path))
+    public_key_path = Path(os.path.abspath(public_key_path))
+    if os.path.normcase(str(manifest_path)) == os.path.normcase(str(public_key_path)):
+        raise SystemExit("Manifest and public key must use separate output files")
+    _reject_reparse_chain(manifest_path.parent)
+    _reject_reparse_chain(public_key_path.parent)
 
     files: list[dict[str, str]] = []
     seen: set[str] = set()
