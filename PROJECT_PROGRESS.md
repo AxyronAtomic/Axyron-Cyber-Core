@@ -970,3 +970,11 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Pendiente validar ACL efectivas, herencia y persistencia de estado con instalación/desinstalación reales.
 - Commits: c9cfe08e, 79d3e3d9, a1ece702, fe6f5e26, c785d103, d6a5729f, último ajuste de ruta CommonAppData en main.
 - Sin ejecución de PowerShell, Python staged, WiX, tests ni Actions. Progreso sin cambios.
+
+
+### Carrera 2 — ACL explícita para configuración MSI Windows (2026-12-04)
+
+- `windows-product.wxs` añade un componente dedicado para `ProgramData/Axyron-Core/config`: LocalService recibe lectura/ejecución; SYSTEM y BUILTIN\\Administrators reciben control total heredable. El servicio no necesita escribir `service.json` y no se le concede ese permiso.
+- La ACL explícita reduce la posibilidad de que el proceso del servicio modifique su propia configuración. No protege frente a administradores locales ni demuestra por sí sola la ACL efectiva heredada.
+- Commit: `eaac7d466006eee1282cb1fe06805d172cbbeb4e`.
+- No se ejecutó WiX, MSI, PowerShell ni Windows. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
