@@ -1,3 +1,16 @@
+## Carrera 2 — confianza de clave y auditoría de integridad (2026-12-04)
+
+- Añadido `read_trusted_public_key()` en `core/integrity/guardian.py`: abre el trust anchor sin seguir symlinks, valida descriptor de archivo regular, limita tamaño y rechaza contenido vacío.
+- `core/cli.py` usa el lector seguro en lugar de `Path.read_bytes()`; evita cargar una clave pública desde un enlace simbólico final.
+- `LocalSecurityRuntime` conserva el informe de verificación inicial y registra cada hallazgo de arranque en el AuditTrail existente. Si el guardián no puede producir un informe, registra un evento de fallo de verificación; las operaciones protegidas continúan denegadas.
+- Archivos: `core/integrity/guardian.py`, `core/integrity/__init__.py`, `core/cli.py`, `core/service/security_runtime.py`.
+- Commits de esta etapa: `2f10e08`, `5ca7e32`, `d7c2901`, `c00257d`.
+- **No ejecutado:** tests, builds, instaladores, servicios ni Actions. Revisión exclusivamente estática.
+- **Pendiente:** equivalentes Windows/macOS de manifiesto y trust anchor, validar el ciclo Debian en un entorno autorizado, inventario runtime/dependencias, pruebas de actualización legítima y manipulación, y validación multiplataforma de reparse points/TOCTOU.
+- **Progreso: sin cambios.** Carrera 2 permanece ABIERTA.
+
+---
+
 ## Carrera 2 — manifiesto de integridad firmado integrado en builder Debian (2026-12-04)
 
 - Añadido `scripts/release/build_integrity_manifest.py`: calcula SHA-256 de los archivos de `core/`, `security/`, `integrations/` y `pyproject.toml`, genera el manifiesto canónico y lo firma Ed25519 usando exclusivamente `AXYRON_RELEASE_MANIFEST_PRIVATE_KEY` del entorno de construcción.
