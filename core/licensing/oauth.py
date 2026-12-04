@@ -14,7 +14,7 @@ import threading
 import time
 import urllib.parse
 import webbrowser
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from core.platform.client import PlatformAPIClient, PlatformAPIError
 
@@ -25,10 +25,10 @@ class CoreOAuthError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class CoreOAuthResult:
-    access_token: str
+    access_token: str = field(repr=False)
     token_type: str
     expires_in: int
-    refresh_token: str
+    refresh_token: str = field(repr=False)
     refresh_expires_in: int
 
 
@@ -153,7 +153,9 @@ async def authorize_in_browser(
     expires_in = response.get("expiresIn")
     refresh_token = response.get("refreshToken")
     refresh_expires_in = response.get("refreshExpiresIn")
-    if response.get("ok") is not True or not isinstance(token, str) or not token:
+    if (response.get("ok") is not True or not isinstance(token, str)
+            or not 32 <= len(token) <= 256
+            or any(ord(ch) < 33 or ord(ch) > 126 for ch in token)):
         raise CoreOAuthError("Platform returned an invalid access token")
     if token_type != "Bearer" or not isinstance(expires_in, int) or not 1 <= expires_in <= 900:
         raise CoreOAuthError("Platform returned invalid access-token metadata")

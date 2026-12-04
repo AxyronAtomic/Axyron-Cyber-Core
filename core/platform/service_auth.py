@@ -2,9 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-import re
-import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from core.platform.client import PlatformAPIClient, PlatformAPIError
@@ -21,7 +19,7 @@ class CoreServiceAuthError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class CoreServiceAccess:
-    access_token: str
+    access_token: str = field(repr=False)
     expires_in: int
 
 
@@ -98,6 +96,7 @@ class CoreServiceAuth:
         if (response.get("ok") is not True or response.get("tokenType") != "Bearer"
                 or response.get("tokenScope") != "core_service"
                 or not isinstance(access, str) or not 32 <= len(access) <= 256
+                or any(ord(ch) < 33 or ord(ch) > 126 for ch in access)
                 or not isinstance(expires, int) or not 1 <= expires <= 900):
             try:
                 self._store.delete(ref)
