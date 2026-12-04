@@ -25,6 +25,7 @@ _ALLOWED_KEYS = {
     "license_public_keys_path",
     "integrity_manifest_path",
     "integrity_public_key_path",
+    "integrity_installation_root",
 }
 _SECRET_LIKE_KEYS = {
     "token", "bearer", "password", "secret", "api_key", "apikey",
@@ -47,6 +48,7 @@ class LocalServiceConfig:
     license_public_keys_path: str | None = None
     integrity_manifest_path: str | None = None
     integrity_public_key_path: str | None = None
+    integrity_installation_root: str | None = None
 
 
 def _reject_secret_like_keys(data: Any, *, path: str = "$") -> None:
@@ -104,8 +106,12 @@ def load_local_service_config(path: str | Path) -> LocalServiceConfig:
     integrity_public_key_path = _optional_path(
         data.get("integrity_public_key_path"), "integrity_public_key_path"
     )
-    if (integrity_manifest_path is None) != (integrity_public_key_path is None):
-        raise ValueError("integrity_manifest_path and integrity_public_key_path must be configured together")
+    integrity_installation_root = _optional_path(
+        data.get("integrity_installation_root"), "integrity_installation_root"
+    )
+    integrity_values = (integrity_manifest_path, integrity_public_key_path, integrity_installation_root)
+    if any(value is not None for value in integrity_values) and not all(value is not None for value in integrity_values):
+        raise ValueError("integrity manifest, public key and installation root must be configured together")
     if license_required and license_public_keys_path is None:
         raise ValueError("license_public_keys_path is required when license_required is true")
     return LocalServiceConfig(
@@ -124,4 +130,5 @@ def load_local_service_config(path: str | Path) -> LocalServiceConfig:
         license_public_keys_path=license_public_keys_path,
         integrity_manifest_path=integrity_manifest_path,
         integrity_public_key_path=integrity_public_key_path,
+        integrity_installation_root=integrity_installation_root,
     )
