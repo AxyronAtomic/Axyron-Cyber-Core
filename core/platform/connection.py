@@ -290,7 +290,9 @@ class CorePlatformConnection:
             )
             # A valid signature alone cannot reveal server-side lease revocation.
             # Confirm the exact signed JTI before refreshing any remote grants.
-            await self._activation.check_remote_status(bearer_token=self._session())
+            remote_lease = await self._activation.check_remote_status(bearer_token=self._session())
+            if remote_lease.get("status") != "active":
+                raise PlatformAPIError("CORE lease expired; renew the signed lease before refreshing capabilities")
             self._assert_operation_active(generation)
             payload = await self._api.get_json(
                 f"api/core/capabilities/installations/{installation_id}",
