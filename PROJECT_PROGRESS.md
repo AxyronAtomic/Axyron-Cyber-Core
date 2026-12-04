@@ -978,3 +978,10 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - La ACL explícita reduce la posibilidad de que el proceso del servicio modifique su propia configuración. No protege frente a administradores locales ni demuestra por sí sola la ACL efectiva heredada.
 - Commit: `eaac7d466006eee1282cb1fe06805d172cbbeb4e`.
 - No se ejecutó WiX, MSI, PowerShell ni Windows. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
+
+
+### Corrección de ACL WiX — Carrera 2 (2026-12-04)
+
+- La revisión estática detectó barras invertidas duplicadas en los nombres de cuenta y ruta de registro del nuevo componente de permisos de configuración MSI. Se corrigieron a los nombres/ruta literales de Windows.
+- Commit correctivo: `562815c13366ec130ff1401808ef27447202b920`; registro de gap: `89bf2fcfd2e13ffb45caedf17b32fbdba343d84b`.
+- No se compiló WiX ni se ejecutó Windows. La corrección es estática y requiere validación real; progreso sin cambios.
