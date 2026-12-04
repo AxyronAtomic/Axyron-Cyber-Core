@@ -49,6 +49,8 @@ progreso por código/documentación sin evidencia operacional.
 
 El plan maestro completo está en `docs/ARPS_IMPLEMENTATION_MASTER_PLAN.md`. Se incorpora ARPS al alcance de instalación/desinstalación sin confundir numeraciones: la Carrera 2 de este documento es el ciclo de vida por OS; ARPS tiene su propia secuencia de diez carreras. La integración de ARPS en instaladores, servicios, autoprotección, limpieza y recuperación corresponde a ARPS Carrera 9 y depende de las carreras ARPS 1–8. Por tanto, esta Carrera 2 de producción no se cerrará hasta integrar y aceptar los controles ARPS aplicables en cada OS soportado. No se adelantarán las carreras ARPS 2–8 fuera de orden ni se afirmará integración antes de existir implementación real. La Carrera 10 ARPS contiene la validación adversarial final.
 
+**Avance de integración ARPS (revisión estática, 2026-12-03):** se añadió `core/integrity/guardian.py` con manifiesto de archivos críticos firmado Ed25519, SHA-256, rechazo de rutas inseguras/symlinks, detección de archivos ausentes o alterados y verificaciones de inicio/runtime. El guardián ya puede configurarse mediante `integrity_manifest_path`, `integrity_public_key_path` e `integrity_installation_root`; `core/cli.py` lo compone y `LocalSecurityRuntime` deniega autorización y revalidación cuando la verificación falla. **Estado: implementación parcial, no aceptada.** Aún faltan generación/provisión autenticada del manifiesto y trust anchor por instalador, inventario real de archivos críticos por release/OS, evidencia de auditoría conectada, y validación de TOCTOU/plataformas. No se ejecutaron tests, builds ni instaladores; no se incrementa el progreso.
+
 
 | # | Estado | Qué falta | Base actual | Criterio de aceptación |
 |---|---|---|---|---|
