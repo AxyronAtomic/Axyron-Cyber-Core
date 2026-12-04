@@ -1010,3 +1010,10 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Persisten pendientes payload reproducible, lockfile, .pkg firmado/notarizado y aceptación real en macOS.
 - Commit: `eb2688dcc4de4accc24077974c62b1ff68350730`.
 - Sin ejecución de herramientas ni tests; progreso sin cambios.
+
+
+### Carrera 2 — instaladores bloquean resolución dinámica (2026-12-04)
+
+- Linux, macOS y Windows requieren un `uv.lock` comprometido y usan `uv sync --locked`; se eliminó la llamada a `uv lock` en el cliente.
+- El lockfile aún no existe en `main`, por lo que los instaladores ahora fallan de forma explícita y temprana hasta que se incorpore uno revisado. Es una barrera de seguridad/reproducibilidad, no aceptación de instalación.
+- Sin ejecución de uv, builds, instaladores, tests o CI. Progreso sin cambios.
