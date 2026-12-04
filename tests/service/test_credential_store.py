@@ -88,9 +88,9 @@ class CredentialStoreTests(unittest.TestCase):
         with patch("keyring.get_keyring", return_value=SecretServiceBackend()):
             store = OSKeyringCredentialStore()
             with self.assertRaises(ValueError):
-                store.put("core-service-refresh:test", "bad\\nsecret")
+                store.put("core-service-refresh:test", "bad\nsecret")
             with self.assertRaises(ValueError):
-                store.get("bad\\nreference")
+                store.get("bad\nreference")
 
 
 if __name__ == "__main__":
