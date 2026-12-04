@@ -29,6 +29,7 @@ The signing input is the ASCII bytes `base64url(header) + "." + base64url(payloa
 | `aud` | `axyron-core` |
 | `product` | `axyron-core` |
 | `license_id` | Stable license/subscription identifier |
+| `jti` | Unique lease identifier persisted by Platform; must match the API registry record |
 | `account_id` | Owning Platform account |
 | `installation_id` | Registered installation record |
 | `device_id` | Installation-generated stable device UUID |
@@ -55,10 +56,11 @@ The activation client then:
 2. Registers or refreshes the device at `POST /api/core/installations`.
 3. Requests a signed lease at `POST /api/core/installations/{installationId}/lease`.
 4. Resolves the returned `keyId` against the locally pinned public-key set.
-5. Verifies signature, issuer, audience, product, account, plan, device, installation, and time claims.
-6. Persists the lease only after successful verification.
+5. Verifies signature, issuer, audience, product, account, plan, device, installation, time claims, and the signed `jti` returned as `leaseId`.
+6. Calls the owner-authenticated `GET /api/core/installations/{installationId}/lease/status` and requires the exact `jti` to be registered and active.
+7. Persists the lease only after signature and server-registry confirmation both succeed.
 
-Renewal reuses the stored installation ID and requests a fresh lease. Revocation is available through `DELETE /api/core/installations/{id}` on ATOMIC. Unknown signing keys, invalid signatures, mismatched device/installation claims, and invalid response shapes fail closed.
+Renewal reuses the stored installation ID and requests a fresh lease. The Platform persists each issued lease (including a token hash, never the raw token) and exposes the owner-authenticated status endpoint above. The admin panel can inventory and revoke individual leases through `GET /api/admin/core/leases` and `POST /api/admin/core/leases/{leaseId}/revoke`; revoking an installation also revokes its persisted leases and capability grants. The activation client exposes `check_remote_status(bearer_token=...)`; it verifies the cached signed `jti` against the exact server-side record and clears local lease authority on confirmed revocation, expiry, or inactive entitlement. Renewal runs this status check before requesting a replacement. Unknown signing keys, invalid signatures, mismatched device/installation claims, unregistered JTI values, and invalid response shapes fail closed.
 
 ## Verification and enforcement
 
@@ -75,6 +77,7 @@ The local service supports required-license mode:
 - The runtime re-verifies it before protected task authorization, dispatch revalidation, and in-process catalog submission.
 - Missing, invalid, expired, or untrusted leases fail closed.
 - Offline grace remains disabled until a reliable authenticated reachability classifier can distinguish a true outage from online denial or revocation.
+- The local runtime gate still verifies the cached signature synchronously; it does not hold a Platform bearer token. The GUI/CLI integration must obtain a fresh authenticated session and call `check_remote_status` at service start and at suitable online checkpoints. A disconnected process cannot learn about a newly revoked lease until it reconnects; immediate revocation while offline is not guaranteed.
 
 The current encrypted file secret store uses AES-256-GCM and a separate per-user master-key file with restrictive POSIX permissions where supported. It is not native Windows Credential Manager, macOS Keychain, Linux Secret Service, or hardware-backed storage. Do not claim native credential-manager protection.
 
