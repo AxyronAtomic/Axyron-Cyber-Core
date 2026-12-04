@@ -276,6 +276,57 @@ runtime is production-ready. The currently installed `$PREFIX/venv` remains
 the active runtime. Activation must be implemented as a separate guarded
 operation with a known-good rollback target and a real service health check.
 
+## Signed integrity manifests for native Windows/macOS staging
+
+`scripts/release/build_integrity_manifest.py` can sign either the Debian
+application tree (its existing default) or an already staged Python
+`site-packages` tree. This is a release-builder operation, not a client
+installer operation. The Ed25519 private key must exist only in the protected
+release process environment as `AXYRON_RELEASE_MANIFEST_PRIVATE_KEY`.
+
+Example after a trusted native build has installed the exact wheel into its
+staging virtual environment:
+
+**Windows PowerShell (run only in the protected release environment):**
+
+```powershell
+$StageSite = Join-Path $StageRoot "venv\Lib\site-packages"
+$Manifest = Join-Path $StageRoot "share\axyron-core\integrity-manifest.json"
+$PublicKey = Join-Path $StageRoot "trust\integrity-public.pem"
+& $StagePython scripts/release/build_integrity_manifest.py --root $StageSite --manifest $Manifest --public-key $PublicKey --version $ReleaseVersion --include core --include security --include integrations
+if ($LASTEXITCODE -ne 0) { throw "Integrity manifest signing failed" }
+```
+
+**macOS (run only in the protected release environment):**
+
+```bash
+SITE="$STAGE_ROOT/venv/lib/python3.12/site-packages"
+"$STAGE_PYTHON" scripts/release/build_integrity_manifest.py \
+  --root "$SITE" \
+  --manifest "$STAGE_ROOT/share/axyron-core/integrity-manifest.json" \
+  --public-key "$STAGE_ROOT/trust/integrity-public.pem" \
+  --version "$RELEASE_VERSION" \
+  --include core --include security --include integrations
+```
+
+The native installer must place the manifest in a location protected against
+the service account and configure `integrity_manifest_path`,
+`integrity_public_key_path`, and `integrity_installation_root` together.
+The public key is a trust anchor: provision it through the signed installer
+and protect it with Windows ACLs or macOS root/admin ownership and permissions.
+Do not fetch or generate the private key on customer machines.
+
+This command covers only the explicitly listed application package trees.
+It does not cover the Python interpreter, third-party dependencies, native
+service executables, installer bootstrap code, or OS configuration. Those
+require separately generated inventories and native platform verification.
+There is currently no complete MSI/EXE or signed/notarized PKG builder wired
+to this command. The examples are the required release-builder integration
+contract, not evidence that native installers exist or have passed acceptance.
+Windows/macOS remain OPEN until those builders, native signing, trust-anchor
+provisioning, runtime config, clean installation, upgrade and adversarial
+verification are implemented and accepted.
+
 ## Protected signing key requirement
 
 The release script checks `AXYRON_RELEASE_MANIFEST_PRIVATE_KEY` before
