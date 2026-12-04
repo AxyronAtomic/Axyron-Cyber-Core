@@ -129,7 +129,7 @@ class LocalLicenseStateStore:
                 expected_device_id=current.device_id,
                 expected_installation_id=installation_id,
                 now=now, platform_unreachable=platform_unreachable,
-                last_seen_at=current.last_seen_at, allow_expired=allow_expired,
+                last_seen_at=current.last_seen_at,
             )
             self._write(LocalLicenseState(
                 current.device_id, installation_id, token,
@@ -152,7 +152,7 @@ class LocalLicenseStateStore:
                 expected_device_id=current.device_id,
                 expected_installation_id=current.installation_id,
                 now=now, platform_unreachable=platform_unreachable,
-                last_seen_at=current.last_seen_at,
+                last_seen_at=current.last_seen_at, allow_expired=allow_expired,
             )
             self._write(LocalLicenseState(
                 current.device_id, current.installation_id,
