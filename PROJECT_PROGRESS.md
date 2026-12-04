@@ -1,3 +1,10 @@
+## Carrera 2 — Windows SCM runtime configuration gate (2026-12-04)
+
+- Endurecido `core/service/windows_service.py`: antes de lanzar el proceso hijo, rechaza configuración no-JSON-object, archivos no regulares/reparse points o mayores de 64 KiB, binds distintos de `127.0.0.1`, licencia no obligatoria y rutas de keyring/Integrity Guardian ausentes o no absolutas.
+- La comprobación es adicional a las validaciones del builder MSI; protege también el arranque del servicio frente a una configuración alterada después de instalar.
+- **Validación:** revisión estática únicamente. No se ejecutaron PowerShell, Windows, SCM, MSI, tests, builds ni CI. No se afirma aceptación operacional.
+- **Progreso:** sin cambios; Carrera 2 permanece ABIERTA.
+
 ## Carrera 2 — host de servicio Windows SCM (2026-12-03)
 
 - Añadido `core/service/windows_service.py`: integración Win32 Service Control Manager, estados de servicio, proceso hijo para el CLI existente, health gate loopback antes de RUNNING y parada con timeout.
