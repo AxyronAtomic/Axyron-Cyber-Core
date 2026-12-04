@@ -475,3 +475,14 @@ Los instaladores Linux y macOS interpolaban PREFIX directamente dentro de un blo
 
 
 ACL MSI (revisión estática adicional, 2026-12-04): el producto WiX incluye permisos explícitos para LocalService: lectura/ejecución en el directorio de instalación y control total limitado al directorio state; no se otorga escritura al árbol de programa. Se añade la extensión WixToolset.Util.wixext al comando de compilación. Las ACL efectivas y su herencia todavía deben comprobarse en Windows 11 con instalación y servicio reales.
+
+
+### CAREER 2 — constructor del payload Windows protegido (2026-12-04)
+
+- Añadido scripts/release/build_windows_payload.ps1: ensambla desde un venv Windows ya preparado, configuración restringida, manifiesto Guardian firmado, trust anchor y keyring público de licencias.
+- Rechaza reparse points visibles en el árbol del venv; valida versión/estructura del manifiesto; comprueba las claves de configuración permitidas y no acepta campos secretos/no soportados.
+- Antes de empaquetar, ejecuta el intérprete del venv staged para verificar Ed25519 y todos los hashes Guardian contra el Lib/site-packages exacto.
+- Copia a un directorio temporal nuevo y publica mediante rename; genera release-payload.json con hashes SHA-256 del manifiesto, trust anchor y keyring.
+- build_windows_msi.ps1 ahora exige ese registro, comprueba versión/arquitectura/hashes y vuelve a verificar la firma Guardian y los archivos del payload antes de WiX.
+- Límite: el venv debe llegar ya provisionado por un proceso release reproducible; este builder no resuelve ni descarga dependencias. No se ejecutó PowerShell ni Python staged. Aceptación Windows 11, WiX, firma, instalación y ciclo de vida siguen pendientes.
+- Progreso sin cambios. Carrera 2 permanece ABIERTA.
