@@ -115,7 +115,11 @@ def _run_service(argc, argv) -> None:
         _child = subprocess.Popen(
             command,
             creationflags=CREATE_NEW_PROCESS_GROUP,
-            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+            env={
+                **os.environ,
+                "PYTHONDONTWRITEBYTECODE": "1",
+                "AXYRON_CORE_STATE_DIR": str(config.parent.parent / "state"),
+            },
         )
         health_url = f"http://127.0.0.1:{port}/health"
         deadline = time.monotonic() + 30
