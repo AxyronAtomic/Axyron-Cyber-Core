@@ -23,6 +23,8 @@ _ALLOWED_KEYS = {
     "catalog",
     "license_required",
     "license_public_keys_path",
+    "integrity_manifest_path",
+    "integrity_public_key_path",
 }
 _SECRET_LIKE_KEYS = {
     "token", "bearer", "password", "secret", "api_key", "apikey",
@@ -43,6 +45,8 @@ class LocalServiceConfig:
     catalog: bool = False
     license_required: bool = False
     license_public_keys_path: str | None = None
+    integrity_manifest_path: str | None = None
+    integrity_public_key_path: str | None = None
 
 
 def _reject_secret_like_keys(data: Any, *, path: str = "$") -> None:
@@ -94,6 +98,14 @@ def load_local_service_config(path: str | Path) -> LocalServiceConfig:
     license_public_keys_path = _optional_path(
         data.get("license_public_keys_path"), "license_public_keys_path"
     )
+    integrity_manifest_path = _optional_path(
+        data.get("integrity_manifest_path"), "integrity_manifest_path"
+    )
+    integrity_public_key_path = _optional_path(
+        data.get("integrity_public_key_path"), "integrity_public_key_path"
+    )
+    if (integrity_manifest_path is None) != (integrity_public_key_path is None):
+        raise ValueError("integrity_manifest_path and integrity_public_key_path must be configured together")
     if license_required and license_public_keys_path is None:
         raise ValueError("license_public_keys_path is required when license_required is true")
     return LocalServiceConfig(
@@ -110,4 +122,6 @@ def load_local_service_config(path: str | Path) -> LocalServiceConfig:
         catalog=catalog,
         license_required=license_required,
         license_public_keys_path=license_public_keys_path,
+        integrity_manifest_path=integrity_manifest_path,
+        integrity_public_key_path=integrity_public_key_path,
     )
