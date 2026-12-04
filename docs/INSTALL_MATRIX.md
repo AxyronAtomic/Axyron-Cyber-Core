@@ -6,7 +6,7 @@
 | Debian 12 x86_64 | TBD | TBD | TBD | linux.sh | systemd | requires target validation |
 | RHEL/Rocky 9 x86_64 | TBD | TBD | TBD | linux.sh/rpm TBD | systemd | requires target validation |
 | macOS 14 arm64/x86_64 | TBD | TBD | TBD | macos.sh | launchd | requires target validation |
-| Windows 11 x86_64 | TBD | MSI builder + WiX v4 definition added; not built | not run | windows.ps1 + build_windows_msi.ps1 | SCM + Guardian wiring + Authenticode gate + LocalService ACL declarations implemented statically; untested | payload builder, WiX execution, ACLs, install/upgrade/rollback/uninstall and target acceptance pending |
+| Windows 11 x86_64 | TBD | MSI builder + WiX v4 definition added; not built | not run | windows.ps1 + build_windows_msi.ps1 | SCM + Guardian wiring + Authenticode gate + LocalService ACL declarations implemented statically; untested | payload assembly and MSI builders implemented statically; staged venv provisioning, script execution, WiX, ACLs, install/upgrade/rollback/uninstall and target acceptance pending |
 
 Evidence commands:
 - `bash scripts/install/validate_target.sh`
