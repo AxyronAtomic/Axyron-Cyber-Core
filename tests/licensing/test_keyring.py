@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -34,6 +35,7 @@ class TrustedPublicKeyringTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_trusted_public_keys(path)
 
+    @unittest.skipUnless(os.name == "posix", "O_NOFOLLOW enforcement is POSIX-specific")
     def test_rejects_symlinked_keyring(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
