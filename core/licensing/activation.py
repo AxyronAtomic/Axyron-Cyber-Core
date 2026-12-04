@@ -174,7 +174,9 @@ class CoreLicenseActivationClient:
                 f"api/core/installations/{snapshot.installation_id}/lease/status",
                 bearer_token=bearer_token,
             )
-        except PlatformAPIError:
+        except PlatformAPIError as exc:
+            if exc.status_code in (401, 403, 404):
+                self._state.clear_lease()
             raise CoreLicenseActivationError("Platform could not confirm the current license status") from None
         except (ValueError, TypeError, KeyError):
             self._state.clear_lease()
