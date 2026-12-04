@@ -787,3 +787,11 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Corregido con `plistlib` y validación de valores/rutas; Windows ahora valida identificador/ruta y aplica quoting de línea de comandos nativo mediante `subprocess.list2cmdline`.
 - Commits: `03ba8663335527da56234d9c77cff3ed71cec306`, `1cd2362b84da63d4ea12ed5e354b1f37d661e2fa`.
 - Solo renderizadores; no se han integrado launchd ni Windows Service a los instaladores. Sin tests/servicios ejecutados y sin incremento de progreso.
+
+
+### CAREER 2 — definición launchd integrada en instalador macOS (2026-12-03)
+
+- El instalador macOS ahora crea un plist de usuario en `~/Library/LaunchAgents` usando `plistlib`, verifica ownership de una definición previa, valida rutas y escribe atómicamente con permisos restringidos. No arranca el servicio antes de activar la licencia; imprime el comando `launchctl bootstrap` posterior.
+- Commits: `8e202a77`, `0aeb6cda`, `43575f07`, `510c3d6f`, `99d5d42a`.
+- Pendiente: validar `launchctl` en macOS y añadir uninstall/health/rollback. Windows Service sigue bloqueado: el CLI actual no implementa el protocolo SCM, por lo que no se debe registrar directamente con `sc.exe`.
+- No se ejecutaron pruebas, instalaciones ni servicios. **Progreso: sin cambios.** Carrera 2 continúa ABIERTA.
