@@ -83,12 +83,15 @@ class CoreServiceAuth:
                 {"refreshToken": current, "installationId": installation_id},
             )
         except PlatformAPIError as exc:
-            if exc.status_code == 401:
+            if exc.status_code in (401, 403):
                 try:
                     self._store.delete(ref)
                 except Exception:
-                    raise CoreServiceAuthError("revoked service credential could not be cleared from the OS vault") from None
-                raise CoreServiceAuthError("service credential is expired, revoked, or requires reauthentication", reauthentication_required=True) from None
+                    raise CoreServiceAuthError("rejected service credential could not be cleared from the OS vault") from None
+                raise CoreServiceAuthError(
+                    "service credential is expired, revoked, or its Core entitlement is inactive",
+                    reauthentication_required=True,
+                ) from None
             raise CoreServiceAuthError("Platform service credential refresh failed") from None
         access = response.get("token")
         refresh = response.get("refreshToken")
