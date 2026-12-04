@@ -54,6 +54,7 @@ class LocalSecurityRuntime:
         approvals: ApprovalGate | None = None,
         tool_permissions: ToolPermissionSet | None = None,
         license_guard=None,
+        integrity_guard=None,
         inference_provider=None,
         cloud_manager_handler=None,
         platform_capabilities: PlatformCapabilitySet | None = None,
@@ -77,6 +78,15 @@ class LocalSecurityRuntime:
         self.cloud_manager_handler = cloud_manager_handler
         self.platform_capabilities = platform_capabilities
         self.license_guard = license_guard
+        if integrity_guard is not None and not callable(getattr(integrity_guard, "verify", None)):
+            raise TypeError("integrity_guard must provide verify()")
+        self.integrity_guard = integrity_guard
+        self._integrity_startup_clean = True
+        if integrity_guard is not None:
+            try:
+                self._integrity_startup_clean = integrity_guard.verify_startup().clean
+            except Exception:
+                self._integrity_startup_clean = False
         self.identities = identities
         self.audit = audit
         kernel_authorizer = SecurityKernelAuthorizer(
@@ -110,6 +120,22 @@ class LocalSecurityRuntime:
         ))
         return PolicyDecision(False, reason)
 
+    def _integrity_valid(self) -> bool:
+        if self.integrity_guard is None:
+            return True
+        try:
+            return self._integrity_startup_clean and self.integrity_guard.verify_runtime().clean
+        except Exception:
+            return False
+
+    def _deny_integrity(self, task: TaskRequest, action: str) -> PolicyDecision:
+        reason = "core-integrity-verification-failed"
+        self.audit.append(AuditEvent(
+            "", "authorization.integrity", task.requested_by, action,
+            f"task:{task.task_type}:{task.target}", False, reason,
+        ))
+        return PolicyDecision(False, reason)
+
     def _license_valid(self) -> bool:
         if self.license_guard is None:
             return True
@@ -136,6 +162,8 @@ class LocalSecurityRuntime:
         approval_id: str | None = None,
         agent_manifest: AgentManifest | None = None,
     ) -> PolicyDecision:
+        if not self._integrity_valid():
+            return self._deny_integrity(task, "task.execute")
         if not self._license_valid():
             return self._deny_license(task, "task.execute")
         if auth_context is None or not self.validate_context(auth_context, task.requested_by):
@@ -163,6 +191,9 @@ class LocalSecurityRuntime:
         )
 
     async def submit_catalog_task(self, *, principal_id: str, auth_context: AuthContext, task: TaskRequest, approval_id: str | None = None) -> dict:
+        if not self._integrity_valid():
+            self._deny_integrity(task, "task.execute")
+            return {"task_id": task.task_id, "status": "failed", "error": "core-integrity-verification-failed"}
         if not self._license_valid():
             self._deny_license(task, "task.execute")
             return {"task_id": task.task_id, "status": "failed", "error": "valid-core-license-required"}
