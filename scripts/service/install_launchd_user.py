@@ -19,6 +19,8 @@ LABEL = "com.axyron.atomic-core"
 
 def install(prefix: Path) -> Path:
     prefix = prefix.expanduser()
+    if prefix.is_symlink():
+        raise ValueError("installation prefix must not be a symlink")
     if not prefix.is_absolute():
         raise ValueError("installation prefix must be absolute")
     prefix = prefix.resolve(strict=True)
@@ -45,6 +47,8 @@ def install(prefix: Path) -> Path:
 
     logs = prefix / "logs"
     logs.mkdir(mode=0o700, exist_ok=True)
+    if logs.is_symlink() or not logs.is_dir():
+        raise ValueError("CORE logs path must be a real directory")
     plist = render_launchd_plist(
         label=LABEL,
         program_arguments=[str(executable), "serve", "--config", str(config)],
