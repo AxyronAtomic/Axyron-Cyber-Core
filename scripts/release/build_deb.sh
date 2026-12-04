@@ -98,6 +98,23 @@ install -m 0644 scripts/install/provision_license_keyring.py \
   "$ROOT/usr/lib/axyron-core/provision_license_keyring.py"
 chmod 0755 "$ROOT/etc/axyron-core" "$ROOT/etc/axyron-core/trust"
 
+# Generate the integrity inventory from the exact application tree being
+# packaged. The private signing key exists only in the trusted release process.
+python3 scripts/release/build_integrity_manifest.py \
+  --root "$ROOT/opt/axyron-core" \
+  --manifest "$ROOT/opt/axyron-core/share/axyron-core/integrity-manifest.json" \
+  --public-key "$ROOT/etc/axyron-core/trust/integrity-public.pem"
+cat > "$ROOT/etc/axyron-core/service.json" <<EOF_CONFIG
+{
+  "license_required": true,
+  "license_public_keys_path": "/etc/axyron-core/trust/core-license-keys.json",
+  "integrity_manifest_path": "/opt/axyron-core/share/axyron-core/integrity-manifest.json",
+  "integrity_public_key_path": "/etc/axyron-core/trust/integrity-public.pem",
+  "integrity_installation_root": "/opt/axyron-core"
+}
+EOF_CONFIG
+chmod 0644 "$ROOT/etc/axyron-core/service.json" "$ROOT/etc/axyron-core/trust/integrity-public.pem"
+
 cat > "$ROOT/DEBIAN/control" <<EOF
 Package: axyron-core
 Version: $VER
