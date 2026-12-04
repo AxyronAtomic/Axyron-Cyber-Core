@@ -575,3 +575,10 @@ ACL MSI (revisión estática adicional, 2026-12-04): el producto WiX incluye per
 - El archivo temporal se crea con `O_EXCL | O_NOFOLLOW` y modo `0600`; la escritura, `os.replace` y `fsync` del directorio se realizan relativos al descriptor del directorio verificado. Esto reduce la sustitución concurrente de ancestros durante la escritura en Linux/POSIX.
 - No valida ownership ni permisos de seguridad de directorios preexistentes; los directorios existentes pueden ser legítimos del usuario o estar compartidos. La validación de `service.json` y de la clave pública de licencias sigue pendiente de lectura segura por descriptor en el instalador.
 - **No ejecutado:** Python, pruebas, systemd, instalador, shellcheck ni servicios. Revisión estática/relectura GitHub únicamente. Sin incremento de progreso; Carrera 2 permanece ABIERTA.
+
+
+### V1 Linux — lectura endurecida de configuración local (2026-12-04)
+
+- `core/service/config.py` ya no carga `service.json` mediante `Path.read_text()`. Abre el archivo con `os.open`, añade `O_NOFOLLOW` en POSIX, comprueba con `fstat` que sea regular y limita la lectura a 64 KiB antes de decodificar UTF-8 y analizar JSON.
+- Esto bloquea el symlink final y archivos especiales/oversized en Linux/POSIX. **Límite:** no elimina el riesgo de sustitución de componentes ancestros de la ruta; la ruta Windows no tiene aún un equivalente nativo de `CreateFileW` en este cargador compartido.
+- No se ejecutaron pruebas ni servicio. Revisión estática y relectura desde `main`; no incrementa progreso ni cierra criterios de aceptación.
