@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 from unittest.mock import patch
+from uuid import UUID
 
 from core.platform.client import PlatformAPIError
 from core.platform.service_auth import CoreServiceAuth, CoreServiceAuthError
@@ -82,7 +83,7 @@ class CoreServiceAuthTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(store.get("core-service-refresh:" + INSTALLATION_ID), ROTATED_REFRESH)
         self.assertEqual(api.calls[0][0], "api/core/oauth/refresh")
         self.assertEqual(api.calls[0][1]["installationId"], INSTALLATION_ID)
-        self.assertEqual(api.calls[0][1]["requestId"], store.get("core-service-refresh-request:" + INSTALLATION_ID))
+        self.assertEqual(str(UUID(api.calls[0][1]["requestId"])), api.calls[0][1]["requestId"])
 
     async def test_rejected_refresh_clears_credential_for_401_and_403(self):
         for status in (401, 403):
@@ -96,6 +97,7 @@ class CoreServiceAuthTests(unittest.IsolatedAsyncioTestCase):
 
                 self.assertTrue(raised.exception.reauthentication_required)
                 self.assertIsNone(store.get("core-service-refresh:" + INSTALLATION_ID))
+                self.assertIsNone(store.get("core-service-refresh-request:" + INSTALLATION_ID))
 
     async def test_transient_failure_keeps_refresh_credential(self):
         store = MemoryCredentialStore(INITIAL_REFRESH)
