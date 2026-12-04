@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import ssl
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -15,6 +16,23 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 DEFAULT_URL = "https://api.axyronatomic.com/api/core/release/public-key"
+_REPARSE_ATTRIBUTE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+
+
+def _reject_reparse_chain(path: Path) -> None:
+    """Reject symlinks and Windows reparse points in every existing path component."""
+    absolute = Path(os.path.abspath(path))
+    for item in reversed((absolute, *absolute.parents)):
+        try:
+            info = item.lstat()
+        except FileNotFoundError:
+            continue
+        if (
+            stat.S_ISLNK(info.st_mode)
+            or bool(getattr(info, "st_file_attributes", 0) & _REPARSE_ATTRIBUTE)
+            or bool(getattr(item, "is_junction", lambda: False)())
+        ):
+            raise ValueError(f"release trust path contains a symlink/reparse point: {item}")
 
 
 class RejectRedirects(HTTPRedirectHandler):
@@ -73,10 +91,18 @@ def main() -> int:
     if len(sys.argv) != 2:
         print("Usage: provision_release_public_key.py DESTINATION", file=sys.stderr)
         return 2
-    destination = Path(sys.argv[1]).expanduser()
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    if destination.parent.is_symlink() or destination.is_symlink():
-        print("Release trust destination must not be a symlink.", file=sys.stderr)
+    destination = Path(os.path.abspath(Path(sys.argv[1]).expanduser()))
+    try:
+        _reject_reparse_chain(destination.parent)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        _reject_reparse_chain(destination.parent)
+        if destination.exists() or destination.is_symlink():
+            _reject_reparse_chain(destination)
+            existing = destination.lstat()
+            if not stat.S_ISREG(existing.st_mode):
+                raise ValueError("release trust destination must be a regular file")
+    except (OSError, ValueError) as exc:
+        print(f"Release trust destination is unsafe: {exc}", file=sys.stderr)
         return 4
 
     canonical = key.public_bytes(
@@ -91,6 +117,12 @@ def main() -> int:
             os.fsync(stream.fileno())
         os.chmod(temp_name, 0o644)
         os.replace(temp_name, destination)
+        if os.name == "posix":
+            directory_fd = os.open(destination.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
     finally:
         try:
             os.unlink(temp_name)
