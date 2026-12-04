@@ -493,8 +493,10 @@ class CorePlatformConnection:
                     )
                 except CoreServiceAuthError as exc:
                     if not exc.reauthentication_required:
-                        raise PlatformAPIError("saved Core service authentication could not be refreshed") from None
-                                    else:
+                        raise PlatformAPIError(
+                            "saved Core service authentication could not be refreshed"
+                        ) from None
+                else:
                     self._session.activate(
                         saved_access.access_token,
                         expires_at=time.time() + saved_access.expires_in,
@@ -520,7 +522,7 @@ class CorePlatformConnection:
                         raise
 
             self._session.clear()
-                        self._account_email = None
+            self._account_email = None
             oauth = await authorize_in_browser(
                 self._api, web_base_url=self._web_base_url,
             )
