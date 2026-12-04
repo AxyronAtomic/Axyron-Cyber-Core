@@ -328,6 +328,7 @@ def initialize_local_security_runtime(
     use_default_capability_db: bool = False,
     use_default_tool_permission_db: bool = False,
     license_guard=None,
+    integrity_guard=None,
     inference_provider=None,
     cloud_manager_handler=None,
     platform_capabilities=None,
@@ -391,6 +392,7 @@ def initialize_local_security_runtime(
             audit=audit,
             tool_permissions=active_tool_permissions,
             license_guard=license_guard,
+            integrity_guard=integrity_guard,
             inference_provider=inference_provider,
             cloud_manager_handler=cloud_manager_handler,
             platform_capabilities=platform_capabilities,
@@ -589,6 +591,7 @@ def serve(
     assessment_outbox_alert_path: str | Path | None = None,
     catalog: bool = False,
     license_guard=None,
+    integrity_guard=None,
     require_license: bool = False,
 ) -> None:
     # Structured JSON logging on stderr: every service run produces incident-
@@ -652,6 +655,7 @@ def serve(
             use_default_capability_db=capability_db is None,
             use_default_tool_permission_db=tool_permission_db is None,
             license_guard=license_guard,
+            integrity_guard=integrity_guard,
         )
         active_license_guard = security.runtime.license_guard
         if require_license and active_license_guard is None:
