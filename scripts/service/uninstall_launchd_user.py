@@ -85,7 +85,7 @@ def uninstall(prefix: Path) -> bool:
             # A failed status query is not proof that the job is absent. Only
             # accept launchctl's explicit not-found response; permission,
             # IPC, domain, and other errors must preserve the definition.
-            diagnostic = f"{loaded.stdout}\\n{loaded.stderr}".casefold()
+            diagnostic = f"{loaded.stdout}\n{loaded.stderr}".casefold()
             if "could not find service" not in diagnostic and "service not found" not in diagnostic:
                 raise RuntimeError("could not establish whether the launchd agent is loaded; plist and application data were preserved")
 
