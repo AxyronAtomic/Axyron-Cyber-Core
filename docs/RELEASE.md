@@ -542,3 +542,12 @@ payload assembly, WiX, Authenticode, install/upgrade/rollback/uninstall, SCM,
 ACL inheritance and Windows 11 acceptance have not been executed. The staged
 venv itself must be provisioned reproducibly by the trusted release process;
 this script does not resolve dependencies or create the venv.
+
+
+The payload builder strips explicit database/outbox paths from the template.
+The SCM host supplies AXYRON_CORE_STATE_DIR pointing at the MSI-managed state
+directory, so the application's default SQLite stores resolve beneath the
+directory with LocalService write permission. The MSI builder independently
+restricts service.json to the supported loopback/license/integrity fields and
+validates the CommonAppDataFolder paths using the same Windows known-folder
+API as the payload builder.
