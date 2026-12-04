@@ -2,6 +2,48 @@
 set -euo pipefail
 
 UNIT_PATH="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/axyron-core.service"
+UNIT_DIR="${UNIT_PATH%/*}"
+
+# The service manager path must be an absolute path through real directories.
+# Reject relative roots, dot components and symlinked ancestors before asking
+# systemd to stop anything; checking only the final unit misses parent links.
+require_real_directory_chain() {
+  local path="$1"
+  local current="/" remainder component
+
+  if [[ "$path" != /* ]]; then
+    echo "The managed unit directory must be absolute; no changes were made." >&2
+    return 1
+  fi
+
+  remainder="${path#/}"
+  while [[ -n "$remainder" ]]; do
+    component="${remainder%%/*}"
+    if [[ "$remainder" == */* ]]; then
+      remainder="${remainder#*/}"
+    else
+      remainder=""
+    fi
+
+    if [[ -z "$component" || "$component" == "." || "$component" == ".." ]]; then
+      echo "The managed unit directory contains an unsafe path component; no changes were made." >&2
+      return 1
+    fi
+
+    current="${current%/}/$component"
+    if [[ -L "$current" || ! -d "$current" ]]; then
+      echo "The managed unit directory contains a symlink or non-directory: $current" >&2
+      return 1
+    fi
+  done
+}
+
+require_real_directory_chain "$UNIT_DIR"
+if [[ -L "$UNIT_PATH" || ! -f "$UNIT_PATH" ]]; then
+  echo "The managed unit must be an existing regular file, not a symlink or other file type." >&2
+  echo "No changes were made." >&2
+  exit 4
+fi
 
 if ! command -v systemctl >/dev/null 2>&1; then
   echo "systemctl is not available; no changes were made." >&2
