@@ -31,7 +31,7 @@ _VALIDATION_CASES = (
         "agent_id": "agent.ai_architect_agent",
         "skill_id": "skill.ai_architect.ai_resource_optimization",
         "tool_id": "cloud_manager",
-        "arguments": {"provider": "ci-simulator", "action": "status"},
+        "arguments": {"project_id": "ci-validation-project", "provider": "ci-simulator", "action": "status"},
         "expected_tool_status": {"ok", "unavailable"},
     },
     {
