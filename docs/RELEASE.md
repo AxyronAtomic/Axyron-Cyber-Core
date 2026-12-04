@@ -395,3 +395,24 @@ Al retomar esta carrera, continuar directamente con los puntos pendientes siguie
 **Criterio de cierre de Carrera 1:** C1.5, C1.6 y C1.7 completados con evidencia reproducible en los tres sistemas operativos soportados; la clave privada nunca sale de Railway; el cliente valida firma y hash antes de confiar en la release. Hasta entonces, el estado sigue siendo **ABIERTA — pendiente de validación posterior a la instalación**.
 
 **Restricciones al retomar:** no ejecutar tests automatizados ni GitHub Actions sin autorización expresa; no copiar, imprimir ni descargar la clave privada; trabajar directamente sobre `main`.
+
+
+## Windows SCM service host (implementation status)
+
+The Windows bootstrap registers `AxyronCore` as a demand-start Windows Service
+using `core.service.windows_service`. The host registers with the Service
+Control Manager, reports lifecycle states, starts the existing CLI service as
+a child process, waits for the loopback health endpoint before reporting
+RUNNING, and requests a graceful CTRL_BREAK shutdown before a bounded forced
+stop. The service runs as the built-in LocalService account; the installer
+grants that account read/execute access to the installation prefix. It is not
+started automatically: activate a valid license first, then run
+`sc.exe start AxyronCore`.
+
+This is a static implementation only. It has not been executed on Windows.
+SCM callback ABI, account ACLs, service startup/stop, recovery actions, clean
+install/uninstall, and actual health behavior still require Windows 11
+acceptance. The installer still bootstraps a managed Python environment from
+a source checkout; it is **not** a signed MSI/EXE. Windows integrity-manifest
+generation/provisioning is also not connected to this bootstrap yet, so this
+does not complete ARPS Integrity Guardian on Windows.
