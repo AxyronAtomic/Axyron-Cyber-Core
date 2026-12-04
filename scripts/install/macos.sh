@@ -11,6 +11,9 @@ TRUST_DIR="$PREFIX/trust"
 CONFIG="$CONFIG_DIR/service.json"
 KEYS="$TRUST_DIR/core-license-keys.json"
 RELEASE_PUBLIC_KEY="$TRUST_DIR/axyron-release-ed25519.pub"
+INTEGRITY_MANIFEST="$TRUST_DIR/integrity-manifest.json"
+INTEGRITY_PUBLIC_KEY="$TRUST_DIR/integrity-public.pem"
+SITE_PACKAGES="$VENV/lib/python3.12/site-packages"
 
 mkdir -p "$CONFIG_DIR" "$TRUST_DIR" "$UV_DIR" "$PYTHON_INSTALL_DIR"
 chmod 700 "$PREFIX" "$CONFIG_DIR" "$TRUST_DIR" "$UV_DIR" "$PYTHON_INSTALL_DIR"
@@ -27,6 +30,16 @@ bash "$ROOT_DIR/scripts/install/install_uv_verified.sh"
 "$UV_DIR/uv" lock --project "$ROOT_DIR"
 "$UV_DIR/uv" sync --project "$ROOT_DIR" --python "$VENV/bin/python" --no-dev --no-editable
 
+# Require a release-signed manifest for this exact installed payload and an
+# independently authenticated Ed25519 trust anchor. Never trust client keys.
+: "${AXYRON_CORE_INTEGRITY_MANIFEST_SOURCE:?Set signed manifest source}"
+: "${AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE:?Set independently authenticated Guardian public key source}"
+[[ -f "$AXYRON_CORE_INTEGRITY_MANIFEST_SOURCE" && ! -L "$AXYRON_CORE_INTEGRITY_MANIFEST_SOURCE" ]]
+[[ -f "$AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE" && ! -L "$AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE" ]]
+"$VENV/bin/python" "$ROOT_DIR/scripts/install/provision_integrity_manifest.py" "$AXYRON_CORE_INTEGRITY_MANIFEST_SOURCE" "$INTEGRITY_MANIFEST"
+"$VENV/bin/python" "$ROOT_DIR/scripts/install/provision_integrity_public_key.py" "$AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE" "$INTEGRITY_PUBLIC_KEY"
+[[ -d "$SITE_PACKAGES" && ! -L "$SITE_PACKAGES" ]] || { echo "Managed Python site-packages missing or unsafe: $SITE_PACKAGES" >&2; exit 4; }
+
 # Optional first-client bootstrap from an independently authenticated source.
 if [[ -n "${AXYRON_CORE_LICENSE_KEYRING_SOURCE:-}" ]]; then
   "$VENV/bin/python" "$ROOT_DIR/scripts/install/provision_license_keyring.py" \
@@ -38,7 +51,7 @@ fi
 # The installer fails closed if Platform cannot provide the authenticated key.
 "$VENV/bin/python" "$ROOT_DIR/scripts/install/provision_release_public_key.py" "$RELEASE_PUBLIC_KEY"
 # Create or migrate service.json with JSON-safe paths and an atomic replacement.
-"$VENV/bin/python" - "$CONFIG" "$KEYS" <<'PY'
+"$VENV/bin/python" - "$CONFIG" "$KEYS" "$INTEGRITY_MANIFEST" "$INTEGRITY_PUBLIC_KEY" "$SITE_PACKAGES" <<'PY'
 import json
 import os
 import pathlib
@@ -65,6 +78,9 @@ else:
     data = {"host": "127.0.0.1", "port": 8765}
 data["license_required"] = True
 data["license_public_keys_path"] = keys_path
+data["integrity_manifest_path"] = sys.argv[3]
+data["integrity_public_key_path"] = sys.argv[4]
+data["integrity_installation_root"] = sys.argv[5]
 fd, temporary_name = tempfile.mkstemp(prefix=".service.json.", dir=parent)
 try:
     with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
