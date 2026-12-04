@@ -44,6 +44,7 @@ def provision(source: Path, destination: Path) -> None:
     for entry in payload["files"]:
         if not isinstance(entry, dict) or not isinstance(entry.get("path"), str) or not isinstance(entry.get("sha256"), str):
             raise ValueError("manifest contains an invalid file entry")
+    _reject_reparse_chain(destination.parent)
     destination.parent.mkdir(parents=True, exist_ok=True)
     _reject_reparse_chain(destination.parent)
     if destination.exists() or destination.is_symlink():
