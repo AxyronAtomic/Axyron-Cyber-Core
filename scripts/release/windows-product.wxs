@@ -59,7 +59,7 @@
     <!-- LocalService can read/execute the installed program but cannot modify it. -->
     <Component Id="InstallRootPermissions" Directory="INSTALLFOLDER" Guid="*">
       <CreateFolder>
-        <util:PermissionEx User="NT AUTHORITY\LOCAL SERVICE" GenericRead="yes" GenericExecute="yes" />
+        <util:PermissionEx User="NT AUTHORITY\LOCAL SERVICE" Read="yes" GenericExecute="yes" Inheritable="yes" />
       </CreateFolder>
       <RegistryValue Root="HKLM" Key="Software\Axyron Atomic\Axyron-Core" Name="InstallRootAcl" Type="integer" Value="1" KeyPath="yes" />
     </Component>
