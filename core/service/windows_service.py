@@ -7,12 +7,15 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import json
 import os
 import signal
 import subprocess
 import sys
 import threading
 import time
+from urllib.error import URLError
+from urllib.request import urlopen
 from ctypes import wintypes
 from pathlib import Path
 
@@ -53,6 +56,12 @@ _SERVICE_MAIN = ctypes.WINFUNCTYPE(None, wintypes.DWORD, ctypes.POINTER(wintypes
 SERVICE_TABLE_ENTRYW._fields_ = [("lpServiceName", wintypes.LPWSTR), ("lpServiceProc", _SERVICE_MAIN)]
 
 _kernel = ctypes.WinDLL("Advapi32", use_last_error=True)
+_kernel.RegisterServiceCtrlHandlerExW.argtypes = [wintypes.LPCWSTR, _HANDLER, wintypes.LPVOID]
+_kernel.RegisterServiceCtrlHandlerExW.restype = wintypes.HANDLE
+_kernel.SetServiceStatus.argtypes = [wintypes.HANDLE, ctypes.POINTER(SERVICE_STATUS)]
+_kernel.SetServiceStatus.restype = wintypes.BOOL
+_kernel.StartServiceCtrlDispatcherW.argtypes = [ctypes.POINTER(SERVICE_TABLE_ENTRYW)]
+_kernel.StartServiceCtrlDispatcherW.restype = wintypes.BOOL
 _status_handle = None
 _status = SERVICE_STATUS()
 _stop_requested = threading.Event()
@@ -99,10 +108,29 @@ def _run_service(argc, argv) -> None:
             "--config", str(config),
             "--require-license",
         ]
-        _child = subprocess.Popen(command, creationflags=CREATE_NEW_PROCESS_GROUP)
-        time.sleep(0.25)
-        if _child.poll() is not None:
-            raise RuntimeError("Axyron-Core service process exited during startup")
+        config_data = json.loads(config.read_text(encoding="utf-8"))
+        port = config_data.get("port", 8765)
+        if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+            raise RuntimeError("service config contains an invalid loopback port")
+        _child = subprocess.Popen(
+            command,
+            creationflags=CREATE_NEW_PROCESS_GROUP,
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+        )
+        health_url = f"http://127.0.0.1:{port}/health"
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and not _stop_requested.is_set():
+            if _child.poll() is not None:
+                raise RuntimeError("Axyron-Core service process exited during startup")
+            try:
+                with urlopen(health_url, timeout=1) as response:
+                    if response.status == 200:
+                        break
+            except (OSError, URLError, TimeoutError):
+                pass
+            time.sleep(0.25)
+        else:
+            raise RuntimeError("Axyron-Core health endpoint did not become ready within 30 seconds")
         _report(SERVICE_RUNNING)
         while not _stop_requested.wait(0.5):
             code = _child.poll()
