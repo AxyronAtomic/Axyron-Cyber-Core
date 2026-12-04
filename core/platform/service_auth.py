@@ -88,6 +88,7 @@ class CoreServiceAuth:
         if current is None:
             raise CoreServiceAuthError("no saved Core service credential; browser sign-in is required", reauthentication_required=True)
         current = self._validate_token(current, "stored_refresh_token")
+        request_ref = self._REQUEST_PREFIX + str(UUID(installation_id))
         try:
             request_id = self._store.get(request_ref)
             if request_id is None:
