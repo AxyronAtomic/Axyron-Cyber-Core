@@ -135,6 +135,12 @@ foreach ($pathKey in @("state_db", "identity_db", "audit_db", "capability_db", "
     $ConfigData.PSObject.Properties.Remove($pathKey)
 }
 $ConfigData | Add-Member -NotePropertyName host -NotePropertyValue "127.0.0.1" -Force
+if (-not $ConfigData.PSObject.Properties["port"]) {
+    $ConfigData | Add-Member -NotePropertyName port -NotePropertyValue 8765
+}
+if (-not $ConfigData.PSObject.Properties["catalog"]) {
+    $ConfigData | Add-Member -NotePropertyName catalog -NotePropertyValue $false
+}
 $ConfigData | Add-Member -NotePropertyName license_required -NotePropertyValue $true -Force
 $ConfigData | Add-Member -NotePropertyName license_public_keys_path -NotePropertyValue (Join-Path $InstallRoot "trust\core-license-keys.json") -Force
 $ConfigData | Add-Member -NotePropertyName integrity_manifest_path -NotePropertyValue (Join-Path $InstallRoot "share\axyron-core\integrity-manifest.json") -Force
