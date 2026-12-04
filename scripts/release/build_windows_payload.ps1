@@ -155,6 +155,19 @@ try {
     [IO.File]::Copy($ManifestSource, (Join-Path $Temp "share\axyron-core\integrity-manifest.json"), $false)
     [IO.File]::Copy($IntegrityKeySource, (Join-Path $Temp "trust\integrity-public.pem"), $false)
     [IO.File]::Copy($LicenseKeySource, (Join-Path $Temp "trust\core-license-keys.json"), $false)
+    $ManifestHash = (Get-FileHash -LiteralPath (Join-Path $Temp "share\axyron-core\integrity-manifest.json") -Algorithm SHA256).Hash.ToLowerInvariant()
+    $IntegrityKeyHash = (Get-FileHash -LiteralPath (Join-Path $Temp "trust\integrity-public.pem") -Algorithm SHA256).Hash.ToLowerInvariant()
+    $LicenseKeyHash = (Get-FileHash -LiteralPath (Join-Path $Temp "trust\core-license-keys.json") -Algorithm SHA256).Hash.ToLowerInvariant()
+    $PayloadRecord = [ordered]@{
+        schema = 1
+        version = $Version
+        architecture = "x64"
+        manifest_sha256 = $ManifestHash
+        integrity_public_key_sha256 = $IntegrityKeyHash
+        license_keyring_sha256 = $LicenseKeyHash
+    }
+    $PayloadRecordJson = ConvertTo-Json -InputObject $PayloadRecord -Depth 4
+    [IO.File]::WriteAllText((Join-Path $Temp "release-payload.json"), $PayloadRecordJson + [Environment]::NewLine, $Utf8)
     if (-not (Test-Path -LiteralPath (Join-Path $Temp "venv\Lib\site-packages\core\service\windows_service.py") -PathType Leaf)) {
         throw "Payload does not include the native Windows SCM host module."
     }
