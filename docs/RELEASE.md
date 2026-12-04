@@ -405,7 +405,12 @@ Control Manager, reports lifecycle states, starts the existing CLI service as
 a child process, waits for the loopback health endpoint before reporting
 RUNNING, and requests a graceful CTRL_BREAK shutdown before a bounded forced
 stop. The service runs as the built-in LocalService account; the installer
-grants that account read/execute access to the installation prefix. It is not
+grants that account read/execute access to the installation prefix. Because
+interactive activation and the SCM service have different Windows identities,
+the installer selects a shared state directory under the protected prefix via
+`AXYRON_CORE_STATE_DIR`, grants the activating user and LocalService access to
+that directory, and the SCM child pins the same path explicitly. This keeps
+the encrypted license state and its key consistent across both processes. It is not
 started automatically: activate a valid license first, then run
 `sc.exe start AxyronCore`.
 
