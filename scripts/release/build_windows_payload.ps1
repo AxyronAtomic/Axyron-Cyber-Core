@@ -44,6 +44,9 @@ function Copy-PlainTree([string]$Source, [string]$Destination) {
     New-Item -ItemType Directory -Force -Path $Destination | Out-Null
     foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($Source)) {
         $item = Get-Item -LiteralPath $entry -Force
+        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw "Payload source changed and now contains a reparse point: $entry"
+        }
         $target = Join-Path $Destination $item.Name
         if ($item.PSIsContainer) {
             Copy-PlainTree $entry $target
@@ -90,6 +93,38 @@ if ($LicenseKeyBytes.Length -lt 2 -or $LicenseKeyBytes.Length -gt 1048576) {
 $ConfigData = Get-Content -Raw -LiteralPath $ConfigSource | ConvertFrom-Json -ErrorAction Stop
 if ($null -eq $ConfigData -or $ConfigData -is [array] -or $ConfigData -is [string]) {
     throw "Service config template must be a JSON object."
+}
+$AllowedConfigKeys = @(
+    "state_db", "identity_db", "audit_db", "capability_db", "tool_permission_db",
+    "assessment_outbox_alert_path", "host", "port", "catalog", "license_required",
+    "license_public_keys_path", "integrity_manifest_path", "integrity_public_key_path",
+    "integrity_installation_root"
+)
+foreach ($property in $ConfigData.PSObject.Properties) {
+    if ($property.Name -notin $AllowedConfigKeys) {
+        throw "Service config template contains unsupported or secret-bearing key: $($property.Name)"
+    }
+}
+$VerifyCode = @'
+import sys
+from pathlib import Path
+from core.integrity.guardian import IntegrityManifest, verify_integrity
+manifest_path, public_key_path, site_packages, expected_version = sys.argv[1:]
+manifest = IntegrityManifest.read(manifest_path)
+if manifest.version != expected_version:
+    raise SystemExit("manifest version mismatch")
+report = verify_integrity(
+    manifest,
+    installation_root=site_packages,
+    trusted_public_key=Path(public_key_path).read_bytes(),
+)
+if not report.clean:
+    raise SystemExit("manifest signature or staged package hashes failed verification")
+'@
+$Python = Join-Path $VenvSource "Scripts\python.exe"
+& $Python -c $VerifyCode $ManifestSource $IntegrityKeySource $SitePackagesSource $Version
+if ($LASTEXITCODE -ne 0) {
+    throw "Integrity Guardian could not authenticate the manifest against the exact staged site-packages tree."
 }
 $ProgramData = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonApplicationData)
 $InstallRoot = Join-Path $ProgramData "Axyron-Core"
