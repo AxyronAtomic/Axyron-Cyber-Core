@@ -107,3 +107,16 @@ silently substituted. Clean-machine execution, supported OS/architecture
 coverage, runtime download integrity behavior, upgrade/rollback and removal
 remain unverified release gates. The separate Debian `.deb` runtime-bundle
 builder remains its own Linux x86_64 packaging path.
+
+
+## Installer lockfile enforcement
+
+The Linux, macOS, and Windows bootstrap scripts no longer run `uv lock` on
+customer machines. They require a committed, regular `uv.lock` and use
+`uv sync --locked`; Linux/macOS reject symlinks and Windows rejects reparse
+points. The current repository revision does not yet contain `uv.lock`, so
+these bootstraps intentionally stop before provisioning the environment.
+This is a fail-closed guard, not a completed reproducible runtime: release
+engineering must generate and review the lockfile, pin all transitive
+requirements and target-specific wheel hashes, and verify identical locked
+inputs across the native package builders before installation can be accepted.
