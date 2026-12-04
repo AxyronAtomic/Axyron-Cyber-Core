@@ -135,7 +135,7 @@ class CorePlatformConnection:
         """Return one shared rotator so concurrent connection calls serialize refresh."""
         with self._lifecycle_lock:
             if self._service_auth is None:
-                self._service_auth = self._get_service_auth()
+                self._service_auth = CoreServiceAuth(self._api)
             return self._service_auth
 
     def _begin_operation(self) -> int:
