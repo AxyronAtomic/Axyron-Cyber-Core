@@ -10,6 +10,7 @@ from urllib.error import URLError
 from urllib.request import urlopen
 import json
 import re
+import secrets
 
 
 def _unit_path(value: str) -> str:
@@ -142,7 +143,7 @@ def write_systemd_user_unit(path: str | Path, *, exec_start: str, **kwargs) -> P
         raise ValueError("systemd unit path must be a normalized absolute file path")
     content = render_systemd_user_unit(exec_start=exec_start, **kwargs).encode("utf-8")
     parent_fd = _open_directory_chain(target.parent, create=True)
-    temporary_name = f".{target.name}.{os.getpid()}.{__import__('secrets').token_hex(8)}.tmp"
+    temporary_name = f".{target.name}.{os.getpid()}.{secrets.token_hex(8)}.tmp"
     temporary_fd = None
     try:
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
