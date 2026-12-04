@@ -42,9 +42,9 @@ def _atomic_write(path: Path, data: bytes, mode: int) -> None:
 
 
 def build(root: Path, manifest_path: Path, public_key_path: Path) -> None:
-    private_pem = os.environ.get("AXYRON_INTEGRITY_MANIFEST_PRIVATE_KEY", "")
+    private_pem = os.environ.get("AXYRON_RELEASE_MANIFEST_PRIVATE_KEY", "")
     if not private_pem:
-        raise SystemExit("AXYRON_INTEGRITY_MANIFEST_PRIVATE_KEY is required; refusing unsigned integrity manifest")
+        raise SystemExit("AXYRON_RELEASE_MANIFEST_PRIVATE_KEY is required; refusing unsigned integrity manifest")
     try:
         private_key = serialization.load_pem_private_key(
             private_pem.replace("\\n", "\n").encode("utf-8"), password=None
