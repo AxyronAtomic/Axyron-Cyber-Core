@@ -6,10 +6,28 @@ import argparse
 import os
 import plistlib
 from pathlib import Path
+import stat
 import subprocess
-import sys
+
 
 LABEL = "com.axyron.atomic-core"
+PLIST_NAME = f"{LABEL}.plist"
+
+
+def _open_agents_directory() -> int:
+    home = Path.home().resolve(strict=True)
+    agents = home / "Library" / "LaunchAgents"
+    if agents.is_symlink() or not agents.is_dir():
+        raise ValueError("LaunchAgents must be an existing real directory")
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(agents, flags)
+    except OSError as exc:
+        raise ValueError("cannot securely open the LaunchAgents directory") from exc
+    if not stat.S_ISDIR(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise ValueError("LaunchAgents is not a directory")
+    return fd
 
 
 def uninstall(prefix: Path) -> bool:
@@ -18,51 +36,65 @@ def uninstall(prefix: Path) -> bool:
         raise ValueError("installation prefix must be absolute and must not be a symlink")
     prefix = prefix.resolve(strict=True)
     expected_executable = str(prefix / "venv" / "bin" / "axyron-core")
-    home = Path.home().resolve(strict=True)
-    agents = home / "Library" / "LaunchAgents"
-    target = agents / f"{LABEL}.plist"
 
-    if target.is_symlink():
-        raise ValueError("refusing to remove a symlink launchd definition")
-    if not target.exists():
-        return False
-    if not target.is_file():
-        raise ValueError("launchd definition is not a regular file")
-
+    agents_fd = _open_agents_directory()
     try:
-        with target.open("rb") as stream:
-            payload = plistlib.load(stream)
-    except (OSError, plistlib.InvalidFileException, ValueError) as exc:
-        raise ValueError("cannot verify ownership of the existing launchd definition") from exc
-    if not isinstance(payload, dict):
-        raise ValueError("launchd definition root must be a dictionary")
-    arguments = payload.get("ProgramArguments")
-    if (
-        payload.get("Label") != LABEL
-        or not isinstance(arguments, list)
-        or not arguments
-        or arguments[0] != expected_executable
-    ):
-        raise ValueError("launchd definition does not belong to this Axyron Core installation")
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            plist_fd = os.open(PLIST_NAME, flags, dir_fd=agents_fd)
+        except FileNotFoundError:
+            return False
+        except OSError as exc:
+            raise ValueError("cannot open launchd definition without following symlinks") from exc
 
-    domain = f"gui/{os.getuid()}"
-    loaded = subprocess.run(
-        ["launchctl", "print", f"{domain}/{LABEL}"],
-        check=False, capture_output=True, text=True,
-    )
-    if loaded.returncode == 0:
-        stopped = subprocess.run(
-            ["launchctl", "bootout", domain, str(target)],
+        try:
+            info = os.fstat(plist_fd)
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError("launchd definition is not a regular file")
+            with os.fdopen(plist_fd, "rb", closefd=False) as stream:
+                payload = plistlib.load(stream)
+        except (OSError, plistlib.InvalidFileException, ValueError) as exc:
+            raise ValueError("cannot verify ownership of the existing launchd definition") from exc
+        finally:
+            os.close(plist_fd)
+
+        if not isinstance(payload, dict):
+            raise ValueError("launchd definition root must be a dictionary")
+        arguments = payload.get("ProgramArguments")
+        if (
+            payload.get("Label") != LABEL
+            or not isinstance(arguments, list)
+            or not arguments
+            or arguments[0] != expected_executable
+        ):
+            raise ValueError("launchd definition does not belong to this Axyron Core installation")
+
+        domain = f"gui/{os.getuid()}"
+        loaded = subprocess.run(
+            ["launchctl", "print", f"{domain}/{LABEL}"],
             check=False, capture_output=True, text=True,
         )
-        if stopped.returncode != 0:
-            raise RuntimeError("launchd refused to unload the agent; plist and application data were preserved")
+        if loaded.returncode == 0:
+            stopped = subprocess.run(
+                ["launchctl", "bootout", domain, str(Path.home() / "Library" / "LaunchAgents" / PLIST_NAME)],
+                check=False, capture_output=True, text=True,
+            )
+            if stopped.returncode != 0:
+                raise RuntimeError("launchd refused to unload the agent; plist and application data were preserved")
 
-    # Re-check immediately before unlink; never follow a replaced symlink.
-    if target.is_symlink() or not target.is_file():
-        raise ValueError("launchd definition changed during uninstall; refusing removal")
-    target.unlink()
-    return True
+        # Inspect the directory entry without following it. If it changed since
+        # the verified open, fail closed rather than deleting a replacement.
+        current = os.stat(PLIST_NAME, dir_fd=agents_fd, follow_symlinks=False)
+        if (
+            not stat.S_ISREG(current.st_mode)
+            or (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino)
+        ):
+            raise ValueError("launchd definition changed during uninstall; refusing removal")
+        os.unlink(PLIST_NAME, dir_fd=agents_fd)
+        os.fsync(agents_fd)
+        return True
+    finally:
+        os.close(agents_fd)
 
 
 def main() -> int:
