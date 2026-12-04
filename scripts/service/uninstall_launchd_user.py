@@ -14,11 +14,25 @@ LABEL = "com.axyron.atomic-core"
 PLIST_NAME = f"{LABEL}.plist"
 
 
+def _require_real_directory_chain(path: Path, field: str) -> Path:
+    if not path.is_absolute():
+        raise ValueError(f"{field} must be absolute")
+    current = Path(path.anchor)
+    for component in path.parts[1:]:
+        current = current / component
+        try:
+            info = current.lstat()
+        except FileNotFoundError as exc:
+            raise ValueError(f"{field} component does not exist: {current}") from exc
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            raise ValueError(f"{field} contains a symlink or non-directory component: {current}")
+    return path
+
+
 def _open_agents_directory() -> int:
     home = Path.home().resolve(strict=True)
     agents = home / "Library" / "LaunchAgents"
-    if agents.is_symlink() or not agents.is_dir():
-        raise ValueError("LaunchAgents must be an existing real directory")
+    _require_real_directory_chain(agents, "LaunchAgents")
     flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
         fd = os.open(agents, flags)
@@ -32,9 +46,9 @@ def _open_agents_directory() -> int:
 
 def uninstall(prefix: Path) -> bool:
     prefix = prefix.expanduser()
-    if prefix.is_symlink() or not prefix.is_absolute():
-        raise ValueError("installation prefix must be absolute and must not be a symlink")
-    prefix = prefix.resolve(strict=True)
+    if not prefix.is_absolute():
+        raise ValueError("installation prefix must be absolute")
+    _require_real_directory_chain(prefix, "installation prefix")
     expected_executable = str(prefix / "venv" / "bin" / "axyron-core")
 
     agents_fd = _open_agents_directory()
