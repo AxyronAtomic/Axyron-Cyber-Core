@@ -985,3 +985,11 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - La revisión estática detectó barras invertidas duplicadas en los nombres de cuenta y ruta de registro del nuevo componente de permisos de configuración MSI. Se corrigieron a los nombres/ruta literales de Windows.
 - Commit correctivo: `562815c13366ec130ff1401808ef27447202b920`; registro de gap: `89bf2fcfd2e13ffb45caedf17b32fbdba343d84b`.
 - No se compiló WiX ni se ejecutó Windows. La corrección es estática y requiere validación real; progreso sin cambios.
+
+
+### Carrera 2 — lectura por handle de configuración del servicio Windows (2026-12-04)
+
+- Se eliminó el patrón TOCTOU directo `stat()` + `read_text()` de `core/service/windows_service.py`. El servicio abre el archivo una sola vez con `CreateFileW(FILE_FLAG_OPEN_REPARSE_POINT)`, valida el descriptor con `fstat()`, rechaza archivos no regulares/reparse y limita la lectura a 64 KiB.
+- Rechaza padres visibles que sean symlinks, reparse points o no-directorios. Persiste un riesgo residual de sustitución concurrente de directorios intermedios porque la inspección de padres es path-based.
+- Commit: `c52b9e990a18d536d00e9efda506d0b16cd96e9e`.
+- No se ejecutaron Windows, SCM, PowerShell, tests, builds ni Actions. Solo revisión estática; progreso sin cambios y Carrera 2 continúa ABIERTA.
