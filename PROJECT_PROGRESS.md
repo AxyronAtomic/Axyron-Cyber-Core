@@ -895,3 +895,15 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Commit: `f778c10d219f85267e0edf684c5ec85a27c585ad`.
 - No se ejecutaron pruebas ni launchctl. La compatibilidad de diagnósticos aún requiere validación en macOS.
 - **Progreso: sin cambios.** Carrera 2 continúa ABIERTA.
+
+
+## Carrera 2 — cableado de Integrity Guardian para releases Windows (2026-12-04)
+
+- Añadido scripts/release/build_windows_integrity.ps1 para firmar el inventario SHA-256 de core/, security/ e integrations/ del Lib/site-packages exacto en el entorno de release. La privada Ed25519 se consume solo desde AXYRON_RELEASE_MANIFEST_PRIVATE_KEY; la pública se emite aparte para entrega autenticada.
+- Añadidos provisionadores de manifiesto y trust anchor con validación de estructura/tipo/tamaño, rechazo de reparse points visibles y escritura atómica.
+- scripts/install/windows.ps1 configura el Integrity Guardian existente en service.json cuando se suministran juntos el manifiesto del release y la clave pública por canal autenticado independiente. Si solo uno está presente, falla cerrado; si ambos faltan, el bootstrap no activa Guardian.
+- Corregido el orden canónico de entradas en build_integrity_manifest.py para que la firma coincida con la serialización del verificador multiplataforma.
+- Pendiente: Authenticode/MSI/EXE, firma/autenticación integral del paquete, cobertura Python/dependencias/servicio, mitigación Windows nativa de reparse-point/TOCTOU y aceptación real en Windows 11.
+- Commits: 8ab75cdb, edcd68ae, 5ad6f42f, 1edba8c6, f95e921d, 7be2cc15, 194b41f4, 1542213f.
+- No ejecutado: tests, PowerShell, builders, instaladores, builds, servicios, Windows SCM ni Actions.
+- Progreso: sin cambios. Carrera 2 permanece ABIERTA.
