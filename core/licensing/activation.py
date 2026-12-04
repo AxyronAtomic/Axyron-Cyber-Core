@@ -167,7 +167,7 @@ class CoreLicenseActivationClient:
         try:
             verified = self._state.verify_cached_lease(
                 trusted_public_keys=self._keys, now=int(time.time()),
-                platform_unreachable=False,
+                platform_unreachable=False, allow_expired=True,
             )
             lease_id = verified.jti
             response = await self._api.get_json(
@@ -184,10 +184,11 @@ class CoreLicenseActivationClient:
         leases = response.get("leases")
         match = next((item for item in leases if isinstance(item, dict) and item.get("id") == lease_id), None) if isinstance(leases, list) else None
         if (response.get("ok") is not True or response.get("installationStatus") != "active"
-                or not isinstance(match, dict) or match.get("status") != "active"):
+                or response.get("entitlementActive") is not True
+                or not isinstance(match, dict) or match.get("status") not in ("active", "expired")):
             self._state.clear_lease()
-            raise CoreLicenseActivationError("Platform reports this license lease is revoked, expired, or inactive")
-        return {"ok": True, "installationId": snapshot.installation_id, "leaseId": lease_id, "status": "active"}
+            raise CoreLicenseActivationError("Platform reports this license lease is revoked or its entitlement is inactive")
+        return {"ok": True, "installationId": snapshot.installation_id, "leaseId": lease_id, "status": match["status"]}
 
     async def renew(
         self, *, bearer_token: str, now: int | None = None,
@@ -245,6 +246,7 @@ class CoreLicenseActivationClient:
         registered = next((item for item in status.get("leases", [])
                            if isinstance(item, dict) and item.get("id") == lease_id), None)
         if (status.get("ok") is not True or status.get("installationStatus") != "active"
+                or status.get("entitlementActive") is not True
                 or not isinstance(registered, dict) or registered.get("status") != "active"):
             raise CoreLicenseActivationError("Platform did not confirm the issued lease as active")
         lease = self._state.verify_and_store_lease(
