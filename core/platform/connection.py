@@ -288,6 +288,10 @@ class CorePlatformConnection:
                 trusted_public_keys=self._keys, now=int(time.time()),
                 platform_unreachable=self._platform_unreachable,
             )
+            # A valid signature alone cannot reveal server-side lease revocation.
+            # Confirm the exact signed JTI before refreshing any remote grants.
+            await self._activation.check_remote_status(bearer_token=self._session())
+            self._assert_operation_active(generation)
             payload = await self._api.get_json(
                 f"api/core/capabilities/installations/{installation_id}",
                 bearer_token=self._session(), request_id=f"caps-{installation_id[:24]}",
@@ -404,13 +408,14 @@ class CorePlatformConnection:
             self._capability_installation_id = installation_id
             self._platform_unreachable = False
             return self._capabilities
-        except Exception:
+        except Exception as exc:
             # Never retain a previously fetched grant snapshot after a failed
-            # refresh: a grant may have been revoked while this client was offline.
+            # refresh. Only a transport-level failure proves the API is unreachable;
+            # an online denial/revocation must never be reclassified as an outage.
             self._replace_capabilities(())
             self._replace_policy(())
             self._capability_installation_id = None
-            self._platform_unreachable = True
+            self._platform_unreachable = isinstance(exc, PlatformAPIError) and exc.status_code is None
             raise
         finally:
             self._end_operation()
