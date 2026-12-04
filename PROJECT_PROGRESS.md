@@ -1,7 +1,7 @@
 ## Carrera 2 — host de servicio Windows SCM (2026-12-03)
 
 - Añadido `core/service/windows_service.py`: integración Win32 Service Control Manager, estados de servicio, proceso hijo para el CLI existente, health gate loopback antes de RUNNING y parada con timeout.
-- `scripts/install/windows.ps1` registra el servicio en modo manual bajo LocalService y añade ACL de lectura/ejecución para el prefijo. Añadido `AXYRON_CORE_STATE_DIR` para que la activación interactiva y el servicio compartan la base de secretos/licencia cifrada; la ACL Modify queda limitada al directorio `state`. La activación de licencia sigue siendo requisito antes del inicio.
+- `scripts/install/windows.ps1` registra el servicio en modo manual bajo LocalService y añade ACL de lectura/ejecución para el prefijo. Añadido `AXYRON_CORE_STATE_DIR` para que la activación interactiva y el servicio compartan la base de secretos/licencia cifrada; la ACL Modify queda limitada al directorio `state`. El prefijo predeterminado se movió a `%ProgramData%\\Axyron-Core`; el SCM recibe acciones de reinicio y control SHUTDOWN. La activación de licencia sigue siendo requisito antes del inicio.
 - Documentación de release y matriz actualizada: el host SCM está implementado estáticamente, pero Windows no está aceptado ni se ha ejecutado.
 - **Pendiente:** validación del ABI ctypes/SCM, permisos reales, arranque/parada, recuperación del servicio, MSI/EXE firmado, runtime autónomo, Authenticode, Guardian/manifiesto Windows, actualización/rollback y uninstall.
 - Archivos: `core/service/windows_service.py`, `scripts/install/windows.ps1`, `docs/RELEASE.md`, `docs/INSTALL_MATRIX.md`, `PRODUCTION_100_GAP.md`.
