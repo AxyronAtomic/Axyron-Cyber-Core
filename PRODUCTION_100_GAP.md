@@ -523,3 +523,11 @@ ACL MSI (revisión estática adicional, 2026-12-04): el producto WiX incluye per
 - Esto no resuelve el bloqueo de fondo: el cliente todavía ejecuta `uv lock`/`uv sync`; falta payload macOS reproducible, lockfile revisado, empaquetado .pkg, Developer ID/notarización y aceptación nativa.
 - No se ejecutaron scripts, uv, builds, instaladores, launchctl ni tests. Revisión estática del cambio únicamente.
 - Commit de código: `eb2688dcc4de4accc24077974c62b1ff68350730`. Progreso sin cambios; Carrera 2 permanece ABIERTA.
+
+
+### Carrera 2 — bloqueo de resolución dinámica de dependencias (2026-12-04)
+
+- Los bootstraps Linux, macOS y Windows ya no ejecutan `uv lock` en el equipo cliente. Exigen un `uv.lock` versionado y regular y ejecutan `uv sync --locked`.
+- Windows rechaza además un `uv.lock` marcado como reparse point. Linux/macOS rechazan symlink y ausencia.
+- **Bloqueo pendiente:** `uv.lock` todavía no existe en `main`; por tanto, los tres bootstraps se detienen deliberadamente antes de crear el entorno. Esto elimina la resolución silenciosa, pero no habilita todavía instalaciones reproducibles. Falta generar/revisar el lockfile en el proceso de release, fijar las dependencias transitivas y hashes para los targets soportados y verificar que el paquete y los tres instaladores consumen exactamente el mismo conjunto.
+- No se ejecutaron uv, builds, instaladores, tests ni CI. Cambio estático solamente. Carrera 2 sigue ABIERTA y sin incremento de progreso.
