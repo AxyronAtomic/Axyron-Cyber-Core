@@ -97,20 +97,76 @@ def render_systemd_user_unit(
     return "\n".join(lines)
 
 
-def write_systemd_user_unit(path: str | Path, *, exec_start: str, **kwargs) -> Path:
-    target = Path(path).expanduser()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    content = render_systemd_user_unit(exec_start=exec_start, **kwargs)
-    fd, temporary = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)
+def _open_directory_chain(path: Path, *, create: bool) -> int:
+    """Open an absolute directory without following symlinks in any component."""
+    if not path.is_absolute() or any(part in (".", "..") for part in path.parts):
+        raise ValueError("systemd unit parent must be a normalized absolute path")
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open("/", flags)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        for component in path.parts[1:]:
+            try:
+                child_fd = os.open(component, flags, dir_fd=fd)
+            except FileNotFoundError:
+                if not create:
+                    raise
+                try:
+                    os.mkdir(component, 0o700, dir_fd=fd)
+                except FileExistsError:
+                    # Another creator won the race; the no-follow open below
+                    # still decides whether the resulting entry is acceptable.
+                    pass
+                child_fd = os.open(component, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child_fd
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def write_systemd_user_unit(path: str | Path, *, exec_start: str, **kwargs) -> Path:
+    """Atomically write a user unit through a no-follow directory descriptor.
+
+    Every ancestor is opened with O_NOFOLLOW; temporary creation, replacement,
+    and directory synchronization are descriptor-relative to the verified parent.
+    """
+    target = Path(path).expanduser()
+    if (
+        not target.is_absolute()
+        or target.name in ("", ".", "..")
+        or any(part in (".", "..") for part in target.parts)
+        or "/" in target.name
+        or "\\x00" in target.name
+    ):
+        raise ValueError("systemd unit path must be a normalized absolute file path")
+    content = render_systemd_user_unit(exec_start=exec_start, **kwargs).encode("utf-8")
+    parent_fd = _open_directory_chain(target.parent, create=True)
+    temporary_name = f".{target.name}.{os.getpid()}.{__import__('secrets').token_hex(8)}.tmp"
+    temporary_fd = None
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        temporary_fd = os.open(temporary_name, flags, 0o600, dir_fd=parent_fd)
+        with os.fdopen(temporary_fd, "wb") as stream:
+            temporary_fd = None
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
-        os.chmod(temporary, 0o600)
-        os.replace(temporary, target)
+        os.replace(
+            temporary_name,
+            target.name,
+            src_dir_fd=parent_fd,
+            dst_dir_fd=parent_fd,
+        )
+        os.fsync(parent_fd)
     finally:
-        Path(temporary).unlink(missing_ok=True)
+        if temporary_fd is not None:
+            os.close(temporary_fd)
+        try:
+            os.unlink(temporary_name, dir_fd=parent_fd)
+        except FileNotFoundError:
+            pass
+        os.close(parent_fd)
     return target
 
 
