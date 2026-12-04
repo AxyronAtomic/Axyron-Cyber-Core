@@ -1140,3 +1140,15 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Verificación realizada: lectura de los archivos en main, comprobación del helper no recursivo, revisión completa del método connect y confirmación de cinco casos de prueba en test_service_auth.py. No se ejecutó Python ni la suite de pruebas.
 - Riesgo pendiente: el lock asyncio protege un gestor compartido dentro de una instancia de conexión; todavía no protege dos procesos o dos instancias independientes que usen la misma instalación. Antes de producción debe garantizarse un único proceso/daemon por instalación o incorporarse un bloqueo interproceso seguro.
 - Progreso sin cambios; Carrera 2 permanece ABIERTA.
+
+
+### Carrera 2 — bloqueo interproceso de rotación OAuth en Linux (2026-12-04)
+
+- Se añadió `core/platform/refresh_lock.py`: bloqueo advisory `flock` por installation UUID, compartido entre instancias/procesos. El archivo se crea bajo `XDG_RUNTIME_DIR/axyron-core` con comprobación de ownership, tipo y permisos; apertura relativa a descriptores y rechazo de symlinks en los componentes finales.
+- `CoreServiceAuth.bootstrap()` y `refresh_access_token()` adquieren el bloqueo interproceso antes de leer, rotar y persistir el refresh token. El lock asíncrono previo sigue protegiendo las llamadas concurrentes dentro del mismo objeto.
+- Si `XDG_RUNTIME_DIR` no existe, no es privado o no se puede adquirir el lock en 30 segundos, la operación falla cerrada. La implementación actual de bloqueo está habilitada solo en Linux; macOS y Windows conservan el soporte de almacén nativo, pero la renovación queda bloqueada hasta incorporar y validar un mecanismo interproceso específico para esos sistemas.
+- Se añadió `tests/platform/test_refresh_lock.py` para permisos del lock, contención entre clientes independientes y ausencia de runtime directory. **No se ejecutó**.
+- Commits: `b7c14eb1` (módulo inicial), `0767adc1` (integración en autenticación), `873564c9` (validación y compatibilidad de importación), `6a599a7f` (regresiones).
+- No se ejecutaron tests, Python, builds, typecheck, Actions, servicios ni pruebas multiproceso reales. Solo se releyeron los archivos desde `main` y se revisó estáticamente el flujo.
+- Riesgo aún abierto: respuesta perdida después de que Platform rote el refresh token y antes de que Core persista el nuevo valor; se necesita recuperación idempotente/replay-safe del lado de Platform. También falta validar que el entorno real del daemon systemd expone un `XDG_RUNTIME_DIR` privado y accesible.
+- Progreso sin cambios; Carrera 2 permanece ABIERTA.
