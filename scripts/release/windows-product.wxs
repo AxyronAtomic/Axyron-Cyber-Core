@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="AXYRON Cyber Core"
+    Manufacturer="Axyron Atomic"
+    Version="$(var.ProductVersion)"
+    UpgradeCode="da8eaafc-8fa8-5ee5-810f-c476811d5123"
+    Language="1033"
+    Scope="perMachine">
+
+    <SummaryInformation Description="AXYRON Cyber Core local security service" Manufacturer="Axyron Atomic" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of AXYRON Cyber Core is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="INSTALLFOLDER" Name="Axyron-Core">
+        <Directory Id="VENV_DIR" Name="venv">
+          <Directory Id="SCRIPTS_DIR" Name="Scripts" />
+        </Directory>
+        <Directory Id="CONFIG_DIR" Name="config" />
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="MainFeature" Title="AXYRON Cyber Core" Level="1">
+      <ComponentGroupRef Id="PayloadComponents" />
+      <ComponentRef Id="ServiceHostComponent" />
+      <ComponentRef Id="ServiceConfigComponent" />
+    </Feature>
+
+    <!-- The SCM starts the managed Python interpreter as the service host.
+         The service remains demand-started; license activation is a separate gate. -->
+    <Component Id="ServiceHostComponent" Directory="SCRIPTS_DIR" Guid="*">
+      <File Id="ServicePython" Source="$(var.PayloadDir)\venv\Scripts\python.exe" KeyPath="yes" />
+      <ServiceInstall
+        Id="AxyronCoreServiceInstall"
+        Name="AxyronCore"
+        DisplayName="AXYRON Cyber Core"
+        Description="AXYRON local cybersecurity core service"
+        Type="ownProcess"
+        Start="demand"
+        ErrorControl="normal"
+        Account="NT AUTHORITY\LocalService"
+        Arguments="-m core.service.windows_service --config &quot;[INSTALLFOLDER]config\service.json&quot;" />
+      <ServiceControl
+        Id="AxyronCoreServiceControl"
+        Name="AxyronCore"
+        Stop="both"
+        Remove="uninstall"
+        Wait="yes" />
+    </Component>
+
+    <Component Id="ServiceConfigComponent" Directory="CONFIG_DIR" Guid="*">
+      <File Id="ServiceConfig" Source="$(var.PayloadDir)\config\service.json" KeyPath="yes" />
+    </Component>
+
+    <ComponentGroup Id="PayloadComponents" Directory="INSTALLFOLDER">
+      <Files
+        Include="$(var.PayloadDir)\**"
+        Exclude="$(var.PayloadDir)\venv\Scripts\python.exe;$(var.PayloadDir)\config\service.json" />
+    </ComponentGroup>
+  </Package>
+</Wix>
