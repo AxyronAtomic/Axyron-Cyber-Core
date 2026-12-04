@@ -93,7 +93,7 @@ try {
 
 # Restrict configuration and trust anchors to this Windows account and SYSTEM.
 $Identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-& icacls $Prefix /inheritance:r /grant:r "${Identity}:(OI)(CI)F" "SYSTEM:(OI)(CI)F" | Out-Null
+& icacls $Prefix /inheritance:r /grant:r "${Identity}:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "NT AUTHORITY\LOCAL SERVICE:(OI)(CI)RX" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Could not secure CORE installation directory ACLs." }
 
 # Register a real SCM-managed service host. It remains Manual until the
@@ -105,7 +105,7 @@ $ExistingService = & sc.exe query AxyronCore 2>$null
 if ($LASTEXITCODE -eq 0) {
     throw "AxyronCore service already exists; refusing to overwrite its SCM configuration."
 }
-& sc.exe create AxyronCore binPath= $ServiceCommand start= demand DisplayName= "AXYRON Cyber Core"
+& sc.exe create AxyronCore binPath= $ServiceCommand obj= "NT AUTHORITY\LocalService" start= demand DisplayName= "AXYRON Cyber Core"
 if ($LASTEXITCODE -ne 0) { throw "Could not register the AxyronCore Windows service." }
 & sc.exe description AxyronCore "AXYRON local cybersecurity core service"
 if ($LASTEXITCODE -ne 0) { throw "Could not set the AxyronCore service description." }
