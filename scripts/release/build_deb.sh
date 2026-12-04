@@ -87,7 +87,7 @@ done
 rm -rf "$ROOT"
 mkdir -p "$ROOT/DEBIAN" "$ROOT/opt/axyron-core" "$ROOT/usr/bin" \
   "$ROOT/usr/lib/systemd/user" "$ROOT/usr/lib/axyron-core" \
-  "$ROOT/usr/share/doc/axyron-core" "$ROOT/etc/axyron-core/trust" \\
+  "$ROOT/usr/share/doc/axyron-core" "$ROOT/etc/axyron-core/trust" \
   "$ROOT/opt/axyron-core/share/axyron-core"
 
 cp -a core security integrations pyproject.toml README.md "$ROOT/opt/axyron-core/"
