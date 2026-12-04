@@ -16,6 +16,22 @@ import tempfile
 import tomllib
 from pathlib import Path
 
+_REPARSE_ATTRIBUTE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+
+
+def _is_reparse_point(path: Path) -> bool:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    junction_check = getattr(path, "is_junction", None)
+    return (
+        stat.S_ISLNK(info.st_mode)
+        or bool(getattr(info, "st_file_attributes", 0) & _REPARSE_ATTRIBUTE)
+        or bool(junction_check and junction_check())
+    )
+
+
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -81,7 +97,7 @@ def build(
     if not isinstance(private_key, Ed25519PrivateKey):
         raise SystemExit("Integrity manifest signing key must be Ed25519")
 
-    if root.is_symlink() or not root.is_dir():
+    if _is_reparse_point(root) or not root.is_dir():
         raise SystemExit("Integrity installation root must be a real directory")
     root = root.resolve(strict=True)
     if not root.is_dir():
@@ -94,7 +110,7 @@ def build(
         if relative_path.is_absolute() or not relative_input or any(part in {"", ".", ".."} for part in relative_path.parts):
             raise SystemExit(f"Unsafe integrity include path: {relative_input}")
         target = root.joinpath(*relative_path.parts)
-        if target.is_symlink():
+        if _is_reparse_point(target):
             raise SystemExit(f"Symlink in application source tree: {relative_input}")
         if target.is_file():
             candidates = [target]
@@ -103,7 +119,7 @@ def build(
         else:
             raise SystemExit(f"Required integrity path missing: {relative_input}")
         for candidate in candidates:
-            if candidate.is_symlink():
+            if _is_reparse_point(candidate):
                 raise SystemExit(f"Symlink in application source tree: {candidate.relative_to(root)}")
             if not candidate.is_file() or "__pycache__" in candidate.parts or candidate.suffix in {".pyc", ".pyo"}:
                 continue
