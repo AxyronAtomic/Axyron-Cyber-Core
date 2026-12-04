@@ -130,6 +130,45 @@ def _hash_regular_file(path: Path) -> str:
         os.close(fd)
 
 
+def _hash_beneath_root(root: Path, relative_path: str) -> str:
+    """Hash a file without following symlinks in any component on POSIX."""
+    parts = PurePosixPath(relative_path).parts
+    if os.name == "posix" and os.open in getattr(os, "supports_dir_fd", set()):
+        directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+        current_fd = os.open(root, directory_flags)
+        try:
+            for part in parts[:-1]:
+                next_fd = os.open(part, directory_flags, dir_fd=current_fd)
+                os.close(current_fd)
+                current_fd = next_fd
+            file_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+            file_fd = os.open(parts[-1], file_flags, dir_fd=current_fd)
+            try:
+                info = os.fstat(file_fd)
+                if not stat.S_ISREG(info.st_mode):
+                    raise ValueError("not a regular file")
+                digest = hashlib.sha256()
+                with os.fdopen(file_fd, "rb", closefd=False) as stream:
+                    for chunk in iter(lambda: stream.read(_CHUNK_SIZE), b""):
+                        digest.update(chunk)
+                return digest.hexdigest()
+            finally:
+                os.close(file_fd)
+        finally:
+            os.close(current_fd)
+
+    # Windows fallback: reject every visible reparse/symlink component and
+    # refuse a final-component symlink. Windows native ACL/reparse-point
+    # acceptance remains a platform-specific release gate.
+    candidate = root.joinpath(*parts)
+    cursor = root
+    for part in parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            raise ValueError("SYMLINK_IN_CRITICAL_PATH")
+    return _hash_regular_file(candidate)
+
+
 def verify_integrity(
     manifest: IntegrityManifest,
     *,
@@ -156,14 +195,8 @@ def verify_integrity(
     for entry in manifest.entries:
         candidate = root.joinpath(*PurePosixPath(entry.path).parts)
         try:
-            # Reject symlinks in every path component, not only the leaf.
-            relative = candidate.relative_to(root)
-            cursor = root
-            for part in relative.parts:
-                cursor = cursor / part
-                if cursor.is_symlink():
-                    raise ValueError("SYMLINK_IN_CRITICAL_PATH")
-            actual = _hash_regular_file(candidate)
+            relative = candidate.relative_to(root).as_posix()
+            actual = _hash_beneath_root(root, relative)
             if actual != entry.sha256:
                 findings.append(IntegrityFinding(entry.path, "HASH_MISMATCH", entry.sha256, actual))
         except FileNotFoundError:
