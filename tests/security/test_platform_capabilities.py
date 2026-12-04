@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime, timedelta, timezone
 
-from core.platform.capabilities import PlatformCapabilityGrant, PlatformCapabilitySet
+from core.platform.capabilities import PlatformCapabilityGrant, PlatformCapabilitySet, PlatformPlanRule
 
 
 class PlatformCapabilityTests(unittest.TestCase):
@@ -13,12 +13,17 @@ class PlatformCapabilityTests(unittest.TestCase):
             tool_id="asset_discovery",
             action="tool.execute",
             resource="asset:example.com:*",
-            risk_level="read_only",
+            risk_level="controlled_write",
             approval_required=False,
             limits={"maxTargets": 1},
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),
         )
         self.capabilities = PlatformCapabilitySet((self.grant,), principal_id="principal-1")
+        self.capabilities.replace_policy((
+            PlatformPlanRule("agent", self.grant.agent_id, "execute"),
+            PlatformPlanRule("skill", self.grant.skill_id, "execute"),
+            PlatformPlanRule("tool", self.grant.tool_id, "controlled"),
+        ))
 
     def test_exact_agent_skill_tool_scope_is_required(self):
         self.assertTrue(self.capabilities.allows(
@@ -68,6 +73,11 @@ class PlatformCapabilityTests(unittest.TestCase):
             expires_at=datetime.now(timezone.utc) - timedelta(seconds=1),
         )
         capabilities = PlatformCapabilitySet((expired,), principal_id="principal-1")
+        capabilities.replace_policy((
+            PlatformPlanRule("agent", expired.agent_id, "execute"),
+            PlatformPlanRule("skill", expired.skill_id, "execute"),
+            PlatformPlanRule("tool", expired.tool_id, "controlled"),
+        ))
         self.assertFalse(capabilities.allows(
             agent_id=self.grant.agent_id,
             skill_id=self.grant.skill_id,
@@ -91,6 +101,11 @@ class PlatformCapabilityTests(unittest.TestCase):
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),
         )
         capabilities = PlatformCapabilitySet((limited,), principal_id="principal-1")
+        capabilities.replace_policy((
+            PlatformPlanRule("agent", limited.agent_id, "execute"),
+            PlatformPlanRule("skill", limited.skill_id, "execute"),
+            PlatformPlanRule("tool", limited.tool_id, "controlled"),
+        ))
         capabilities.require(
             agent_id=limited.agent_id,
             skill_id=limited.skill_id,
@@ -111,6 +126,11 @@ class PlatformCapabilityTests(unittest.TestCase):
     def test_replacing_snapshot_with_revoked_empty_state_denies(self):
         grant = self.grant
         capabilities = PlatformCapabilitySet((grant,), principal_id="principal-1")
+        capabilities.replace_policy((
+            PlatformPlanRule("agent", grant.agent_id, "execute"),
+            PlatformPlanRule("skill", grant.skill_id, "execute"),
+            PlatformPlanRule("tool", grant.tool_id, "controlled"),
+        ))
         capabilities.require(
             agent_id=grant.agent_id,
             skill_id=grant.skill_id,
