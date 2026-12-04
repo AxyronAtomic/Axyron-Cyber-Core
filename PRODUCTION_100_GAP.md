@@ -505,3 +505,12 @@ ACL MSI (revisión estática adicional, 2026-12-04): el producto WiX incluye per
 - Límite residual: los padres siguen inspeccionándose por ruta; una sustitución concurrente de directorio no queda eliminada por completo. La ACL MSI de config (LocalService lectura/ejecución) reduce la superficie, pero no protege frente a administradores locales ni sustituye la validación Windows real.
 - Commit de código: `c52b9e990a18d536d00e9efda506d0b16cd96e9e`.
 - No se ejecutó Windows, SCM, PowerShell, tests, builds ni Actions. Revisión estática únicamente; Carrera 2 sigue ABIERTA y el progreso no cambia.
+
+
+### CAREER 2 — exigir Guardian en el bootstrap macOS (2026-12-04)
+
+- scripts/install/macos.sh ya no deja el runtime macOS configurado únicamente con licencia: exige un manifiesto Guardian firmado para el payload y una clave pública Ed25519 recibida por canal autenticado independiente.
+- Provisiona ambos artefactos en el directorio trust y escribe integrity_manifest_path, integrity_public_key_path e integrity_installation_root en service.json, apuntando a venv/lib/python3.12/site-packages. Si falta cualquiera de los dos artefactos, el instalador aborta.
+- Límite importante: el script todavía crea el entorno con uv lock/uv sync en el cliente. El proceso de release debe generar el manifiesto para el site-packages exacto que se instalará; sin payload macOS preconstruido y reproducible no se puede garantizar que los hashes coincidan. No se declara el instalador macOS terminado.
+- No se ejecutaron scripts, Python, uv, builds, instaladores, servicios ni tests. Revisión estática; progreso sin cambios.
+- Commit: fc4058f4b695c099dcb1538260c7fc6964550a23.
