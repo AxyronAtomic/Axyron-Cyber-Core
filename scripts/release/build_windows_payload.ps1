@@ -129,6 +129,11 @@ if ($LASTEXITCODE -ne 0) {
 $ProgramData = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonApplicationData)
 $InstallRoot = Join-Path $ProgramData "Axyron-Core"
 $ExpectedRoot = Join-Path $InstallRoot "venv\Lib\site-packages"
+# The service resolves every default database beneath AXYRON_CORE_STATE_DIR.
+# Do not allow a release template to redirect writable state outside the MSI state ACL.
+foreach ($pathKey in @("state_db", "identity_db", "audit_db", "capability_db", "tool_permission_db", "assessment_outbox_alert_path")) {
+    $ConfigData.PSObject.Properties.Remove($pathKey)
+}
 $ConfigData | Add-Member -NotePropertyName host -NotePropertyValue "127.0.0.1" -Force
 $ConfigData | Add-Member -NotePropertyName license_required -NotePropertyValue $true -Force
 $ConfigData | Add-Member -NotePropertyName license_public_keys_path -NotePropertyValue (Join-Path $InstallRoot "trust\core-license-keys.json") -Force
