@@ -26,6 +26,7 @@
       <ComponentGroupRef Id="PayloadComponents" />
       <ComponentRef Id="ServiceHostComponent" />
       <ComponentRef Id="ServiceConfigComponent" />
+      <ComponentRef Id="ConfigDirectoryPermissions" />
       <ComponentRef Id="InstallRootPermissions" />
       <ComponentRef Id="StateDirectoryPermissions" />
     </Feature>
@@ -54,6 +55,16 @@
 
     <Component Id="ServiceConfigComponent" Directory="CONFIG_DIR" Guid="*">
       <File Id="ServiceConfig" Source="$(var.PayloadDir)\config\service.json" KeyPath="yes" />
+    </Component>
+
+    <!-- The service configuration is immutable to the LocalService runtime identity. -->
+    <Component Id="ConfigDirectoryPermissions" Directory="CONFIG_DIR" Guid="*">
+      <CreateFolder>
+        <util:PermissionEx User="NT AUTHORITY\\LOCAL SERVICE" Read="yes" GenericExecute="yes" Inheritable="yes" />
+        <util:PermissionEx User="NT AUTHORITY\\SYSTEM" GenericAll="yes" Inheritable="yes" />
+        <util:PermissionEx User="BUILTIN\\Administrators" GenericAll="yes" Inheritable="yes" />
+      </CreateFolder>
+      <RegistryValue Root="HKLM" Key="Software\\Axyron Atomic\\Axyron-Core" Name="ConfigDirectoryAcl" Type="integer" Value="1" KeyPath="yes" />
     </Component>
 
     <!-- LocalService can read/execute the installed program but cannot modify it. -->
