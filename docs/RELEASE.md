@@ -414,7 +414,7 @@ the encrypted license state and its key consistent across both processes. It is 
 started automatically: activate a valid license first, then run
 `sc.exe start AxyronCore`.
 
-This is a static implementation only. It has not been executed on Windows.
+The host now rejects non-regular/reparse or oversized config files, non-object JSON, non-loopback binds, disabled licensing, and missing/non-absolute license-keyring or Integrity Guardian paths before starting the child process. This runtime gate complements MSI build-time validation; it is not an operational Windows acceptance result.\n\nThis is a static implementation only. It has not been executed on Windows.
 SCM callback ABI, account ACLs, service startup/stop, recovery actions, clean
 install/uninstall, and actual health behavior still require Windows 11
 acceptance. The installer still bootstraps a managed Python environment from
