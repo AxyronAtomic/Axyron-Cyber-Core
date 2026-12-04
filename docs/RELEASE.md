@@ -508,3 +508,37 @@ MSI install/upgrade/rollback/uninstall, LocalService ACL behavior, service
 start/stop, license activation, Guardian enforcement, and Windows 11 acceptance
 have not been run. Cosign detached signing and inclusion in the release
 SHA256SUMS manifest remain required after MSI creation.
+
+
+### Windows release payload assembly (static implementation; not yet accepted)
+
+The payload builder is scripts/release/build_windows_payload.ps1. It consumes
+an already provisioned Windows venv, the service configuration template, the
+release-specific signed Integrity Guardian manifest and its separately
+authenticated public key, plus the public CORE license keyring. It refuses
+reparse points in the staged venv, unsupported/secret-bearing service config
+keys, missing application packages, and mismatched manifest version. Before
+copying, it invokes the staged Python interpreter and the existing
+IntegrityManifest/verify_integrity implementation to verify both Ed25519
+signature and every covered package hash against that exact staged
+Lib\site-packages tree.
+
+The builder creates a fresh payload directory atomically, writes a restricted
+service.json with the MSI's fixed CommonAppDataFolder paths, and copies only
+the public license keyring—not customer license state or private signing keys.
+It writes release-payload.json with SHA-256 hashes for the manifest, Guardian
+public key and license keyring. The MSI builder requires this record, checks
+its version/architecture and rechecks all three hashes and the Guardian
+manifest/package hashes before invoking WiX.
+
+Example release sequence (run only on the trusted Windows release host):
+
+    .\scripts\release\build_windows_integrity.ps1 -Python C:\stage\venv\Scripts\python.exe -SitePackages C:\stage\venv\Lib\site-packages -Version 0.1.0
+    .\scripts\release\build_windows_payload.ps1 -StagedVenv C:\stage\venv -ServiceConfigTemplate C:\release\service-template.json -IntegrityManifest .\release\windows\integrity-manifest.json -IntegrityPublicKey C:\release-private\windows-integrity-public.pem -LicenseKeyring C:\release\core-license-keys.json -Version 0.1.0 -OutputPayload C:\release\axyron-payload
+    .\scripts\release\build_windows_msi.ps1 -PayloadRoot C:\release\axyron-payload -Version 0.1.0
+
+This is still static implementation. PowerShell, staged Python verification,
+payload assembly, WiX, Authenticode, install/upgrade/rollback/uninstall, SCM,
+ACL inheritance and Windows 11 acceptance have not been executed. The staged
+venv itself must be provisioned reproducibly by the trusted release process;
+this script does not resolve dependencies or create the venv.
