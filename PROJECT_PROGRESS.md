@@ -1001,3 +1001,12 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - El root de integridad es el site-packages del Python 3.12 administrado. Falta que el release pipeline macOS produzca ese árbol de forma reproducible y firme un manifiesto para exactamente esos bytes; el actual uv lock/sync en el cliente no garantiza reproducibilidad.
 - No se ejecutaron herramientas ni pruebas. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
 - Commit: fc4058f4b695c099dcb1538260c7fc6964550a23.
+
+
+### Carrera 2 — preflight de artefactos Guardian en macOS (2026-12-04)
+
+- El instalador valida manifiesto firmado y trust anchor independiente antes de crear carpetas o descargar/provisionar uv y CPython.
+- Entradas ausentes o symlinks provocan salida inmediata, sin dejar un runtime parcial por fallo de precondiciones.
+- Persisten pendientes payload reproducible, lockfile, .pkg firmado/notarizado y aceptación real en macOS.
+- Commit: `eb2688dcc4de4accc24077974c62b1ff68350730`.
+- Sin ejecución de herramientas ni tests; progreso sin cambios.
