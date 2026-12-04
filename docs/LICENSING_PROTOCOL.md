@@ -77,7 +77,7 @@ The local service supports required-license mode:
 - The runtime re-verifies it before protected task authorization, dispatch revalidation, and in-process catalog submission.
 - Missing, invalid, expired, or untrusted leases fail closed.
 - Offline grace remains disabled until a reliable authenticated reachability classifier can distinguish a true outage from online denial or revocation.
-- The local runtime gate still verifies the cached signature synchronously; it does not hold a Platform bearer token. The GUI/CLI integration must obtain a fresh authenticated session and call `check_remote_status` at service start and at suitable online checkpoints. A disconnected process cannot learn about a newly revoked lease until it reconnects; immediate revocation while offline is not guaranteed.
+- The local runtime gate still verifies the cached signature synchronously; it does not hold a Platform bearer token. `CorePlatformConnection.connect()` validates the newly issued JTI before caching, and `sync_license()` reaches `check_remote_status` before renewal. The desktop/service lifecycle must invoke an authenticated sync after sign-in and periodically while online; the synchronous gate cannot independently poll without that session. A disconnected process cannot learn about a newly revoked lease until it reconnects; immediate revocation while offline is not guaranteed.
 
 The current encrypted file secret store uses AES-256-GCM and a separate per-user master-key file with restrictive POSIX permissions where supported. It is not native Windows Credential Manager, macOS Keychain, Linux Secret Service, or hardware-backed storage. Do not claim native credential-manager protection.
 
