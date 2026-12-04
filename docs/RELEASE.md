@@ -551,3 +551,6 @@ directory with LocalService write permission. The MSI builder independently
 restricts service.json to the supported loopback/license/integrity fields and
 validates the CommonAppDataFolder paths using the same Windows known-folder
 API as the payload builder.
+
+
+The MSI also applies an explicit ACL to the config directory: LocalService receives read/execute only, while SYSTEM and local Administrators receive full control. This keeps the running service identity from rewriting service.json. This is a static WiX definition; effective inherited ACLs and installer behavior still require Windows 11 verification.
