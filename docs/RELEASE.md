@@ -554,3 +554,21 @@ API as the payload builder.
 
 
 The MSI also applies an explicit ACL to the config directory: LocalService receives read/execute only, while SYSTEM and local Administrators receive full control. This keeps the running service identity from rewriting service.json. This is a static WiX definition; effective inherited ACLs and installer behavior still require Windows 11 verification.
+
+
+### macOS bootstrap — Integrity Guardian gate (implementation pending release pipeline)
+
+The macOS source bootstrap now requires two release inputs:
+AXYRON_CORE_INTEGRITY_MANIFEST_SOURCE and
+AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE. The manifest must be signed for the
+exact CPython 3.12 site-packages payload that the installer will install;
+the Ed25519 public key must arrive through an independently authenticated
+channel. The installer provisions both under its trust directory and writes
+the Guardian manifest, key and installation-root paths into service.json.
+Missing inputs abort installation.
+
+This is only a fail-closed bootstrap gate. The current macOS script still
+resolves dependencies with uv lock and uv sync on the client, so a release
+operator must not reuse a manifest across non-identical dependency trees.
+A reproducible staged macOS payload, .pkg builder, Developer ID signing,
+notarization, and native install/upgrade/uninstall acceptance remain open.
