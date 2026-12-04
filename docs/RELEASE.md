@@ -491,7 +491,7 @@ AXYRON_WINDOWS_SIGN_CERT_THUMBPRINT to its exact thumbprint. Then invoke:
     .\scripts\release\build_windows_msi.ps1 -PayloadRoot C:\release\axyron-payload -Version 0.1.0
 
 The builder refuses incomplete/unprotected payloads and unsigned output. It
-creates an x64 per-machine MSI under dist\windows, signs it with SHA-256 and
+creates an x64 per-machine MSI under dist\windows using the WiX Util extension. The WiX definition assigns LocalService read/execute access to the install root and full access only to the dedicated state directory. It signs the MSI with SHA-256 and
 an RFC 3161 timestamp, verifies the signature with SignTool, and checks the
 signer thumbprint. Verify independently on Windows:
 
