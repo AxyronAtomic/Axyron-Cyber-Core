@@ -158,51 +158,49 @@ def run_catalog_approval_validation() -> dict[str, Any]:
             # Exercise the actual dispatch path: execute() derives approval
             # requirements from the tool's risk class and asks the Security
             # Kernel for a one-shot approval before invoking the handler.
-            prefix = "Tool invocation denied: Human approval required: "
-            try:
-                executor.execute(invocation)
-            except PermissionError as exc:
-                denial = str(exc)
-                if not denial.startswith(prefix):
-                    raise PermissionError(
-                        f"expected-scoped-approval-request:{denial}"
-                    ) from exc
-                approval_id = denial[len(prefix):]
-            else:
-                raise PermissionError(
-                    "expected-scoped-approval-request:tool-executed-without-approval"
-                )
-            approval_resource = f"tool:{tool_id}:{resource}"
-            capabilities.grant(
-                Capability(
+            from core.catalog.tool_policy import tool_risk
+            risk = tool_risk(tool_id)
+            approval_id = None
+            if risk in {"mutating", "active_external"}:
+                prefix = "Tool invocation denied: Human approval required: "
+                try:
+                    executor.execute(invocation)
+                except PermissionError as exc:
+                    denial = str(exc)
+                    if not denial.startswith(prefix):
+                        raise PermissionError(f"expected-scoped-approval-request:{denial}") from exc
+                    approval_id = denial[len(prefix):]
+                else:
+                    raise PermissionError("expected-scoped-approval-request:tool-executed-without-approval")
+                approval_resource = f"tool:{tool_id}:{resource}"
+                capabilities.grant(Capability(
                     capability_id=f"ci-approval:{tool_id}",
                     principal_id="ci-validation-approver",
                     action="task.approve",
                     resource=approval_resource,
+                ))
+                approvals.decide(
+                    approval_id,
+                    decided_by="ci-validation-approver",
+                    approved=True,
+                    reason="one-shot isolated CI validation approval",
                 )
-            )
-            approvals.decide(
-                approval_id,
-                decided_by="ci-validation-approver",
-                approved=True,
-                reason="one-shot isolated CI validation approval",
-            )
+            elif risk != "read_only":
+                raise ValueError(f"unclassified-tool-risk:{tool_id}")
 
-            output = executor.execute(
-                ToolInvocation(
-                    agent_id=invocation.agent_id,
-                    agent_manifest=invocation.agent_manifest,
-                    tool_id=invocation.tool_id,
-                    action=invocation.action,
-                    resource=invocation.resource,
-                    task_id=invocation.task_id,
-                    principal_id=invocation.principal_id,
-                    skill_id=invocation.skill_id,
-                    approval_id=approval_id,
-                    auth_context=invocation.auth_context,
-                    arguments=invocation.arguments,
-                )
-            )
+            output = executor.execute(ToolInvocation(
+                agent_id=invocation.agent_id,
+                agent_manifest=invocation.agent_manifest,
+                tool_id=invocation.tool_id,
+                action=invocation.action,
+                resource=invocation.resource,
+                task_id=invocation.task_id,
+                principal_id=invocation.principal_id,
+                skill_id=invocation.skill_id,
+                approval_id=approval_id,
+                auth_context=invocation.auth_context,
+                arguments=invocation.arguments,
+            ))
             if not isinstance(output, dict) or output.get("tool_id") != tool_id:
                 raise ValueError("tool-returned-invalid-output-envelope")
             tool_status = output.get("status")
@@ -225,10 +223,10 @@ def run_catalog_approval_validation() -> dict[str, Any]:
                 replay_sentinel = "REPLAY_MUST_NOT_OVERWRITE_THIS_MARKER\\n"
                 written.write_text(replay_sentinel, encoding="utf-8")
 
-            # The same approval must not authorize a second invocation.
-            try:
-                executor.execute(
-                    ToolInvocation(
+            # Only mutating/active-external tools require one-shot approval.
+            if approval_id is not None:
+                try:
+                    executor.execute(ToolInvocation(
                         agent_id=invocation.agent_id,
                         agent_manifest=invocation.agent_manifest,
                         tool_id=invocation.tool_id,
@@ -240,16 +238,17 @@ def run_catalog_approval_validation() -> dict[str, Any]:
                         approval_id=approval_id,
                         auth_context=invocation.auth_context,
                         arguments=invocation.arguments,
-                    )
-                )
-            except PermissionError:
-                replay_rejected = True
+                    ))
+                except PermissionError:
+                    replay_rejected = True
+                else:
+                    replay_rejected = False
+                if not replay_rejected:
+                    raise PermissionError("single-use-approval-replay-was-not-rejected")
+                if tool_id == "code_writer" and written.read_text(encoding="utf-8") != replay_sentinel:
+                    raise ValueError("code-writer-replay-mutated-temporary-workspace")
             else:
-                replay_rejected = False
-            if not replay_rejected:
-                raise PermissionError("single-use-approval-replay-was-not-rejected")
-            if tool_id == "code_writer" and written.read_text(encoding="utf-8") != replay_sentinel:
-                raise ValueError("code-writer-replay-mutated-temporary-workspace")
+                replay_rejected = None
 
             status = "PASS" if tool_status == "ok" else "PARTIAL"
             reason = output.get("reason")
@@ -263,7 +262,7 @@ def run_catalog_approval_validation() -> dict[str, Any]:
                 "status": status,
                 "tool_status": tool_status,
                 "reason": reason,
-                "approval": "approved-and-consumed-once",
+                "approval": "approved-and-consumed-once" if approval_id is not None else "not-required-read-only",
                 "approval_replay_rejected": replay_rejected,
                 "output_schema_checked": True,
             })
