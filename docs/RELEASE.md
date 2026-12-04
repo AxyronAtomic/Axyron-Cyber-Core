@@ -407,9 +407,9 @@ RUNNING, and requests a graceful CTRL_BREAK shutdown before a bounded forced
 stop. The service runs as the built-in LocalService account; the installer
 grants that account read/execute access to the installation prefix. Because
 interactive activation and the SCM service have different Windows identities,
-the installer selects a shared state directory under the protected prefix via
+the installer defaults the prefix to `%ProgramData%\\Axyron-Core` (or uses an explicitly supplied `PREFIX`) and selects a shared state directory under that prefix via
 `AXYRON_CORE_STATE_DIR`, grants the activating user and LocalService access to
-that directory, and the SCM child pins the same path explicitly. This keeps
+that directory, and the SCM child pins the same path explicitly. SCM recovery actions restart the service after unexpected failure, and the host handles both STOP and SHUTDOWN controls. This keeps
 the encrypted license state and its key consistent across both processes. It is not
 started automatically: activate a valid license first, then run
 `sc.exe start AxyronCore`.
