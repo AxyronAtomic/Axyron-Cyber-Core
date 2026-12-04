@@ -129,7 +129,7 @@ class LocalLicenseStateStore:
                 expected_device_id=current.device_id,
                 expected_installation_id=installation_id,
                 now=now, platform_unreachable=platform_unreachable,
-                last_seen_at=current.last_seen_at,
+                last_seen_at=current.last_seen_at, allow_expired=allow_expired,
             )
             self._write(LocalLicenseState(
                 current.device_id, installation_id, token,
@@ -139,7 +139,7 @@ class LocalLicenseStateStore:
 
     def verify_cached_lease(
         self, *, trusted_public_keys: Mapping[str, bytes], now: int,
-        platform_unreachable: bool = False,
+        platform_unreachable: bool = False, allow_expired: bool = False,
     ) -> VerifiedLicenseLease:
         """Re-verify the cached token on each caller-controlled startup/check."""
         with self._lock:
