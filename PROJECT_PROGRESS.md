@@ -1,3 +1,16 @@
+## Carrera 2 — host de servicio Windows SCM (2026-12-03)
+
+- Añadido `core/service/windows_service.py`: integración Win32 Service Control Manager, estados de servicio, proceso hijo para el CLI existente, health gate loopback antes de RUNNING y parada con timeout.
+- `scripts/install/windows.ps1` registra el servicio en modo manual bajo LocalService y añade ACL de lectura/ejecución para el prefijo. La activación de licencia sigue siendo requisito antes del inicio.
+- Documentación de release y matriz actualizada: el host SCM está implementado estáticamente, pero Windows no está aceptado ni se ha ejecutado.
+- **Pendiente:** validación del ABI ctypes/SCM, permisos reales, arranque/parada, recuperación del servicio, MSI/EXE firmado, runtime autónomo, Authenticode, Guardian/manifiesto Windows, actualización/rollback y uninstall.
+- Archivos: `core/service/windows_service.py`, `scripts/install/windows.ps1`, `docs/RELEASE.md`, `docs/INSTALL_MATRIX.md`, `PRODUCTION_100_GAP.md`.
+- Commits: `97f70db`, `9468ff9`, `3246c00`, `f912a7f` (más documentación en este bloque).
+- **No ejecutado:** tests, PowerShell, builds, instaladores, servicios, Actions. Solo revisión estática.
+- **Progreso: sin cambios.** Carrera 2 sigue ABIERTA.
+
+---
+
 ## Carrera 2 — generador de manifiestos para árboles nativos Windows/macOS (2026-12-04)
 
 - Generalizado `scripts/release/build_integrity_manifest.py`: admite rutas explícitas repetidas con `--include` y versión `--version`, por lo que puede inventariar `core`, `security` e `integrations` desde un `site-packages` preparado, sin exigir `pyproject.toml` dentro del staging.
