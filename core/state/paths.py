@@ -7,6 +7,14 @@ from pathlib import Path
 
 
 def _state_root() -> Path:
+    # Installers may select a protected shared state directory when the
+    # Windows SCM service and interactive activation run under different SIDs.
+    configured = os.environ.get("AXYRON_CORE_STATE_DIR")
+    if configured:
+        candidate = Path(configured).expanduser()
+        if not candidate.is_absolute():
+            raise ValueError("AXYRON_CORE_STATE_DIR must be an absolute path")
+        return candidate
     home = Path.home()
     if sys.platform == "win32":
         return Path(os.environ.get("LOCALAPPDATA", home / "AppData" / "Local")) / "Axyron-Core" / "state"
