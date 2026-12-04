@@ -53,9 +53,12 @@ class OSKeyringCredentialStore:
                 "OS credential storage requires the 'keyring' package"
             ) from exc
 
-        selected = backend if backend is not None else keyring.get_keyring()
-        module = type(selected).__module__
-        priority = getattr(selected, "priority", 0)
+        try:
+            selected = backend if backend is not None else keyring.get_keyring()
+            module = type(selected).__module__
+            priority = getattr(selected, "priority", 0)
+        except Exception:
+            raise RuntimeError("OS credential vault backend could not be initialized") from None
         if module not in self._ALLOWED_BACKEND_MODULES:
             raise RuntimeError(
                 "no supported OS credential vault is available; refusing an unsafe keyring backend"
@@ -73,7 +76,7 @@ class OSKeyringCredentialStore:
                 or len(ref) > cls._MAX_REF_LENGTH
                 or any(ord(ch) < 33 or ord(ch) > 126 for ch in ref)):
             raise ValueError("credential reference must be 1-256 printable ASCII characters")
-        return ref
+        return ref.strip()
 
     @classmethod
     def _validate_value(cls, value: str) -> str:
@@ -90,7 +93,9 @@ class OSKeyringCredentialStore:
         except Exception:
             raise RuntimeError("OS credential vault read failed") from None
         if value is not None and (
-            not isinstance(value, str) or len(value) > self._MAX_VALUE_LENGTH
+            not isinstance(value, str) or not value
+            or len(value) > self._MAX_VALUE_LENGTH
+            or any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
         ):
             raise RuntimeError("OS credential vault returned an invalid credential")
         return value
