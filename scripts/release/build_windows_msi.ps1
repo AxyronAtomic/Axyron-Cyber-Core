@@ -60,7 +60,20 @@ foreach ($check in @(
 }
 
 $ConfigData = Get-Content -Raw -LiteralPath $Config | ConvertFrom-Json -ErrorAction Stop
-if (-not $ConfigData.license_required -or
+$AllowedConfigKeys = @(
+    "host", "port", "catalog", "license_required", "license_public_keys_path",
+    "integrity_manifest_path", "integrity_public_key_path", "integrity_installation_root"
+)
+foreach ($property in $ConfigData.PSObject.Properties) {
+    if ($property.Name -notin $AllowedConfigKeys) {
+        throw "MSI service config contains an unsupported or secret-bearing key: $($property.Name)"
+    }
+}
+if ($ConfigData.host -ne "127.0.0.1" -or
+    ($ConfigData.port -isnot [int] -and $ConfigData.port -isnot [long]) -or
+    $ConfigData.port -lt 1 -or $ConfigData.port -gt 65535 -or
+    ($ConfigData.catalog -isnot [bool]) -or
+    -not $ConfigData.license_required -or
     -not $ConfigData.license_public_keys_path -or
     -not $ConfigData.integrity_manifest_path -or
     -not $ConfigData.integrity_public_key_path -or
