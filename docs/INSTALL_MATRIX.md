@@ -6,7 +6,7 @@
 | Debian 12 x86_64 | TBD | TBD | TBD | linux.sh | systemd | requires target validation |
 | RHEL/Rocky 9 x86_64 | TBD | TBD | TBD | linux.sh/rpm TBD | systemd | requires target validation |
 | macOS 14 arm64/x86_64 | TBD | TBD | TBD | macos.sh | launchd | requires target validation |
-| Windows 11 x86_64 | TBD | TBD | TBD | windows.ps1 | Windows Service | requires target validation |
+| Windows 11 x86_64 | TBD | not built | not run | windows.ps1 | SCM host implemented; untested | no MSI/EXE, signing, Guardian wiring or target acceptance |
 
 Evidence commands:
 - `bash scripts/install/validate_target.sh`
