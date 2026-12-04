@@ -23,12 +23,17 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $Zip = [IO.Compression.ZipFile]::OpenRead($Archive)
     try {
-        foreach ($Name in @("uv-x86_64-pc-windows-msvc/uv.exe", "uv-x86_64-pc-windows-msvc/uvx.exe")) {
-            $Entry = $Zip.GetEntry($Name)
-            if ($null -eq $Entry -or $Entry.Length -le 0) {
-                throw "Verified uv archive is missing expected member: $Name"
+        foreach ($Leaf in @("uv.exe", "uvx.exe")) {
+            # Release ZIP layouts may place the binaries at archive root or
+            # under the target triple. Select by exact basename, rejecting
+            # missing or ambiguous members rather than assuming one layout.
+            $Matches = @($Zip.Entries | Where-Object {
+                $_.Name -ceq $Leaf -and -not $_.FullName.EndsWith("/")
+            })
+            if ($Matches.Count -ne 1 -or $Matches[0].Length -le 0) {
+                throw "Verified uv archive must contain exactly one non-empty $Leaf member."
             }
-            $Leaf = [IO.Path]::GetFileName($Name)
+            $Entry = $Matches[0]
             $Destination = Join-Path $InstallDir $Leaf
             if (Test-Path -LiteralPath $Destination) {
                 $Existing = Get-Item -LiteralPath $Destination -Force
