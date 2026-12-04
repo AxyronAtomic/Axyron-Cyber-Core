@@ -1,0 +1,149 @@
+"""Native Windows Service Control Manager host for Axyron-Core.
+
+The SCM owns this process. The HTTP service runs as a child process so the
+existing CLI/service composition remains the single application entry point.
+"""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+from ctypes import wintypes
+from pathlib import Path
+
+if os.name != "nt":
+    raise RuntimeError("the Axyron-Core Windows service host is available only on Windows")
+
+SERVICE_NAME = "AxyronCore"
+SERVICE_WIN32_OWN_PROCESS = 0x00000010
+SERVICE_STOPPED = 0x00000001
+SERVICE_START_PENDING = 0x00000002
+SERVICE_STOP_PENDING = 0x00000003
+SERVICE_RUNNING = 0x00000004
+SERVICE_ACCEPT_STOP = 0x00000001
+SC_MANAGER_CONNECT = 0x0001
+SERVICE_CONTROL_STOP = 0x00000001
+NO_ERROR = 0
+ERROR_CALL_NOT_IMPLEMENTED = 120
+CREATE_NEW_PROCESS_GROUP = 0x00000200
+
+class SERVICE_STATUS(ctypes.Structure):
+    _fields_ = [
+        ("dwServiceType", wintypes.DWORD),
+        ("dwCurrentState", wintypes.DWORD),
+        ("dwControlsAccepted", wintypes.DWORD),
+        ("dwWin32ExitCode", wintypes.DWORD),
+        ("dwServiceSpecificExitCode", wintypes.DWORD),
+        ("dwCheckPoint", wintypes.DWORD),
+        ("dwWaitHint", wintypes.DWORD),
+    ]
+
+class SERVICE_TABLE_ENTRYW(ctypes.Structure):
+    pass
+
+_HANDLER = ctypes.WINFUNCTYPE(
+    wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.LPVOID
+)
+_SERVICE_MAIN = ctypes.WINFUNCTYPE(None, wintypes.DWORD, ctypes.POINTER(wintypes.LPWSTR))
+SERVICE_TABLE_ENTRYW._fields_ = [("lpServiceName", wintypes.LPWSTR), ("lpServiceProc", _SERVICE_MAIN)]
+
+_kernel = ctypes.WinDLL("Advapi32", use_last_error=True)
+_status_handle = None
+_status = SERVICE_STATUS()
+_stop_requested = threading.Event()
+_child: subprocess.Popen | None = None
+_config_path: str | None = None
+_handler_callback = None
+_service_main_callback = None
+
+def _report(state: int, win32_exit: int = NO_ERROR, wait_hint: int = 0) -> None:
+    global _status
+    _status.dwServiceType = SERVICE_WIN32_OWN_PROCESS
+    _status.dwCurrentState = state
+    _status.dwControlsAccepted = SERVICE_ACCEPT_STOP if state == SERVICE_RUNNING else 0
+    _status.dwWin32ExitCode = win32_exit
+    _status.dwServiceSpecificExitCode = 0
+    _status.dwCheckPoint = 1 if state in (SERVICE_START_PENDING, SERVICE_STOP_PENDING) else 0
+    _status.dwWaitHint = wait_hint
+    if _status_handle:
+        _kernel.SetServiceStatus(_status_handle, ctypes.byref(_status))
+
+def _control_handler(control, event_type, event_data, context):
+    if control == SERVICE_CONTROL_STOP:
+        _report(SERVICE_STOP_PENDING, wait_hint=20_000)
+        _stop_requested.set()
+        return NO_ERROR
+    return ERROR_CALL_NOT_IMPLEMENTED
+
+def _run_service(argc, argv) -> None:
+    global _status_handle, _child
+    _status_handle = _kernel.RegisterServiceCtrlHandlerExW(
+        SERVICE_NAME, _handler_callback, None
+    )
+    if not _status_handle:
+        return
+    _report(SERVICE_START_PENDING, wait_hint=15_000)
+    try:
+        if not _config_path:
+            raise RuntimeError("service config path is required")
+        config = Path(_config_path)
+        if not config.is_absolute() or not config.is_file():
+            raise RuntimeError("service config must be an existing absolute file")
+        command = [
+            sys.executable, "-m", "core.cli", "serve",
+            "--config", str(config),
+            "--require-license",
+        ]
+        _child = subprocess.Popen(command, creationflags=CREATE_NEW_PROCESS_GROUP)
+        time.sleep(0.25)
+        if _child.poll() is not None:
+            raise RuntimeError("Axyron-Core service process exited during startup")
+        _report(SERVICE_RUNNING)
+        while not _stop_requested.wait(0.5):
+            code = _child.poll()
+            if code is not None:
+                _report(SERVICE_STOPPED, win32_exit=code or 1)
+                return
+        if _child.poll() is None:
+            try:
+                _child.send_signal(signal.CTRL_BREAK_EVENT)
+                _child.wait(timeout=15)
+            except (OSError, subprocess.TimeoutExpired):
+                _child.terminate()
+                try:
+                    _child.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    _child.kill()
+                    _child.wait()
+        _report(SERVICE_STOPPED)
+    except Exception:
+        if _child is not None and _child.poll() is None:
+            _child.kill()
+            _child.wait()
+        _report(SERVICE_STOPPED, win32_exit=1)
+
+def main() -> int:
+    global _config_path, _handler_callback, _service_main_callback
+    parser = argparse.ArgumentParser(prog="axyron-core-windows-service")
+    parser.add_argument("--config", required=True)
+    args = parser.parse_args()
+    _config_path = str(Path(args.config).expanduser())
+    _handler_callback = _HANDLER(_control_handler)
+    _service_main_callback = _SERVICE_MAIN(_run_service)
+    table = (SERVICE_TABLE_ENTRYW * 2)()
+    table[0].lpServiceName = SERVICE_NAME
+    table[0].lpServiceProc = _service_main_callback
+    table[1].lpServiceName = None
+    table[1].lpServiceProc = _SERVICE_MAIN()
+    if not _kernel.StartServiceCtrlDispatcherW(table):
+        error = ctypes.get_last_error()
+        raise OSError(error, "StartServiceCtrlDispatcherW failed")
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(main())
