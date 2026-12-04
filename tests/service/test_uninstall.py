@@ -14,7 +14,7 @@ class UninstallTests(unittest.TestCase):
     def test_erase(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d)/"state"; p.mkdir(); (p/"x").write_text("1")
-            r = UninstallPlan(preserve_data=False, targets=(p,)).execute()
+            r = UninstallPlan(preserve_data=False, targets=(p,), managed_root=Path(d)).execute()
             self.assertFalse(p.exists())
             self.assertEqual(len(r["removed"]), 1)
 
