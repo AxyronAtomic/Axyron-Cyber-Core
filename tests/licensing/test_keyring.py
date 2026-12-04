@@ -34,6 +34,26 @@ class TrustedPublicKeyringTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_trusted_public_keys(path)
 
+    def test_rejects_symlinked_keyring(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "trusted.json"
+            link = root / "keys.json"
+            target.write_text("{}", encoding="utf-8")
+            try:
+                link.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks are unavailable on this platform")
+            with self.assertRaises(ValueError):
+                load_trusted_public_keys(link)
+
+    def test_rejects_non_regular_keyring_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "keys-directory"
+            target.mkdir()
+            with self.assertRaises(ValueError):
+                load_trusted_public_keys(target)
+
     def test_rejects_empty_and_oversized_keyrings(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "keys.json"
