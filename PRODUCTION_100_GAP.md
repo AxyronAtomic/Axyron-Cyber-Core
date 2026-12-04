@@ -394,3 +394,12 @@ Los instaladores Linux y macOS interpolaban PREFIX directamente dentro de un blo
 - Commits: helper `8e202a77cdcefbda80bf423a02f86a10b1447f6c`; integración `0aeb6cdad552783e68be87f6e5ccbf7f782f27b2`; symlink hardening `43575f07518555cb063f545deddfff7c077166a0`; instrucción de carga `510c3d6f949dbacc00791e11cb45914bf565f029`; validación de ownership `99d5d42aedf3587c0acaa67240303114285ac8c1`.
 - Limitaciones: no se ejecutó en macOS ni se validó `launchctl`; no hay todavía desinstalador launchd dedicado ni verificación health/rollback del servicio macOS. Windows continúa sin un ejecutable que implemente el protocolo SCM: `sc.exe create` sobre el CLI actual no basta para convertirlo en servicio nativo, así que no se conectó ese generador al instalador ni se afirma que exista Windows Service.
 - No tests, builds, instalaciones, servicios ni PowerShell ejecutados. Sin incremento de progreso; Carrera 2 permanece ABIERTA.
+
+
+### CAREER 2 — desinstalación separada de LaunchAgent macOS (2026-12-03)
+
+- Se añadió `scripts/service/uninstall_launchd_user.py`. Antes de descargar/eliminar la definición, valida el Label y que `ProgramArguments[0]` corresponda exactamente al ejecutable de la instalación indicada. Si el job está cargado, solicita `launchctl bootout`; si launchd no confirma la descarga, conserva el plist y todos los datos.
+- El script elimina únicamente el plist de usuario. Runtime, configuración, licencia, logs y bases de datos permanecen intactos. El instalador macOS imprime el comando para retirar el agente posteriormente.
+- Commits: uninstaller `5102c40dbe7eeee5771570190964bd235874327d`; instrucción de uso `2e9fb55d19e558576255595cc3d155041817f5a4`.
+- Limitación: revisión estática solamente; no se ejecutó `launchctl`, ni se validaron escenarios de concurrencia, permisos/ACL, logout/login o reinstalación. La eliminación del plist aún requiere validación adversarial de carreras de filesystem antes de considerarse resistente a manipulación local.
+- Windows Service continúa bloqueado por ausencia de un host que implemente SCM; el generador `sc.exe` no es suficiente. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
