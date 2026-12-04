@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from core.contracts import AgentManifest
 from core.permissions.tool_executor import AuthorizedToolExecutor, ToolInvocation
 from core.permissions.tool_registry import ToolManifest, handler_digest
-from core.platform.capabilities import PlatformCapabilityGrant, PlatformCapabilitySet
+from core.platform.capabilities import PlatformCapabilityGrant, PlatformCapabilitySet, PlatformPlanRule
 
 
 class _AllowAuthorizer:
@@ -74,9 +74,15 @@ class PlatformCapabilityExecutorBoundaryTests(unittest.TestCase):
             limits={},
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
         )
+        capabilities = PlatformCapabilitySet((grant,), principal_id="alice")
+        capabilities.replace_policy((
+            PlatformPlanRule("agent", grant.agent_id, "execute"),
+            PlatformPlanRule("skill", grant.skill_id, "execute"),
+            PlatformPlanRule("tool", grant.tool_id, "controlled"),
+        ))
         executor = AuthorizedToolExecutor(
             authorizer=_AllowAuthorizer(),
-            platform_capabilities=PlatformCapabilitySet((grant,), principal_id="alice"),
+            platform_capabilities=capabilities,
         )
         manifest = AgentManifest(
             agent_id="agent.test",
@@ -164,22 +170,27 @@ class PlatformCapabilityExecutorBoundaryTests(unittest.TestCase):
             calls.append("executed")
             return {"ok": True}
 
+        real_grant = PlatformCapabilityGrant(
+            grant_id="grant-real-approval",
+            agent_id="agent.test",
+            skill_id="skill.test",
+            tool_id="code_writer",
+            action="tool.execute",
+            resource="file:example:*",
+            risk_level="controlled_write",
+            approval_required=True,
+            limits={},
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+        )
+        capabilities = PlatformCapabilitySet((real_grant,), principal_id="alice")
+        capabilities.replace_policy((
+            PlatformPlanRule("agent", real_grant.agent_id, "execute"),
+            PlatformPlanRule("skill", real_grant.skill_id, "execute"),
+            PlatformPlanRule("tool", real_grant.tool_id, "controlled"),
+        ))
         executor = AuthorizedToolExecutor(
             authorizer=authorizer,
-            platform_capabilities=PlatformCapabilitySet((
-                PlatformCapabilityGrant(
-                    grant_id="grant-real-approval",
-                    agent_id="agent.test",
-                    skill_id="skill.test",
-                    tool_id="code_writer",
-                    action="tool.execute",
-                    resource="file:example:*",
-                    risk_level="controlled_write",
-                    approval_required=True,
-                    limits={},
-                    expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
-                ),
-            ), principal_id="alice"),
+            platform_capabilities=capabilities,
         )
         executor.register(
             ToolManifest(
@@ -272,9 +283,15 @@ class PlatformCapabilityExecutorBoundaryTests(unittest.TestCase):
             limits={},
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
         )
+        capabilities = PlatformCapabilitySet((grant,), principal_id="alice")
+        capabilities.replace_policy((
+            PlatformPlanRule("agent", grant.agent_id, "execute"),
+            PlatformPlanRule("skill", grant.skill_id, "execute"),
+            PlatformPlanRule("tool", grant.tool_id, "read"),
+        ))
         executor = AuthorizedToolExecutor(
             authorizer=_AllowAuthorizer(),
-            platform_capabilities=PlatformCapabilitySet((grant,), principal_id="alice"),
+            platform_capabilities=capabilities,
         )
         manifest = AgentManifest(
             agent_id="agent.test",
