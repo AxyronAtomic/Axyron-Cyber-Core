@@ -52,8 +52,26 @@ class _CallbackHandler(http.server.BaseHTTPRequestHandler):
         if parsed.path != "/callback":
             self.send_error(404)
             return
-        query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
-        self.server.result = {key: values[0] for key, values in query.items() if values}
+        if self.client_address[0] != "127.0.0.1":
+            self.send_error(403)
+            return
+        expected_host = f"127.0.0.1:{self.server.server_port}"
+        if self.headers.get("Host") != expected_host:
+            self.send_error(400)
+            return
+        try:
+            query = urllib.parse.parse_qs(
+                parsed.query, keep_blank_values=True, strict_parsing=True,
+            )
+        except ValueError:
+            self.send_error(400)
+            return
+        allowed = {"state", "code", "error", "error_description"}
+        if (set(query) - allowed or any(len(values) != 1 for values in query.values())
+                or query.get("state") != [self.server.expected_state]):
+            self.send_error(400)
+            return
+        self.server.result = {key: values[0] for key, values in query.items()}
         body = b"<html><body><h2>AXYRON-CORE authorization complete.</h2><p>You can return to AXYRON-CORE.</p></body></html>"
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -68,6 +86,7 @@ class _CallbackHandler(http.server.BaseHTTPRequestHandler):
 
 class _CallbackServer(http.server.ThreadingHTTPServer):
     result: dict[str, str]
+    expected_state: str
 
 
 async def authorize_in_browser(
@@ -104,6 +123,7 @@ async def authorize_in_browser(
 
     server = _CallbackServer(("127.0.0.1", 0), _CallbackHandler)
     server.result = {}
+    server.expected_state = state
     callback = f"http://127.0.0.1:{server.server_address[1]}/callback"
     params = urllib.parse.urlencode({
         "redirect_uri": callback,

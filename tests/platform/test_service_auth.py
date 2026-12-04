@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+import unittest
+
+from core.platform.client import PlatformAPIError
+from core.platform.service_auth import CoreServiceAuth, CoreServiceAuthError
+
+INSTALLATION_ID = "6f1f5e3d-24a1-4b73-9b37-20dfdb53f481"
+INITIAL_REFRESH = "r" * 64
+ROTATED_REFRESH = "s" * 64
+ACCESS_TOKEN = "a" * 64
+
+
+class MemoryCredentialStore:
+    def __init__(self, initial: str | None = None) -> None:
+        self.values = {}
+        if initial is not None:
+            self.values["core-service-refresh:" + INSTALLATION_ID] = initial
+
+    def get(self, ref: str) -> str | None:
+        return self.values.get(ref)
+
+    def put(self, ref: str, value: str) -> None:
+        self.values[ref] = value
+
+    def delete(self, ref: str) -> None:
+        self.values.pop(ref, None)
+
+
+class FakeAPI:
+    def __init__(self, response=None, error=None) -> None:
+        self.response = response
+        self.error = error
+        self.calls = []
+
+    async def post_json_public(self, endpoint, payload):
+        self.calls.append((endpoint, payload))
+        if self.error:
+            raise self.error
+        return self.response
+
+
+def valid_response():
+    return {
+        "ok": True,
+        "token": ACCESS_TOKEN,
+        "tokenType": "Bearer",
+        "expiresIn": 900,
+        "refreshToken": ROTATED_REFRESH,
+        "refreshExpiresIn": 2_592_000,
+        "tokenScope": "core_service",
+    }
+
+
+class CoreServiceAuthTests(unittest.IsolatedAsyncioTestCase):
+    async def test_rotation_replaces_refresh_token_and_hides_access_token_repr(self):
+        store = MemoryCredentialStore(INITIAL_REFRESH)
+        api = FakeAPI(response=valid_response())
+        auth = CoreServiceAuth(api, credential_store=store)
+
+        result = await auth.refresh_access_token(installation_id=INSTALLATION_ID)
+
+        self.assertEqual(result.access_token, ACCESS_TOKEN)
+        self.assertEqual(result.expires_in, 900)
+        self.assertNotIn(ACCESS_TOKEN, repr(result))
+        self.assertEqual(store.get("core-service-refresh:" + INSTALLATION_ID), ROTATED_REFRESH)
+        self.assertEqual(api.calls[0][0], "api/core/oauth/refresh")
+        self.assertEqual(api.calls[0][1]["installationId"], INSTALLATION_ID)
+
+    async def test_rejected_refresh_clears_credential_for_401_and_403(self):
+        for status in (401, 403):
+            with self.subTest(status=status):
+                store = MemoryCredentialStore(INITIAL_REFRESH)
+                api = FakeAPI(error=PlatformAPIError("rejected", status_code=status))
+                auth = CoreServiceAuth(api, credential_store=store)
+
+                with self.assertRaises(CoreServiceAuthError) as raised:
+                    await auth.refresh_access_token(installation_id=INSTALLATION_ID)
+
+                self.assertTrue(raised.exception.reauthentication_required)
+                self.assertIsNone(store.get("core-service-refresh:" + INSTALLATION_ID))
+
+    async def test_transient_failure_keeps_refresh_credential(self):
+        store = MemoryCredentialStore(INITIAL_REFRESH)
+        api = FakeAPI(error=PlatformAPIError("unavailable", status_code=503))
+        auth = CoreServiceAuth(api, credential_store=store)
+
+        with self.assertRaises(CoreServiceAuthError) as raised:
+            await auth.refresh_access_token(installation_id=INSTALLATION_ID)
+
+        self.assertFalse(raised.exception.reauthentication_required)
+        self.assertEqual(store.get("core-service-refresh:" + INSTALLATION_ID), INITIAL_REFRESH)
+
+    async def test_missing_refresh_credential_requires_sign_in(self):
+        store = MemoryCredentialStore()
+        auth = CoreServiceAuth(FakeAPI(response=valid_response()), credential_store=store)
+
+        with self.assertRaises(CoreServiceAuthError) as raised:
+            await auth.refresh_access_token(installation_id=INSTALLATION_ID)
+
+        self.assertTrue(raised.exception.reauthentication_required)
+
+
+if __name__ == "__main__":
+    unittest.main()
