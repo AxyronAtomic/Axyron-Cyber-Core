@@ -1,6 +1,15 @@
 $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 Set-Location $RepoRoot
+
+$Lockfile = Join-Path $RepoRoot "uv.lock"
+if (-not (Test-Path -LiteralPath $Lockfile -PathType Leaf)) {
+    throw "A reviewed, committed uv.lock is required; refusing dynamic dependency resolution."
+}
+$LockItem = Get-Item -LiteralPath $Lockfile -Force
+if (($LockItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+    throw "Refusing a reparse-point uv.lock: $Lockfile"
+}
 $Prefix = if ($env:PREFIX) { $env:PREFIX } else { "$env:ProgramData\Axyron-Core" }
 $Venv = Join-Path $Prefix "venv"
 $UvInstallDir = Join-Path $Prefix "bin"
@@ -33,9 +42,7 @@ if ($LASTEXITCODE -ne 0) { throw "uv version check failed." }
 if ($LASTEXITCODE -ne 0) { throw "Managed CPython 3.12.16 installation failed." }
 & $Uv venv --python 3.12.16 --managed-python $Venv
 if ($LASTEXITCODE -ne 0) { throw "Managed CPython virtual environment creation failed." }
-& $Uv lock --project $RepoRoot
-if ($LASTEXITCODE -ne 0) { throw "uv could not resolve and write the project lockfile." }
-& $Uv sync --project $RepoRoot --python (Join-Path $Venv "Scripts\python.exe") --no-dev --no-editable
+& $Uv sync --locked --project $RepoRoot --python (Join-Path $Venv "Scripts\python.exe") --no-dev --no-editable
 if ($LASTEXITCODE -ne 0) { throw "uv dependency installation failed." }
 
 # Optional first-client bootstrap from an independently authenticated source.
