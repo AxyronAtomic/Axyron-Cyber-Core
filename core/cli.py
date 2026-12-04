@@ -505,6 +505,18 @@ def main() -> int:
         public_keys_path = args.license_public_keys or (cfg.license_public_keys_path if cfg else None)
         license_state = None
         license_guard = None
+        integrity_guard = None
+        if cfg and cfg.integrity_manifest_path:
+            try:
+                from core.integrity.guardian import IntegrityGuardian
+                integrity_guard = IntegrityGuardian(
+                    manifest_path=cfg.integrity_manifest_path,
+                    installation_root=cfg.integrity_installation_root,
+                    trusted_public_key=Path(cfg.integrity_public_key_path).read_bytes(),
+                )
+            except (OSError, ValueError, RuntimeError, TypeError):
+                print("Axyron-Core could not initialize its integrity trust configuration.")
+                return 2
         if license_required:
             if not public_keys_path:
                 print("Axyron-Core license enforcement requires --license-public-keys or license_public_keys_path.")
@@ -533,6 +545,7 @@ def main() -> int:
                 tool_permission_db=args.tool_permission_db or (getattr(cfg,'tool_permission_db',None) if cfg else None),
                 catalog=bool(getattr(args,'catalog',False) or (getattr(cfg,'catalog',False) if cfg else False)),
                 license_guard=license_guard,
+                integrity_guard=integrity_guard,
                 require_license=license_required,
             )
             return 0
