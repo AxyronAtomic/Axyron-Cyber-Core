@@ -1061,3 +1061,10 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - El cambio reduce el riesgo TOCTOU en la creación de la unidad systemd. No demuestra por sí solo ownership/permisos adecuados de todos los directorios existentes. El tratamiento seguro de `service.json` y la clave pública de licencias permanece pendiente.
 - Commits: `33e328540ae71efe6ca02e98bc91b495f48abc33`, `f79e502a62063ee5e0a3988dcf9518f3dba6ae17`.
 - No se ejecutaron Python, tests, systemd, instaladores ni servicios. Revisión estática/relectura GitHub únicamente. Progreso sin cambios; Carrera 2 continúa ABIERTA.
+
+
+### V1 Linux — lectura endurecida de configuración local (2026-12-04)
+
+- `core/service/config.py` lee la configuración mediante descriptor, rechaza symlinks finales en POSIX, valida archivo regular y limita el contenido a 64 KiB antes del parseo UTF-8/JSON.
+- Riesgos pendientes: componentes ancestros de ruta y equivalente Windows nativo. No se ejecutaron tests, Python ni servicios; revisión estática únicamente.
+- Commit: `8a0f48cd7299f3d504dc8f0e002e9aa6614ee9e4`. Progreso sin cambios.
