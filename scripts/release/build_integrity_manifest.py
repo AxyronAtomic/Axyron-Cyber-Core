@@ -11,7 +11,6 @@ import base64
 import hashlib
 import json
 import os
-import stat
 import tempfile
 import tomllib
 from pathlib import Path
@@ -55,8 +54,10 @@ def build(root: Path, manifest_path: Path, public_key_path: Path) -> None:
     if not isinstance(private_key, Ed25519PrivateKey):
         raise SystemExit("Integrity manifest signing key must be Ed25519")
 
+    if root.is_symlink() or not root.is_dir():
+        raise SystemExit("Integrity installation root must be a real directory")
     root = root.resolve(strict=True)
-    if not root.is_dir() or root.is_symlink():
+    if not root.is_dir():
         raise SystemExit("Integrity installation root must be a real directory")
 
     files: list[dict[str, str]] = []
