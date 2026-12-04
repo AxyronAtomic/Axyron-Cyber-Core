@@ -1,3 +1,17 @@
+## Carrera 2 — generador de manifiestos para árboles nativos Windows/macOS (2026-12-04)
+
+- Generalizado `scripts/release/build_integrity_manifest.py`: admite rutas explícitas repetidas con `--include` y versión `--version`, por lo que puede inventariar `core`, `security` e `integrations` desde un `site-packages` preparado, sin exigir `pyproject.toml` dentro del staging.
+- El hashing abre cada archivo con `O_NOFOLLOW` cuando el sistema lo soporta y valida con `fstat` que sea un archivo regular.
+- El escritor atómico no intenta abrir/fsync de directorios en Windows, donde `os.open` no ofrece el mismo mecanismo portable de POSIX.
+- Documentado el contrato PowerShell/macOS en `docs/RELEASE.md`: el proceso de release firma después de instalar el wheel en staging; el cliente nunca recibe la clave privada.
+- **Límite:** es una herramienta reutilizable, no un MSI/EXE ni un PKG terminado. No cubre Python runtime, dependencias de terceros, bootstrap ni servicio nativo. Windows/macOS siguen sin builders nativos conectados ni aceptación.
+- Archivos: `scripts/release/build_integrity_manifest.py`, `docs/RELEASE.md`.
+- Commits: `eb460e9`, `9aea13d`, `0e90dff`.
+- **No ejecutado:** tests, builds, PowerShell, instaladores, servicios ni Actions. Solo revisión estática.
+- **Progreso: sin cambios.** Carrera 2 permanece ABIERTA.
+
+---
+
 ## Carrera 2 — confianza de clave y auditoría de integridad (2026-12-04)
 
 - Añadido `read_trusted_public_key()` en `core/integrity/guardian.py`: abre el trust anchor sin seguir symlinks, valida descriptor de archivo regular, limita tamaño y rechaza contenido vacío.
