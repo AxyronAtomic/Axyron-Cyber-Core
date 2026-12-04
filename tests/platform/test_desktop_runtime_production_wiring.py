@@ -35,11 +35,12 @@ class DesktopRuntimeProductionWiringTests(unittest.TestCase):
         handler = _ContextAwareHandler()
         handle = SimpleNamespace(runtime=object(), close=lambda: None)
         provider = _Provider()
+        capabilities = object()
 
         with (
             patch.object(connection, "cloud_manager_tool", return_value=handler),
             patch.object(CorePlatformConnection, "license_guard", new_callable=PropertyMock, return_value=object()),
-            patch.object(connection, "capabilities_for_principal", return_value=object()),
+            patch.object(connection, "capabilities_for_principal", return_value=capabilities),
             patch("core.platform.desktop_runtime.provision_catalog_access") as provision,
             patch("core.platform.desktop_runtime.initialize_local_security_runtime", return_value=handle) as initialize,
             patch("core.platform.desktop_runtime.EncryptedFileSecretStore", return_value=_Resource()),
@@ -54,11 +55,11 @@ class DesktopRuntimeProductionWiringTests(unittest.TestCase):
         initialize.assert_called_once()
         self.assertIs(initialize.call_args.kwargs["cloud_manager_handler"], handler)
         self.assertIs(initialize.call_args.kwargs["inference_provider"], provider)
-        self.assertEqual(initialize.call_args.kwargs["platform_capabilities"], connection.capabilities_for_principal.return_value)
+        self.assertIs(initialize.call_args.kwargs["platform_capabilities"], capabilities)
         self.assertIs(runtime.runtime, handle.runtime)
         runtime.close()
 
-    def test_real_railway_adapter_dispatches_authenticated_read_through_platform_api(self):
+    def test_railway_adapter_builds_authenticated_request_contract(self):
         api = PlatformAPIClient("https://api.axyronatomic.com")
         response = {
             "ok": True,
