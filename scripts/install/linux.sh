@@ -2,6 +2,12 @@
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
+
+LOCKFILE="$ROOT_DIR/uv.lock"
+[[ -f "$LOCKFILE" && ! -L "$LOCKFILE" ]] || {
+  echo "A reviewed, committed uv.lock is required; refusing dynamic dependency resolution." >&2
+  exit 2
+}
 PREFIX="${PREFIX:-$HOME/.local/share/axyron-core}"
 VENV="$PREFIX/venv"
 UV_DIR="$PREFIX/bin"
@@ -24,8 +30,7 @@ bash "$ROOT_DIR/scripts/install/install_uv_verified.sh"
 "$UV_DIR/uv" --version
 "$UV_DIR/uv" python install 3.12.16 --managed-python
 "$UV_DIR/uv" venv --python 3.12.16 --managed-python "$VENV"
-"$UV_DIR/uv" lock --project "$ROOT_DIR"
-"$UV_DIR/uv" sync --project "$ROOT_DIR" --python "$VENV/bin/python" --no-dev --no-editable
+"$UV_DIR/uv" sync --locked --project "$ROOT_DIR" --python "$VENV/bin/python" --no-dev --no-editable
 
 # Optional first-client bootstrap: source must come from an independently
 # authenticated operator channel, never from the release artifact itself.
