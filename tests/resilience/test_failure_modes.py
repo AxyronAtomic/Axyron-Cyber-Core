@@ -21,7 +21,7 @@ from core.event_bus.bus import EventBus
 from core.identity import InMemoryIdentityStore, PrincipalType, SecurityPrincipal
 from core.orchestrator.engine import Orchestrator
 from core.permissions import Capability, CapabilitySet
-from core.platform.capabilities import PlatformCapabilityGrant, PlatformCapabilitySet
+from core.platform.capabilities import PlatformCapabilityGrant, PlatformCapabilitySet, PlatformPlanRule
 from core.policy_engine.decision import PolicyDecision
 from core.service.security_runtime import LocalSecurityRuntime
 from core.state.store import InMemoryStateStore
@@ -61,10 +61,13 @@ class ProviderOfflineFailureTests(unittest.IsolatedAsyncioTestCase):
             risk_level="read_only", approval_required=False, limits={},
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
         )
-        agent = PlatformInferenceAgent(
-            DownProvider(),
-            platform_capabilities=PlatformCapabilitySet((grant,), principal_id="operator"),
-        )
+        capabilities = PlatformCapabilitySet((grant,), principal_id="operator")
+        capabilities.replace_policy((
+            PlatformPlanRule("agent", grant.agent_id, "execute"),
+            PlatformPlanRule("skill", grant.skill_id, "execute"),
+            PlatformPlanRule("tool", grant.tool_id, "read"),
+        ))
+        agent = PlatformInferenceAgent(DownProvider(), platform_capabilities=capabilities)
         task = TaskRequest(
             PlatformInferenceAgent.TASK_TYPE, "hello", "operator",
             {"skill_id": "skill.ai.inference"}, task_id="t1",
