@@ -11,6 +11,9 @@ $TrustDir = Join-Path $Prefix "trust"
 $Config = Join-Path $ConfigDir "service.json"
 $Keys = Join-Path $TrustDir "core-license-keys.json"
 $ReleasePublicKey = Join-Path $TrustDir "axyron-release-ed25519.pub"
+$IntegrityManifestSource = Join-Path $RepoRoot "release\windows\integrity-manifest.json"
+$IntegrityManifest = Join-Path $Prefix "share\axyron-core\integrity-manifest.json"
+$IntegrityPublicKey = Join-Path $TrustDir "integrity-public.pem"
 
 New-Item -ItemType Directory -Force -Path $ConfigDir, $TrustDir, $UvInstallDir, $PythonInstallDir, $StateDir | Out-Null
 # uv is a verified standalone binary; provision pinned CPython locally so no
@@ -49,6 +52,54 @@ $Python = Join-Path (Join-Path $Venv "Scripts") "python.exe"
 $ReleaseKeyProvisioner = Join-Path (Join-Path $RepoRoot "scripts") "install\provision_release_public_key.py"
 & $Python $ReleaseKeyProvisioner $ReleasePublicKey
 if ($LASTEXITCODE -ne 0) { throw "AXYRON Platform release public-key provisioning failed." }
+
+# Integrity is enabled only when the release manifest is paired with a
+# separately authenticated public key delivered by the release operator.
+$IntegrityEnabled = Test-Path -LiteralPath $IntegrityManifestSource
+$IntegrityKeySource = $env:AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE
+if ($IntegrityEnabled -and -not $IntegrityKeySource) {
+    throw "Signed Windows integrity manifest exists but AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE was not supplied through the authenticated release channel."
+}
+if (-not $IntegrityEnabled -and $IntegrityKeySource) {
+    throw "Integrity public key was supplied without its matching signed release manifest."
+}
+if ($IntegrityEnabled) {
+    $ManifestItem = Get-Item -LiteralPath $IntegrityManifestSource -Force
+    if ($ManifestItem.PSIsContainer -or (($ManifestItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) -or $ManifestItem.Length -gt 4194304) {
+        throw "Windows integrity manifest must be a regular, non-reparse file no larger than 4 MiB."
+    }
+    try {
+        $ManifestData = Get-Content -Raw -LiteralPath $IntegrityManifestSource | ConvertFrom-Json -ErrorAction Stop
+    } catch {
+        throw "Windows integrity manifest is invalid JSON: $($_.Exception.Message)"
+    }
+    if ($null -eq $ManifestData -or -not $ManifestData.version -or -not $ManifestData.signature -or $null -eq $ManifestData.files -or $ManifestData.files.Count -lt 1) {
+        throw "Windows integrity manifest has an invalid structure."
+    }
+    $IntegrityProvisioner = Join-Path $RepoRoot "scripts\install\provision_integrity_public_key.py"
+    & $Python $IntegrityProvisioner $IntegrityKeySource $IntegrityPublicKey
+    if ($LASTEXITCODE -ne 0) { throw "Independent Integrity Guardian trust-anchor provisioning failed." }
+    $SitePackages = Join-Path $Venv "Lib\site-packages"
+    foreach ($RequiredPackage in @("core", "security", "integrations")) {
+        if (-not (Test-Path -LiteralPath (Join-Path $SitePackages $RequiredPackage) -PathType Container)) {
+            throw "Installed package tree is missing required integrity path: $RequiredPackage"
+        }
+    }
+    $IntegrityDirectory = Split-Path -Parent $IntegrityManifest
+    New-Item -ItemType Directory -Force -Path $IntegrityDirectory | Out-Null
+    $ManifestTemp = Join-Path $IntegrityDirectory (".integrity-manifest-" + [Guid]::NewGuid().ToString("N") + ".tmp")
+    try {
+        [IO.File]::Copy($IntegrityManifestSource, $ManifestTemp, $false)
+        if (Test-Path -LiteralPath $IntegrityManifest) {
+            [IO.File]::Replace($ManifestTemp, $IntegrityManifest, $null)
+        } else {
+            [IO.File]::Move($ManifestTemp, $IntegrityManifest)
+        }
+    } finally {
+        if (Test-Path -LiteralPath $ManifestTemp) { Remove-Item -LiteralPath $ManifestTemp -Force }
+    }
+}
+
 # Reject reparse points and non-regular existing config before reading it.
 if (Test-Path -LiteralPath $Config) {
     $ConfigItem = Get-Item -LiteralPath $Config -Force
@@ -68,6 +119,11 @@ if (Test-Path -LiteralPath $Config) {
 }
 $ConfigData | Add-Member -NotePropertyName license_required -NotePropertyValue $true -Force
 $ConfigData | Add-Member -NotePropertyName license_public_keys_path -NotePropertyValue $Keys -Force
+if ($IntegrityEnabled) {
+    $ConfigData | Add-Member -NotePropertyName integrity_manifest_path -NotePropertyValue $IntegrityManifest -Force
+    $ConfigData | Add-Member -NotePropertyName integrity_public_key_path -NotePropertyValue $IntegrityPublicKey -Force
+    $ConfigData | Add-Member -NotePropertyName integrity_installation_root -NotePropertyValue $SitePackages -Force
+}
 # Write UTF-8 without BOM to a unique same-directory file, flush it, then replace.
 $ConfigJson = ConvertTo-Json -InputObject $ConfigData -Depth 10
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
