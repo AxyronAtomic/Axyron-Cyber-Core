@@ -90,13 +90,26 @@ class LocalSecurityRuntime:
             raise TypeError("integrity_guard must provide verify(), verify_startup() and verify_runtime()")
         self.integrity_guard = integrity_guard
         self._integrity_startup_clean = True
+        self._integrity_startup_report = None
         if integrity_guard is not None:
             try:
-                self._integrity_startup_clean = integrity_guard.verify_startup().clean
+                self._integrity_startup_report = integrity_guard.verify_startup()
+                self._integrity_startup_clean = self._integrity_startup_report.clean
             except Exception:
                 self._integrity_startup_clean = False
         self.identities = identities
         self.audit = audit
+        if self._integrity_startup_report is not None:
+            for finding in self._integrity_startup_report.findings:
+                self.audit.append(AuditEvent(
+                    "", "integrity.startup", "system", "integrity.verify",
+                    f"file:{finding.path}", False, finding.reason,
+                ))
+        elif integrity_guard is not None and not self._integrity_startup_clean:
+            self.audit.append(AuditEvent(
+                "", "integrity.startup", "system", "integrity.verify",
+                "installation", False, "INTEGRITY_VERIFICATION_ERROR",
+            ))
         kernel_authorizer = SecurityKernelAuthorizer(
             identities=identities,
             capabilities=capabilities,
