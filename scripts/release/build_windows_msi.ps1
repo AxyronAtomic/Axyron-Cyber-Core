@@ -36,11 +36,28 @@ $Config = Join-Path $Payload "config\service.json"
 $Manifest = Join-Path $Payload "share\axyron-core\integrity-manifest.json"
 $IntegrityKey = Join-Path $Payload "trust\integrity-public.pem"
 $LicenseKeyring = Join-Path $Payload "trust\core-license-keys.json"
+$PayloadRecordPath = Join-Path $Payload "release-payload.json"
+Require-File $PayloadRecordPath "Release payload provenance record"
 Require-File $Python "Managed Python service host"
 Require-File $Config "Service configuration"
 Require-File $Manifest "Signed Integrity Guardian manifest"
 Require-File $IntegrityKey "Integrity Guardian public key"
 Require-File $LicenseKeyring "Trusted CORE license keyring"
+
+$PayloadRecord = Get-Content -Raw -LiteralPath $PayloadRecordPath | ConvertFrom-Json -ErrorAction Stop
+if ($PayloadRecord.schema -ne 1 -or $PayloadRecord.version -ne $Version -or $PayloadRecord.architecture -ne "x64") {
+    throw "Release payload provenance record does not match this MSI version/architecture."
+}
+foreach ($check in @(
+    @{ Path = $Manifest; Field = "manifest_sha256" },
+    @{ Path = $IntegrityKey; Field = "integrity_public_key_sha256" },
+    @{ Path = $LicenseKeyring; Field = "license_keyring_sha256" }
+)) {
+    $actual = (Get-FileHash -LiteralPath $check.Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actual -ne $PayloadRecord.($check.Field)) {
+        throw "Payload artifact hash differs from the release payload record: $($check.Field)"
+    }
+}
 
 $ConfigData = Get-Content -Raw -LiteralPath $Config | ConvertFrom-Json -ErrorAction Stop
 if (-not $ConfigData.license_required -or
@@ -61,10 +78,31 @@ if ([IO.Path]::GetFullPath($ConfigData.integrity_installation_root) -ne [IO.Path
     [IO.Path]::GetFullPath($ConfigData.license_public_keys_path) -ne [IO.Path]::GetFullPath($ExpectedLicenseKeyring)) {
     throw "Payload config paths must resolve to the fixed per-machine MSI installation layout."
 }
+$SitePackages = Join-Path $Payload "venv\Lib\site-packages"
 foreach ($Package in @("core", "security", "integrations")) {
-    if (-not (Test-Path -LiteralPath (Join-Path $Payload "venv\Lib\site-packages\$Package") -PathType Container)) {
+    if (-not (Test-Path -LiteralPath (Join-Path $SitePackages $Package) -PathType Container)) {
         throw "Payload is missing application package covered by Integrity Guardian: $Package"
     }
+}
+$VerifyCode = @'
+import sys
+from pathlib import Path
+from core.integrity.guardian import IntegrityManifest, verify_integrity
+manifest_path, public_key_path, site_packages, expected_version = sys.argv[1:]
+manifest = IntegrityManifest.read(manifest_path)
+if manifest.version != expected_version:
+    raise SystemExit("manifest version mismatch")
+report = verify_integrity(
+    manifest,
+    installation_root=site_packages,
+    trusted_public_key=Path(public_key_path).read_bytes(),
+)
+if not report.clean:
+    raise SystemExit("manifest signature or payload file hashes failed verification")
+'@
+& $Python -c $VerifyCode $Manifest $IntegrityKey $SitePackages $Version
+if ($LASTEXITCODE -ne 0) {
+    throw "Integrity Guardian rejected the payload before MSI compilation."
 }
 $WixExe = (Get-Command $Wix -ErrorAction Stop).Source
 $SignToolExe = (Get-Command $SignTool -ErrorAction Stop).Source
