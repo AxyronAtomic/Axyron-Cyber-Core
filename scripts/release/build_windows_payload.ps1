@@ -10,20 +10,30 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
-function Resolve-PlainDirectory([string]$Path, [string]$Description) {
-    $resolved = (Resolve-Path -LiteralPath $Path -ErrorAction Stop).Path
-    $item = Get-Item -LiteralPath $resolved -Force
-    if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-        throw "$Description must be a real directory, not a reparse point."
+function Assert-NoReparsePath([string]$Path, [string]$Description) {
+    $full = [IO.Path]::GetFullPath($Path)
+    $root = [IO.Path]::GetPathRoot($full)
+    $cursor = $root
+    $parts = $full.Substring($root.Length).Split([char[]]@('\', '/'), [StringSplitOptions]::RemoveEmptyEntries)
+    foreach ($part in $parts) {
+        $cursor = Join-Path $cursor $part
+        $item = Get-Item -LiteralPath $cursor -Force -ErrorAction Stop
+        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw "$Description path contains a symlink/junction/reparse point: $cursor"
+        }
     }
+    return $full
+}
+function Resolve-PlainDirectory([string]$Path, [string]$Description) {
+    $resolved = Assert-NoReparsePath $Path $Description
+    $item = Get-Item -LiteralPath $resolved -Force
+    if (-not $item.PSIsContainer) { throw "$Description must be a directory." }
     return $resolved
 }
 function Resolve-PlainFile([string]$Path, [string]$Description) {
-    $resolved = (Resolve-Path -LiteralPath $Path -ErrorAction Stop).Path
+    $resolved = Assert-NoReparsePath $Path $Description
     $item = Get-Item -LiteralPath $resolved -Force
-    if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-        throw "$Description must be a regular file, not a reparse point."
-    }
+    if ($item.PSIsContainer) { throw "$Description must be a regular file." }
     return $resolved
 }
 function Assert-NoReparseTree([string]$Root) {
