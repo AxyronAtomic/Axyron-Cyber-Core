@@ -131,6 +131,13 @@ class CorePlatformConnection:
         self._lifecycle_generation = 0
         self._close_requested = False
 
+    def _get_service_auth(self) -> CoreServiceAuth:
+        """Return one shared rotator so concurrent connection calls serialize refresh."""
+        with self._lifecycle_lock:
+            if self._service_auth is None:
+                self._service_auth = self._get_service_auth()
+            return self._service_auth
+
     def _begin_operation(self) -> int:
         """Acquire a lifecycle lease without blocking the GUI thread on I/O."""
         with self._lifecycle_lock:
@@ -450,10 +457,11 @@ class CorePlatformConnection:
         if self._session.active and self._session.seconds_remaining > 60:
             return self._session()
         snapshot = self._state.snapshot()
-        if self._service_auth is None or not snapshot.installation_id:
+        if not snapshot.installation_id:
             return self._session()
+        service_auth = self._get_service_auth()
         try:
-            access = await self._service_auth.refresh_access_token(
+            access = await service_auth.refresh_access_token(
                 installation_id=snapshot.installation_id,
             )
         except CoreServiceAuthError as exc:
@@ -478,16 +486,15 @@ class CorePlatformConnection:
 
             snapshot = self._state.snapshot()
             if snapshot.installation_id:
-                self._service_auth = CoreServiceAuth(self._api)
+                service_auth = self._get_service_auth()
                 try:
-                    saved_access = await self._service_auth.refresh_access_token(
+                    saved_access = await service_auth.refresh_access_token(
                         installation_id=snapshot.installation_id,
                     )
                 except CoreServiceAuthError as exc:
                     if not exc.reauthentication_required:
                         raise PlatformAPIError("saved Core service authentication could not be refreshed") from None
-                    self._service_auth = None
-                else:
+                                    else:
                     self._session.activate(
                         saved_access.access_token,
                         expires_at=time.time() + saved_access.expires_in,
@@ -513,8 +520,7 @@ class CorePlatformConnection:
                         raise
 
             self._session.clear()
-            self._service_auth = None
-            self._account_email = None
+                        self._account_email = None
             oauth = await authorize_in_browser(
                 self._api, web_base_url=self._web_base_url,
             )
@@ -540,8 +546,8 @@ class CorePlatformConnection:
                 self._assert_operation_active(generation)
                 await self.refresh_capabilities()
                 self._assert_operation_active(generation)
-                self._service_auth = CoreServiceAuth(self._api)
-                service_access = await self._service_auth.bootstrap(
+                service_auth = self._get_service_auth()
+                service_access = await service_auth.bootstrap(
                     refresh_token=oauth.refresh_token,
                     installation_id=result.installation_id,
                 )
