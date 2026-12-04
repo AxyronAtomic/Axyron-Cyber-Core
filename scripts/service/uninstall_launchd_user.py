@@ -81,6 +81,13 @@ def uninstall(prefix: Path) -> bool:
             )
             if stopped.returncode != 0:
                 raise RuntimeError("launchd refused to unload the agent; plist and application data were preserved")
+        else:
+            # A failed status query is not proof that the job is absent. Only
+            # accept launchctl's explicit not-found response; permission,
+            # IPC, domain, and other errors must preserve the definition.
+            diagnostic = f"{loaded.stdout}\\n{loaded.stderr}".casefold()
+            if "could not find service" not in diagnostic and "service not found" not in diagnostic:
+                raise RuntimeError("could not establish whether the launchd agent is loaded; plist and application data were preserved")
 
         # Inspect the directory entry without following it. If it changed since
         # the verified open, fail closed rather than deleting a replacement.
