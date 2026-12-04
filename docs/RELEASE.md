@@ -418,6 +418,44 @@ This is a static implementation only. It has not been executed on Windows.
 SCM callback ABI, account ACLs, service startup/stop, recovery actions, clean
 install/uninstall, and actual health behavior still require Windows 11
 acceptance. The installer still bootstraps a managed Python environment from
-a source checkout; it is **not** a signed MSI/EXE. Windows integrity-manifest
-generation/provisioning is also not connected to this bootstrap yet, so this
-does not complete ARPS Integrity Guardian on Windows.
+a source checkout; it is **not** a signed MSI/EXE. Windows integrity-manifest generation and provisioning are now wired into the bootstrap when a release manifest is present and its public key is supplied separately through AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE. This remains static implementation only and does not complete ARPS acceptance on Windows.
+
+
+## Windows Integrity Guardian release integration (static; acceptance pending)
+
+The trusted release builder is scripts/release/build_windows_integrity.ps1. Run it
+only in the release environment against the exact staged Windows
+Lib/site-packages tree, with AXYRON_RELEASE_MANIFEST_PRIVATE_KEY injected by
+the release secret manager. It calls build_integrity_manifest.py with the
+release version and the core, security, and integrations trees. The
+manifest is written to release/windows/integrity-manifest.json; the matching
+public key is written separately to release-private/windows-integrity-public.pem.
+The private key is never placed in the package or on the client.
+
+For installation, distribute the manifest with the release source/package and
+deliver the matching public key independently through an authenticated release
+channel. Set AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE to that delivered PEM file
+before running scripts/install/windows.ps1. The installer validates and stages
+the manifest and Ed25519 public key with dedicated provisioners, then writes
+integrity_manifest_path, integrity_public_key_path, and
+integrity_installation_root into service.json. The root is the installed
+venv/Lib/site-packages tree. The runtime CLI already constructs
+IntegrityGuardian from these fields; startup and runtime checks therefore
+cover the declared application packages.
+
+If the manifest is absent and no separate key source is provided, the legacy
+bootstrap path continues without Guardian and must not be represented as a
+production-protected release. If only one of the two trust inputs is present,
+installation fails closed. The trust public key is not trusted merely because
+it is bundled beside the manifest.
+
+The manifest builder now sorts file entries before signing, matching the
+canonical ordering used by IntegrityManifest.signing_payload(). This fixes a
+cross-platform signature-verification mismatch for non-alphabetically ordered
+include directories.
+
+Still not accepted: this does not create a signed MSI/EXE, sign the installer
+with Authenticode, authenticate the complete package, cover Python runtime or
+third-party dependencies, or resolve Windows reparse-point/TOCTOU guarantees.
+No Windows PowerShell, builder, installer, SCM, tests, or release process was
+executed for this change. Windows 11 acceptance remains mandatory.
