@@ -492,3 +492,6 @@ ACL MSI (revisión estática adicional, 2026-12-04): el producto WiX incluye per
 
 
 **ACL de configuración MSI Windows (2026-12-04):** `windows-product.wxs` añade permisos explícitos para `ProgramData/Axyron-Core/config`: LocalService solo lectura/ejecución; SYSTEM y BUILTIN\\Administrators control total heredable. El servicio no debe modificar `service.json` durante la operación. Esto no impide cambios por administradores locales ni sustituye la verificación de ACL efectivas. Pendiente compilar WiX e inspeccionar ACL/instalación en Windows 11. Commit: `eaac7d466006eee1282cb1fe06805d172cbbeb4e`. Sin tests/builds/instalación/Actions; progreso sin cambios.
+
+
+**Corrección de ACL WiX (2026-12-04):** la revisión del XML detectó que el componente `ConfigDirectoryPermissions` había quedado con barras invertidas duplicadas en los nombres de cuenta y en la ruta del registro. Se corrigieron a la forma literal de Windows (`NT AUTHORITY\LOCAL SERVICE`, `NT AUTHORITY\SYSTEM`, `BUILTIN\Administrators` y `Software\Axyron Atomic\Axyron-Core`). El error se detectó por inspección estática; la compilación WiX sigue pendiente. Commit correctivo: `562815c13366ec130ff1401808ef27447202b920`. Sin ejecución ni aumento de progreso.
