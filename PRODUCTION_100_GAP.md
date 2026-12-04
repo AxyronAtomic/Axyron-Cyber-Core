@@ -531,3 +531,11 @@ ACL MSI (revisión estática adicional, 2026-12-04): el producto WiX incluye per
 - Windows rechaza además un `uv.lock` marcado como reparse point. Linux/macOS rechazan symlink y ausencia.
 - **Bloqueo pendiente:** `uv.lock` todavía no existe en `main`; por tanto, los tres bootstraps se detienen deliberadamente antes de crear el entorno. Esto elimina la resolución silenciosa, pero no habilita todavía instalaciones reproducibles. Falta generar/revisar el lockfile en el proceso de release, fijar las dependencias transitivas y hashes para los targets soportados y verificar que el paquete y los tres instaladores consumen exactamente el mismo conjunto.
 - No se ejecutaron uv, builds, instaladores, tests ni CI. Cambio estático solamente. Carrera 2 sigue ABIERTA y sin incremento de progreso.
+
+
+### CAREER 2 — endurecimiento estático del instalador launchd macOS (2026-12-04)
+
+- `scripts/service/install_launchd_user.py` ahora rechaza componentes symlink/no-directorio en el prefijo de instalación, valida que el ejecutable y `service.json` sean archivos regulares no-symlink, y comprueba el árbol `Library/LaunchAgents` y el directorio de logs antes de escribir la definición launchd.
+- Se mantiene escritura temporal, permisos `0600`, reemplazo atómico y `fsync` del directorio. La validación de componentes sigue siendo path-based; no elimina todas las carreras TOCTOU frente a un proceso local concurrente. No equivale a una operación completa basada en `openat`/`O_NOFOLLOW` para cada componente.
+- Commit de código: `8972ac2246696163027d5f54bc41b6f900e08046`.
+- Verificación realizada: lectura posterior del archivo en `main` y comprobación de presencia de las validaciones añadidas. No se ejecutó Python, launchctl, macOS, tests ni instalador. No hay aceptación nativa ni incremento de progreso; Carrera 2 permanece ABIERTA.
