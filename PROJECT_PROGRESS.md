@@ -943,3 +943,13 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - La ACL de lectura del árbol de instalación usa ahora Read + GenericExecute con herencia explícita, evitando depender de GenericRead.
 - Commit de restauración del builder: 097776b4; ajuste ACL: último cambio WiX registrado en main.
 - No se ejecutó PowerShell/WiX; sigue pendiente la validación de sintaxis y del MSI real.
+
+
+### Constructor de payload Windows + gate de integridad (2026-12-04)
+
+- Añadido scripts/release/build_windows_payload.ps1 para montar el payload MSI desde un venv Windows staged, config template, manifiesto Ed25519, trust anchor y keyring público.
+- El builder verifica el manifiesto y todos los hashes de core/, security/ e integrations/ usando el Guardian real y el Python staged; rechaza reparse points y claves de config fuera del esquema.
+- Genera un registro de payload con hashes SHA-256; el constructor MSI exige y vuelve a comprobar esos hashes y la integridad del árbol antes de compilar.
+- Pendiente: provisioning reproducible del venv, validación de PowerShell, WiX/Authenticode, instalación y aceptación Windows 11.
+- Commits: 8bb80a68, 6b4d99b7, 3bf184fc, 0bf6713c.
+- Sin ejecución de scripts, Python staged, builds, tests ni Actions. Progreso sin cambios.
