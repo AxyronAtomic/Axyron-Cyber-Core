@@ -514,3 +514,12 @@ ACL MSI (revisión estática adicional, 2026-12-04): el producto WiX incluye per
 - Límite importante: el script todavía crea el entorno con uv lock/uv sync en el cliente. El proceso de release debe generar el manifiesto para el site-packages exacto que se instalará; sin payload macOS preconstruido y reproducible no se puede garantizar que los hashes coincidan. No se declara el instalador macOS terminado.
 - No se ejecutaron scripts, Python, uv, builds, instaladores, servicios ni tests. Revisión estática; progreso sin cambios.
 - Commit: fc4058f4b695c099dcb1538260c7fc6964550a23.
+
+
+### CAREER 2 — preflight de confianza antes de provisionar macOS (2026-12-04)
+
+- `scripts/install/macos.sh` valida ahora la presencia y el tipo de archivo de los dos artefactos Guardian (manifiesto y clave pública independiente) antes de crear directorios, descargar uv/Python o modificar el entorno.
+- Si falta un artefacto o es un symlink, el instalador termina inmediatamente y evita dejar un runtime parcialmente provisionado por un error de configuración de confianza.
+- Esto no resuelve el bloqueo de fondo: el cliente todavía ejecuta `uv lock`/`uv sync`; falta payload macOS reproducible, lockfile revisado, empaquetado .pkg, Developer ID/notarización y aceptación nativa.
+- No se ejecutaron scripts, uv, builds, instaladores, launchctl ni tests. Revisión estática del cambio únicamente.
+- Commit de código: `eb2688dcc4de4accc24077974c62b1ff68350730`. Progreso sin cambios; Carrera 2 permanece ABIERTA.
