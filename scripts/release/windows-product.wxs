@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <Package
     Name="AXYRON Cyber Core"
     Manufacturer="Axyron Atomic"
@@ -18,6 +18,7 @@
           <Directory Id="SCRIPTS_DIR" Name="Scripts" />
         </Directory>
         <Directory Id="CONFIG_DIR" Name="config" />
+        <Directory Id="STATE_DIR" Name="state" />
       </Directory>
     </StandardDirectory>
 
@@ -25,6 +26,8 @@
       <ComponentGroupRef Id="PayloadComponents" />
       <ComponentRef Id="ServiceHostComponent" />
       <ComponentRef Id="ServiceConfigComponent" />
+      <ComponentRef Id="InstallRootPermissions" />
+      <ComponentRef Id="StateDirectoryPermissions" />
     </Feature>
 
     <!-- The SCM starts the managed Python interpreter as the service host.
@@ -51,6 +54,23 @@
 
     <Component Id="ServiceConfigComponent" Directory="CONFIG_DIR" Guid="*">
       <File Id="ServiceConfig" Source="$(var.PayloadDir)\config\service.json" KeyPath="yes" />
+    </Component>
+
+    <!-- LocalService can read/execute the installed program but cannot modify it. -->
+    <Component Id="InstallRootPermissions" Directory="INSTALLFOLDER" Guid="*">
+      <CreateFolder>
+        <util:PermissionEx User="NT AUTHORITY\LOCAL SERVICE" GenericRead="yes" GenericExecute="yes" />
+      </CreateFolder>
+      <RegistryValue Root="HKLM" Key="Software\Axyron Atomic\Axyron-Core" Name="InstallRootAcl" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <!-- Mutable runtime databases are isolated from the read-only program tree. -->
+    <Component Id="StateDirectoryPermissions" Directory="STATE_DIR" Guid="*">
+      <CreateFolder>
+        <util:PermissionEx User="NT AUTHORITY\LOCAL SERVICE" GenericAll="yes" />
+      </CreateFolder>
+      <RemoveFolder Id="RemoveStateDirectory" On="uninstall" />
+      <RegistryValue Root="HKLM" Key="Software\Axyron Atomic\Axyron-Core" Name="StateDirectoryAcl" Type="integer" Value="1" KeyPath="yes" />
     </Component>
 
     <ComponentGroup Id="PayloadComponents" Directory="INSTALLFOLDER">
