@@ -1,3 +1,16 @@
+## CAREER 2 — ARPS Integrity Guardian baseline wired (2026-12-03)
+
+- Añadido `core/integrity/guardian.py`: manifiesto canónico firmado Ed25519, hash SHA-256 de archivos declarados, detección de archivo crítico ausente/alterado, rechazo de rutas relativas inseguras y symlinks, e informe estructurado de hallazgos.
+- Integración de runtime: `LocalSecurityRuntime` verifica al inicio y durante autorización/revalidación; si el manifiesto, la firma o un archivo crítico no se puede verificar, deniega operaciones protegidas y registra el rechazo en el audit trail.
+- Configuración explícita: `integrity_manifest_path`, `integrity_public_key_path` e `integrity_installation_root`; CLI carga únicamente la clave pública provisionada localmente. No se incorpora ni genera clave privada en cliente.
+- Archivos: `core/integrity/guardian.py`, `core/service/security_runtime.py`, `core/service/local_api.py`, `core/service/config.py`, `core/cli.py`.
+- Commits: `2ce6ca1`, `e721a8b`, `9e2c1bf`, `cd2bd24`, `d89a9ca`, `34f12fb`, `816fce8`, `ab80532`.
+- **No ejecutado:** tests, builds, instaladores, servicios ni Actions. Solo revisión estática de los cambios.
+- **Pendiente antes de aceptar:** generador/provisión autenticada del manifiesto y trust anchor en los instaladores por OS; inventario de archivos críticos por release; pruebas de falsificación, sustitución, actualización legítima y cambios en runtime; revisión TOCTOU multiplataforma. Este baseline no habilita limpieza ni borrado automático.
+- **Progreso: sin cambios.** La Carrera 2 permanece ABIERTA y la integración ARPS no está completa.
+
+---
+
 ## CAREER 2 — Windows installer bootstrap correction (2026-12-03)
 
 - Auditoría estática de `scripts/install/windows.ps1` detectó dos defectos: rutas de provisionamiento construidas con separadores duplicados y escritura de `service.json` con `Set-Content -Encoding UTF8`, que en Windows PowerShell 5.1 puede introducir BOM incompatible con lectores Python que usan UTF-8 estricto.
