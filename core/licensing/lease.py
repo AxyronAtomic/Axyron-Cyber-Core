@@ -33,6 +33,7 @@ class LicenseLeaseError(ValueError):
 @dataclass(frozen=True, slots=True)
 class VerifiedLicenseLease:
     license_id: str
+    jti: str
     account_id: str
     installation_id: str
     device_id: str
@@ -158,6 +159,7 @@ def verify_signed_lease(
     if payload.get("iss") != ISSUER or payload.get("aud") != AUDIENCE or payload.get("product") != PRODUCT:
         raise LicenseLeaseError("license lease issuer or product mismatch")
     license_id = _claim_string(payload, "license_id")
+    jti = _claim_string(payload, "jti")
     account_id = _claim_string(payload, "account_id")
     installation_id = _claim_string(payload, "installation_id")
     device_id = _claim_string(payload, "device_id")
@@ -183,7 +185,7 @@ def verify_signed_lease(
         raise LicenseLeaseError("license lease expired")
 
     return VerifiedLicenseLease(
-        license_id=license_id, account_id=account_id,
+        license_id=license_id, jti=jti, account_id=account_id,
         installation_id=installation_id, device_id=device_id,
         plan_id=plan_id, issued_at=issued_at, not_before=not_before,
         expires_at=expires_at, offline_until=offline_until,
