@@ -95,7 +95,7 @@ class PlatformCapabilityTests(unittest.TestCase):
             tool_id=self.grant.tool_id,
             action="tool.execute",
             resource="asset:example.com:*",
-            risk_level="read_only",
+            risk_level="controlled_write",
             approval_required=False,
             limits={"max_calls": 1},
             expires_at=datetime.now(timezone.utc) + timedelta(minutes=10),
