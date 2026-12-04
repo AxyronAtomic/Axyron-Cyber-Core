@@ -28,7 +28,7 @@ class SignedLeaseTests(unittest.TestCase):
         self.now = 2_000_000_000
         self.payload = {
             "iss": ISSUER, "aud": AUDIENCE, "product": PRODUCT,
-            "license_id": "lic_123", "account_id": "acct_123",
+            "license_id": "lic_123", "jti": "lease_123", "account_id": "acct_123",
             "installation_id": "inst_123", "device_id": "dev_123",
             "plan_id": "plan_pro", "iat": self.now - 60,
             "nbf": self.now - 60, "exp": self.now + 3600,
@@ -54,6 +54,7 @@ class SignedLeaseTests(unittest.TestCase):
         lease = self.verify()
         self.assertEqual(lease.status, "active")
         self.assertEqual(lease.license_id, "lic_123")
+        self.assertEqual(lease.jti, "lease_123")
 
     def test_base64url_segments_must_be_canonical(self):
         self.assertEqual(_decode_segment("eA"), b"x")
