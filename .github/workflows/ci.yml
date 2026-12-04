@@ -201,6 +201,34 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Prepare ephemeral test-only Integrity Guardian trust
+        shell: bash
+        run: |
+          python -m pip install -e .
+          AXYRON_RELEASE_MANIFEST_PRIVATE_KEY="$(python - <<'PY'
+          from cryptography.hazmat.primitives import serialization
+          from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+          key = Ed25519PrivateKey.generate()
+          print(key.private_bytes(
+              encoding=serialization.Encoding.PEM,
+              format=serialization.PrivateFormat.PKCS8,
+              encryption_algorithm=serialization.NoEncryption(),
+          ).decode("utf-8"), end="")
+          PY
+          )"
+          {
+            echo 'AXYRON_RELEASE_MANIFEST_PRIVATE_KEY<<AXYRON_TEST_KEY_EOF'
+            printf '%s\\n' "$AXYRON_RELEASE_MANIFEST_PRIVATE_KEY"
+            echo 'AXYRON_TEST_KEY_EOF'
+            echo "AXYRON_CORE_INTEGRITY_MANIFEST_SOURCE=$RUNNER_TEMP/integrity-manifest.json"
+            echo "AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE=$RUNNER_TEMP/integrity-public.pem"
+          } >> "$GITHUB_ENV"
+          export AXYRON_RELEASE_MANIFEST_PRIVATE_KEY
+          python scripts/release/build_integrity_manifest.py \\
+            --root . \\
+            --manifest "$RUNNER_TEMP/integrity-manifest.json" \\
+            --public-key "$RUNNER_TEMP/integrity-public.pem" \\
+            --include core --include security --include integrations
       - name: Run macOS installer
         run: bash scripts/install/macos.sh
 
