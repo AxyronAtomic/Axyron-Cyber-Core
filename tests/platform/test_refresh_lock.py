@@ -36,7 +36,7 @@ class InstallationRefreshLockTests(unittest.TestCase):
                 else:
                     os.environ["XDG_RUNTIME_DIR"] = previous
 
-    def test_second_process_lock_wait_times_out(self):
+    def test_second_independent_client_lock_waits_out(self):
         with tempfile.TemporaryDirectory() as directory:
             os.chmod(directory, 0o700)
             previous = os.environ.get("XDG_RUNTIME_DIR")
