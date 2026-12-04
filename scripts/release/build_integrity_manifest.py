@@ -116,7 +116,11 @@ def build(
     if not files:
         raise SystemExit("No application files found for integrity manifest")
 
-    project_file = root / "pyproject.toml"
+    # IntegrityManifest.signing_payload() canonicalizes entries by path.
+    # Sign the exact same ordering so every platform verifies the same bytes.
+    files.sort(key=lambda item: item["path"])
+
+    project_file = root / "pyproject.toml
     if version_override is not None:
         version = version_override.strip()
         if not version or len(version) > 128:
