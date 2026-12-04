@@ -548,3 +548,12 @@ ACL MSI (revisión estática adicional, 2026-12-04): el producto WiX incluye per
 - La validación de componentes de ruta sigue siendo path-based y no elimina todas las carreras TOCTOU en ancestros. La interpretación del mensaje de `launchctl` para detectar ausencia también depende del texto devuelto por el OS; cualquier respuesta no reconocida conserva el plist.
 - Commit: `e57325516197e7749f3821c75a2005d8ecdcbea4`.
 - Verificación: archivo releído desde `main` tras el commit. No se ejecutó launchctl, macOS, Python, tests ni uninstall. Sin aceptación operacional ni aumento de progreso; Carrera 2 sigue ABIERTA.
+
+
+### Carrera 2 — preflight de rutas del desinstalador systemd (2026-12-04)
+
+- `scripts/service/uninstall_systemd_user.sh` valida que el directorio de la unidad sea absoluto y que cada componente existente sea un directorio real, rechazando componentes `.`, `..`, symlinks y rutas que no sean directorios.
+- Antes de consultar o detener el servicio, exige que la unidad gestionada exista como archivo regular y no sea un symlink ni otro tipo de entrada.
+- Esto corrige el hueco de validar únicamente el symlink final: un directorio padre enlazado podía redirigir las operaciones a otra ubicación. Las comprobaciones siguen siendo path-based y no eliminan por completo TOCTOU frente a un cambio concurrente del filesystem.
+- Commit: `db0ff684a167da88dad8cda961a928d5845a77ee`.
+- **No ejecutado:** shellcheck, bash, systemd, desinstalación ni pruebas. Revisión estática únicamente; progreso sin cambios y Carrera 2 continúa ABIERTA.
