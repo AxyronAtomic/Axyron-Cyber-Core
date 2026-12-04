@@ -693,7 +693,7 @@ class CorePlatformConnection:
             self._end_operation()
 
     async def renew_if_due(self) -> bool:
-        """Renew automatically when the signed lease has six hours or less left."""
+        """Poll server-side revocation on every checkpoint and renew near expiry."""
         generation = self._begin_operation()
         try:
             self._assert_operation_active(generation)
@@ -708,6 +708,20 @@ class CorePlatformConnection:
                 await self.sync_license()
                 self._assert_operation_active(generation)
                 return not self._platform_unreachable
+
+            # A locally valid signature cannot reveal an administrator revocation.
+            # Poll the exact registered JTI on every scheduled/protected checkpoint,
+            # even when the lease still has hours remaining.
+            remote = await self._activation.check_remote_status(bearer_token=self._session())
+            self._assert_operation_active(generation)
+            if remote.get("status") != "active":
+                # The server has confirmed this lease expired. Re-enter the normal
+                # entitlement/device validation and renewal path; revoked or inactive
+                # records are rejected and clear local authority in check_remote_status.
+                await self.sync_license()
+                self._assert_operation_active(generation)
+                return not self._platform_unreachable
+
             if lease.expires_at - int(time.time()) > self._lease_renewal_margin_seconds:
                 return False
             await self.sync_license()
