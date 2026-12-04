@@ -159,7 +159,7 @@ class CoreLicenseActivationClient:
         callers must not interpret a transport failure as a positive status.
         """
         if (not isinstance(bearer_token, str) or not bearer_token.strip()
-                or any(ch in bearer_token for ch in "\\r\\n")):
+                or any(ch in bearer_token for ch in "\r\n")):
             raise ValueError("a valid Platform bearer token is required")
         snapshot = self._state.snapshot()
         if not snapshot.installation_id or not snapshot.lease_token:
