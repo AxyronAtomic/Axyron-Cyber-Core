@@ -114,7 +114,7 @@ if ($LASTEXITCODE -eq 0) {
 if ($LASTEXITCODE -ne 0) { throw "Could not register the AxyronCore Windows service." }
 & sc.exe description AxyronCore "AXYRON local cybersecurity core service"
 if ($LASTEXITCODE -ne 0) { throw "Could not set the AxyronCore service description." }
-& sc.exe failure AxyronCore reset= 86400 actions= restart/5000/restart/15000/none/0
+& sc.exe failure AxyronCore reset= 86400 actions= restart/5000/restart/15000
 if ($LASTEXITCODE -ne 0) { throw "Could not configure AxyronCore service recovery actions." }
 & sc.exe failureflag AxyronCore 1
 if ($LASTEXITCODE -ne 0) { throw "Could not enable AxyronCore service failure actions." }
