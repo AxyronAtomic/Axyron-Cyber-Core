@@ -29,6 +29,8 @@ SERVICE_START_PENDING = 0x00000002
 SERVICE_STOP_PENDING = 0x00000003
 SERVICE_RUNNING = 0x00000004
 SERVICE_ACCEPT_STOP = 0x00000001
+SERVICE_ACCEPT_SHUTDOWN = 0x00000004
+SERVICE_CONTROL_SHUTDOWN = 0x00000005
 SC_MANAGER_CONNECT = 0x0001
 SERVICE_CONTROL_STOP = 0x00000001
 NO_ERROR = 0
@@ -74,7 +76,7 @@ def _report(state: int, win32_exit: int = NO_ERROR, wait_hint: int = 0) -> None:
     global _status
     _status.dwServiceType = SERVICE_WIN32_OWN_PROCESS
     _status.dwCurrentState = state
-    _status.dwControlsAccepted = SERVICE_ACCEPT_STOP if state == SERVICE_RUNNING else 0
+    _status.dwControlsAccepted = (SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN) if state == SERVICE_RUNNING else 0
     _status.dwWin32ExitCode = win32_exit
     _status.dwServiceSpecificExitCode = 0
     _status.dwCheckPoint = 1 if state in (SERVICE_START_PENDING, SERVICE_STOP_PENDING) else 0
@@ -83,7 +85,7 @@ def _report(state: int, win32_exit: int = NO_ERROR, wait_hint: int = 0) -> None:
         _kernel.SetServiceStatus(_status_handle, ctypes.byref(_status))
 
 def _control_handler(control, event_type, event_data, context):
-    if control == SERVICE_CONTROL_STOP:
+    if control in (SERVICE_CONTROL_STOP, SERVICE_CONTROL_SHUTDOWN):
         _report(SERVICE_STOP_PENDING, wait_hint=20_000)
         _stop_requested.set()
         return NO_ERROR
