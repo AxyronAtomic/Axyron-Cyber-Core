@@ -11,9 +11,10 @@ import hashlib
 import json
 import os
 import re
+import stat
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Callable, Iterable
+from typing import Callable
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _MAX_MANIFEST_BYTES = 4 * 1024 * 1024
@@ -118,7 +119,7 @@ def _hash_regular_file(path: Path) -> str:
     fd = os.open(path, flags)
     try:
         info = os.fstat(fd)
-        if not os.path.stat.S_ISREG(info.st_mode):
+        if not stat.S_ISREG(info.st_mode):
             raise ValueError("not a regular file")
         digest = hashlib.sha256()
         with os.fdopen(fd, "rb", closefd=False) as stream:
