@@ -993,3 +993,11 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Rechaza padres visibles que sean symlinks, reparse points o no-directorios. Persiste un riesgo residual de sustitución concurrente de directorios intermedios porque la inspección de padres es path-based.
 - Commit: `c52b9e990a18d536d00e9efda506d0b16cd96e9e`.
 - No se ejecutaron Windows, SCM, PowerShell, tests, builds ni Actions. Solo revisión estática; progreso sin cambios y Carrera 2 continúa ABIERTA.
+
+
+### Carrera 2 — Guardian obligatorio en el bootstrap macOS (2026-12-04)
+
+- El instalador scripts/install/macos.sh exige manifiesto de integridad firmado y trust anchor Ed25519 independiente; provisiona ambos y activa los tres campos de Guardian en service.json.
+- El root de integridad es el site-packages del Python 3.12 administrado. Falta que el release pipeline macOS produzca ese árbol de forma reproducible y firme un manifiesto para exactamente esos bytes; el actual uv lock/sync en el cliente no garantiza reproducibilidad.
+- No se ejecutaron herramientas ni pruebas. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
+- Commit: fc4058f4b695c099dcb1538260c7fc6964550a23.
