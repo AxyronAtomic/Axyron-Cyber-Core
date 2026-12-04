@@ -1076,3 +1076,13 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Añadidas regresiones para symlinks POSIX, tamaño y archivos no regulares.
 - Harness aislado: configuración 4/4 y keyring 5/5; `py_compile` de harnesses aprobado. No se ejecutó la suite real del repositorio: `git clone` bloqueado por DNS (`github.com` no resolvió). Sin Actions, servicios ni builds.
 - Riesgos pendientes: ancestros de ruta, equivalente Windows nativo y aceptación funcional en máquina Linux limpia. Progreso sin cambios.
+
+
+### Carrera 2 — correcciones estáticas de validación de licencias y bearer tokens (2026-12-04)
+
+- `core/licensing/state.py`: `verify_and_store_lease()` ya no pasa `allow_expired` sin que exista ese parámetro; la verificación de un lease recién emitido exige vigencia. `verify_cached_lease()` ahora transmite explícitamente `allow_expired` al verificador, reservado a flujos que consultan/renuevan un lease expirado y verifican el estado remoto.
+- `core/licensing/activation.py`: la validación del bearer token en `check_remote_status()` ahora rechaza CR/LF reales, no las secuencias literales de barra invertida + letra.
+- Commits: `4dcfcc38a802c5c5a315499775a12f2c52aab60d` y `36b4ab79ca07069c75717d166a2c97e8b774d685`.
+- Relectura estática de ambos archivos desde `main` confirmó las líneas corregidas. No se ejecutaron tests, Python, typecheck, build, servicios ni Actions; la corrección aún requiere validación dinámica.
+- Bloqueador de integración persistente: `core/platform/session.py` mantiene el access token solo en memoria y el contrato OAuth actual no proporciona refresh token rotatorio al servicio. `core/service/credential_store.py` sigue siendo únicamente una interfaz más un adaptador de entorno de solo lectura; no existe aún un proveedor nativo keychain/Secret Service/Windows Credential Manager conectado al ciclo de autenticación del daemon. No se inventó ni implementó persistencia de bearer tokens. Resolver el refresh rotatorio requiere un contrato de API compatible y, por tanto, autorización expresa para el cambio mínimo en Platform.
+- Progreso sin cambios; Carrera 2 sigue ABIERTA.
