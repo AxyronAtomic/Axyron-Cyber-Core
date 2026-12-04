@@ -1053,3 +1053,11 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Esto evita que una configuración alterada amplíe silenciosamente el sandbox de escritura del servicio a ubicaciones arbitrarias del host. No elimina las carreras TOCTOU de filesystem y no sustituye la validación de configuración por descriptor seguro.
 - Commits de implementación: `88a92a22` y corrección de validación `edc5d861`.
 - **No ejecutado:** Bash, Python, systemd, shellcheck, tests, instalación ni servicio. Revisión estática únicamente; progreso sin cambios y Carrera 2 permanece ABIERTA.
+
+
+### Carrera 2 — escritura segura de la unidad systemd (2026-12-04)
+
+- `core/service/systemd.py` abre cada componente del directorio destino con `O_DIRECTORY | O_NOFOLLOW`, crea directorios ausentes mediante `dir_fd` y escribe/reemplaza la unidad con operaciones relativas al descriptor validado. El temporal se crea en modo `0600` con `O_EXCL | O_NOFOLLOW`; se sincronizan el archivo y el directorio.
+- El cambio reduce el riesgo TOCTOU en la creación de la unidad systemd. No demuestra por sí solo ownership/permisos adecuados de todos los directorios existentes. El tratamiento seguro de `service.json` y la clave pública de licencias permanece pendiente.
+- Commits: `33e328540ae71efe6ca02e98bc91b495f48abc33`, `f79e502a62063ee5e0a3988dcf9518f3dba6ae17`.
+- No se ejecutaron Python, tests, systemd, instaladores ni servicios. Revisión estática/relectura GitHub únicamente. Progreso sin cambios; Carrera 2 continúa ABIERTA.
