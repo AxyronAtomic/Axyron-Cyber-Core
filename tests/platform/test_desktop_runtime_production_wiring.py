@@ -95,9 +95,9 @@ class DesktopRuntimeProductionWiringTests(unittest.TestCase):
         args, kwargs = post.call_args
         self.assertEqual(args[0], "api/cloud/railway/query")
         self.assertEqual(kwargs["bearer_token"], "ephemeral-session-token")
-        self.assertEqual(kwargs["payload"]["installation_id"], "installation-1")
-        self.assertEqual(kwargs["payload"]["resource"], "railway:project:project-1")
-        self.assertEqual(kwargs["payload"]["action"], "list")
+        self.assertEqual(args[1]["installation_id"], "installation-1")
+        self.assertEqual(args[1]["resource"], "railway:project:project-1")
+        self.assertEqual(args[1]["action"], "list")
 
     def test_real_railway_adapter_rejects_cross_project_scope_before_network(self):
         api = PlatformAPIClient("https://api.axyronatomic.com")
