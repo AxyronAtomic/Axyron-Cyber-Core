@@ -179,6 +179,28 @@ def _hash_beneath_root(root: Path, relative_path: str) -> str:
     return _hash_regular_file(candidate)
 
 
+def read_trusted_public_key(path: str | Path) -> bytes:
+    """Read a pinned Ed25519 public key without following a final symlink."""
+    key_path = Path(path).expanduser()
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    fd = os.open(key_path, flags)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("integrity trust anchor must be a regular file")
+        if info.st_size > 16 * 1024:
+            raise ValueError("integrity trust anchor exceeds size limit")
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            payload = stream.read(16 * 1024 + 1)
+        if len(payload) > 16 * 1024:
+            raise ValueError("integrity trust anchor exceeds size limit")
+        if not payload:
+            raise ValueError("integrity trust anchor is empty")
+        return payload
+    finally:
+        os.close(fd)
+
+
 def verify_integrity(
     manifest: IntegrityManifest,
     *,
