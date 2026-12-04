@@ -1,6 +1,5 @@
-"""Domain smoke report: deterministic PASS/PARTIAL/FAIL per agent."""
+""""Domain smoke report: deterministic PASS/PARTIAL/FAIL per agent."""
 from __future__ import annotations
-import asyncio
 from core.catalog.registries import AgentRegistry
 from core.catalog.smoke import run_catalog_smoke
 
@@ -17,8 +16,14 @@ async def run_domain_smoke(*, domains:list[str]|None=None, limit_per_domain:int=
                 r=await run_catalog_smoke(a.agent_id)
                 output = r.get("output") if isinstance(r.get("output"), dict) else {}
                 agent_status = output.get("status")
-                if agent_status == "partial":
+                if agent_status in {"partial", "unavailable", "planned"}:
+                    # A deliberately unattached adapter is a truthful limitation,
+                    # not a runtime defect. Keep it visible as PARTIAL.
                     status = "PARTIAL"
+                elif agent_status == "blocked":
+                    # Keep approval denials as FAIL so CI can verify that the
+                    # human-approval boundary is still enforced explicitly.
+                    status = "FAIL"
                 elif r.get("status") == "succeeded" and agent_status in {None, "ok"}:
                     status = "PASS"
                 else:
