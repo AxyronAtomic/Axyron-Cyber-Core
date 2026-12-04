@@ -82,7 +82,7 @@ for name in (
     configured = config.get(name)
     if configured in (None, ""):
         continue
-    if not isinstance(configured, str) or "\\x00" in configured:
+    if not isinstance(configured, str) or "\x00" in configured:
         raise SystemExit(f"{name} must be a valid filesystem path")
     db_path = pathlib.Path(configured).expanduser()
     if not db_path.is_absolute():
@@ -91,10 +91,6 @@ for name in (
     # A customer config must not widen the systemd sandbox to arbitrary host
     # directories. Resolve existing symlink components before checking scope.
     parent = db_path.parent.resolve(strict=False)
-    try:
-        common = os.path.commonpath((str(parent), *(str(root) for root in allowed_roots)))
-    except ValueError:
-        raise SystemExit(f"{name} is outside the service's writable roots")
     if not any(parent == root or root in parent.parents for root in allowed_roots):
         raise SystemExit(
             f"{name} resolves outside the permitted installation/state directories: {parent}"
