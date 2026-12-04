@@ -4,7 +4,7 @@ from core.catalog.approval_validation import run_catalog_approval_validation
 
 
 class CatalogApprovalValidationTests(unittest.TestCase):
-    def test_previously_blocked_domains_execute_with_scoped_one_shot_approval(self):
+    def test_catalog_domains_execute_with_risk_based_approval(self):
         report = run_catalog_approval_validation()
 
         self.assertTrue(report["ok"], report)
@@ -21,10 +21,15 @@ class CatalogApprovalValidationTests(unittest.TestCase):
         )
         self.assertEqual(by_domain["software_engineering"]["status"], "PASS")
         self.assertTrue(by_domain["software_engineering"]["approval_replay_rejected"])
-        for domain in ("ai_agents", "cybersecurity"):
-            self.assertEqual(by_domain[domain]["status"], "PARTIAL")
-            self.assertEqual(by_domain[domain]["tool_status"], "unavailable")
-            self.assertTrue(by_domain[domain]["approval_replay_rejected"])
+        self.assertEqual(by_domain["ai_agents"]["status"], "PARTIAL")
+        self.assertEqual(by_domain["ai_agents"]["tool_status"], "unavailable")
+        self.assertEqual(by_domain["ai_agents"]["approval"], "not-required-read-only")
+        self.assertIsNone(by_domain["ai_agents"]["approval_replay_rejected"])
+
+        self.assertEqual(by_domain["cybersecurity"]["status"], "PARTIAL")
+        self.assertEqual(by_domain["cybersecurity"]["tool_status"], "unavailable")
+        self.assertEqual(by_domain["cybersecurity"]["approval"], "approved-and-consumed-once")
+        self.assertTrue(by_domain["cybersecurity"]["approval_replay_rejected"])
 
 
 if __name__ == "__main__":
