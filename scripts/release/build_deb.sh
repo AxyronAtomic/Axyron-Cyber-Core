@@ -100,7 +100,7 @@ chmod 0755 "$ROOT/etc/axyron-core" "$ROOT/etc/axyron-core/trust"
 
 # Generate the integrity inventory from the exact application tree being
 # packaged. The private signing key exists only in the trusted release process.
-python3 scripts/release/build_integrity_manifest.py \
+"$PYTHON" scripts/release/build_integrity_manifest.py \
   --root "$ROOT/opt/axyron-core" \
   --manifest "$ROOT/opt/axyron-core/share/axyron-core/integrity-manifest.json" \
   --public-key "$ROOT/etc/axyron-core/trust/integrity-public.pem"
