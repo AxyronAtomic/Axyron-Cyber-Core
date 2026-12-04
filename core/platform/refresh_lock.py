@@ -6,8 +6,13 @@ directory and is opened relative to verified directory descriptors.
 from __future__ import annotations
 
 import asyncio
-import errno
-import fcntl
+import math
+import sys
+
+try:
+    import fcntl
+except ImportError:  # Windows imports remain usable; locking fails closed there for now.
+    fcntl = None
 import os
 import stat
 from pathlib import Path
@@ -26,14 +31,15 @@ class InstallationRefreshLock:
             self._installation_id = str(UUID(installation_id))
         except (TypeError, ValueError, AttributeError):
             raise ValueError("installation_id must be a UUID") from None
-        if isinstance(wait_seconds, bool) or not isinstance(wait_seconds, (int, float)) or wait_seconds <= 0:
+        if (isinstance(wait_seconds, bool) or not isinstance(wait_seconds, (int, float))
+                or not math.isfinite(wait_seconds) or wait_seconds <= 0):
             raise ValueError("wait_seconds must be positive")
         self._wait_seconds = float(wait_seconds)
         self._fd: int | None = None
 
     @staticmethod
     def _open_lock_file(installation_id: str) -> int:
-        if not sys_platform_linux():
+        if not sys.platform.startswith("linux") or fcntl is None:
             raise InstallationRefreshLockError(
                 "cross-process refresh locking is currently supported only on Linux"
             )
@@ -113,7 +119,3 @@ class InstallationRefreshLock:
             finally:
                 os.close(fd)
 
-
-def sys_platform_linux() -> bool:
-    import sys
-    return sys.platform.startswith("linux")
