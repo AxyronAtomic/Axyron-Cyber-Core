@@ -935,3 +935,11 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - No se ha compilado el WXS; la semántica/herencia efectiva de ACL debe verificarse en Windows 11 antes de aceptar la carrera.
 - Commits: 1d1fbbf2 (WiX ACL); c905187e (extensión Util).
 - Progreso sin cambios.
+
+
+### Revisión estática final del builder MSI (2026-12-04)
+
+- Una inspección posterior detectó que el primer ajuste textual del validador de versión dejó truncado el comienzo del script y duplicó parte de su cuerpo. Se reemplazó el archivo completo por una versión íntegra y se volvió a inspeccionar su contenido.
+- La ACL de lectura del árbol de instalación usa ahora Read + GenericExecute con herencia explícita, evitando depender de GenericRead.
+- Commit de restauración del builder: 097776b4; ajuste ACL: último cambio WiX registrado en main.
+- No se ejecutó PowerShell/WiX; sigue pendiente la validación de sintaxis y del MSI real.
