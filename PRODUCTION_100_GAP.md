@@ -411,3 +411,11 @@ Los instaladores Linux y macOS interpolaban PREFIX directamente dentro de un blo
 - Esto reduce el riesgo de sustitución por symlink y evita resolver el plist por una ruta reabierta; no elimina todas las carreras entre la última comprobación y `unlinkat`, ni sustituye pruebas adversariales en macOS.
 - Commit de código: `82cd3fe940e9a312af085f5f909a5436350ef6e1`.
 - No se ejecutó el script ni `launchctl`; revisión estática únicamente. Sin incremento de progreso. Carrera 2 permanece ABIERTA.
+
+
+### CAREER 2 — fail-closed ante errores ambiguos de launchctl (2026-12-03)
+
+- Auditoría del uninstaller macOS detectó que cualquier error de `launchctl print` se interpretaba como “servicio no cargado”, pudiendo retirar el plist sin demostrar que el agente estuviera detenido.
+- Corregido: solo se acepta la respuesta explícita de servicio inexistente. Errores de permisos, IPC, dominio u otros diagnósticos ambiguos detienen la desinstalación y conservan plist y datos.
+- Commit: `d159031c519aa286ec3fab0174e6726137424a14`.
+- No se ejecutó `launchctl` ni se probaron mensajes reales de distintas versiones de macOS; el reconocimiento del diagnóstico requiere validación en equipos soportados. Sin incremento de progreso; Carrera 2 permanece ABIERTA.
