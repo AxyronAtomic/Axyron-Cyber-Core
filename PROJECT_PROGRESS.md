@@ -1,6 +1,6 @@
 ## Carrera 2 — manifiesto de integridad firmado integrado en builder Debian (2026-12-04)
 
-- Añadido `scripts/release/build_integrity_manifest.py`: calcula SHA-256 de los archivos de `core/`, `security/`, `integrations/` y `pyproject.toml`, genera el manifiesto canónico y lo firma Ed25519 usando exclusivamente `AXYRON_INTEGRITY_MANIFEST_PRIVATE_KEY` del entorno de construcción.
+- Añadido `scripts/release/build_integrity_manifest.py`: calcula SHA-256 de los archivos de `core/`, `security/`, `integrations/` y `pyproject.toml`, genera el manifiesto canónico y lo firma Ed25519 usando exclusivamente `AXYRON_RELEASE_MANIFEST_PRIVATE_KEY` del entorno de construcción.
 - `scripts/release/build_deb.sh` genera el manifiesto sobre el árbol que empaqueta, deriva e instala la clave pública en `/etc/axyron-core/trust/integrity-public.pem`, crea `/etc/axyron-core/service.json` y configura la unidad systemd para iniciar con la verificación de integridad activada.
 - La generación usa el Python 3.12 del runtime empaquetado, que ya contiene cryptography; no depende de la instalación de cryptography del host.
 - La clave privada no se escribe en el paquete ni en el repositorio. El archivo de manifiesto queda fuera del conjunto que se hashea para evitar autorreferencia; la clave pública queda fuera del árbol de aplicación y bajo `/etc`.
