@@ -385,3 +385,12 @@ Los instaladores Linux y macOS interpolaban PREFIX directamente dentro de un blo
 - Corregido: el plist ahora se serializa con `plistlib`, valida etiqueta, argumentos, rutas absolutas y caracteres permitidos por XML 1.0; los comandos Windows validan el nombre y la ruta absoluta, y usan `subprocess.list2cmdline` para quoting de Windows.
 - Commits: plist macOS `03ba8663335527da56234d9c77cff3ed71cec306`; quoting Windows `1cd2362b84da63d4ea12ed5e354b1f37d661e2fa`.
 - Esto solo corrige renderizadores. No crea ni registra launchd/Windows Service; siguen pendientes instaladores y ciclo de vida nativo. No se ejecutaron tests ni se generaron/registraron servicios. Sin incremento de progreso; Carrera 2 permanece ABIERTA.
+
+
+### CAREER 2 — instalación de definición launchd por usuario en macOS (2026-12-03)
+
+- Se añadió `scripts/service/install_launchd_user.py`: genera un plist serializado por `plistlib`, comprueba el ejecutable/configuración administrados, rechaza symlinks y evita sobrescribir un plist existente que no pueda atribuir a esta instalación. Escribe con temporal exclusivo, permisos 0600, fsync y reemplazo atómico.
+- `scripts/install/macos.sh` ahora instala la definición en `~/Library/LaunchAgents` después de preparar el runtime/config, pero no la carga antes de activar la licencia. Muestra el comando `launchctl bootstrap` para ejecutarlo tras la activación.
+- Commits: helper `8e202a77cdcefbda80bf423a02f86a10b1447f6c`; integración `0aeb6cdad552783e68be87f6e5ccbf7f782f27b2`; symlink hardening `43575f07518555cb063f545deddfff7c077166a0`; instrucción de carga `510c3d6f949dbacc00791e11cb45914bf565f029`; validación de ownership `99d5d42aedf3587c0acaa67240303114285ac8c1`.
+- Limitaciones: no se ejecutó en macOS ni se validó `launchctl`; no hay todavía desinstalador launchd dedicado ni verificación health/rollback del servicio macOS. Windows continúa sin un ejecutable que implemente el protocolo SCM: `sc.exe create` sobre el CLI actual no basta para convertirlo en servicio nativo, así que no se conectó ese generador al instalador ni se afirma que exista Windows Service.
+- No tests, builds, instalaciones, servicios ni PowerShell ejecutados. Sin incremento de progreso; Carrera 2 permanece ABIERTA.
