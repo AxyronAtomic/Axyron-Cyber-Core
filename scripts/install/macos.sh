@@ -15,6 +15,20 @@ INTEGRITY_MANIFEST="$TRUST_DIR/integrity-manifest.json"
 INTEGRITY_PUBLIC_KEY="$TRUST_DIR/integrity-public.pem"
 SITE_PACKAGES="$VENV/lib/python3.12/site-packages"
 
+# Validate all mandatory trust inputs before creating directories, downloading
+# uv/Python, or mutating an existing installation. A missing release trust
+# artifact must not leave a partially provisioned client runtime behind.
+: "${AXYRON_CORE_INTEGRITY_MANIFEST_SOURCE:?Set signed manifest source}"
+: "${AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE:?Set independently authenticated Guardian public key source}"
+[[ -f "$AXYRON_CORE_INTEGRITY_MANIFEST_SOURCE" && ! -L "$AXYRON_CORE_INTEGRITY_MANIFEST_SOURCE" ]] || {
+  echo "Guardian manifest must be an existing regular non-symlink file." >&2
+  exit 2
+}
+[[ -f "$AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE" && ! -L "$AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE" ]] || {
+  echo "Guardian public key must be an existing regular non-symlink file." >&2
+  exit 2
+}
+
 mkdir -p "$CONFIG_DIR" "$TRUST_DIR" "$UV_DIR" "$PYTHON_INSTALL_DIR"
 chmod 700 "$PREFIX" "$CONFIG_DIR" "$TRUST_DIR" "$UV_DIR" "$PYTHON_INSTALL_DIR"
 # uv is a verified standalone binary; use it to provision the pinned CPython
@@ -30,12 +44,7 @@ bash "$ROOT_DIR/scripts/install/install_uv_verified.sh"
 "$UV_DIR/uv" lock --project "$ROOT_DIR"
 "$UV_DIR/uv" sync --project "$ROOT_DIR" --python "$VENV/bin/python" --no-dev --no-editable
 
-# Require a release-signed manifest for this exact installed payload and an
-# independently authenticated Ed25519 trust anchor. Never trust client keys.
-: "${AXYRON_CORE_INTEGRITY_MANIFEST_SOURCE:?Set signed manifest source}"
-: "${AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE:?Set independently authenticated Guardian public key source}"
-[[ -f "$AXYRON_CORE_INTEGRITY_MANIFEST_SOURCE" && ! -L "$AXYRON_CORE_INTEGRITY_MANIFEST_SOURCE" ]]
-[[ -f "$AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE" && ! -L "$AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE" ]]
+# Provision the prevalidated release trust inputs; never trust client keys.
 "$VENV/bin/python" "$ROOT_DIR/scripts/install/provision_integrity_manifest.py" "$AXYRON_CORE_INTEGRITY_MANIFEST_SOURCE" "$INTEGRITY_MANIFEST"
 "$VENV/bin/python" "$ROOT_DIR/scripts/install/provision_integrity_public_key.py" "$AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE" "$INTEGRITY_PUBLIC_KEY"
 [[ -d "$SITE_PACKAGES" && ! -L "$SITE_PACKAGES" ]] || { echo "Managed Python site-packages missing or unsafe: $SITE_PACKAGES" >&2; exit 4; }
