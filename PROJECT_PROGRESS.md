@@ -1109,3 +1109,13 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Commit Core de esta integración inicial: ec04657854df2dd9a6e13d7ef5cae3fd9fd05418.
 - No se ejecutaron tests, migraciones reales, typecheck, build, servicios ni Actions. La compatibilidad de migración SQLite/PostgreSQL, las rutas y el flujo completo requieren validación dinámica antes de producción.
 - Progreso sin cambios; Carrera 2 sigue ABIERTA.
+
+
+### Carrera 2 — cierre de credenciales rechazadas y hardening del callback OAuth (2026-12-04)
+
+- Core ahora elimina del almacén seguro el refresh token rechazado tanto por 401 como por 403; los fallos transitorios 5xx conservan la credencial para permitir reintento seguro.
+- El callback loopback OAuth valida IP cliente, cabecera Host, estado PKCE antes de aceptar la respuesta, parámetros permitidos y ausencia de parámetros duplicados. Una petición local con estado incorrecto ya no puede consumir y cerrar el callback legítimo.
+- Se añadió tests/platform/test_service_auth.py con cobertura para rotación, ocultación del access token en repr, rechazo 401/403, fallos transitorios y ausencia de credencial.
+- Commits Core adicionales: c94b07b9c48a90632689e0aaa469c6ab47cc610a y cded25d28cd39a86cd110277027f44938b63807f.
+- No se ejecutaron las pruebas; el repositorio no está montado en este entorno. No se ejecutaron build, typecheck, migraciones ni Actions.
+- Progreso sin cambios; Carrera 2 sigue ABIERTA hasta ejecutar pruebas y validar el flujo integrado.
