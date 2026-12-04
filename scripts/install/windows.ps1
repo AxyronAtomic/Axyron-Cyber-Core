@@ -96,6 +96,20 @@ $Identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 & icacls $Prefix /inheritance:r /grant:r "${Identity}:(OI)(CI)F" "SYSTEM:(OI)(CI)F" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Could not secure CORE installation directory ACLs." }
 
+# Register a real SCM-managed service host. It remains Manual until the
+# operator provisions/activates a valid license; it never starts an unlicensed core.
+$ServiceHost = Join-Path $Venv "Scripts\\python.exe"
+if (-not (Test-Path -LiteralPath $ServiceHost)) { throw "Managed Python executable is missing: $ServiceHost" }
+$ServiceCommand = '"' + $ServiceHost + '" -m core.service.windows_service --config "' + $Config + '"'
+$ExistingService = & sc.exe query AxyronCore 2>$null
+if ($LASTEXITCODE -eq 0) {
+    throw "AxyronCore service already exists; refusing to overwrite its SCM configuration."
+}
+& sc.exe create AxyronCore binPath= $ServiceCommand start= demand DisplayName= "AXYRON Cyber Core"
+if ($LASTEXITCODE -ne 0) { throw "Could not register the AxyronCore Windows service." }
+& sc.exe description AxyronCore "AXYRON local cybersecurity core service"
+if ($LASTEXITCODE -ne 0) { throw "Could not set the AxyronCore service description." }
+
 Write-Output "CORE installed. Production service config: $Config"
 Write-Output "Provision the trusted ATOMIC public key at $Keys, then activate this installation:"
 Write-Output "  $Venv\Scripts\axyron-core.exe core-activate --license-public-keys `"$Keys`""
