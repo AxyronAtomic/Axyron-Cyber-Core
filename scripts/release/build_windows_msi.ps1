@@ -92,7 +92,8 @@ if ($ConfigData.host -ne "127.0.0.1" -or
     -not $ConfigData.integrity_installation_root) {
     throw "Payload service.json must require a license and configure all Integrity Guardian paths."
 }
-$ExpectedPrefix = Join-Path $env:ProgramData "Axyron-Core"
+$CommonAppData = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonApplicationData)
+$ExpectedPrefix = Join-Path $CommonAppData "Axyron-Core"
 $ExpectedRoot = Join-Path $ExpectedPrefix "venv\Lib\site-packages"
 $ExpectedManifest = Join-Path $ExpectedPrefix "share\axyron-core\integrity-manifest.json"
 $ExpectedIntegrityKey = Join-Path $ExpectedPrefix "trust\integrity-public.pem"
