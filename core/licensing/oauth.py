@@ -28,6 +28,8 @@ class CoreOAuthResult:
     access_token: str
     token_type: str
     expires_in: int
+    refresh_token: str
+    refresh_expires_in: int
 
 
 def _b64url(data: bytes) -> str:
@@ -149,8 +151,15 @@ async def authorize_in_browser(
     token = response.get("token")
     token_type = response.get("tokenType")
     expires_in = response.get("expiresIn")
+    refresh_token = response.get("refreshToken")
+    refresh_expires_in = response.get("refreshExpiresIn")
     if response.get("ok") is not True or not isinstance(token, str) or not token:
         raise CoreOAuthError("Platform returned an invalid access token")
-    if token_type != "Bearer" or not isinstance(expires_in, int) or expires_in <= 0:
-        raise CoreOAuthError("Platform returned invalid token metadata")
-    return CoreOAuthResult(token, token_type, expires_in)
+    if token_type != "Bearer" or not isinstance(expires_in, int) or not 1 <= expires_in <= 900:
+        raise CoreOAuthError("Platform returned invalid access-token metadata")
+    if (not isinstance(refresh_token, str) or not 32 <= len(refresh_token) <= 256
+            or not isinstance(refresh_expires_in, int)
+            or not 60 <= refresh_expires_in <= 2_592_000
+            or response.get("tokenScope") != "core_service"):
+        raise CoreOAuthError("Platform returned invalid service refresh-token metadata")
+    return CoreOAuthResult(token, token_type, expires_in, refresh_token, refresh_expires_in)

@@ -21,6 +21,7 @@ from core.platform.capabilities import PlatformCapabilityGrant, PlatformCapabili
 from core.platform.inference import PlatformChatInferenceProvider
 from core.licensing.oauth import authorize_in_browser
 from core.platform.session import EphemeralPlatformSession
+from core.platform.service_auth import CoreServiceAuth, CoreServiceAuthError
 
 
 
@@ -105,6 +106,7 @@ class CorePlatformConnection:
         self._state = state or LocalLicenseStateStore()
         self._owns_state = state is None
         self._session = EphemeralPlatformSession()
+        self._service_auth: CoreServiceAuth | None = None
         self._device_name = device_name
         self._core_version = core_version
         self._activation = _activation_module().CoreLicenseActivationClient(
@@ -228,7 +230,7 @@ class CorePlatformConnection:
             "api/core/usage/reservations",
             {"installationId": installation_id, "agentId": agent_id,
              "skillId": skill_id, "idempotencyKey": key},
-            bearer_token=self._session(),
+            bearer_token=await self._platform_bearer(),
             request_id="usage-reserve-" + key[-20:],
             idempotency_key=key,
         )
@@ -245,7 +247,7 @@ class CorePlatformConnection:
         return await self._api.post_json(
             f"api/core/usage/reservations/{reservation_id}/settle",
             {"installationId": installation_id, "outcome": outcome},
-            bearer_token=self._session(),
+            bearer_token=await self._platform_bearer(),
             request_id="usage-settle-" + reservation_id[:20],
             idempotency_key="usage-settle:" + reservation_id,
         )
@@ -290,13 +292,13 @@ class CorePlatformConnection:
             )
             # A valid signature alone cannot reveal server-side lease revocation.
             # Confirm the exact signed JTI before refreshing any remote grants.
-            remote_lease = await self._activation.check_remote_status(bearer_token=self._session())
+            remote_lease = await self._activation.check_remote_status(bearer_token=await self._platform_bearer())
             if remote_lease.get("status") != "active":
                 raise PlatformAPIError("CORE lease expired; renew the signed lease before refreshing capabilities", status_code=409)
             self._assert_operation_active(generation)
             payload = await self._api.get_json(
                 f"api/core/capabilities/installations/{installation_id}",
-                bearer_token=self._session(), request_id=f"caps-{installation_id[:24]}",
+                bearer_token=await self._platform_bearer(), request_id=f"caps-{installation_id[:24]}",
             )
             self._assert_operation_active(generation)
             if payload.get("ok") is not True or payload.get("installationId") != installation_id:
@@ -358,7 +360,7 @@ class CorePlatformConnection:
                     raise PlatformAPIError("Axyron Platform returned an invalid Core capability grant") from None
             policy_payload = await self._api.get_json(
                 f"api/core/policy?installationId={installation_id}",
-                bearer_token=self._session(), request_id=f"policy-{installation_id[:24]}",
+                bearer_token=await self._platform_bearer(), request_id=f"policy-{installation_id[:24]}",
             )
             self._assert_operation_active(generation)
             if policy_payload.get("ok") is True and policy_payload.get("status") == "inactive":
@@ -443,6 +445,26 @@ class CorePlatformConnection:
             selected_model_id=self._selected_model_id,
         )
 
+    async def _platform_bearer(self) -> str:
+        """Return a live access token, rotating the OS-vault refresh token when needed."""
+        if self._session.active and self._session.seconds_remaining > 60:
+            return self._session()
+        snapshot = self._state.snapshot()
+        if self._service_auth is None or not snapshot.installation_id:
+            return self._session()
+        try:
+            access = await self._service_auth.refresh_access_token(
+                installation_id=snapshot.installation_id,
+            )
+        except CoreServiceAuthError:
+            self._session.clear()
+            raise PlatformAPIError("Axyron Platform service authentication requires reauthorization") from None
+        self._session.activate(
+            access.access_token,
+            expires_at=time.time() + access.expires_in,
+        )
+        return self._session()
+
     async def connect(self) -> "LicenseActivationResult":
         """Open browser sign-in, activate this device, then load model catalog."""
         generation = self._begin_operation()
@@ -479,6 +501,16 @@ class CorePlatformConnection:
                 self._assert_operation_active(generation)
                 await self.refresh_capabilities()
                 self._assert_operation_active(generation)
+                self._service_auth = CoreServiceAuth(self._api)
+                service_access = await self._service_auth.bootstrap(
+                    refresh_token=oauth.refresh_token,
+                    installation_id=result.installation_id,
+                )
+                self._session.activate(
+                    service_access.access_token,
+                    expires_at=time.time() + service_access.expires_in,
+                )
+                self._assert_operation_active(generation)
                 return result
             except Exception:
                 self._session.clear()
@@ -493,7 +525,7 @@ class CorePlatformConnection:
         try:
             self._assert_operation_active(generation)
             payload = await self._api.get_json(
-                "api/chat/models", bearer_token=self._session(),
+                "api/chat/models", bearer_token=await self._platform_bearer(),
             )
             self._assert_operation_active(generation)
             raw_models = payload.get("models")
@@ -549,7 +581,7 @@ class CorePlatformConnection:
 
         return PlatformChatInferenceProvider(
             client=self._api,
-            token_provider=self._session,
+            token_provider=self._platform_bearer,
             license_guard=license_guard,
             model_id=model_id,
         )
@@ -713,7 +745,7 @@ class CorePlatformConnection:
             # Poll the exact registered JTI on every scheduled/protected checkpoint,
             # even when the lease still has hours remaining.
             try:
-                remote = await self._activation.check_remote_status(bearer_token=self._session())
+                remote = await self._activation.check_remote_status(bearer_token=await self._platform_bearer())
             except PlatformAPIError as exc:
                 self._assert_operation_active(generation)
                 if exc.status_code is not None:
@@ -749,7 +781,7 @@ class CorePlatformConnection:
         generation = self._begin_operation()
         try:
             self._assert_operation_active(generation)
-            result = await self._activation.renew(bearer_token=self._session())
+            result = await self._activation.renew(bearer_token=await self._platform_bearer())
             self._assert_operation_active(generation)
             await self.refresh_capabilities()
             self._assert_operation_active(generation)

@@ -1,0 +1,120 @@
+"""Rotating Platform service credentials stored only in the OS credential vault."""
+from __future__ import annotations
+
+import asyncio
+import re
+import time
+from dataclasses import dataclass
+from uuid import UUID
+
+from core.platform.client import PlatformAPIClient, PlatformAPIError
+from core.service.credential_store import OSKeyringCredentialStore
+
+
+class CoreServiceAuthError(RuntimeError):
+    """Safe failure while acquiring or rotating daemon credentials."""
+
+
+@dataclass(frozen=True, slots=True)
+class CoreServiceAccess:
+    access_token: str
+    expires_in: int
+
+
+class CoreServiceAuth:
+    """Own one installation-bound refresh-token family and rotate it serially."""
+
+    _REF_PREFIX = "core-service-refresh:"
+
+    def __init__(self, api: PlatformAPIClient, *, credential_store=None) -> None:
+        if not callable(getattr(api, "post_json_public", None)):
+            raise TypeError("api must provide post_json_public")
+        self._api = api
+        self._store = credential_store if credential_store is not None else OSKeyringCredentialStore()
+        if not all(callable(getattr(self._store, name, None)) for name in ("get", "put", "delete")):
+            raise TypeError("credential_store must implement get, put and delete")
+        self._lock = asyncio.Lock()
+
+    @classmethod
+    def _ref(cls, installation_id: str) -> str:
+        try:
+            parsed = UUID(installation_id)
+        except (TypeError, ValueError, AttributeError):
+            raise ValueError("installation_id must be a UUID") from None
+        return cls._REF_PREFIX + str(parsed)
+
+    @staticmethod
+    def _validate_token(value: str, field: str) -> str:
+        if (not isinstance(value, str) or not 32 <= len(value) <= 256
+                or any(ord(ch) < 33 or ord(ch) > 126 for ch in value)):
+            raise ValueError(f"{field} must be a bounded printable token")
+        return value
+
+    async def bootstrap(self, *, refresh_token: str, installation_id: str) -> CoreServiceAccess:
+        """Store the PKCE-issued refresh token, bind it to the registered installation, and rotate."""
+        token = self._validate_token(refresh_token, "refresh_token")
+        ref = self._ref(installation_id)
+        async with self._lock:
+            try:
+                self._store.put(ref, token)
+            except Exception:
+                raise CoreServiceAuthError("OS credential vault could not persist the service credential") from None
+            return await self._rotate_locked(ref, installation_id)
+
+    async def refresh_access_token(self, *, installation_id: str) -> CoreServiceAccess:
+        """Rotate the saved refresh token and return a short-lived access token."""
+        ref = self._ref(installation_id)
+        async with self._lock:
+            return await self._rotate_locked(ref, installation_id)
+
+    async def _rotate_locked(self, ref: str, installation_id: str) -> CoreServiceAccess:
+        try:
+            current = self._store.get(ref)
+        except Exception:
+            raise CoreServiceAuthError("OS credential vault read failed") from None
+        if current is None:
+            raise CoreServiceAuthError("no saved Core service credential; browser sign-in is required")
+        current = self._validate_token(current, "stored_refresh_token")
+        try:
+            response = await self._api.post_json_public(
+                "api/core/oauth/refresh",
+                {"refreshToken": current, "installationId": installation_id},
+            )
+        except PlatformAPIError as exc:
+            if exc.status_code in (401, 403):
+                try:
+                    self._store.delete(ref)
+                except Exception:
+                    raise CoreServiceAuthError("revoked service credential could not be cleared from the OS vault") from None
+                raise CoreServiceAuthError("service credential is expired, revoked, or requires reauthentication") from None
+            raise CoreServiceAuthError("Platform service credential refresh failed") from None
+        access = response.get("token")
+        refresh = response.get("refreshToken")
+        expires = response.get("expiresIn")
+        if (response.get("ok") is not True or response.get("tokenType") != "Bearer"
+                or response.get("tokenScope") != "core_service"
+                or not isinstance(access, str) or not 32 <= len(access) <= 256
+                or not isinstance(expires, int) or not 1 <= expires <= 900):
+            try:
+                self._store.delete(ref)
+            except Exception:
+                pass
+            raise CoreServiceAuthError("Platform returned invalid service access-token metadata")
+        try:
+            refresh = self._validate_token(refresh, "refresh_token")
+            self._store.put(ref, refresh)
+        except Exception:
+            # The server has already rotated the old token; never fall back to it.
+            try:
+                self._store.delete(ref)
+            except Exception:
+                pass
+            raise CoreServiceAuthError("rotated credential could not be committed to the OS vault; browser sign-in is required") from None
+        return CoreServiceAccess(access, expires)
+
+    def clear(self, *, installation_id: str) -> None:
+        ref = self._ref(installation_id)
+        try:
+            self._store.delete(ref)
+        except Exception:
+            raise CoreServiceAuthError("service credential could not be cleared from the OS vault") from None
