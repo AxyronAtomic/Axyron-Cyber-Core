@@ -459,3 +459,15 @@ with Authenticode, authenticate the complete package, cover Python runtime or
 third-party dependencies, or resolve Windows reparse-point/TOCTOU guarantees.
 No Windows PowerShell, builder, installer, SCM, tests, or release process was
 executed for this change. Windows 11 acceptance remains mandatory.
+
+
+### Windows reparse-point handling boundary
+
+The Integrity Guardian now checks visible Windows symlinks, junctions, and
+FILE_ATTRIBUTE_REPARSE_POINT attributes. It opens the final manifest, trust
+anchor, and protected file with CreateFileW using
+FILE_FLAG_OPEN_REPARSE_POINT and rejects reparse/non-regular descriptors.
+Intermediate directory traversal is still path-based; a directory substitution
+race remains possible between inspection and open. This is a documented
+residual risk, not a claim of POSIX dirfd/O_NOFOLLOW parity. Windows-native
+adversarial acceptance is still required.
