@@ -557,3 +557,13 @@ ACL MSI (revisión estática adicional, 2026-12-04): el producto WiX incluye per
 - Esto corrige el hueco de validar únicamente el symlink final: un directorio padre enlazado podía redirigir las operaciones a otra ubicación. Las comprobaciones siguen siendo path-based y no eliminan por completo TOCTOU frente a un cambio concurrente del filesystem.
 - Commit: `db0ff684a167da88dad8cda961a928d5845a77ee`.
 - **No ejecutado:** shellcheck, bash, systemd, desinstalación ni pruebas. Revisión estática únicamente; progreso sin cambios y Carrera 2 continúa ABIERTA.
+
+
+### Carrera 2 — limitar las rutas escribibles del servicio systemd (2026-12-04)
+
+- `scripts/service/install_systemd_user.sh` ya no incorpora sin restricciones los directorios padre declarados en `service.json` dentro de `ReadWritePaths`.
+- Cada ruta configurada para bases de datos/outbox se resuelve antes de crear su directorio padre y debe quedar dentro del prefijo de instalación o del directorio de estado del usuario. Si un componente existente redirige la ruta fuera de esos límites, la instalación se detiene.
+- Las rutas existentes deben ser archivos regulares y no symlinks; los valores de configuración no textuales o con NUL se rechazan.
+- Esto evita que una configuración alterada amplíe silenciosamente el sandbox de escritura del servicio a ubicaciones arbitrarias del host. No elimina las carreras TOCTOU de filesystem y no sustituye la validación de configuración por descriptor seguro.
+- Commits de implementación: `88a92a22` y corrección de validación `edc5d861`.
+- **No ejecutado:** Bash, Python, systemd, shellcheck, tests, instalación ni servicio. Revisión estática únicamente; progreso sin cambios y Carrera 2 permanece ABIERTA.
