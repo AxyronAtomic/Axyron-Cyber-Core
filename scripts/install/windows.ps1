@@ -64,18 +64,9 @@ if (-not $IntegrityEnabled -and $IntegrityKeySource) {
     throw "Integrity public key was supplied without its matching signed release manifest."
 }
 if ($IntegrityEnabled) {
-    $ManifestItem = Get-Item -LiteralPath $IntegrityManifestSource -Force
-    if ($ManifestItem.PSIsContainer -or (($ManifestItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) -or $ManifestItem.Length -gt 4194304) {
-        throw "Windows integrity manifest must be a regular, non-reparse file no larger than 4 MiB."
-    }
-    try {
-        $ManifestData = Get-Content -Raw -LiteralPath $IntegrityManifestSource | ConvertFrom-Json -ErrorAction Stop
-    } catch {
-        throw "Windows integrity manifest is invalid JSON: $($_.Exception.Message)"
-    }
-    if ($null -eq $ManifestData -or -not $ManifestData.version -or -not $ManifestData.signature -or $null -eq $ManifestData.files -or $ManifestData.files.Count -lt 1) {
-        throw "Windows integrity manifest has an invalid structure."
-    }
+    $IntegrityManifestProvisioner = Join-Path $RepoRoot "scripts\install\provision_integrity_manifest.py"
+    & $Python $IntegrityManifestProvisioner $IntegrityManifestSource $IntegrityManifest
+    if ($LASTEXITCODE -ne 0) { throw "Signed Integrity Guardian manifest staging failed." }
     $IntegrityProvisioner = Join-Path $RepoRoot "scripts\install\provision_integrity_public_key.py"
     & $Python $IntegrityProvisioner $IntegrityKeySource $IntegrityPublicKey
     if ($LASTEXITCODE -ne 0) { throw "Independent Integrity Guardian trust-anchor provisioning failed." }
@@ -84,19 +75,6 @@ if ($IntegrityEnabled) {
         if (-not (Test-Path -LiteralPath (Join-Path $SitePackages $RequiredPackage) -PathType Container)) {
             throw "Installed package tree is missing required integrity path: $RequiredPackage"
         }
-    }
-    $IntegrityDirectory = Split-Path -Parent $IntegrityManifest
-    New-Item -ItemType Directory -Force -Path $IntegrityDirectory | Out-Null
-    $ManifestTemp = Join-Path $IntegrityDirectory (".integrity-manifest-" + [Guid]::NewGuid().ToString("N") + ".tmp")
-    try {
-        [IO.File]::Copy($IntegrityManifestSource, $ManifestTemp, $false)
-        if (Test-Path -LiteralPath $IntegrityManifest) {
-            [IO.File]::Replace($ManifestTemp, $IntegrityManifest, $null)
-        } else {
-            [IO.File]::Move($ManifestTemp, $IntegrityManifest)
-        }
-    } finally {
-        if (Test-Path -LiteralPath $ManifestTemp) { Remove-Item -LiteralPath $ManifestTemp -Force }
     }
 }
 
