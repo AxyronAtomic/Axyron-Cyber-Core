@@ -91,6 +91,28 @@ class CoreServiceAuthTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(raised.exception.reauthentication_required)
         self.assertEqual(store.get("core-service-refresh:" + INSTALLATION_ID), INITIAL_REFRESH)
 
+
+    async def test_connection_reuses_one_service_auth_manager(self):
+        import threading
+        from unittest.mock import patch
+        from core.platform.connection import CorePlatformConnection
+
+        class FakeServiceAuth:
+            def __init__(self, api):
+                self.api = api
+
+        connection = CorePlatformConnection.__new__(CorePlatformConnection)
+        connection._lifecycle_lock = threading.RLock()
+        connection._service_auth = None
+        connection._api = object()
+
+        with patch("core.platform.connection.CoreServiceAuth", FakeServiceAuth):
+            first = connection._get_service_auth()
+            second = connection._get_service_auth()
+
+        self.assertIs(first, second)
+        self.assertIs(first.api, connection._api)
+
     async def test_missing_refresh_credential_requires_sign_in(self):
         store = MemoryCredentialStore()
         auth = CoreServiceAuth(FakeAPI(response=valid_response()), credential_store=store)
