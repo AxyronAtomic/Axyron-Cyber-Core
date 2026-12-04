@@ -1017,3 +1017,11 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Linux, macOS y Windows requieren un `uv.lock` comprometido y usan `uv sync --locked`; se eliminó la llamada a `uv lock` en el cliente.
 - El lockfile aún no existe en `main`, por lo que los instaladores ahora fallan de forma explícita y temprana hasta que se incorpore uno revisado. Es una barrera de seguridad/reproducibilidad, no aceptación de instalación.
 - Sin ejecución de uv, builds, instaladores, tests o CI. Progreso sin cambios.
+
+
+### Carrera 2 — validación de rutas del instalador launchd macOS (2026-12-04)
+
+- `scripts/service/install_launchd_user.py` rechaza componentes symlink/no-directorio en el prefijo y en `Library/LaunchAgents`; comprueba ejecutable, configuración y logs como rutas/archivos de tipo esperado antes de generar el plist.
+- Conserva escritura temporal con modo `0600`, `os.replace` y `fsync` del directorio. La comprobación de componentes es path-based y conserva riesgo residual TOCTOU; requiere endurecimiento/validación nativa adicional.
+- Commit: `8972ac2246696163027d5f54bc41b6f900e08046`.
+- Se releyó el archivo desde `main` y se verificó estáticamente que contiene las comprobaciones. No se ejecutaron Python, launchctl, tests, instaladores ni herramientas macOS. Progreso sin cambios; Carrera 2 sigue ABIERTA.
