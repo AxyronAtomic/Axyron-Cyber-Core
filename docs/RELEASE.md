@@ -471,3 +471,40 @@ Intermediate directory traversal is still path-based; a directory substitution
 race remains possible between inspection and open. This is a documented
 residual risk, not a claim of POSIX dirfd/O_NOFOLLOW parity. Windows-native
 adversarial acceptance is still required.
+
+
+## Windows MSI packaging and Authenticode (implementation; not yet accepted)
+
+The WiX v4 product definition is scripts/release/windows-product.wxs.
+The release builder is scripts/release/build_windows_msi.ps1 and requires a
+preassembled, release-only Windows payload. The payload must contain the
+managed Python runtime, application packages, service.json configured for the
+fixed ProgramData\Axyron-Core layout, the signed Integrity Guardian manifest,
+its authenticated public key, and the public CORE license keyring. Customer
+license state and writable runtime state must not be included.
+
+Build on a trusted Windows release host with WiX v4 and Windows SDK SignTool
+installed. Provision the Authenticode publisher certificate in the Local
+Machine Personal certificate store and set
+AXYRON_WINDOWS_SIGN_CERT_THUMBPRINT to its exact thumbprint. Then invoke:
+
+    .\scripts\release\build_windows_msi.ps1 -PayloadRoot C:\release\axyron-payload -Version 0.1.0
+
+The builder refuses incomplete/unprotected payloads and unsigned output. It
+creates an x64 per-machine MSI under dist\windows, signs it with SHA-256 and
+an RFC 3161 timestamp, verifies the signature with SignTool, and checks the
+signer thumbprint. Verify independently on Windows:
+
+    .\scripts\release\verify_windows_msi.ps1 -MsiPath .\dist\windows\axyron-core-0.1.0-x64.msi -ExpectedSignerThumbprint $env:AXYRON_WINDOWS_SIGN_CERT_THUMBPRINT
+
+The MSI installs the prepared payload under ProgramData\Axyron-Core and
+registers AxyronCore as a demand-start LocalService SCM service. It deliberately
+does not start the service during installation; license activation remains a
+separate operator action. The existing source bootstrap windows.ps1 is not
+replaced by this release MSI flow.
+
+This is a packaging implementation, not production acceptance. WiX compilation,
+MSI install/upgrade/rollback/uninstall, LocalService ACL behavior, service
+start/stop, license activation, Guardian enforcement, and Windows 11 acceptance
+have not been run. Cosign detached signing and inclusion in the release
+SHA256SUMS manifest remain required after MSI creation.
