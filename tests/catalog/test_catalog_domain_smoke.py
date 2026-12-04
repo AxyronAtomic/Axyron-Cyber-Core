@@ -60,7 +60,7 @@ class CatalogDomainSmokeTests(unittest.TestCase):
     def test_cloud_manager_smoke_supplies_required_project_scope(self):
         result = asyncio.run(run_catalog_smoke("agent.ai_architect_agent"))
 
-        self.assertEqual(result["status"], "succeeded")
+        self.assertEqual(result["status"], "succeeded", msg=f"catalog smoke failed: {result!r}")
         self.assertEqual(result["skill_id"], "skill.ai_architect.ai_resource_optimization")
         self.assertEqual(result["output"]["status"], "unavailable")
         tool_result = result["output"]["result"]["tool_result"]
