@@ -953,3 +953,13 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Pendiente: provisioning reproducible del venv, validación de PowerShell, WiX/Authenticode, instalación y aceptación Windows 11.
 - Commits: 8bb80a68, 6b4d99b7, 3bf184fc, 0bf6713c.
 - Sin ejecución de scripts, Python staged, builds, tests ni Actions. Progreso sin cambios.
+
+
+### Aislamiento del estado y rutas del payload MSI Windows (2026-12-04)
+
+- El payload builder elimina overrides de rutas de bases de datos/outbox: el SCM host dirige los almacenes predeterminados a ProgramData/Axyron-Core/state mediante AXYRON_CORE_STATE_DIR.
+- El MSI builder restringe service.json a campos admitidos, exige loopback, puerto válido y licencia obligatoria, y valida rutas contra el mismo CommonAppDataFolder usado por WiX.
+- Los builders inspeccionan cada componente de las rutas de entrada y rechazan symlinks/junctions/reparse points visibles.
+- Pendiente validar ACL efectivas, herencia y persistencia de estado con instalación/desinstalación reales.
+- Commits: c9cfe08e, 79d3e3d9, a1ece702, fe6f5e26, c785d103, d6a5729f, último ajuste de ruta CommonAppData en main.
+- Sin ejecución de PowerShell, Python staged, WiX, tests ni Actions. Progreso sin cambios.
