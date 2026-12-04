@@ -486,3 +486,6 @@ ACL MSI (revisión estática adicional, 2026-12-04): el producto WiX incluye per
 - build_windows_msi.ps1 ahora exige ese registro, comprueba versión/arquitectura/hashes y vuelve a verificar la firma Guardian y los archivos del payload antes de WiX.
 - Límite: el venv debe llegar ya provisionado por un proceso release reproducible; este builder no resuelve ni descarga dependencias. No se ejecutó PowerShell ni Python staged. Aceptación Windows 11, WiX, firma, instalación y ciclo de vida siguen pendientes.
 - Progreso sin cambios. Carrera 2 permanece ABIERTA.
+
+
+**Ajuste de aislamiento de estado Windows (2026-12-04):** el payload elimina rutas de bases de datos/outbox explícitas del template; el SCM host fija AXYRON_CORE_STATE_DIR a ProgramData/Axyron-Core/state, donde se ubican los almacenes predeterminados. El MSI builder rechaza campos de configuración no permitidos, exige loopback/puerto tipado/licencia obligatoria y compara los paths con CommonAppDataFolder. Se endureció también la inspección de componentes de ruta para no aceptar reparse points en los inputs de payload/MSI. Revisión estática; no validado en Windows.
