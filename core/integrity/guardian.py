@@ -19,6 +19,62 @@ from typing import Callable
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 _CHUNK_SIZE = 1024 * 1024
+_REPARSE_ATTRIBUTE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+
+
+def _is_reparse_point(path: Path) -> bool:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    junction_check = getattr(path, "is_junction", None)
+    return (
+        stat.S_ISLNK(info.st_mode)
+        or bool(getattr(info, "st_file_attributes", 0) & _REPARSE_ATTRIBUTE)
+        or bool(junction_check and junction_check())
+    )
+
+
+def _path_has_reparse_component(path: Path) -> bool:
+    absolute = Path(os.path.abspath(path))
+    current = Path(absolute.anchor)
+    for part in absolute.parts[1:]:
+        current = current / part
+        if _is_reparse_point(current):
+            return True
+    return _is_reparse_point(absolute)
+
+
+def _open_regular_nofollow(path: Path) -> int:
+    """Open a regular file without following the final reparse point."""
+    if os.name != "nt":
+        return os.open(
+            path,
+            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0),
+        )
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    create_file = kernel32.CreateFileW
+    create_file.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+    ]
+    create_file.restype = wintypes.HANDLE
+    handle = create_file(
+        str(path), 0x80000000, 0x00000001 | 0x00000002 | 0x00000004,
+        None, 3, 0x00200000, None,
+    )
+    if handle == wintypes.HANDLE(-1).value:
+        error = ctypes.get_last_error()
+        raise OSError(error, "CreateFileW with OPEN_REPARSE_POINT failed", str(path))
+    try:
+        return msvcrt.open_osfhandle(handle, os.O_RDONLY)
+    except Exception:
+        kernel32.CloseHandle(handle)
+        raise
 
 
 @dataclass(frozen=True)
@@ -83,12 +139,13 @@ class IntegrityManifest:
     @classmethod
     def read(cls, path: str | Path) -> "IntegrityManifest":
         manifest_path = Path(path)
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
-        fd = os.open(manifest_path, flags)
+        if _path_has_reparse_component(manifest_path):
+            raise ValueError("integrity manifest path contains a symlink/reparse point")
+        fd = _open_regular_nofollow(manifest_path)
         try:
             info = os.fstat(fd)
-            if not stat.S_ISREG(info.st_mode):
-                raise ValueError("integrity manifest must be a regular file")
+            if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & _REPARSE_ATTRIBUTE:
+                raise ValueError("integrity manifest must be a regular non-reparse file")
             if info.st_size > _MAX_MANIFEST_BYTES:
                 raise ValueError("integrity manifest exceeds size limit")
             with os.fdopen(fd, "rb", closefd=False) as stream:
@@ -125,12 +182,13 @@ class IntegrityReport:
 
 def _hash_regular_file(path: Path) -> str:
     """Hash without following a final-component symlink."""
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
-    fd = os.open(path, flags)
+    if _path_has_reparse_component(path):
+        raise ValueError("SYMLINK_OR_REPARSE_IN_CRITICAL_PATH")
+    fd = _open_regular_nofollow(path)
     try:
         info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
-            raise ValueError("not a regular file")
+        if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & _REPARSE_ATTRIBUTE:
+            raise ValueError("not a regular non-reparse file")
         digest = hashlib.sha256()
         with os.fdopen(fd, "rb", closefd=False) as stream:
             for chunk in iter(lambda: stream.read(_CHUNK_SIZE), b""):
@@ -174,20 +232,21 @@ def _hash_beneath_root(root: Path, relative_path: str) -> str:
     cursor = root
     for part in parts:
         cursor = cursor / part
-        if cursor.is_symlink():
-            raise ValueError("SYMLINK_IN_CRITICAL_PATH")
+        if _is_reparse_point(cursor):
+            raise ValueError("SYMLINK_OR_REPARSE_IN_CRITICAL_PATH")
     return _hash_regular_file(candidate)
 
 
 def read_trusted_public_key(path: str | Path) -> bytes:
     """Read a pinned Ed25519 public key without following a final symlink."""
     key_path = Path(path).expanduser()
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
-    fd = os.open(key_path, flags)
+    if _path_has_reparse_component(key_path):
+        raise ValueError("integrity trust anchor path contains a symlink/reparse point")
+    fd = _open_regular_nofollow(key_path)
     try:
         info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
-            raise ValueError("integrity trust anchor must be a regular file")
+        if not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & _REPARSE_ATTRIBUTE:
+            raise ValueError("integrity trust anchor must be a regular non-reparse file")
         if info.st_size > 16 * 1024:
             raise ValueError("integrity trust anchor exceeds size limit")
         with os.fdopen(fd, "rb", closefd=False) as stream:
@@ -216,7 +275,7 @@ def verify_integrity(
         return IntegrityReport(manifest.version, False, (finding,))
 
     requested_root = Path(installation_root).expanduser()
-    if requested_root.is_symlink() or not requested_root.is_dir():
+    if _path_has_reparse_component(requested_root) or not requested_root.is_dir():
         finding = IntegrityFinding("<root>", "INSTALLATION_ROOT_INVALID")
         if on_finding is not None:
             on_finding(finding)
