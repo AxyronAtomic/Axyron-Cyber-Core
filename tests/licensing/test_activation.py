@@ -40,7 +40,7 @@ class FakePlatformAPI:
     async def get_json(self, endpoint, *, bearer_token, request_id=None):
         self.get_calls.append((endpoint, bearer_token))
         return {
-            "ok": True, "installationStatus": "active",
+            "ok": True, "installationStatus": "active", "entitlementActive": True,
             "leases": [{"id": self.lease_id, "status": "active"}],
         }
 
