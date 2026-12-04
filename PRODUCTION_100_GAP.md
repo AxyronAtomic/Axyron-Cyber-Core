@@ -582,3 +582,13 @@ ACL MSI (revisión estática adicional, 2026-12-04): el producto WiX incluye per
 - `core/service/config.py` ya no carga `service.json` mediante `Path.read_text()`. Abre el archivo con `os.open`, añade `O_NOFOLLOW` en POSIX, comprueba con `fstat` que sea regular y limita la lectura a 64 KiB antes de decodificar UTF-8 y analizar JSON.
 - Esto bloquea el symlink final y archivos especiales/oversized en Linux/POSIX. **Límite:** no elimina el riesgo de sustitución de componentes ancestros de la ruta; la ruta Windows no tiene aún un equivalente nativo de `CreateFileW` en este cargador compartido.
 - No se ejecutaron pruebas ni servicio. Revisión estática y relectura desde `main`; no incrementa progreso ni cierra criterios de aceptación.
+
+
+### V1 Linux — lectura segura de configuración y keyring de licencias (2026-12-04)
+
+- `core/service/config.py`: lectura de `service.json` por descriptor, `O_NOFOLLOW` en POSIX, `fstat` regular y máximo 64 KiB.
+- `core/licensing/keyring.py`: lectura del trust keyring por descriptor, `O_NOFOLLOW` en POSIX, `O_NONBLOCK`, `fstat` regular y máximo 16 KiB; el JSON sigue rechazando IDs duplicados y claves Ed25519 no canónicas.
+- Regresiones añadidas: `tests/security/test_local_service_config.py` (symlink POSIX y tamaño) y `tests/licensing/test_keyring.py` (symlink POSIX y ruta no regular).
+- **Pruebas ejecutadas en este entorno:** dos harnesses aislados que reproducen literalmente los lectores modificados: 4/4 casos de configuración y 5/5 casos de keyring aprobados; `py_compile` de ambos harnesses aprobado. Esto NO equivale a ejecutar los tests del repositorio.
+- **Suite del repositorio no ejecutada:** se intentó clonar `main` para correr pytest, pero el entorno no pudo resolver `github.com` (`Could not resolve host`). No se usó Actions ni infraestructura remota de pago.
+- Limitaciones pendientes: protección de componentes ancestros de ruta y lectura equivalente con APIs nativas Windows; integración/instalación real y aceptación Linux siguen pendientes. Sin incremento de progreso; Carrera 2 continúa ABIERTA.
