@@ -1068,3 +1068,11 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - `core/service/config.py` lee la configuración mediante descriptor, rechaza symlinks finales en POSIX, valida archivo regular y limita el contenido a 64 KiB antes del parseo UTF-8/JSON.
 - Riesgos pendientes: componentes ancestros de ruta y equivalente Windows nativo. No se ejecutaron tests, Python ni servicios; revisión estática únicamente.
 - Commit: `8a0f48cd7299f3d504dc8f0e002e9aa6614ee9e4`. Progreso sin cambios.
+
+
+### V1 Linux — configuración y keyring: hardening y verificación aislada (2026-12-04)
+
+- Endurecida lectura de `service.json` y del keyring Ed25519: descriptor, no-follow POSIX, archivo regular y límites de 64 KiB/16 KiB.
+- Añadidas regresiones para symlinks POSIX, tamaño y archivos no regulares.
+- Harness aislado: configuración 4/4 y keyring 5/5; `py_compile` de harnesses aprobado. No se ejecutó la suite real del repositorio: `git clone` bloqueado por DNS (`github.com` no resolvió). Sin Actions, servicios ni builds.
+- Riesgos pendientes: ancestros de ruta, equivalente Windows nativo y aceptación funcional en máquina Linux limpia. Progreso sin cambios.
