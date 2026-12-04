@@ -916,3 +916,13 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Límite documentado: los directorios intermedios aún se recorren por rutas y conservan riesgo TOCTOU; no se afirma paridad con dir_fd/O_NOFOLLOW POSIX.
 - Commit principal: 0581a8e2; builder: fea68aeb.
 - No se ejecutó Windows ni pruebas. Progreso sin cambios; Carrera 2 permanece ABIERTA.
+
+
+## Carrera 2 — base MSI Windows con Authenticode (2026-12-04)
+
+- Creado producto WiX v4 para MSI x64 per-machine, despliegue en ProgramData/Axyron-Core y registro de AxyronCore SCM como LocalService, demand-start.
+- Creado builder fail-closed que exige payload protegido completo, WiX v4 y certificado Authenticode en LocalMachine; firma SHA-256 con timestamp y verifica la identidad del firmante.
+- Creado verificador nativo independiente para Authenticode, thumbprint y versión MSI.
+- Pendiente el builder del payload reproducible y toda aceptación Windows real (ACL, instalación, servicio, upgrade/rollback, uninstall, licencia y Guardian).
+- Commits: c070dbb2, bf5aa70e, a5ff3a0b, 1ffc7e38.
+- No se ejecutó WiX, PowerShell, SignTool, MSI, tests ni Actions. Progreso sin cambios; Carrera 2 sigue abierta.
