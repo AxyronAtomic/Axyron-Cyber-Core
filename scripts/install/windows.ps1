@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 Set-Location $RepoRoot
-$Prefix = if ($env:PREFIX) { $env:PREFIX } else { "$env:LOCALAPPDATA\Axyron-Core" }
+$Prefix = if ($env:PREFIX) { $env:PREFIX } else { "$env:ProgramData\Axyron-Core" }
 $Venv = Join-Path $Prefix "venv"
 $UvInstallDir = Join-Path $Prefix "bin"
 $PythonInstallDir = Join-Path $Prefix "python"
@@ -95,15 +95,18 @@ try {
 # Restrict configuration and trust anchors to this Windows account and SYSTEM.
 $Identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 & icacls $Prefix /inheritance:r /grant:r "${Identity}:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "NT AUTHORITY\LOCAL SERVICE:(OI)(CI)RX" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Could not secure CORE installation directory ACLs." }
 & icacls $StateDir /grant:r "${Identity}:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "NT AUTHORITY\LOCAL SERVICE:(OI)(CI)M" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Could not secure CORE shared state directory ACLs." }
+$env:AXYRON_CORE_STATE_DIR = $StateDir
+[Environment]::SetEnvironmentVariable("AXYRON_CORE_STATE_DIR", $StateDir, "Machine")
 $env:AXYRON_CORE_STATE_DIR = $StateDir
 [Environment]::SetEnvironmentVariable("AXYRON_CORE_STATE_DIR", $StateDir, "Machine")
 if ($LASTEXITCODE -ne 0) { throw "Could not secure CORE installation directory ACLs." }
 
 # Register a real SCM-managed service host. It remains Manual until the
 # operator provisions/activates a valid license; it never starts an unlicensed core.
-$ServiceHost = Join-Path $Venv "Scripts\\python.exe"
+$ServiceHost = Join-Path (Join-Path $Venv "Scripts") "python.exe"
 if (-not (Test-Path -LiteralPath $ServiceHost)) { throw "Managed Python executable is missing: $ServiceHost" }
 $ServiceCommand = '"' + $ServiceHost + '" -m core.service.windows_service --config "' + $Config + '"'
 $ExistingService = & sc.exe query AxyronCore 2>$null
@@ -119,4 +122,4 @@ Write-Output "CORE installed. Production service config: $Config"
 Write-Output "Provision the trusted ATOMIC public key at $Keys, then activate this installation:"
 Write-Output "  $Venv\Scripts\axyron-core.exe core-activate --license-public-keys `"$Keys`""
 Write-Output "After activation, start the protected local service:"
-Write-Output "  $Venv\Scripts\axyron-core.exe serve --config `"$Config`""
+Write-Output "  sc.exe start AxyronCore"
