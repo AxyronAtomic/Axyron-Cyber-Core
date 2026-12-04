@@ -403,3 +403,11 @@ Los instaladores Linux y macOS interpolaban PREFIX directamente dentro de un blo
 - Commits: uninstaller `5102c40dbe7eeee5771570190964bd235874327d`; instrucción de uso `2e9fb55d19e558576255595cc3d155041817f5a4`.
 - Limitación: revisión estática solamente; no se ejecutó `launchctl`, ni se validaron escenarios de concurrencia, permisos/ACL, logout/login o reinstalación. La eliminación del plist aún requiere validación adversarial de carreras de filesystem antes de considerarse resistente a manipulación local.
 - Windows Service continúa bloqueado por ausencia de un host que implemente SCM; el generador `sc.exe` no es suficiente. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
+
+
+### CAREER 2 — endurecer desinstalación del LaunchAgent macOS (2026-12-03)
+
+- El uninstaller ahora abre `~/Library/LaunchAgents` como descriptor de directorio sin seguir symlinks, abre el plist con `O_NOFOLLOW`, valida que sea archivo regular y comprueba dispositivo/inodo antes de eliminarlo mediante `dir_fd`. Sin cambios si no puede verificar el propietario.
+- Esto reduce el riesgo de sustitución por symlink y evita resolver el plist por una ruta reabierta; no elimina todas las carreras entre la última comprobación y `unlinkat`, ni sustituye pruebas adversariales en macOS.
+- Commit de código: `82cd3fe940e9a312af085f5f909a5436350ef6e1`.
+- No se ejecutó el script ni `launchctl`; revisión estática únicamente. Sin incremento de progreso. Carrera 2 permanece ABIERTA.
