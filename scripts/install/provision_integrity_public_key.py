@@ -37,6 +37,7 @@ def provision(source: Path, destination: Path) -> None:
         encoding=serialization.Encoding.PEM,
         format=serialization.PublicFormat.SubjectPublicKeyInfo,
     )
+    _reject_reparse_chain(destination.parent)
     destination.parent.mkdir(parents=True, exist_ok=True)
     _reject_reparse_chain(destination.parent)
     if destination.exists() or destination.is_symlink():
