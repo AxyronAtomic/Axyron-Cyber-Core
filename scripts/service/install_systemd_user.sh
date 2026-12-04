@@ -59,25 +59,59 @@ chmod 700 "$PREFIX" "$PREFIX/config" "$PREFIX/trust" "$STATE_DIR"
 EXEC_START="\"$VENV/bin/axyron-core\" serve --config \"$CONFIG\""
 "$VENV/bin/python" - "$UNIT_PATH" "$EXEC_START" "$PREFIX" "$STATE_DIR" "$CONFIG" <<'PY'
 import json
+import os
 import pathlib
+import stat
 import sys
 from core.service.systemd import write_systemd_user_unit
 
 unit_path, exec_start, prefix, state_dir, config_path = sys.argv[1:]
 config = json.loads(pathlib.Path(config_path).read_text(encoding="utf-8"))
-writable = {pathlib.Path(prefix), pathlib.Path(state_dir)}
+if not isinstance(config, dict):
+    raise SystemExit("service config must be a JSON object")
+
+prefix_root = pathlib.Path(prefix).resolve(strict=True)
+state_root = pathlib.Path(state_dir).resolve(strict=True)
+allowed_roots = (prefix_root, state_root)
+writable = {prefix_root, state_root}
+
 for name in (
     "state_db", "identity_db", "audit_db", "capability_db",
     "tool_permission_db", "assessment_outbox_alert_path",
 ):
     configured = config.get(name)
-    if configured:
-        db_path = pathlib.Path(configured).expanduser()
-        if not db_path.is_absolute():
-            db_path = pathlib.Path(prefix) / db_path
-        parent = db_path.parent.resolve()
-        parent.mkdir(parents=True, exist_ok=True)
-        writable.add(parent)
+    if configured in (None, ""):
+        continue
+    if not isinstance(configured, str) or "\\x00" in configured:
+        raise SystemExit(f"{name} must be a valid filesystem path")
+    db_path = pathlib.Path(configured).expanduser()
+    if not db_path.is_absolute():
+        db_path = prefix_root / db_path
+
+    # A customer config must not widen the systemd sandbox to arbitrary host
+    # directories. Resolve existing symlink components before checking scope.
+    parent = db_path.parent.resolve(strict=False)
+    try:
+        common = os.path.commonpath((str(parent), *(str(root) for root in allowed_roots)))
+    except ValueError:
+        raise SystemExit(f"{name} is outside the service's writable roots")
+    if not any(parent == root or root in parent.parents for root in allowed_roots):
+        raise SystemExit(
+            f"{name} resolves outside the permitted installation/state directories: {parent}"
+        )
+
+    try:
+        info = db_path.lstat()
+    except FileNotFoundError:
+        info = None
+    if info is not None and (
+        stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode)
+    ):
+        raise SystemExit(f"{name} must be a regular file and must not be a symlink")
+
+    parent.mkdir(parents=True, exist_ok=True)
+    writable.add(parent)
+
 write_systemd_user_unit(
     unit_path,
     exec_start=exec_start,
