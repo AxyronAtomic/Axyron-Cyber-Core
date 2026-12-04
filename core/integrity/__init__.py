@@ -7,6 +7,7 @@ from core.integrity.guardian import (
     IntegrityManifest,
     IntegrityReport,
     verify_integrity,
+    read_trusted_public_key,
 )
 
 __all__ = [
@@ -16,4 +17,5 @@ __all__ = [
     "IntegrityManifest",
     "IntegrityReport",
     "verify_integrity",
+    "read_trusted_public_key",
 ]
