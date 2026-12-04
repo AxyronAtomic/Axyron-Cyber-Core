@@ -1,3 +1,17 @@
+## Carrera 2 — manifiesto de integridad firmado integrado en builder Debian (2026-12-04)
+
+- Añadido `scripts/release/build_integrity_manifest.py`: calcula SHA-256 de los archivos de `core/`, `security/`, `integrations/` y `pyproject.toml`, genera el manifiesto canónico y lo firma Ed25519 usando exclusivamente `AXYRON_INTEGRITY_MANIFEST_PRIVATE_KEY` del entorno de construcción.
+- `scripts/release/build_deb.sh` genera el manifiesto sobre el árbol que empaqueta, deriva e instala la clave pública en `/etc/axyron-core/trust/integrity-public.pem`, crea `/etc/axyron-core/service.json` y configura la unidad systemd para iniciar con la verificación de integridad activada.
+- La generación usa el Python 3.12 del runtime empaquetado, que ya contiene cryptography; no depende de la instalación de cryptography del host.
+- La clave privada no se escribe en el paquete ni en el repositorio. El archivo de manifiesto queda fuera del conjunto que se hashea para evitar autorreferencia; la clave pública queda fuera del árbol de aplicación y bajo `/etc`.
+- Archivos: `scripts/release/build_integrity_manifest.py`, `scripts/release/build_deb.sh`, `PRODUCTION_100_GAP.md`.
+- Commits: `68e7a71`, `bcfaf99`, `6a4a472`, `7cca202`, `6e1a52d`, `fd4709f`, `255ded4`.
+- **No ejecutado:** tests, builds, creación/instalación del .deb, servicios ni Actions. La integración está revisada estáticamente, no aceptada operacionalmente.
+- **Pendiente:** validar compatibilidad del formato y arranque real, cubrir binario Python/runtime y dependencias, integrar equivalente Windows/macOS, pruebas de actualización oficial y cambios maliciosos, revisión TOCTOU y comprobación de evidencia de auditoría.
+- **Progreso: sin cambios.** Carrera 2 permanece ABIERTA.
+
+---
+
 ## CAREER 2 — ARPS Integrity Guardian baseline wired (2026-12-03)
 
 - Añadido `core/integrity/guardian.py`: manifiesto canónico firmado Ed25519, hash SHA-256 de archivos declarados, detección de archivo crítico ausente/alterado, rechazo de rutas relativas inseguras y symlinks, e informe estructurado de hallazgos.
