@@ -1086,3 +1086,12 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Relectura estática de ambos archivos desde `main` confirmó las líneas corregidas. No se ejecutaron tests, Python, typecheck, build, servicios ni Actions; la corrección aún requiere validación dinámica.
 - Bloqueador de integración persistente: `core/platform/session.py` mantiene el access token solo en memoria y el contrato OAuth actual no proporciona refresh token rotatorio al servicio. `core/service/credential_store.py` sigue siendo únicamente una interfaz más un adaptador de entorno de solo lectura; no existe aún un proveedor nativo keychain/Secret Service/Windows Credential Manager conectado al ciclo de autenticación del daemon. No se inventó ni implementó persistencia de bearer tokens. Resolver el refresh rotatorio requiere un contrato de API compatible y, por tanto, autorización expresa para el cambio mínimo en Platform.
 - Progreso sin cambios; Carrera 2 sigue ABIERTA.
+
+
+### Carrera 2 — adaptador de credenciales para almacenes nativos del sistema operativo (2026-12-04)
+
+- `core/service/credential_store.py` incorpora `OSKeyringCredentialStore` para macOS Keychain, Windows Credential Manager y Linux Secret Service mediante la biblioteca `keyring`.
+- La selección del backend es fail-closed: solo acepta los tres módulos de almacén nativo conocidos; rechaza backend fail/chained/file-backed y no degrada a almacenamiento en texto plano. Las operaciones validan referencias, longitud y caracteres de control; los errores del backend se exponen sin incluir su mensaje potencialmente sensible.
+- `pyproject.toml` declara `keyring>=25.6.0`. El adaptador aún no está conectado al flujo OAuth/daemon: no se almacena ningún token hasta que Platform ofrezca refresh tokens rotatorios y revocables.
+- No se ejecutaron tests, instalación de dependencias, builds ni llamadas al almacén del sistema. La selección real de backend y el funcionamiento con Secret Service/Keychain/Credential Manager siguen pendientes de validación en cada SO.
+- Progreso sin cambios; Carrera 2 sigue ABIERTA.
