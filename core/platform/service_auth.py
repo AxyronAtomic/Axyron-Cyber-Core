@@ -14,6 +14,10 @@ from core.service.credential_store import OSKeyringCredentialStore
 class CoreServiceAuthError(RuntimeError):
     """Safe failure while acquiring or rotating daemon credentials."""
 
+    def __init__(self, message: str, *, reauthentication_required: bool = False) -> None:
+        super().__init__(message)
+        self.reauthentication_required = reauthentication_required
+
 
 @dataclass(frozen=True, slots=True)
 class CoreServiceAccess:
@@ -73,7 +77,7 @@ class CoreServiceAuth:
         except Exception:
             raise CoreServiceAuthError("OS credential vault read failed") from None
         if current is None:
-            raise CoreServiceAuthError("no saved Core service credential; browser sign-in is required")
+            raise CoreServiceAuthError("no saved Core service credential; browser sign-in is required", reauthentication_required=True)
         current = self._validate_token(current, "stored_refresh_token")
         try:
             response = await self._api.post_json_public(
@@ -81,12 +85,12 @@ class CoreServiceAuth:
                 {"refreshToken": current, "installationId": installation_id},
             )
         except PlatformAPIError as exc:
-            if exc.status_code in (401, 403):
+            if exc.status_code == 401:
                 try:
                     self._store.delete(ref)
                 except Exception:
                     raise CoreServiceAuthError("revoked service credential could not be cleared from the OS vault") from None
-                raise CoreServiceAuthError("service credential is expired, revoked, or requires reauthentication") from None
+                raise CoreServiceAuthError("service credential is expired, revoked, or requires reauthentication", reauthentication_required=True) from None
             raise CoreServiceAuthError("Platform service credential refresh failed") from None
         access = response.get("token")
         refresh = response.get("refreshToken")
@@ -99,7 +103,7 @@ class CoreServiceAuth:
                 self._store.delete(ref)
             except Exception:
                 pass
-            raise CoreServiceAuthError("Platform returned invalid service access-token metadata")
+            raise CoreServiceAuthError("Platform returned invalid service access-token metadata", reauthentication_required=True)
         try:
             refresh = self._validate_token(refresh, "refresh_token")
             self._store.put(ref, refresh)
@@ -109,7 +113,7 @@ class CoreServiceAuth:
                 self._store.delete(ref)
             except Exception:
                 pass
-            raise CoreServiceAuthError("rotated credential could not be committed to the OS vault; browser sign-in is required") from None
+            raise CoreServiceAuthError("rotated credential could not be committed to the OS vault; browser sign-in is required", reauthentication_required=True) from None
         return CoreServiceAccess(access, expires)
 
     def clear(self, *, installation_id: str) -> None:

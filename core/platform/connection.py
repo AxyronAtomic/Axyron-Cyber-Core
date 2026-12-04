@@ -456,9 +456,10 @@ class CorePlatformConnection:
             access = await self._service_auth.refresh_access_token(
                 installation_id=snapshot.installation_id,
             )
-        except CoreServiceAuthError:
-            self._session.clear()
-            raise PlatformAPIError("Axyron Platform service authentication requires reauthorization") from None
+        except CoreServiceAuthError as exc:
+            if exc.reauthentication_required:
+                self._session.clear()
+            raise PlatformAPIError("Axyron Platform service authentication is unavailable") from None
         self._session.activate(
             access.access_token,
             expires_at=time.time() + access.expires_in,
@@ -466,15 +467,54 @@ class CorePlatformConnection:
         return self._session()
 
     async def connect(self) -> "LicenseActivationResult":
-        """Open browser sign-in, activate this device, then load model catalog."""
+        """Restore the saved installation session, or perform browser sign-in once."""
         generation = self._begin_operation()
         try:
             self._assert_operation_active(generation)
-            self._session.clear()
             self._replace_capabilities(())
             self._replace_policy(())
             self._capability_installation_id = None
             self._platform_unreachable = False
+
+            snapshot = self._state.snapshot()
+            if snapshot.installation_id:
+                self._service_auth = CoreServiceAuth(self._api)
+                try:
+                    saved_access = await self._service_auth.refresh_access_token(
+                        installation_id=snapshot.installation_id,
+                    )
+                except CoreServiceAuthError as exc:
+                    if not exc.reauthentication_required:
+                        raise PlatformAPIError("saved Core service authentication could not be refreshed") from None
+                    self._service_auth = None
+                else:
+                    self._session.activate(
+                        saved_access.access_token,
+                        expires_at=time.time() + saved_access.expires_in,
+                    )
+                    try:
+                        session = await self._activation.session_info(
+                            bearer_token=self._session(),
+                        )
+                        user = session.get("user")
+                        self._account_email = user.get("email") if isinstance(user, dict) else None
+                        result = await self._activation.renew(
+                            bearer_token=await self._platform_bearer(),
+                        )
+                        self._assert_operation_active(generation)
+                        await self.refresh_models()
+                        self._assert_operation_active(generation)
+                        await self.refresh_capabilities()
+                        self._assert_operation_active(generation)
+                        return result
+                    except Exception:
+                        self._session.clear()
+                        self._account_email = None
+                        raise
+
+            self._session.clear()
+            self._service_auth = None
+            self._account_email = None
             oauth = await authorize_in_browser(
                 self._api, web_base_url=self._web_base_url,
             )
@@ -483,7 +523,6 @@ class CorePlatformConnection:
                 oauth.access_token, expires_at=time.time() + oauth.expires_in,
             )
             try:
-                self._assert_operation_active(generation)
                 session = await self._activation.session_info(
                     bearer_token=self._session(),
                 )
@@ -619,7 +658,7 @@ class CorePlatformConnection:
         generation = self._begin_operation()
         try:
             self._assert_operation_active(generation)
-            bearer = self._session()
+            bearer = await self._platform_bearer()
             snapshot = self._state.snapshot()
             if not snapshot.installation_id:
                 raise PlatformAPIError("this device has no active CORE installation")

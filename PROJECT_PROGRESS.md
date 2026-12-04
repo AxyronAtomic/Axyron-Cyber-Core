@@ -1096,3 +1096,16 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Ajuste posterior: inicialización del backend y validación de referencias/valores endurecidas en commit `ddcaefa653f3c14769fc71d28fb22f963e38d621`. Implementación base: commit `0f77d9696e123cb7441de5bce7c70ed813746bc2`.
 - No se ejecutaron tests, instalación de dependencias, builds ni llamadas al almacén del sistema. La selección real de backend y el funcionamiento con Secret Service/Keychain/Credential Manager siguen pendientes de validación en cada SO.
 - Progreso sin cambios; Carrera 2 sigue ABIERTA.
+
+
+### Carrera 2 — autenticación de servicio con refresh rotatorio (2026-12-04)
+
+- Se añadió core/platform/service_auth.py: el refresh token se guarda en el almacén nativo del sistema operativo, se rota bajo un bloqueo asíncrono y nunca se escribe en configuración, variables de entorno, argumentos o logs.
+- core/licensing/oauth.py valida ahora la respuesta de Platform y exige access token de 15 minutos, refresh token y scope core_service.
+- core/platform/connection.py enlaza el refresh token a la instalación después de activarla, sustituye el access token inicial por uno vinculado y puede restaurar la sesión persistida sin volver a abrir el navegador. El proveedor de inferencia recibe un callback asíncrono que renueva el access token cuando se aproxima su expiración.
+- El servicio falla cerrado si el almacén del SO no está disponible o si no puede persistir la rotación. La reautenticación se exige cuando el servidor rechaza o detecta reutilización del refresh token.
+- Platform implementó el contrato en AxyronAtomic/axyronatomic-platform: migración 0055_core_service_refresh_tokens, access sessions core_service con alcance limitado, refresh tokens almacenados como hash, expiración deslizante de 30 días, rotación transaccional, detección de reutilización y vinculación a instalación. Los tokens de servicio no son sesiones web generales.
+- Commits Platform: 2345ca54, 126bbbb0, 656403b3, 23f5c28f, 8987bf33, d9ded231.
+- Commit Core de esta integración inicial: ec04657854df2dd9a6e13d7ef5cae3fd9fd05418.
+- No se ejecutaron tests, migraciones reales, typecheck, build, servicios ni Actions. La compatibilidad de migración SQLite/PostgreSQL, las rutas y el flujo completo requieren validación dinámica antes de producción.
+- Progreso sin cambios; Carrera 2 sigue ABIERTA.
