@@ -27,11 +27,15 @@ class _LicenseGuardedAuthorizer:
         return getattr(self._delegate, name)
 
     async def authorize(self, task, agent_id, **kwargs) -> PolicyDecision:
+        if not self._runtime._integrity_valid():
+            return self._runtime._deny_integrity(task, "task.execute")
         if not self._runtime._license_valid():
             return self._runtime._deny_license(task, "task.execute")
         return await self._delegate.authorize(task, agent_id, **kwargs)
 
     async def revalidate(self, task, agent_id, **kwargs) -> PolicyDecision:
+        if not self._runtime._integrity_valid():
+            return self._runtime._deny_integrity(task, "task.execute")
         if not self._runtime._license_valid():
             return self._runtime._deny_license(task, "task.execute")
         return await self._delegate.revalidate(task, agent_id, **kwargs)
@@ -78,8 +82,12 @@ class LocalSecurityRuntime:
         self.cloud_manager_handler = cloud_manager_handler
         self.platform_capabilities = platform_capabilities
         self.license_guard = license_guard
-        if integrity_guard is not None and not callable(getattr(integrity_guard, "verify", None)):
-            raise TypeError("integrity_guard must provide verify()")
+        if integrity_guard is not None and (
+            not callable(getattr(integrity_guard, "verify", None))
+            or not callable(getattr(integrity_guard, "verify_startup", None))
+            or not callable(getattr(integrity_guard, "verify_runtime", None))
+        ):
+            raise TypeError("integrity_guard must provide verify(), verify_startup() and verify_runtime()")
         self.integrity_guard = integrity_guard
         self._integrity_startup_clean = True
         if integrity_guard is not None:
@@ -99,7 +107,7 @@ class LocalSecurityRuntime:
         )
         self.authorizer = (
             _LicenseGuardedAuthorizer(kernel_authorizer, self)
-            if license_guard is not None else kernel_authorizer
+            if license_guard is not None or integrity_guard is not None else kernel_authorizer
         )
 
     def authenticate(self, bearer_token: str) -> AuthContext | None:
@@ -181,6 +189,8 @@ class LocalSecurityRuntime:
         auth_context: AuthContext | None,
         agent_manifest: AgentManifest | None = None,
     ) -> PolicyDecision:
+        if not self._integrity_valid():
+            return self._deny_integrity(task, "task.execute")
         if not self._license_valid():
             return self._deny_license(task, "task.execute")
         if auth_context is None or not self.validate_context(auth_context, task.requested_by):
