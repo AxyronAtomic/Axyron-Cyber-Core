@@ -712,7 +712,21 @@ class CorePlatformConnection:
             # A locally valid signature cannot reveal an administrator revocation.
             # Poll the exact registered JTI on every scheduled/protected checkpoint,
             # even when the lease still has hours remaining.
-            remote = await self._activation.check_remote_status(bearer_token=self._session())
+            try:
+                remote = await self._activation.check_remote_status(bearer_token=self._session())
+            except PlatformAPIError as exc:
+                self._assert_operation_active(generation)
+                if exc.status_code is not None:
+                    self._platform_unreachable = False
+                    self._replace_capabilities(())
+                    self._capability_installation_id = None
+                    raise
+                # A failed status poll is not itself proof of revocation. Ask the
+                # canonical license endpoint; it decides whether signed offline
+                # grace is permitted and still clears online entitlement denials.
+                await self.sync_license()
+                self._assert_operation_active(generation)
+                return not self._platform_unreachable
             self._assert_operation_active(generation)
             if remote.get("status") != "active":
                 # The server has confirmed this lease expired. Re-enter the normal
