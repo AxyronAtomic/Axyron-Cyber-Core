@@ -92,6 +92,69 @@ def _control_handler(control, event_type, event_data, context):
         return NO_ERROR
     return ERROR_CALL_NOT_IMPLEMENTED
 
+def _read_service_config(path: Path) -> dict:
+    """Read service.json through one Windows handle, rejecting visible reparse parents.
+
+    The final object is opened with FILE_FLAG_OPEN_REPARSE_POINT and validated
+    through its descriptor, avoiding the previous stat-then-read path race.
+    Parent components are still inspected by pathname; a concurrent parent
+    replacement remains a documented Windows limitation.
+    """
+    import msvcrt
+
+    absolute = Path(os.path.abspath(path))
+    current = Path(absolute.anchor)
+    for part in absolute.parts[1:-1]:
+        current = current / part
+        info = current.lstat()
+        if (
+            stat.S_ISLNK(info.st_mode)
+            or not stat.S_ISDIR(info.st_mode)
+            or getattr(info, "st_file_attributes", 0) & 0x0400
+        ):
+            raise RuntimeError("service config parent must be a real directory, not a reparse point")
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    create_file = kernel32.CreateFileW
+    create_file.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+    ]
+    create_file.restype = wintypes.HANDLE
+    handle = create_file(
+        str(absolute), 0x80000000, 0x00000001 | 0x00000002 | 0x00000004,
+        None, 3, 0x00200000, None,
+    )
+    if handle == wintypes.HANDLE(-1).value:
+        error = ctypes.get_last_error()
+        raise OSError(error, "CreateFileW could not open service config safely", str(absolute))
+
+    fd = None
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY)
+        info = os.fstat(fd)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or getattr(info, "st_file_attributes", 0) & 0x0400
+            or info.st_size > 64 * 1024
+        ):
+            raise RuntimeError("service config must be a regular, non-reparse file no larger than 64 KiB")
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            payload = stream.read(64 * 1024 + 1)
+        if len(payload) > 64 * 1024:
+            raise RuntimeError("service config exceeds 64 KiB")
+    finally:
+        if fd is not None:
+            os.close(fd)
+        else:
+            kernel32.CloseHandle(handle)
+
+    data = json.loads(payload.decode("utf-8"))
+    if not isinstance(data, dict):
+        raise RuntimeError("service config must contain a JSON object")
+    return data
+
+
 def _run_service(argc, argv) -> None:
     global _status_handle, _child
     _status_handle = _kernel.RegisterServiceCtrlHandlerExW(
@@ -106,15 +169,7 @@ def _run_service(argc, argv) -> None:
         config = Path(_config_path)
         if not config.is_absolute():
             raise RuntimeError("service config must be an absolute file path")
-        config_stat = config.stat(follow_symlinks=False)
-        if (
-            not stat.S_ISREG(config_stat.st_mode)
-            or getattr(config_stat, "st_file_attributes", 0)
-            & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
-            or config_stat.st_size > 64 * 1024
-        ):
-            raise RuntimeError("service config must be a regular, non-reparse file no larger than 64 KiB")
-        config_data = json.loads(config.read_text(encoding="utf-8"))
+        config_data = _read_service_config(config)
         if not isinstance(config_data, dict):
             raise RuntimeError("service config must contain a JSON object")
         if config_data.get("host") != "127.0.0.1":
