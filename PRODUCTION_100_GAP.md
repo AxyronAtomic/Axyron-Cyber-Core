@@ -489,3 +489,6 @@ ACL MSI (revisión estática adicional, 2026-12-04): el producto WiX incluye per
 
 
 **Ajuste de aislamiento de estado Windows (2026-12-04):** el payload elimina rutas de bases de datos/outbox explícitas del template; el SCM host fija AXYRON_CORE_STATE_DIR a ProgramData/Axyron-Core/state, donde se ubican los almacenes predeterminados. El MSI builder rechaza campos de configuración no permitidos, exige loopback/puerto tipado/licencia obligatoria y compara los paths con CommonAppDataFolder. Se endureció también la inspección de componentes de ruta para no aceptar reparse points en los inputs de payload/MSI. Revisión estática; no validado en Windows.
+
+
+**ACL de configuración MSI Windows (2026-12-04):** `windows-product.wxs` añade permisos explícitos para `ProgramData/Axyron-Core/config`: LocalService solo lectura/ejecución; SYSTEM y BUILTIN\\Administrators control total heredable. El servicio no debe modificar `service.json` durante la operación. Esto no impide cambios por administradores locales ni sustituye la verificación de ACL efectivas. Pendiente compilar WiX e inspeccionar ACL/instalación en Windows 11. Commit: `eaac7d466006eee1282cb1fe06805d172cbbeb4e`. Sin tests/builds/instalación/Actions; progreso sin cambios.
