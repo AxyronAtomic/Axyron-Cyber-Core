@@ -508,11 +508,11 @@ def main() -> int:
         integrity_guard = None
         if cfg and cfg.integrity_manifest_path:
             try:
-                from core.integrity.guardian import IntegrityGuardian
+                from core.integrity.guardian import IntegrityGuardian, read_trusted_public_key
                 integrity_guard = IntegrityGuardian(
                     manifest_path=cfg.integrity_manifest_path,
                     installation_root=cfg.integrity_installation_root,
-                    trusted_public_key=Path(cfg.integrity_public_key_path).read_bytes(),
+                    trusted_public_key=read_trusted_public_key(cfg.integrity_public_key_path),
                 )
             except (OSError, ValueError, RuntimeError, TypeError):
                 print("Axyron-Core could not initialize its integrity trust configuration.")
