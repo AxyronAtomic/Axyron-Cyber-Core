@@ -61,7 +61,7 @@ class LocalLicenseStateTests(unittest.TestCase):
         now = 2_000_000_000
         payload = {
             "iss": ISSUER, "aud": AUDIENCE, "product": PRODUCT,
-            "license_id": "lic_123", "account_id": "acct_123",
+            "license_id": "lic_123", "jti": "lease_123", "account_id": "acct_123",
             "installation_id": "install-123", "device_id": device_id,
             "plan_id": "plan_pro", "iat": now - 60, "nbf": now - 60,
             "exp": now + 3600, "offline_until": now + 3600 + 72 * 3600,
