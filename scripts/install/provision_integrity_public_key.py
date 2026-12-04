@@ -11,16 +11,21 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 
-def _reject_reparse(path: Path) -> None:
-    info = path.lstat()
-    attrs = getattr(info, "st_file_attributes", 0)
+def _reject_reparse_chain(path: Path) -> None:
+    absolute = Path(os.path.abspath(path))
     reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
-    if stat.S_ISLNK(info.st_mode) or (attrs & reparse):
-        raise ValueError(f"refusing symlink/reparse point: {path}")
+    for item in reversed((absolute, *absolute.parents)):
+        try:
+            info = item.lstat()
+        except FileNotFoundError:
+            continue
+        attrs = getattr(info, "st_file_attributes", 0)
+        if stat.S_ISLNK(info.st_mode) or attrs & reparse:
+            raise ValueError(f"refusing symlink/reparse point in trust path: {item}")
 
 
 def provision(source: Path, destination: Path) -> None:
-    _reject_reparse(source)
+    _reject_reparse_chain(source)
     info = source.stat()
     if not stat.S_ISREG(info.st_mode) or info.st_size <= 0 or info.st_size > 16 * 1024:
         raise ValueError("integrity public-key source must be a regular file of at most 16 KiB")
@@ -33,8 +38,9 @@ def provision(source: Path, destination: Path) -> None:
         format=serialization.PublicFormat.SubjectPublicKeyInfo,
     )
     destination.parent.mkdir(parents=True, exist_ok=True)
+    _reject_reparse_chain(destination.parent)
     if destination.exists() or destination.is_symlink():
-        _reject_reparse(destination)
+        _reject_reparse_chain(destination)
         if not destination.is_file():
             raise ValueError("integrity trust destination must be a regular file")
     fd, temporary = tempfile.mkstemp(prefix=".axyron-integrity-key-", dir=destination.parent)
