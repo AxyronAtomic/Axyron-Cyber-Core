@@ -7,6 +7,7 @@ from uuid import UUID
 
 from core.platform.client import PlatformAPIClient, PlatformAPIError
 from core.service.credential_store import OSKeyringCredentialStore
+from core.platform.refresh_lock import InstallationRefreshLock
 
 
 class CoreServiceAuthError(RuntimeError):
@@ -58,16 +59,25 @@ class CoreServiceAuth:
         ref = self._ref(installation_id)
         async with self._lock:
             try:
-                self._store.put(ref, token)
+                async with InstallationRefreshLock(installation_id):
+                    self._store.put(ref, token)
+                    return await self._rotate_locked(ref, installation_id)
+            except CoreServiceAuthError:
+                raise
             except Exception:
-                raise CoreServiceAuthError("OS credential vault could not persist the service credential") from None
-            return await self._rotate_locked(ref, installation_id)
+                raise CoreServiceAuthError("OS credential vault or installation refresh lock failed") from None
 
     async def refresh_access_token(self, *, installation_id: str) -> CoreServiceAccess:
         """Rotate the saved refresh token and return a short-lived access token."""
         ref = self._ref(installation_id)
         async with self._lock:
-            return await self._rotate_locked(ref, installation_id)
+            try:
+                async with InstallationRefreshLock(installation_id):
+                    return await self._rotate_locked(ref, installation_id)
+            except CoreServiceAuthError:
+                raise
+            except Exception:
+                raise CoreServiceAuthError("installation refresh lock could not be acquired safely") from None
 
     async def _rotate_locked(self, ref: str, installation_id: str) -> CoreServiceAccess:
         try:
