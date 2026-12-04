@@ -1119,3 +1119,13 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Commits Core adicionales: c94b07b9c48a90632689e0aaa469c6ab47cc610a y cded25d28cd39a86cd110277027f44938b63807f.
 - No se ejecutaron las pruebas; el repositorio no está montado en este entorno. No se ejecutaron build, typecheck, migraciones ni Actions.
 - Progreso sin cambios; Carrera 2 sigue ABIERTA hasta ejecutar pruebas y validar el flujo integrado.
+
+
+### Carrera 2 — serialización compartida y cobertura del almacén seguro (2026-12-04)
+
+- CorePlatformConnection reutiliza una única instancia de CoreServiceAuth protegida por el lock de ciclo de vida. Las llamadas concurrentes de conexión ya comparten el mismo bloqueo de rotación y no crean rotadores independientes que puedan consumir simultáneamente el mismo refresh token.
+- Se ampliaron tests/service/test_credential_store.py para validar selección de backend Secret Service, rechazo de backend de archivo, borrado idempotente y rechazo de caracteres de control.
+- Commit Core adicional: 7d5dc1215a252e84efd560e0b3833df473b2d7b4.
+- Commit de pruebas de almacén: dae24ea13f1f7a3002902a19239cbb85f8dccccd.
+- Las pruebas siguen sin ejecutarse: el entorno actual no puede resolver GitHub ni tiene el repositorio montado localmente. No se usaron Actions ni CI.
+- Progreso sin cambios; la carrera permanece ABIERTA hasta ejecutar la batería y validar el flujo con los servicios reales.
