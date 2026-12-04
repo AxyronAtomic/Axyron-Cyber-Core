@@ -73,6 +73,7 @@ if ($ConfigData.host -ne "127.0.0.1" -or
     ($ConfigData.port -isnot [int] -and $ConfigData.port -isnot [long]) -or
     $ConfigData.port -lt 1 -or $ConfigData.port -gt 65535 -or
     ($ConfigData.catalog -isnot [bool]) -or
+    ($ConfigData.license_required -isnot [bool]) -or
     -not $ConfigData.license_required -or
     -not $ConfigData.license_public_keys_path -or
     -not $ConfigData.integrity_manifest_path -or
