@@ -1129,3 +1129,14 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Commit de pruebas de almacén: dae24ea13f1f7a3002902a19239cbb85f8dccccd.
 - Las pruebas siguen sin ejecutarse: el entorno actual no puede resolver GitHub ni tiene el repositorio montado localmente. No se usaron Actions ni CI.
 - Progreso sin cambios; la carrera permanece ABIERTA hasta ejecutar la batería y validar el flujo con los servicios reales.
+
+
+### Carrera 2 — corrección de regresión en el gestor compartido y flujo de reautenticación (2026-12-04)
+
+- La revisión estática posterior detectó dos defectos introducidos al centralizar el gestor: inicialización recursiva del propio gestor y sangría dañada en el método connect. Ambos se corrigieron antes de dar el bloque por cerrado.
+- connect vuelve a tener dos rutas explícitas: restaurar la sesión si el refresh funciona, o volver al navegador cuando la credencial exige reautenticación. Los errores transitorios no se convierten en un nuevo login automático.
+- Se añadió una prueba de regresión para verificar que CorePlatformConnection devuelve la misma instancia de CoreServiceAuth en llamadas repetidas.
+- Commits adicionales: 65e9c55d00e44728f09259adbc4484c9afedde2f, 654ec302a44cf538f9ba6eaab6a338db208f0281 y 98d512d665fa7ce4a6ba42330b31b82d4bb7f8e7.
+- Verificación realizada: lectura de los archivos en main, comprobación del helper no recursivo, revisión completa del método connect y confirmación de cinco casos de prueba en test_service_auth.py. No se ejecutó Python ni la suite de pruebas.
+- Riesgo pendiente: el lock asyncio protege un gestor compartido dentro de una instancia de conexión; todavía no protege dos procesos o dos instancias independientes que usen la misma instalación. Antes de producción debe garantizarse un único proceso/daemon por instalación o incorporarse un bloqueo interproceso seguro.
+- Progreso sin cambios; Carrera 2 permanece ABIERTA.
