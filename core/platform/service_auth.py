@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from core.platform.client import PlatformAPIClient, PlatformAPIError
 from core.service.credential_store import OSKeyringCredentialStore
@@ -28,6 +28,7 @@ class CoreServiceAuth:
     """Own one installation-bound refresh-token family and rotate it serially."""
 
     _REF_PREFIX = "core-service-refresh:"
+    _REQUEST_PREFIX = "core-service-refresh-request:"
 
     def __init__(self, api: PlatformAPIClient, *, credential_store=None) -> None:
         if not callable(getattr(api, "post_json_public", None)):
@@ -88,14 +89,23 @@ class CoreServiceAuth:
             raise CoreServiceAuthError("no saved Core service credential; browser sign-in is required", reauthentication_required=True)
         current = self._validate_token(current, "stored_refresh_token")
         try:
+            request_id = self._store.get(request_ref)
+            if request_id is None:
+                request_id = str(uuid4())
+                self._store.put(request_ref, request_id)
+            request_id = str(UUID(request_id))
+        except Exception:
+            raise CoreServiceAuthError("refresh recovery request ID could not be persisted in the OS vault") from None
+        try:
             response = await self._api.post_json_public(
                 "api/core/oauth/refresh",
-                {"refreshToken": current, "installationId": installation_id},
+                {"refreshToken": current, "installationId": installation_id, "requestId": request_id},
             )
         except PlatformAPIError as exc:
             if exc.status_code in (401, 403):
                 try:
                     self._store.delete(ref)
+                    self._store.delete(request_ref)
                 except Exception:
                     raise CoreServiceAuthError("rejected service credential could not be cleared from the OS vault") from None
                 raise CoreServiceAuthError(
@@ -111,26 +121,21 @@ class CoreServiceAuth:
                 or not isinstance(access, str) or not 32 <= len(access) <= 256
                 or any(ord(ch) < 33 or ord(ch) > 126 for ch in access)
                 or not isinstance(expires, int) or not 1 <= expires <= 900):
-            try:
-                self._store.delete(ref)
-            except Exception:
-                pass
-            raise CoreServiceAuthError("Platform returned invalid service access-token metadata", reauthentication_required=True)
+            raise CoreServiceAuthError("Platform returned invalid service access-token metadata; the same rotation request can be retried safely")
         try:
             refresh = self._validate_token(refresh, "refresh_token")
             self._store.put(ref, refresh)
+            self._store.put(request_ref, str(uuid4()))
         except Exception:
-            # The server has already rotated the old token; never fall back to it.
-            try:
-                self._store.delete(ref)
-            except Exception:
-                pass
-            raise CoreServiceAuthError("rotated credential could not be committed to the OS vault; browser sign-in is required", reauthentication_required=True) from None
+            # Keep the previous request ID. If the server committed the rotation,
+            # retrying the old token with that same ID recovers the encrypted response.
+            raise CoreServiceAuthError("rotated credential could not be committed to the OS vault; retry the same rotation request") from None
         return CoreServiceAccess(access, expires)
 
     def clear(self, *, installation_id: str) -> None:
         ref = self._ref(installation_id)
         try:
             self._store.delete(ref)
+            self._store.delete(self._REQUEST_PREFIX + str(UUID(installation_id)))
         except Exception:
             raise CoreServiceAuthError("service credential could not be cleared from the OS vault") from None
