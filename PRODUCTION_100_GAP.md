@@ -495,3 +495,13 @@ ACL MSI (revisión estática adicional, 2026-12-04): el producto WiX incluye per
 
 
 **Corrección de ACL WiX (2026-12-04):** la revisión del XML detectó que el componente `ConfigDirectoryPermissions` había quedado con barras invertidas duplicadas en los nombres de cuenta y en la ruta del registro. Se corrigieron a la forma literal de Windows (`NT AUTHORITY\LOCAL SERVICE`, `NT AUTHORITY\SYSTEM`, `BUILTIN\Administrators` y `Software\Axyron Atomic\Axyron-Core`). El error se detectó por inspección estática; la compilación WiX sigue pendiente. Commit correctivo: `562815c13366ec130ff1401808ef27447202b920`. Sin ejecución ni aumento de progreso.
+
+
+
+### CAREER 2 — lectura segura de service.json en Windows SCM (2026-12-04)
+
+- `core/service/windows_service.py` ya no valida el archivo con `stat()` y luego lo vuelve a abrir por ruta con `read_text()`. Ahora abre un único handle mediante `CreateFileW` con `FILE_FLAG_OPEN_REPARSE_POINT`, transfiere el handle a un descriptor CRT y valida tipo regular, atributo reparse y límite de 64 KiB mediante `fstat()` antes de leer un máximo de 64 KiB + 1 byte.
+- Inspecciona los directorios padres visibles y rechaza symlinks, reparse points y componentes que no sean directorios. El JSON debe ser un objeto.
+- Límite residual: los padres siguen inspeccionándose por ruta; una sustitución concurrente de directorio no queda eliminada por completo. La ACL MSI de config (LocalService lectura/ejecución) reduce la superficie, pero no protege frente a administradores locales ni sustituye la validación Windows real.
+- Commit de código: `c52b9e990a18d536d00e9efda506d0b16cd96e9e`.
+- No se ejecutó Windows, SCM, PowerShell, tests, builds ni Actions. Revisión estática únicamente; Carrera 2 sigue ABIERTA y el progreso no cambia.
