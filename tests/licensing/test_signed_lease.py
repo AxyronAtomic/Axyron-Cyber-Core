@@ -87,6 +87,14 @@ class SignedLeaseTests(unittest.TestCase):
         with self.assertRaises(LicenseLeaseError):
             self.verify(token, platform_unreachable=True)
 
+    def test_expired_lease_can_be_verified_for_status_without_becoming_active(self):
+        self.now = self.payload["exp"] + 1
+        with self.assertRaises(LicenseLeaseError):
+            self.verify()
+        lease = self.verify(allow_expired=True)
+        self.assertEqual(lease.status, "expired")
+        self.assertEqual(lease.jti, "lease_123")
+
     def test_rejects_clock_rollback_and_excessive_grace(self):
         with self.assertRaises(LicenseLeaseError):
             self.verify(last_seen_at=self.now + 600)
