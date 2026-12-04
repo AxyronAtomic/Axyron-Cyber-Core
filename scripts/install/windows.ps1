@@ -6,12 +6,15 @@ $Venv = Join-Path $Prefix "venv"
 $UvInstallDir = Join-Path $Prefix "bin"
 $PythonInstallDir = Join-Path $Prefix "python"
 $ConfigDir = Join-Path $Prefix "config"
+$StateDir = Join-Path $Prefix "state"
 $TrustDir = Join-Path $Prefix "trust"
 $Config = Join-Path $ConfigDir "service.json"
 $Keys = Join-Path $TrustDir "core-license-keys.json"
 $ReleasePublicKey = Join-Path $TrustDir "axyron-release-ed25519.pub"
 
-New-Item -ItemType Directory -Force -Path $ConfigDir, $TrustDir, $UvInstallDir, $PythonInstallDir | Out-Null
+New-Item -ItemType Directory -Force -Path $ConfigDir, $TrustDir, $UvInstallDir, $PythonInstallDir, $StateDir | Out-Null
+$env:AXYRON_CORE_STATE_DIR = $StateDir
+[Environment]::SetEnvironmentVariable("AXYRON_CORE_STATE_DIR", $StateDir, "Machine")
 # uv is a verified standalone binary; provision pinned CPython locally so no
 # system Python installation is required on the target machine.
 $env:UV_INSTALL_DIR = $UvInstallDir
@@ -94,6 +97,8 @@ try {
 # Restrict configuration and trust anchors to this Windows account and SYSTEM.
 $Identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 & icacls $Prefix /inheritance:r /grant:r "${Identity}:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "NT AUTHORITY\LOCAL SERVICE:(OI)(CI)RX" | Out-Null
+& icacls $StateDir /grant:r "${Identity}:(OI)(CI)F" "SYSTEM:(OI)(CI)F" "NT AUTHORITY\LOCAL SERVICE:(OI)(CI)M" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Could not secure CORE shared state directory ACLs." }
 if ($LASTEXITCODE -ne 0) { throw "Could not secure CORE installation directory ACLs." }
 
 # Register a real SCM-managed service host. It remains Manual until the
