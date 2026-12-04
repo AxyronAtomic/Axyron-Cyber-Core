@@ -1152,3 +1152,17 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - No se ejecutaron tests, Python, builds, typecheck, Actions, servicios ni pruebas multiproceso reales. Solo se releyeron los archivos desde `main` y se revisó estáticamente el flujo.
 - Riesgo aún abierto: respuesta perdida después de que Platform rote el refresh token y antes de que Core persista el nuevo valor; se necesita recuperación idempotente/replay-safe del lado de Platform. También falta validar que el entorno real del daemon systemd expone un `XDG_RUNTIME_DIR` privado y accesible.
 - Progreso sin cambios; Carrera 2 permanece ABIERTA.
+
+
+### Carrera 2 — recuperación idempotente de respuesta perdida durante refresh OAuth (2026-12-04)
+
+- Core genera un `requestId` UUID por rotación y lo persiste en el almacén seguro del SO **antes** de enviar la petición. Si la respuesta se pierde, el siguiente intento reutiliza el mismo identificador. Después de guardar el refresh token nuevo, genera el identificador de la siguiente rotación.
+- Platform acepta el identificador opcionalmente para mantener compatibilidad con clientes Core anteriores. En las solicitudes nuevas, almacena el identificador y el refresh token siguiente cifrado con AES-256-GCM; el token en claro no se guarda en la base de datos.
+- Si llega de nuevo el refresh token anterior con el mismo identificador, la misma instalación y dentro de cinco minutos, Platform comprueba de nuevo cuenta, suscripción/entitlement, instalación y estado del refresh hijo. Solo si el token hijo sigue sin consumir ni revocar, recupera el mismo refresh token y emite una sesión de acceso nueva. Un identificador distinto, ventana vencida, token hijo consumido o cualquier revocación mantiene la detección de reutilización y revoca la familia.
+- El cifrado deriva su clave de `SESSION_SECRET`; ese secreto debe ser fuerte (mínimo 32 caracteres) y permanecer estable entre réplicas y reinicios. Si falta o no permite descifrar el registro, la recuperación falla cerrada. La guía de entorno quedó actualizada.
+- Migración añadida: SQLite `0056_core_refresh_replay_recovery` y PostgreSQL `0056_core_refresh_replay_recovery.sql`.
+- Core añadió cobertura unitaria para persistir/reutilizar el mismo request ID tras un fallo transitorio y para limpiar ambos registros ante 401/403. Las pruebas **no se ejecutaron**.
+- Commits Platform: `3cfe4653`, `19a9074f`, `dcd92c54`, `246b82e6`, `805c3826`, `fa0bc284`, `c494c313`, `3229437b`, `223d6597`, `6a381cb1`.
+- Commits Core: `a908a2d1`, `e9eb3117`, `b6c0fe35`.
+- No se ejecutaron pruebas, builds, typecheck, migraciones reales, servicios, despliegues ni Actions. La revisión hasta ahora es estática.
+- Riesgos pendientes: verificar la implementación con PostgreSQL y SQLite reales, probar pérdida de respuesta en distintos puntos de persistencia, revisar concurrencia entre réplicas y confirmar configuración/rotación operativa de `SESSION_SECRET`. Carrera 2 permanece ABIERTA; progreso sin cambios.
