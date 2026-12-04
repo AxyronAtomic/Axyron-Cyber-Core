@@ -1148,7 +1148,7 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - `CoreServiceAuth.bootstrap()` y `refresh_access_token()` adquieren el bloqueo interproceso antes de leer, rotar y persistir el refresh token. El lock asíncrono previo sigue protegiendo las llamadas concurrentes dentro del mismo objeto.
 - Si `XDG_RUNTIME_DIR` no existe, no es privado o no se puede adquirir el lock en 30 segundos, la operación falla cerrada. La implementación actual de bloqueo está habilitada solo en Linux; macOS y Windows conservan el soporte de almacén nativo, pero la renovación queda bloqueada hasta incorporar y validar un mecanismo interproceso específico para esos sistemas.
 - Se añadió `tests/platform/test_refresh_lock.py` para permisos del lock, contención entre clientes independientes y ausencia de runtime directory. **No se ejecutó**.
-- Commits: `b7c14eb1` (módulo inicial), `0767adc1` (integración en autenticación), `873564c9` (validación y compatibilidad de importación), `6a599a7f` (regresiones).
+- Commits: `b7c14eb1` (módulo inicial), `0767adc1` (integración en autenticación), `873564c9` (validación y compatibilidad de importación), `6a599a7f` (regresiones) y `d2203029` (nombre preciso del caso de contención).
 - No se ejecutaron tests, Python, builds, typecheck, Actions, servicios ni pruebas multiproceso reales. Solo se releyeron los archivos desde `main` y se revisó estáticamente el flujo.
 - Riesgo aún abierto: respuesta perdida después de que Platform rote el refresh token y antes de que Core persista el nuevo valor; se necesita recuperación idempotente/replay-safe del lado de Platform. También falta validar que el entorno real del daemon systemd expone un `XDG_RUNTIME_DIR` privado y accesible.
 - Progreso sin cambios; Carrera 2 permanece ABIERTA.
