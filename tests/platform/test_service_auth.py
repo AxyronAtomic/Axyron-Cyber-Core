@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 from core.platform.client import PlatformAPIError
 from core.platform.service_auth import CoreServiceAuth, CoreServiceAuthError
@@ -52,7 +53,22 @@ def valid_response():
     }
 
 
+class FakeRefreshLock:
+    def __init__(self, installation_id, **kwargs):
+        self.installation_id = installation_id
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, traceback):
+        return None
+
+
 class CoreServiceAuthTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        patcher = patch("core.platform.service_auth.InstallationRefreshLock", FakeRefreshLock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
     async def test_rotation_replaces_refresh_token_and_hides_access_token_repr(self):
         store = MemoryCredentialStore(INITIAL_REFRESH)
         api = FakeAPI(response=valid_response())
@@ -66,6 +82,7 @@ class CoreServiceAuthTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(store.get("core-service-refresh:" + INSTALLATION_ID), ROTATED_REFRESH)
         self.assertEqual(api.calls[0][0], "api/core/oauth/refresh")
         self.assertEqual(api.calls[0][1]["installationId"], INSTALLATION_ID)
+        self.assertEqual(api.calls[0][1]["requestId"], store.get("core-service-refresh-request:" + INSTALLATION_ID))
 
     async def test_rejected_refresh_clears_credential_for_401_and_403(self):
         for status in (401, 403):
@@ -91,6 +108,23 @@ class CoreServiceAuthTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(raised.exception.reauthentication_required)
         self.assertEqual(store.get("core-service-refresh:" + INSTALLATION_ID), INITIAL_REFRESH)
 
+
+
+    async def test_transient_retry_reuses_the_same_idempotency_request_id(self):
+        store = MemoryCredentialStore(INITIAL_REFRESH)
+        api = FakeAPI(error=PlatformAPIError("unavailable", status_code=503))
+        auth = CoreServiceAuth(api, credential_store=store)
+
+        with self.assertRaises(CoreServiceAuthError):
+            await auth.refresh_access_token(installation_id=INSTALLATION_ID)
+        first_request_id = api.calls[0][1]["requestId"]
+
+        api.error = None
+        api.response = valid_response()
+        await auth.refresh_access_token(installation_id=INSTALLATION_ID)
+
+        self.assertEqual(api.calls[1][1]["requestId"], first_request_id)
+        self.assertEqual(store.get("core-service-refresh:" + INSTALLATION_ID), ROTATED_REFRESH)
 
     async def test_connection_reuses_one_service_auth_manager(self):
         import threading
