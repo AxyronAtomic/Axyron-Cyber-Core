@@ -94,3 +94,5 @@ echo "Provision the trusted ATOMIC public key at $KEYS, then activate this insta
 echo "  $VENV/bin/axyron-core core-activate --license-public-keys \"$KEYS\""
 echo "After activation, load the native launchd agent:"
 echo "  launchctl bootstrap gui/$(id -u) \"$HOME/Library/LaunchAgents/com.axyron.atomic-core.plist\""
+echo "To remove only the launchd agent later (preserving all application data):"
+echo "  \"$VENV/bin/python\" \"$ROOT_DIR/scripts/service/uninstall_launchd_user.py\" --prefix \"$PREFIX\""
