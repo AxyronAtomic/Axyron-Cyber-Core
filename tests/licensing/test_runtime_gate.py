@@ -50,7 +50,7 @@ class LocalLicenseRuntimeGateTests(unittest.IsolatedAsyncioTestCase):
         }, separators=(",", ":")).encode())
         claims = b64(json.dumps({
             "iss": ISSUER, "aud": AUDIENCE, "product": PRODUCT,
-            "license_id": "subscription-1", "account_id": "account-1",
+            "license_id": "subscription-1", "jti": str(uuid4()), "account_id": "account-1",
             "installation_id": self.installation_id, "device_id": self.device_id,
             "plan_id": "core-pro", "iat": self.now - 30,
             "nbf": self.now - 30, "exp": exp,
