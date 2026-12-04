@@ -567,3 +567,11 @@ ACL MSI (revisión estática adicional, 2026-12-04): el producto WiX incluye per
 - Esto evita que una configuración alterada amplíe silenciosamente el sandbox de escritura del servicio a ubicaciones arbitrarias del host. No elimina las carreras TOCTOU de filesystem y no sustituye la validación de configuración por descriptor seguro.
 - Commits de implementación: `88a92a22` y corrección de validación `edc5d861`.
 - **No ejecutado:** Bash, Python, systemd, shellcheck, tests, instalación ni servicio. Revisión estática únicamente; progreso sin cambios y Carrera 2 permanece ABIERTA.
+
+
+### Carrera 2 — escritura segura de la unidad systemd (2026-12-04)
+
+- `core/service/systemd.py` ya no crea el directorio de la unidad ni reemplaza el archivo mediante rutas temporales basadas en nombres absolutos. Recorre el directorio padre desde `/` usando descriptores `O_DIRECTORY | O_NOFOLLOW`; crea componentes ausentes relativos al descriptor y rechaza componentes que sean symlinks o no-directorios.
+- El archivo temporal se crea con `O_EXCL | O_NOFOLLOW` y modo `0600`; la escritura, `os.replace` y `fsync` del directorio se realizan relativos al descriptor del directorio verificado. Esto reduce la sustitución concurrente de ancestros durante la escritura en Linux/POSIX.
+- No valida ownership ni permisos de seguridad de directorios preexistentes; los directorios existentes pueden ser legítimos del usuario o estar compartidos. La validación de `service.json` y de la clave pública de licencias sigue pendiente de lectura segura por descriptor en el instalador.
+- **No ejecutado:** Python, pruebas, systemd, instalador, shellcheck ni servicios. Revisión estática/relectura GitHub únicamente. Sin incremento de progreso; Carrera 2 permanece ABIERTA.
