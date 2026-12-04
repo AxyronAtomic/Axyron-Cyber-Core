@@ -170,10 +170,6 @@ class LocalSecurityRuntime:
         approval_id: str | None = None,
         agent_manifest: AgentManifest | None = None,
     ) -> PolicyDecision:
-        if not self._integrity_valid():
-            return self._deny_integrity(task, "task.execute")
-        if not self._license_valid():
-            return self._deny_license(task, "task.execute")
         if auth_context is None or not self.validate_context(auth_context, task.requested_by):
             return self._deny_identity(task, "task.execute", "live-principal-bound-context-required")
         return await self.authorizer.authorize(
@@ -189,10 +185,6 @@ class LocalSecurityRuntime:
         auth_context: AuthContext | None,
         agent_manifest: AgentManifest | None = None,
     ) -> PolicyDecision:
-        if not self._integrity_valid():
-            return self._deny_integrity(task, "task.execute")
-        if not self._license_valid():
-            return self._deny_license(task, "task.execute")
         if auth_context is None or not self.validate_context(auth_context, task.requested_by):
             return self._deny_identity(task, "task.execute", "identity-revoked-or-mismatched-before-dispatch")
         return await self.authorizer.revalidate(
