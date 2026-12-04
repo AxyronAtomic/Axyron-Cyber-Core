@@ -419,3 +419,11 @@ Los instaladores Linux y macOS interpolaban PREFIX directamente dentro de un blo
 - Corregido: solo se acepta la respuesta explícita de servicio inexistente. Errores de permisos, IPC, dominio u otros diagnósticos ambiguos detienen la desinstalación y conservan plist y datos.
 - Commit: `d159031c519aa286ec3fab0174e6726137424a14`.
 - No se ejecutó `launchctl` ni se probaron mensajes reales de distintas versiones de macOS; el reconocimiento del diagnóstico requiere validación en equipos soportados. Sin incremento de progreso; Carrera 2 permanece ABIERTA.
+
+
+### CAREER 2 — corrección del análisis de diagnóstico launchctl (2026-12-03)
+
+- Revisión estática detectó que el separador entre stdout y stderr se había escrito como texto literal `\\n`, por lo que el clasificador podía no reconocer un mensaje real de servicio inexistente si aparecía separado por líneas.
+- Corregido para usar un salto de línea real antes de clasificar el diagnóstico. Esto no demuestra compatibilidad con todas las versiones de macOS; sigue pendiente la validación real de los mensajes de `launchctl`.
+- Commit: `f778c10d219f85267e0edf684c5ec85a27c585ad`.
+- Sin pruebas ni ejecución de servicios. Sin incremento de progreso; Carrera 2 sigue ABIERTA.
