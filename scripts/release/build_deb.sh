@@ -87,7 +87,8 @@ done
 rm -rf "$ROOT"
 mkdir -p "$ROOT/DEBIAN" "$ROOT/opt/axyron-core" "$ROOT/usr/bin" \
   "$ROOT/usr/lib/systemd/user" "$ROOT/usr/lib/axyron-core" \
-  "$ROOT/usr/share/doc/axyron-core" "$ROOT/etc/axyron-core/trust"
+  "$ROOT/usr/share/doc/axyron-core" "$ROOT/etc/axyron-core/trust" \\
+  "$ROOT/opt/axyron-core/share/axyron-core"
 
 cp -a core security integrations pyproject.toml README.md "$ROOT/opt/axyron-core/"
 if [[ -d config ]]; then cp -a config "$ROOT/opt/axyron-core/"; fi
@@ -133,7 +134,7 @@ Type=simple
 # keyring. Provision this public-key file through the authenticated operator
 # channel before enabling the service; missing/invalid trust fails closed.
 ExecStartPre=/usr/bin/install -d -m 0700 %h/.local/share/axyron-core
-ExecStart=/usr/bin/axyron-core serve --require-license --license-public-keys /etc/axyron-core/trust/core-license-keys.json
+ExecStart=/usr/bin/axyron-core serve --config /etc/axyron-core/service.json
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=true
@@ -141,7 +142,7 @@ PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=read-only
 ReadWritePaths=%h/.local/share/axyron-core
-ReadOnlyPaths=/etc/axyron-core/trust
+ReadOnlyPaths=/etc/axyron-core
 
 [Install]
 WantedBy=default.target
