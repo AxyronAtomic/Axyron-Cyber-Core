@@ -31,7 +31,7 @@ class Phase10ReadinessTests(unittest.TestCase):
         self.assertIn("PrivateTmp=true", u)
 
     def test_launchd_windows_render(self):
-        p = render_launchd_plist(label="com.axyron", program_arguments=["axyron-core","serve"], working_directory="/tmp", stdout_path="/tmp/a", stderr_path="/tmp/b")
+        p = render_launchd_plist(label="com.axyron", program_arguments=[sys.executable,"serve"], working_directory="/tmp", stdout_path="/tmp/a", stderr_path="/tmp/b")
         self.assertIn("RunAtLoad", p)
         c = render_windows_service_commands(service_name="Axyron", bin_path="C:\\a.exe")
         self.assertIn("sc.exe create", c["install"])
