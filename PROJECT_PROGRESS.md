@@ -811,3 +811,11 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Commit: `82cd3fe940e9a312af085f5f909a5436350ef6e1`.
 - La comprobación previa y `unlinkat` todavía tienen una ventana de carrera; falta validación adversarial real en macOS. No se ejecutaron pruebas ni servicios.
 - **Progreso: sin cambios.** Carrera 2 sigue ABIERTA.
+}
+
+### CAREER 2 — launchctl uninstall fail-closed (2026-12-03)
+
+- El desinstalador macOS ya no interpreta cualquier error de `launchctl print` como ausencia del servicio. Solo permite continuar ante un mensaje explícito de servicio no encontrado; errores ambiguos conservan el plist y los datos.
+- Commit: `d159031c519aa286ec3fab0174e6726137424a14`.
+- Falta validar el texto de diagnóstico en versiones reales de macOS. No se ejecutó `launchctl` ni pruebas.
+- **Progreso: sin cambios.** Carrera 2 sigue ABIERTA.
