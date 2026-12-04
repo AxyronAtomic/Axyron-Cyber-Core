@@ -7,7 +7,8 @@
 - Archivos: `scripts/release/build_integrity_manifest.py`, `scripts/release/build_deb.sh`, `PRODUCTION_100_GAP.md`.
 - Commits: `68e7a71`, `bcfaf99`, `6a4a472`, `7cca202`, `6e1a52d`, `fd4709f`, `255ded4`.
 - **No ejecutado:** tests, builds, creación/instalación del .deb, servicios ni Actions. La integración está revisada estáticamente, no aceptada operacionalmente.
-- **Pendiente:** validar compatibilidad del formato y arranque real, cubrir binario Python/runtime y dependencias, integrar equivalente Windows/macOS, pruebas de actualización oficial y cambios maliciosos, revisión TOCTOU y comprobación de evidencia de auditoría.
+- **Endurecimiento estático adicional:** `IntegrityManifest.read` abre el manifiesto con `O_NOFOLLOW`, limita tamaño y valida descriptor regular; en POSIX, el hash de cada archivo recorre directorios mediante descriptores `dir_fd` y `O_NOFOLLOW`, reduciendo carreras de sustitución de componentes. El fallback Windows aún requiere manejo/validación nativa de reparse points y ACL.
+- **Pendiente:** validar compatibilidad del formato y arranque real, cubrir binario Python/runtime y dependencias, integrar equivalente Windows/macOS, pruebas de actualización oficial y cambios maliciosos, completar revisión TOCTOU multiplataforma y comprobar evidencia de auditoría.
 - **Progreso: sin cambios.** Carrera 2 permanece ABIERTA.
 
 ---
