@@ -1092,6 +1092,7 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 
 - `core/service/credential_store.py` incorpora `OSKeyringCredentialStore` para macOS Keychain, Windows Credential Manager y Linux Secret Service mediante la biblioteca `keyring`.
 - La selección del backend es fail-closed: solo acepta los tres módulos de almacén nativo conocidos; rechaza backend fail/chained/file-backed y no degrada a almacenamiento en texto plano. Las operaciones validan referencias, longitud y caracteres de control; los errores del backend se exponen sin incluir su mensaje potencialmente sensible.
-- `pyproject.toml` declara `keyring>=25.6.0`. El adaptador aún no está conectado al flujo OAuth/daemon: no se almacena ningún token hasta que Platform ofrezca refresh tokens rotatorios y revocables.
+- `pyproject.toml` declara `keyring>=25.6.0`. El adaptador aún no está conectado al flujo OAuth/daemon: no se almacena ningún token hasta que Platform ofrezca refresh tokens rotatorios y revocables. El contrato actual de `core/licensing/oauth.py` solo procesa `token`, `tokenType` y `expiresIn`; `CoreOAuthResult` no contiene refresh token. `core/platform/session.py` mantiene el access token únicamente en memoria.
+- Ajuste posterior: inicialización del backend y validación de referencias/valores endurecidas en commit `ddcaefa653f3c14769fc71d28fb22f963e38d621`. Implementación base: commit `0f77d9696e123cb7441de5bce7c70ed813746bc2`.
 - No se ejecutaron tests, instalación de dependencias, builds ni llamadas al almacén del sistema. La selección real de backend y el funcionamiento con Secret Service/Keychain/Credential Manager siguen pendientes de validación en cada SO.
 - Progreso sin cambios; Carrera 2 sigue ABIERTA.
