@@ -5,6 +5,8 @@ Bearer credentials are used only for the request and are never persisted here.
 """
 from __future__ import annotations
 
+import base64
+import json
 import re
 import sys
 import time
@@ -151,6 +153,47 @@ class CoreLicenseActivationClient:
                 "CORE activation failed; no unverified license was stored"
             ) from None
 
+    async def check_remote_status(self, *, bearer_token: str) -> dict:
+        """Check the exact cached lease against the Platform registry.
+
+        A confirmed revocation/inactive entitlement clears local authority.
+        Transport failures do not erase a still-unexpired cached token, but
+        callers must not interpret a transport failure as a positive status.
+        """
+        if (not isinstance(bearer_token, str) or not bearer_token.strip()
+                or any(ch in bearer_token for ch in "\\r\\n")):
+            raise ValueError("a valid Platform bearer token is required")
+        snapshot = self._state.snapshot()
+        if not snapshot.installation_id or not snapshot.lease_token:
+            raise CoreLicenseActivationError("this device has no cached license lease")
+        try:
+            self._state.verify_cached_lease(
+                trusted_public_keys=self._keys, now=int(time.time()),
+                platform_unreachable=False,
+            )
+            parts = snapshot.lease_token.split(".")
+            if len(parts) != 3:
+                raise CoreLicenseActivationError("cached license lease is malformed")
+            payload = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+            lease_id = payload.get("jti") if isinstance(payload, dict) else None
+            UUID(lease_id)
+            response = await self._api.get_json(
+                f"api/core/installations/{snapshot.installation_id}/lease/status",
+                bearer_token=bearer_token,
+            )
+        except PlatformAPIError:
+            raise CoreLicenseActivationError("Platform could not confirm the current license status") from None
+        except (ValueError, TypeError, KeyError):
+            self._state.clear_lease()
+            raise CoreLicenseActivationError("cached license lease failed local validation") from None
+        leases = response.get("leases")
+        match = next((item for item in leases if isinstance(item, dict) and item.get("id") == lease_id), None) if isinstance(leases, list) else None
+        if (response.get("ok") is not True or response.get("installationStatus") != "active"
+                or not isinstance(match, dict) or match.get("status") != "active"):
+            self._state.clear_lease()
+            raise CoreLicenseActivationError("Platform reports this license lease is revoked, expired, or inactive")
+        return {"ok": True, "installationId": snapshot.installation_id, "leaseId": lease_id, "status": "active"}
+
     async def renew(
         self, *, bearer_token: str, now: int | None = None,
     ) -> LicenseActivationResult:
@@ -162,6 +205,7 @@ class CoreLicenseActivationClient:
         if not snapshot.installation_id:
             raise CoreLicenseActivationError("this device has not been activated")
         try:
+            await self.check_remote_status(bearer_token=bearer_token)
             return await self._obtain_lease(
                 bearer_token=bearer_token, device_id=snapshot.device_id,
                 installation_id=snapshot.installation_id, now=now,
@@ -182,10 +226,24 @@ class CoreLicenseActivationClient:
         )
         token = response.get("token")
         key_id = response.get("keyId")
+        lease_id = response.get("leaseId")
         if (response.get("ok") is not True or response.get("product") != "axyron-core"
                 or not isinstance(token, str) or not isinstance(key_id, str)
-                or key_id not in self._keys):
+                or not isinstance(lease_id, str) or key_id not in self._keys):
             raise CoreLicenseActivationError("Platform returned an untrusted or invalid license lease")
+        try:
+            UUID(lease_id)
+            status = await self._api.get_json(
+                f"api/core/installations/{installation_id}/lease/status",
+                bearer_token=bearer_token,
+            )
+        except (ValueError, PlatformAPIError):
+            raise CoreLicenseActivationError("Platform could not confirm the issued lease") from None
+        registered = next((item for item in status.get("leases", [])
+                           if isinstance(item, dict) and item.get("id") == lease_id), None)
+        if (status.get("ok") is not True or status.get("installationStatus") != "active"
+                or not isinstance(registered, dict) or registered.get("status") != "active"):
+            raise CoreLicenseActivationError("Platform did not confirm the issued lease as active")
         verified_at = int(time.time()) if now is None else now
         lease = self._state.verify_and_store_lease(
             installation_id=installation_id,
