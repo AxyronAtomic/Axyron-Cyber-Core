@@ -81,7 +81,7 @@ class ARPSAssessor:
                     ARPSClassification.OPERATIONAL_REVIEW,
                     "integrity_verification_error",
                 )
-        elif self._integrity_manifest_path is None:
+        elif self._manifest_path is None:
             return ARPSAssessment(
                 ARPSClassification.TRUST_REVIEW,
                 "integrity_guard_unavailable",
