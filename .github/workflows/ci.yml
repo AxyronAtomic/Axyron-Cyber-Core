@@ -374,6 +374,7 @@ jobs:
           dotnet tool install --global wix --version 4.0.5
           $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
           wix extension add WixToolset.Util.wixext/4.0.5
+          wix extension add WixToolset.Files.wixext/4.0.5
           $cert = New-SelfSignedCertificate -Subject "CN=AXYRON CI TEST ONLY" -CertStoreLocation "Cert:\LocalMachine\My" -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyUsage DigitalSignature -Type CodeSigningCert -NotAfter (Get-Date).AddDays(2)
           $certFile = Join-Path $env:RUNNER_TEMP "axyron-ci-test-publisher.cer"
           Export-Certificate -Cert $cert -FilePath $certFile | Out-Null
