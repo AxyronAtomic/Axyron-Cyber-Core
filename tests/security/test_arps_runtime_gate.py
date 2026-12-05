@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from core.audit.trail import InMemoryAuditTrail
+from core.permissions.capability import CapabilitySet
 from core.contracts import TaskRequest
 from core.policy_engine.decision import PolicyDecision
 from core.protection.sqlite_store import ARPSStateStore
@@ -80,6 +81,18 @@ class ARPSRuntimeGateTests(unittest.TestCase):
                 result = asyncio.run(authorizer.authorize(self._task(), "agent-1"))
                 self.assertTrue(result.allowed)
                 self.assertEqual(delegate.authorize_calls, 1)
+
+    def test_arps_store_alone_activates_guarded_authorizer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with ARPSStateStore(Path(directory) / "arps.sqlite3") as store:
+                runtime = LocalSecurityRuntime(
+                    identities=object(),
+                    capabilities=CapabilitySet(),
+                    audit=InMemoryAuditTrail(),
+                    arps_state_store=store,
+                )
+                self.assertIsInstance(runtime.authorizer, _LicenseGuardedAuthorizer)
+                self.assertFalse(runtime._arps_valid())
 
     def test_state_store_integrity_error_fails_closed(self):
         class BrokenStore:
