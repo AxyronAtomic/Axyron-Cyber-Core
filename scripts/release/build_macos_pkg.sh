@@ -71,7 +71,8 @@ PY
 WORK="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/axyron-macos-pkg.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 PKGROOT="$WORK/root"
-PKG_PREFIX="$PKGROOT/Library/Application Support/Axyron-Core"
+STAGED_ROOT="$PKGROOT/private/var/tmp/axyron-core-pkg-$VERSION-$ARCH"
+PKG_PREFIX="$STAGED_ROOT/Library/Application Support/Axyron-Core"
 PKG_SCRIPTS="$WORK/scripts"
 mkdir -p "$PKG_PREFIX" "$PKG_SCRIPTS"
 
@@ -376,7 +377,7 @@ cat > "$WORK/distribution.dist" <<DIST
 <installer-gui-script minSpecVersion="2">
   <title>AXYRON Cyber Core</title>
   <options customize="never" require-scripts="false"/>
-  <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
+  <domains enable_anywhere="true" enable_currentUserHome="false" enable_localSystem="true"/>
   <choices-outline>
     <line choice="default"/>
   </choices-outline>
