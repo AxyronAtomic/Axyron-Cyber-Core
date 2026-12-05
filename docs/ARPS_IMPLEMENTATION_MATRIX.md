@@ -149,7 +149,7 @@ Requisitos de ejecución:
 | ARPS-0 — contrato y amenazas | Tipos, eventos, estados y matriz de propiedad | Todas las causas se clasifican sin confundir licencia/red con manipulación; transiciones inválidas rechazadas |
 | ARPS-1 — clasificador de integridad/licencia | Adaptador sobre Guardian y LicenseGuard | Solo finding firmado de archivo crítico produce `TAMPER_CONFIRMED`; licencia/red producen revisión/bloqueo sin limpieza |
 | ARPS-2 — lockdown persistente | Store transaccional de incidente/estado | Bloquea autorización y dispatch incluso tras reinicio; no replay automático |
-| ARPS-3 — cleanup planner/executor | Inventario firmado y ejecución selectiva | Dry-run, path containment, ownership, journal, idempotencia, interrupción y preservación demostrados |
+| ARPS-3 — cleanup planner/executor | Planificador dry-run ligado a manifiesto firmado y snapshot ARPS persistente; executor pendiente | Planificación: ownership, path containment, rehash, rechazo de symlinks/reparse points y digest verificable. Pendiente executor con journal, idempotencia, interrupción y preservación |
 | ARPS-4 — Recovery Authority | Keyring independiente, desafío nonce y verificador Ed25519 | Vinculación dispositivo/instalación/incidente, expiración, key rotation/revocation, acciones limitadas y anti-replay |
 | ARPS-5 — Recovery Manager | Restauración controlada y revalidación | No se ejecuta sin autorización; licencia sigue siendo obligatoria después de recuperar |
 | ARPS-6 — servicios nativos | Adaptadores systemd, LaunchAgent y Windows SCM | Bloqueo/recuperación probados en SO real; sin simular aceptación nativa |
@@ -190,3 +190,13 @@ Esta matriz documenta el diseño y la auditoría estática; no implementa ARPS n
 - CI #1393 (`47475098340`) SUCCESS, 4/4 jobs, 884 tests aprobados; smoke installers Linux/Windows/macOS aprobados; SBOM, auditoría de dependencias y build de paquete aprobados.
 
 **Límites que siguen abiertos:** el hash-chain reside en la misma base local y no resiste a un atacante capaz de reescribirla y recalcular los digests; falta un ancla externa protegida. El lockdown implementado es una barrera lógica en las rutas de autorización cubiertas, no un stop nativo del proceso/servicio. No hay todavía cleanup planner/executor ni Recovery Authority.
+
+
+### Estado ARPS-3 — planificador dry-run — 2026-12-05
+
+- `ARPSCleanupPlanner` solo trabaja cuando el estado persistente y su hash-chain se verifican y el estado es `CLEANUP_PENDING`.
+- Revalida la firma Ed25519 canónica del manifiesto, la versión del informe y el hash real del archivo; solo permite componentes declarados por el manifiesto firmado.
+- Detecta symlinks/reparse points y no sigue rutas ambiguas. Un hash mismatch genera propuesta de cuarentena; un archivo ausente genera propuesta de restauración. No propone borrar datos no inventariados.
+- El digest del plan vincula manifiesto, rutas/acciones/hashes y snapshot ARPS (secuencia y digest). No se ha implementado ningún executor: el planificador no escribe, mueve ni elimina archivos.
+- CI #1414 (`47475747068`) SUCCESS, 4/4 jobs; 895 tests aprobados; smoke installers Linux/Windows/macOS aprobados; SBOM, auditoría de dependencias y build aprobados.
+- **ARPS-3 sigue parcial** hasta implementar el executor firmado/autorizarlo, journal persistente de operaciones, revalidación justo antes de cada acción, recuperación de interrupciones y aceptación nativa.
