@@ -61,7 +61,9 @@ class RecoveryChallengeStore:
             self._connection.execute("PRAGMA busy_timeout=5000")
             self._initialize()
             if os.name == "posix":
-                self.path.chmod(0o600)
+                for protected_path in (self.path, Path(str(self.path) + "-wal"), Path(str(self.path) + "-shm")):
+                    if protected_path.exists() and not protected_path.is_symlink():
+                        protected_path.chmod(0o600)
         except Exception:
             self._connection.close()
             self._closed = True
