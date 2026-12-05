@@ -175,17 +175,27 @@ class ARPSReleaseRollbackExecutor:
                     if namespace_info is not None:
                         namespace_fd = _open_private_directory(install_fd, _ROLLBACK_ROOT)
                         try:
-                            plan_fd = _open_private_directory(namespace_fd, plan.plan_id)
                             try:
+                                plan_info = os.stat(plan.plan_id, dir_fd=namespace_fd, follow_symlinks=False)
+                            except FileNotFoundError:
+                                plan_info = None
+                            # Preflight must be read-only: do not create the
+                            # per-plan rollback directory until authorization
+                            # has been accepted and its challenge consumed.
+                            if plan_info is not None:
+                                if not stat.S_ISDIR(plan_info.st_mode) or stat.S_ISLNK(plan_info.st_mode):
+                                    raise RecoveryRollbackError("rollback plan namespace is not a real directory")
+                                plan_fd = _open_private_directory(namespace_fd, plan.plan_id)
                                 try:
-                                    destination_info = os.stat(destination, dir_fd=plan_fd, follow_symlinks=False)
-                                except FileNotFoundError:
-                                    destination_info = None
-                                if destination_info is not None:
-                                    dest_fd = _open_verified_file(plan_fd, destination, identity)
-                                    os.close(dest_fd)
-                            finally:
-                                os.close(plan_fd)
+                                    try:
+                                        destination_info = os.stat(destination, dir_fd=plan_fd, follow_symlinks=False)
+                                    except FileNotFoundError:
+                                        destination_info = None
+                                    if destination_info is not None:
+                                        dest_fd = _open_verified_file(plan_fd, destination, identity)
+                                        os.close(dest_fd)
+                                finally:
+                                    os.close(plan_fd)
                         finally:
                             os.close(namespace_fd)
             finally:
