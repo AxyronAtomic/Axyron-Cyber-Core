@@ -467,8 +467,18 @@ jobs:
           $publicKeyV11 = Join-Path $env:RUNNER_TEMP "windows-integrity-public-0.1.1.pem"
           & $basePython scripts/release/build_integrity_manifest.py --root $sitePackages --manifest $manifestV11 --public-key $publicKeyV11 --version 0.1.1 --include core --include security --include integrations
           if ($LASTEXITCODE -ne 0) { throw "Could not build the 0.1.1 Integrity Guardian manifest." }
+          $upgradeVenv = Join-Path $env:RUNNER_TEMP "axyron-windows-upgrade-venv"
+          if (Test-Path -LiteralPath $upgradeVenv) { Remove-Item -LiteralPath $upgradeVenv -Recurse -Force }
+          Copy-Item -LiteralPath $venv -Destination $upgradeVenv -Recurse
+          $upgradeVenvConfig = Join-Path $upgradeVenv "pyvenv.cfg"
+          $upgradeVenvConfigText = Get-Content -Raw -LiteralPath $upgradeVenvConfig
+          $stagedBaseHome = Join-Path (Join-Path $stagedPayload "python") $relativeBaseHome
+          $upgradeVenvConfigText = [regex]::Replace($upgradeVenvConfigText, '(?m)^home\s*=.*$', ("home = " + $stagedBaseHome))
+          [IO.File]::WriteAllText($upgradeVenvConfig, $upgradeVenvConfigText, (New-Object System.Text.UTF8Encoding($false)))
+          & (Join-Path $upgradeVenv "Scripts\python.exe") -c "import sys; from pathlib import Path; expected=Path(sys.argv[1]).resolve(); actual=Path(sys.base_prefix).resolve(); assert actual == expected, (actual, expected); print('Upgrade staging interpreter:', sys.version.split()[0], actual)" $stagedBaseHome
+          if ($LASTEXITCODE -ne 0) { throw "Could not activate the copied upgrade venv against its staged managed CPython runtime." }
           $payloadV11 = Join-Path $env:RUNNER_TEMP "axyron-windows-payload-0.1.1"
-          & ./scripts/release/build_windows_payload.ps1 -StagedVenv $venv -ManagedPythonRoot (Join-Path $stagedPayload "python") -ServiceConfigTemplate (Join-Path $prefix "config\service.json") -IntegrityManifest $manifestV11 -IntegrityPublicKey $publicKeyV11 -LicenseKeyring $licenseKeyring -Version "0.1.1" -OutputPayload $payloadV11
+          & ./scripts/release/build_windows_payload.ps1 -StagedVenv $upgradeVenv -ManagedPythonRoot (Join-Path $stagedPayload "python") -ServiceConfigTemplate (Join-Path $prefix "config\service.json") -IntegrityManifest $manifestV11 -IntegrityPublicKey $publicKeyV11 -LicenseKeyring $licenseKeyring -Version "0.1.1" -OutputPayload $payloadV11
           if ($LASTEXITCODE -ne 0) { throw "Windows 0.1.1 upgrade payload build failed." }
           & ./scripts/release/build_windows_msi.ps1 -PayloadRoot $payloadV11 -Version "0.1.1" -OutputDirectory $output -Wix (Get-Command wix).Source -SignTool $signTool.FullName
           if ($LASTEXITCODE -ne 0) { throw "Test-only Windows upgrade MSI build or Authenticode verification failed." }
