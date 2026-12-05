@@ -4,6 +4,7 @@ import base64
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import multiprocessing
 import os
 import sys
 import tempfile
@@ -16,7 +17,12 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from core.integrity.guardian import IntegrityEntry, IntegrityManifest
 from core.protection.cleanup_plan import ARPSCleanupAction, ARPSCleanupItem, ARPSCleanupPlan
-from core.protection.recovery_executor import ARPSRecoveryExecutor, RecoveryExecutorError
+from core.protection.recovery_executor import (
+    ARPSRecoveryExecutor,
+    RecoveryExecutorError,
+    _lock_installation,
+    _unlock_installation,
+)
 from core.protection.recovery_journal import RecoveryExecutionJournal
 from core.protection.recovery_manager import RecoveryManager, RecoveryManagerError
 from core.protection.recovery_store import RecoveryChallengeStore
@@ -373,6 +379,69 @@ class ARPSRecoveryExecutorTests(unittest.TestCase):
                 manifest_public_key=self.root_public,
             )
         self.assertFalse((self.install / ".axyron-quarantine").exists())
+
+
+def _competing_installation_lock_worker(path, attempting, acquired, release):
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    descriptor = os.open(path, flags)
+    locked = False
+    try:
+        attempting.set()
+        _lock_installation(descriptor)
+        locked = True
+        acquired.set()
+        release.wait(5)
+    finally:
+        if locked:
+            _unlock_installation(descriptor)
+        os.close(descriptor)
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "installation flock coordination is Linux-only")
+class InstallationRecoveryLockProcessTests(unittest.TestCase):
+    def test_independent_process_waits_for_exclusive_installation_lock(self):
+        context = multiprocessing.get_context("spawn")
+        attempting = context.Event()
+        acquired = context.Event()
+        release = context.Event()
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        descriptor = os.open(self.installation_path(), flags)
+        process = context.Process(
+            target=_competing_installation_lock_worker,
+            args=(self.installation_path(), attempting, acquired, release),
+        )
+        try:
+            _lock_installation(descriptor)
+            process.start()
+            self.assertTrue(attempting.wait(3), "worker did not reach the lock acquisition")
+            self.assertFalse(
+                acquired.wait(0.25),
+                "a second process acquired the installation lock while it was held",
+            )
+            _unlock_installation(descriptor)
+            self.assertTrue(acquired.wait(3), "worker did not acquire the lock after release")
+        finally:
+            release.set()
+            if process.pid is not None:
+                process.join(5)
+                if process.is_alive():
+                    process.terminate()
+                    process.join(2)
+            os.close(descriptor)
+        self.assertEqual(process.exitcode, 0)
+
+    @staticmethod
+    def installation_path():
+        return str(Path(tempfile.gettempdir()) / f"axyron-lock-test-{os.getpid()}")
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "installation"
+        self.path.mkdir(mode=0o700)
+
+    def installation_path(self):
+        return str(self.path)
 
 
 if __name__ == "__main__":
