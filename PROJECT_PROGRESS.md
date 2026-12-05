@@ -1,3 +1,17 @@
+## Carrera 2 — validación estricta del contrato OAuth y recuperación ante respuesta perdida (2026-12-05)
+
+- Se corrigió la validación del intercambio OAuth inicial: ahora rechaza respuestas que no sean objetos, tiempos de vida booleanos, expiraciones fuera de rango, tokens con caracteres de control y scopes distintos de `core_service`.
+- Se corrigió el cliente de refresh para rechazar respuestas no-objeto y refresh tokens inválidos sin reemplazar la credencial segura ni avanzar el identificador de recuperación.
+- Añadidas pruebas para metadatos inválidos en el intercambio inicial y en refresh, respuesta malformada, tokens con caracteres de control y recuperación simulada cuando Platform ya confirmó la rotación pero la respuesta se pierde. La prueba de respuesta perdida verifica que Core repite el mismo refresh token anterior y el mismo `requestId`; **simula el contrato remoto**, no sustituye una prueba E2E contra una instancia real de Platform.
+- GitHub Actions run **47467141465** (#1348), commit `c897d87d556166cd90ad41176126848390e11b65`: **SUCCESS**, 4/4 jobs. Suite Python 3.12: **823 tests aprobados** en 42,127 s; compileall, lockfile verificado, dependency analyzer, validación del catálogo, SBOM, `pip-audit` (sin vulnerabilidades conocidas reportadas) y build sdist/wheel completados.
+- Instaladores smoke Linux, Windows y macOS aprobados. En macOS también se completó el CRUD nativo de Keychain en el runner.
+- Artefacto `dist`: ID `15909744523`, SHA-256 ZIP `dbb42a395da40fd7c08a28ddbfee968d2101b63e10d5b4a5134842dd0003d7c6`. No es un paquete firmado/notarizado para producción.
+- Commits de este bloque: `d8618e83` (validador OAuth inicial), `b10a18e8` (pruebas OAuth), `b25f3b7e` (respuestas refresh malformadas), `c08c0545` (pruebas de payload malformado), `c897d87d` (recuperación de respuesta perdida simulada).
+- **Pendiente:** integración E2E real contra Platform para rotación/replay, reuse detection, instalación vinculada, logout/revocación, cuenta/entitlement inactivos y migraciones PostgreSQL/SQLite; validación de credenciales en LaunchAgent/Secret Service/Windows SCM reales y concurrencia interproceso en cada SO. El middleware actual de Platform no incluye `/api/auth/logout` en el allowlist `core_service`; no se añadió una llamada de logout que vaya a fallar ni se modificó Platform.
+- No se desplegó ni publicó release. Carrera 2 continúa ABIERTA; progreso porcentual sin cambio.
+
+---
+
 ## Carrera 2 — validación del workflow endurecido (2026-12-05)
 
 - GitHub Actions run **47466047794** sobre `main`: **SUCCESS** en los cuatro jobs.
