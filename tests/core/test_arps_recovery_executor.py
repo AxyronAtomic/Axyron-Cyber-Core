@@ -59,13 +59,13 @@ class ARPSRecoveryExecutorTests(unittest.TestCase):
             keyring_version_store=self.versions,
         )
 
-    def _signed_manifest(self, expected_bytes: bytes):
-        entry = IntegrityEntry("core.bin", hashlib.sha256(expected_bytes).hexdigest())
+    def _signed_manifest(self, expected_bytes: bytes, relative_path: str = "core.bin"):
+        entry = IntegrityEntry(relative_path, hashlib.sha256(expected_bytes).hexdigest())
         unsigned = IntegrityManifest("1.0.0", (entry,), "placeholder")
         signature = base64.b64encode(self.root_signer.sign(unsigned.signing_payload())).decode("ascii")
         return IntegrityManifest("1.0.0", (entry,), signature)
 
-    def _plan(self, manifest: IntegrityManifest, actual_bytes: bytes):
+    def _plan(self, manifest: IntegrityManifest, actual_bytes: bytes, relative_path: str = "core.bin"):
         state, sequence, state_digest = self.state.snapshot()
         self.assertIs(state, ARPSState.RECOVERY_PENDING)
         unsigned = ARPSCleanupPlan(
@@ -77,7 +77,7 @@ class ARPSRecoveryExecutorTests(unittest.TestCase):
             installation_root=str(self.install.resolve()),
             created_at=self.now,
             items=(ARPSCleanupItem(
-                relative_path="core.bin",
+                relative_path=relative_path,
                 action=ARPSCleanupAction.QUARANTINE_MISMATCHED_FILE,
                 expected_sha256=manifest.entries[0].sha256,
                 actual_sha256=hashlib.sha256(actual_bytes).hexdigest(),
@@ -175,6 +175,55 @@ class ARPSRecoveryExecutorTests(unittest.TestCase):
         self.assertEqual(self.journal.snapshot(plan.plan_id).actions[0].status, "verified")
         self.assertTrue(self.journal.verify())
         self.assertIs(self.state.state, ARPSState.RECOVERY_PENDING)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "quarantine execution is Linux-only in this phase")
+    def test_refuses_symlink_without_following_or_moving_its_target(self):
+        expected_bytes = b"known-good"
+        actual_bytes = b"tampered"
+        outside = self.base / "outside.bin"
+        outside.write_bytes(actual_bytes)
+        nested = self.install / "evil"
+        nested.mkdir()
+        link = nested / "link.bin"
+        link.symlink_to(outside)
+        manifest = self._signed_manifest(expected_bytes, "evil/link.bin")
+        plan = self._plan(manifest, actual_bytes, "evil/link.bin")
+        authorization, keyring = self._authorization(plan)
+        executor = ARPSRecoveryExecutor(
+            state_store=self.state, recovery_manager=self.manager, journal=self.journal,
+        )
+        with self.assertRaises(RecoveryExecutorError):
+            executor.execute_quarantine_plan(
+                plan, authorization, keyring_document=keyring,
+                root_public_key=self.root_public, manifest=manifest,
+                manifest_public_key=self.root_public,
+            )
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(outside.read_bytes(), actual_bytes)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "quarantine execution is Linux-only in this phase")
+    def test_refuses_hard_linked_component(self):
+        expected_bytes = b"known-good"
+        actual_bytes = b"tampered"
+        source = self.install / "core.bin"
+        source.write_bytes(actual_bytes)
+        second_link = self.base / "second-link.bin"
+        os.link(source, second_link)
+        manifest = self._signed_manifest(expected_bytes)
+        plan = self._plan(manifest, actual_bytes)
+        authorization, keyring = self._authorization(plan)
+        executor = ARPSRecoveryExecutor(
+            state_store=self.state, recovery_manager=self.manager, journal=self.journal,
+        )
+        with self.assertRaises(RecoveryExecutorError):
+            executor.execute_quarantine_plan(
+                plan, authorization, keyring_document=keyring,
+                root_public_key=self.root_public, manifest=manifest,
+                manifest_public_key=self.root_public,
+            )
+        self.assertTrue(source.exists())
+        self.assertTrue(second_link.exists())
+        self.assertEqual(source.stat().st_ino, second_link.stat().st_ino)
 
     def test_rejects_invalid_manifest_before_consuming_authorization(self):
         actual_bytes = b"tampered"
