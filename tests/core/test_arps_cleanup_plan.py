@@ -50,8 +50,10 @@ class ARPSCleanupPlannerTests(unittest.TestCase):
         with ARPSStateStore(root.parent / f"arps-{uuid4().hex}.sqlite3") as store:
             store.transition(ARPSEvent.INITIAL_TAMPER_CONFIRMED)
             store.transition(ARPSEvent.LOCKDOWN_APPLIED)
-            if state is ARPSState.CLEANUP_PENDING:
+            if state in {ARPSState.CLEANUP_PENDING, ARPSState.RECOVERY_PENDING}:
                 store.transition(ARPSEvent.CLEANUP_PLAN_VERIFIED)
+            if state is ARPSState.RECOVERY_PENDING:
+                store.transition(ARPSEvent.RECOVERY_CHALLENGE_ISSUED)
             return ARPSCleanupPlanner().build(
                 report=report,
                 manifest=manifest,
@@ -77,6 +79,17 @@ class ARPSCleanupPlannerTests(unittest.TestCase):
             self.assertEqual(len(plan.state_digest), 64)
             self.assertTrue(plan.verify_digest())
             self.assertFalse(replace(plan, installation_root=str(root / "different")).verify_digest())
+
+    def test_cleanup_plan_can_bind_to_recovery_pending_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, component, manifest, public, entry = self._fixture(Path(directory))
+            actual = hashlib.sha256(component.read_bytes()).hexdigest()
+            report = IntegrityReport("1.0.0", True, (
+                IntegrityFinding("core.bin", "HASH_MISMATCH", entry.sha256, actual),
+            ))
+            plan = self._build(root, report, manifest, public, state=ARPSState.RECOVERY_PENDING)
+            self.assertEqual(plan.state_sequence, 4)
+            self.assertTrue(plan.verify_digest())
 
     def test_missing_owned_file_gets_restore_plan(self):
         with tempfile.TemporaryDirectory() as directory:
