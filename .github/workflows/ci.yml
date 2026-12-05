@@ -392,6 +392,10 @@ jobs:
           [[ ! -e "$HOME/Library/LaunchAgents/com.axyron.atomic-core.plist" ]]
           echo "Native macOS PKG install, relocation, LaunchAgent, and data-preserving uninstall: PASS"
 
+      - name: macOS transaction crash-recovery acceptance (loaded and stopped LaunchAgent)
+        shell: bash
+        run: python3 tests/release/test_macos_pkg_transaction_recovery.py
+
   installer-windows:
     name: Installer smoke (Windows)
     runs-on: windows-latest
