@@ -240,3 +240,12 @@ Esta matriz documenta el diseño y la auditoría estática; no implementa ARPS n
 - La puerta verifica `RECOVERY_PENDING`, secuencia del journal, keyring raíz firmado, consumo atómico del nonce y estabilidad del snapshot ARPS. No ejecuta el plan ni cambia el estado.
 - CI `47518341431`: SUCCESS, 4/4 jobs, 926 tests; smoke installers Linux/Windows/macOS aprobados; SBOM y auditoría de dependencias aprobados (`pip-audit`: no known vulnerabilities).
 - ARPS-4 sigue parcial: trust anchor de raíz provisionado por canal independiente y anti-rollback externo pendientes. ARPS-5 no tiene executor.
+
+
+### ARPS-5 — integración del plan de limpieza con Recovery Manager — 2026-12-05
+
+- La transición `RECOVERY_CHALLENGE_ISSUED` está permitida desde `CLEANUP_PENDING`, pasando a `RECOVERY_PENDING`. El planificador acepta ambos estados; para autorización, el plan debe generarse sobre el snapshot final `RECOVERY_PENDING` (secuencia y digest exactos).
+- `RecoveryManager.authorize_plan()` comprueba tipo/digest del plan, estado persistente, secuencia y digest del snapshot; deriva el conjunto de acciones requerido de cada item y exige que la autorización Ed25519 firmada cubra todas esas acciones y no incluya otras ajenas al plan (excepto revalidación).
+- Se agregaron pruebas para el flujo válido, snapshot obsoleto y planificación ligada a `RECOVERY_PENDING`.
+- CI `47518799420`: SUCCESS, 4/4 jobs, 929 tests aprobados, smoke installers Linux/Windows/macOS aprobados, SBOM y auditoría de dependencias sin vulnerabilidades conocidas.
+- **No hay ejecución todavía:** el método solo autoriza; no modifica archivos, no realiza cuarentena/restauración y no cambia a `RECOVERED_LICENSE_REQUIRED`. El executor con journal transaccional, rollback y recuperación de interrupciones sigue pendiente. También sigue pendiente la raíz de confianza provisionada por canal independiente y el anti-rollback externo.
