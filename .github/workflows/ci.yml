@@ -301,7 +301,7 @@ jobs:
       - name: Build unsigned test-only Debian package with ephemeral manifest key
         shell: bash
         run: |
-          AXYRON_PYTHON_RUNTIME_DIR="$PWD/dist/runtime/python-3.12.16-linux-x86_64" \\
+          AXYRON_PYTHON_RUNTIME_DIR="$PWD/dist/runtime/python-3.12.16-linux-x86_64" \
             bash scripts/release/build_deb.sh 0.1.0 amd64
           PACKAGE="dist/pkg/axyron-core_0.1.0_amd64.deb"
           test -s "$PACKAGE"
