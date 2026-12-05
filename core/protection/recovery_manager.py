@@ -308,6 +308,55 @@ class RecoveryManager:
             raise RecoveryManagerError("renewal time must be timezone-aware")
         if current.astimezone(latest_expiry.tzinfo) < latest_expiry:
             raise RecoveryManagerError("previous recovery authority has not expired; renewal is premature")
+        try:
+            preverified = self._challenge_store.verify_pending_with_keyring(
+                authorization_document,
+                verifier=self._authorization_verifier,
+                keyring_document=keyring_document,
+                root_public_key=root_public_key,
+                version_store=self._keyring_version_store,
+                now=now,
+            )
+        except Exception:
+            raise RecoveryManagerError("renewed recovery authority failed read-only challenge verification") from None
+        original = history[0]
+        stable_fields = (
+            "device_id", "installation_id", "incident_id",
+            "recovery_sequence", "target_plan_digest", "target_release_digest",
+        )
+        candidate = {
+            "device_id": preverified.device_id,
+            "installation_id": preverified.installation_id,
+            "incident_id": preverified.incident_id,
+            "recovery_sequence": preverified.recovery_sequence,
+            "target_plan_digest": preverified.target_plan_digest,
+            "target_release_digest": preverified.target_release_digest,
+        }
+        if any(candidate[field] != original.get(field) for field in stable_fields):
+            raise RecoveryManagerError("renewed authority changes the original recovery identity or signed release")
+        required_scope = set()
+        for item in plan.items:
+            if item.action is ARPSCleanupAction.QUARANTINE_MISMATCHED_FILE:
+                required_scope.add("quarantine_manifest_owned_component")
+            elif item.action is ARPSCleanupAction.RESTORE_MISSING_FILE:
+                required_scope.update({"restore_manifest_owned_component", "restore_signed_release"})
+            else:
+                raise RecoveryManagerError("renewal plan contains an unsupported action")
+        if (
+            not required_scope.issubset(set(preverified.actions))
+            or not set(preverified.actions).issubset(required_scope | {"revalidate_installation"})
+            or (
+                expected_release_digest is not None
+                and preverified.target_release_digest != expected_release_digest
+            )
+        ):
+            raise RecoveryManagerError("renewed authority changes the original recovery action scope")
+        if (
+            preverified.nonce in {record.get("nonce") for record in history}
+            or preverified.payload_sha256 in {record.get("payload_sha256") for record in history}
+            or preverified.issued_at < latest_expiry
+        ):
+            raise RecoveryManagerError("renewed authority reuses identity or predates previous expiry")
         authorization = self.authorize_plan(
             plan, authorization_document,
             keyring_document=keyring_document,
