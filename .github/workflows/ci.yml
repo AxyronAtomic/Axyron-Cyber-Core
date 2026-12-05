@@ -292,25 +292,21 @@ jobs:
           $prefix = Join-Path $env:ProgramData "Axyron-Core"
           $state = Join-Path $prefix "state"
           $venvPython = Join-Path (Join-Path $prefix "venv") "Scripts\python.exe"
-          $venvConfig = Join-Path (Join-Path $prefix "venv") "pyvenv.cfg"
-          if (-not (Test-Path -LiteralPath $venvConfig -PathType Leaf)) {
-              throw "Managed virtual environment metadata is missing."
+          if (-not (Test-Path -LiteralPath $venvPython -PathType Leaf)) {
+              throw "Managed Python venv interpreter is missing."
           }
-          $homeLine = Get-Content -LiteralPath $venvConfig | Where-Object { $_ -match '^home\s*=' } | Select-Object -First 1
-          if (-not $homeLine) { throw "pyvenv.cfg has no base interpreter home." }
-          $baseHome = ($homeLine -split '=', 2)[1].Trim()
-          $basePython = Join-Path $baseHome "python.exe"
-          if (-not (Test-Path -LiteralPath $basePython -PathType Leaf)) {
-              $basePython = Join-Path $baseHome "python3.12.exe"
-          }
-          if (-not (Test-Path -LiteralPath $basePython -PathType Leaf)) {
-              throw "The venv base interpreter is missing from its configured home: $baseHome"
-          }
+          $runtimeInfoJson = & $venvPython -c "import json, sys; print(json.dumps({'executable': sys.executable, 'base_prefix': sys.base_prefix, 'base_executable': getattr(sys, '_base_executable', '')}))"
+          if ($LASTEXITCODE -ne 0) { throw "Could not inspect Windows Python runtime metadata." }
+          $runtimeInfo = $runtimeInfoJson | ConvertFrom-Json
+          Write-Output "Windows venv interpreter: $($runtimeInfo.executable)"
+          Write-Output "Windows Python base prefix: $($runtimeInfo.base_prefix)"
+          Write-Output "Windows Python base executable: $($runtimeInfo.base_executable)"
           $managedRoot = [IO.Path]::GetFullPath((Join-Path $prefix "python")).TrimEnd([char]92) + [char]92
-          if (-not [IO.Path]::GetFullPath($basePython).StartsWith($managedRoot, [StringComparison]::OrdinalIgnoreCase)) {
-              throw "The venv depends on a Python base runtime outside the installer-owned managed runtime directory: $basePython"
+          $baseExecutable = [IO.Path]::GetFullPath($runtimeInfo.base_executable)
+          if (-not $baseExecutable.StartsWith($managedRoot, [StringComparison]::OrdinalIgnoreCase)) {
+              throw "The Windows venv depends on a Python base runtime outside the installer-owned managed runtime directory: $baseExecutable"
           }
-          & $venvPython -c "import sys, cryptography; assert sys.version_info[:3] == (3, 12, 16); print('Windows managed runtime:', sys.executable); print('Base runtime:', sys.base_prefix); print('Cryptography:', cryptography.__version__)"
+          & $venvPython -c "import sys, cryptography; assert sys.version_info[:3] == (3, 12, 16); print('Windows managed runtime imports: PASS; cryptography', cryptography.__version__)"
           if ($LASTEXITCODE -ne 0) { throw "Windows managed runtime import smoke failed." }
           $marker = Join-Path $state "acceptance-state.txt"
           if (-not (Test-Path -LiteralPath (Join-Path $prefix "venv\Scripts\python.exe") -PathType Leaf)) {
