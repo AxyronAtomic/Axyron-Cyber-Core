@@ -143,6 +143,41 @@ class ARPSStartupBootstrapTests(unittest.TestCase):
                 self.assertEqual(store.state, ARPSState.RECOVERY_PENDING)
                 self.assertEqual(store.history(), before)
 
+    def _enter_recovered_license_required(self, store):
+        from core.protection.sqlite_store import _RECOVERY_COMPLETION_CAPABILITY
+        store.transition(ARPSEvent.INITIAL_TAMPER_CONFIRMED)
+        store.transition(ARPSEvent.LOCKDOWN_APPLIED)
+        store.transition(ARPSEvent.RECOVERY_CHALLENGE_ISSUED)
+        store.transition(
+            ARPSEvent.RECOVERY_ACTIONS_COMPLETED,
+            _recovery_completion_capability=_RECOVERY_COMPLETION_CAPABILITY,
+        )
+
+    def test_post_recovery_clean_integrity_and_active_license_enable_recovered(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self._store(directory) as store:
+                self._enter_recovered_license_required(store)
+                result = assess_and_record_startup(store, _assessor(ARPSClassification.CLEAN))
+                self.assertEqual(result.license_status, "active")
+                self.assertEqual(store.state, ARPSState.RECOVERED)
+                self.assertEqual(store.history()[-1].event, ARPSEvent.POST_RECOVERY_VERIFICATION_PASSED)
+
+    def test_post_recovery_invalid_license_returns_to_license_review(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self._store(directory) as store:
+                self._enter_recovered_license_required(store)
+                assess_and_record_startup(store, _assessor(ARPSClassification.LICENSE_REVIEW))
+                self.assertEqual(store.state, ARPSState.LICENSE_REVIEW)
+                self.assertEqual(store.history()[-1].event, ARPSEvent.POST_RECOVERY_LICENSE_INVALID)
+
+    def test_post_recovery_integrity_mismatch_returns_to_lockdown(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with self._store(directory) as store:
+                self._enter_recovered_license_required(store)
+                assess_and_record_startup(store, _assessor(ARPSClassification.TAMPER_CONFIRMED))
+                self.assertEqual(store.state, ARPSState.LOCKDOWN)
+                self.assertEqual(store.history()[-1].event, ARPSEvent.POST_RECOVERY_INTEGRITY_FAILED)
+
     def test_post_recovery_state_cannot_be_changed_without_assessment_gate(self):
         with tempfile.TemporaryDirectory() as directory:
             with self._store(directory) as store:
