@@ -17,7 +17,6 @@ import re
 
 from core.protection.cleanup_plan import ARPSCleanupAction, ARPSCleanupPlan
 from core.protection.recovery_executor import (
-    RecoveryExecutorError,
     _open_absolute_directory_no_follow,
     _open_parent_directory,
     _open_private_directory,
@@ -293,7 +292,7 @@ class ARPSReleaseRollbackExecutor:
                 os.close(namespace_fd)
         except RecoveryRollbackError:
             raise
-        except (OSError, RecoveryExecutorError, Exception) as exc:
+        except Exception as exc:
             raise RecoveryRollbackError("rollback stopped safely; manual reconciliation may be required") from exc
         finally:
             for entry in locals().get("preflight", []):
