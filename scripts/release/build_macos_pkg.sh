@@ -143,6 +143,7 @@ done
 /bin/cp -p "$ROOT_DIR/scripts/install/uninstall_macos.sh" "$PKG_PREFIX/share/axyron-core/installer/uninstall_macos.sh"
 /bin/cp -p "$ROOT_DIR/scripts/release/prepare_macos_pkg_upgrade.py" "$PKG_PREFIX/share/axyron-core/installer/prepare_macos_pkg_upgrade.py"
 /bin/cp -p "$ROOT_DIR/scripts/release/configure_macos_pkg.py" "$PKG_PREFIX/share/axyron-core/installer/configure_macos_pkg.py"
+/bin/cp -p "$ROOT_DIR/scripts/release/set_macos_pkg_owner.py" "$PKG_PREFIX/share/axyron-core/installer/set_macos_pkg_owner.py"
 
 # Convert only absolute links that point back into the source prefix to
 # relative links. External links are accepted only for Apple-managed system
@@ -349,7 +350,7 @@ pkgbuild \
   --version "$VERSION" \
   --install-location "/" \
   --scripts "$PKG_SCRIPTS" \
-  --ownership preserve \
+  --ownership recommended \
   "$COMPONENT"
 
 cat > "$WORK/distribution.dist" <<DIST
