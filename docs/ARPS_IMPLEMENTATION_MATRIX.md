@@ -158,10 +158,10 @@ Requisitos de ejecución:
 
 ## 8. Bloqueos que deben resolverse antes de producción
 
-- No existe todavía el coordinador ARPS completo ni la persistencia transaccional de su máquina de estados.
+- Existe persistencia transaccional opt-in de estados y eventos ARPS (`core/protection/sqlite_store.py`), startup assessment y gate en autorización/revalidación. La carrera ARPS-2 sigue parcial: falta demostrar todas las rutas de dispatch, anclaje externo y lockdown nativo.
 - No existe el executor de limpieza selectiva basado en inventario de propiedad firmado.
 - No se ha verificado un Recovery Authority/Manager con autorización Ed25519 independiente, nonce anti-replay y rotación de claves.
-- La integración de Integrity Guardian no tiene aceptación nativa completa en Linux, Windows y macOS.
+- La integración de Integrity Guardian tiene pruebas de CI y smoke installers en Linux, Windows y macOS, pero no aceptación ARPS nativa completa en equipos reales.
 - El comportamiento de los servicios nativos ante lockdown, reinicio e interrupción no está aceptado en equipos reales.
 - La firma de producción, la provisión independiente de claves y las pruebas E2E requieren el entorno protegido de publicación/administración; no se deben simular con claves de producción en CI.
 
@@ -176,3 +176,17 @@ Esta matriz documenta el diseño y la auditoría estática; no implementa ARPS n
 - Clasificación y transiciones probadas: solo trust anchor + manifiesto válidos con mismatch crítico confirma tampering; fallos de licencia/red no abren limpieza; se exige lockdown antes del gate de limpieza y autorización antes de recuperación; tras recuperar se exige licencia e integridad válidas.
 - CI #1365 (`47473780797`) SUCCESS, 4/4 jobs; 851 tests aprobados, incluidos 16 tests ARPS; instaladores smoke Linux/Windows/macOS aprobados.
 - **ARPS-0 aceptado como contrato de estados/clasificación local.** No equivale a ARPS completo: no hay persistencia de estados, ejecución real de lockdown, cleanup executor, verificador de autorización Ed25519 ni integración nativa.
+
+
+### Estado ARPS-1 y ARPS-2 — 2026-12-05
+
+**ARPS-1 — aceptado por CI:** el adaptador evalúa el manifiesto/trust anchor y después el lease firmado. Solo un manifiesto autenticado con discrepancia crítica inventariada produce `TAMPER_CONFIRMED`; ausencia de verificador, firma inválida y licencia no verificable quedan en revisión. No se ejecuta ninguna acción destructiva.
+
+**ARPS-2 — parcial/en curso:**
+
+- Persistencia SQLite transaccional con journal SHA-256 encadenado, snapshot y detección de cambios inconsistentes.
+- Configuración opt-in mediante `arps_db` o `axyron-core serve --arps-db PATH`.
+- Evaluación al iniciar y gate de autorización/revalidación/catálogo; estados de revisión, lockdown y recuperación pendiente deniegan operaciones protegidas.
+- CI #1393 (`47475098340`) SUCCESS, 4/4 jobs, 884 tests aprobados; smoke installers Linux/Windows/macOS aprobados; SBOM, auditoría de dependencias y build de paquete aprobados.
+
+**Límites que siguen abiertos:** el hash-chain reside en la misma base local y no resiste a un atacante capaz de reescribirla y recalcular los digests; falta un ancla externa protegida. El lockdown implementado es una barrera lógica en las rutas de autorización cubiertas, no un stop nativo del proceso/servicio. No hay todavía cleanup planner/executor ni Recovery Authority.
