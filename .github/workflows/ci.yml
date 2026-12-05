@@ -261,7 +261,7 @@ jobs:
         run: |
           PREFIX="$HOME/Library/Application Support/Axyron-Core"
           mkdir -p "$PREFIX/state"
-          printf '%s\\n' 'customer-state-survives-uninstall' > "$PREFIX/state/acceptance-state.txt"
+          printf '%s\n' 'customer-state-survives-uninstall' > "$PREFIX/state/acceptance-state.txt"
           test -s "$PREFIX/config/service.json"
           test -s "$PREFIX/trust/core-license-keys.json"
           PREFIX="$PREFIX" bash scripts/install/uninstall_macos.sh --yes
