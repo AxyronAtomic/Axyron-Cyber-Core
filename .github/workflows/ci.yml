@@ -401,11 +401,20 @@ jobs:
               throw "Script-installed service remains before MSI acceptance."
           }
           if (Test-Path -LiteralPath $prefix) { Remove-Item -LiteralPath $prefix -Recurse -Force }
+          $msiPath = [IO.Path]::GetFullPath($env:AXYRON_TEST_MSI_PATH)
+          if (-not (Test-Path -LiteralPath $msiPath -PathType Leaf)) {
+              throw "The signed Windows MSI path is missing before installation: $msiPath"
+          }
           $installLog = Join-Path $env:RUNNER_TEMP "axyron-msi-install.log"
-          & msiexec.exe /i $env:AXYRON_TEST_MSI_PATH /qn /norestart /l*v $installLog
-          if ($LASTEXITCODE -notin @(0, 3010)) {
-              Get-Content -LiteralPath $installLog -Tail 120
-              throw "Windows MSI installation failed with exit code $LASTEXITCODE."
+          $installArgs = "/i `"$msiPath`" /qn /norestart /l*v `"$installLog`""
+          $installProcess = Start-Process -FilePath "msiexec.exe" -ArgumentList $installArgs -Wait -PassThru
+          if ($installProcess.ExitCode -notin @(0, 3010)) {
+              if (Test-Path -LiteralPath $installLog -PathType Leaf) {
+                  Get-Content -LiteralPath $installLog -Tail 160
+              } else {
+                  Write-Error "Windows Installer produced no verbose log at: $installLog"
+              }
+              throw "Windows MSI installation failed with exit code $($installProcess.ExitCode)."
           }
           $venvPython = Join-Path $prefix "venv\Scripts\python.exe"
           $service = Get-CimInstance Win32_Service -Filter "Name='AxyronCore'"
@@ -435,10 +444,15 @@ jobs:
           [IO.File]::WriteAllText($keyringPath, '{"acceptance_marker":"msi-license-trust-survives-uninstall"}', (New-Object System.Text.UTF8Encoding($false)))
 
           $uninstallLog = Join-Path $env:RUNNER_TEMP "axyron-msi-uninstall.log"
-          & msiexec.exe /x $env:AXYRON_TEST_MSI_PATH /qn /norestart /l*v $uninstallLog
-          if ($LASTEXITCODE -notin @(0, 3010)) {
-              Get-Content -LiteralPath $uninstallLog -Tail 120
-              throw "Windows MSI uninstall failed with exit code $LASTEXITCODE."
+          $uninstallArgs = "/x `"$msiPath`" /qn /norestart /l*v `"$uninstallLog`""
+          $uninstallProcess = Start-Process -FilePath "msiexec.exe" -ArgumentList $uninstallArgs -Wait -PassThru
+          if ($uninstallProcess.ExitCode -notin @(0, 3010)) {
+              if (Test-Path -LiteralPath $uninstallLog -PathType Leaf) {
+                  Get-Content -LiteralPath $uninstallLog -Tail 160
+              } else {
+                  Write-Error "Windows Installer produced no verbose log at: $uninstallLog"
+              }
+              throw "Windows MSI uninstall failed with exit code $($uninstallProcess.ExitCode)."
           }
           if (Get-CimInstance Win32_Service -Filter "Name='AxyronCore'" -ErrorAction SilentlyContinue) {
               throw "MSI uninstall left the AxyronCore service registered."
