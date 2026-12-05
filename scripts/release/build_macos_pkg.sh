@@ -72,6 +72,18 @@ mkdir -p "$PKG_PREFIX" "$PKG_SCRIPTS"
 for directory in venv python bin; do
   /usr/bin/ditto "$PREFIX/$directory" "$PKG_PREFIX/$directory"
 done
+ENTRYPOINT="$PKG_PREFIX/venv/bin/axyron-core"
+[[ -f "$ENTRYPOINT" && ! -L "$ENTRYPOINT" ]] || {
+  echo "Managed axyron-core console entrypoint is missing or unsafe." >&2
+  exit 2
+}
+cat > "$ENTRYPOINT" <<'ENTRYPOINT'
+#!/bin/sh
+set -eu
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)"
+exec "$SCRIPT_DIR/python" -m core.cli "$@"
+ENTRYPOINT
+/bin/chmod 755 "$ENTRYPOINT"
 mkdir -p "$PKG_PREFIX/trust" "$PKG_PREFIX/share/axyron-core/installer"
 for file in integrity-manifest.json integrity-public.pem; do
   /bin/cp -p "$PREFIX/trust/$file" "$PKG_PREFIX/trust/$file"
