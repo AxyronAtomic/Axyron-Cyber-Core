@@ -150,7 +150,7 @@ Requisitos de ejecución:
 | ARPS-1 — clasificador de integridad/licencia | Adaptador sobre Guardian y LicenseGuard | Solo finding firmado de archivo crítico produce `TAMPER_CONFIRMED`; licencia/red producen revisión/bloqueo sin limpieza |
 | ARPS-2 — lockdown persistente | Store transaccional de incidente/estado | Bloquea autorización y dispatch incluso tras reinicio; no replay automático |
 | ARPS-3 — cleanup planner/executor | Planificador dry-run ligado a manifiesto firmado y snapshot ARPS persistente; executor pendiente | Planificación: ownership, path containment, rehash, rechazo de symlinks/reparse points y digest verificable. Pendiente executor con journal, idempotencia, interrupción y preservación |
-| ARPS-4 — Recovery Authority | Keyring independiente, desafío nonce y verificador Ed25519 | Vinculación dispositivo/instalación/incidente, expiración, key rotation/revocation, acciones limitadas y anti-replay |
+| ARPS-4 — Recovery Authority | Verificador Ed25519 y store SQLite de desafíos/consumo atómico de nonce | Verificación de firma/alcance y anti-replay local implementados; key rotation/revocation operacional, provisión segura del keyring y ancla externa pendientes |
 | ARPS-5 — Recovery Manager | Restauración controlada y revalidación | No se ejecuta sin autorización; licencia sigue siendo obligatoria después de recuperar |
 | ARPS-6 — servicios nativos | Adaptadores systemd, LaunchAgent y Windows SCM | Bloqueo/recuperación probados en SO real; sin simular aceptación nativa |
 | ARPS-7 — validación adversarial | Suite de seguridad y pruebas de recuperación | Cobertura de ataques, carreras, fallos de disco, reinicios, replay, claves rotadas y preservación |
@@ -200,3 +200,12 @@ Esta matriz documenta el diseño y la auditoría estática; no implementa ARPS n
 - El digest del plan vincula manifiesto, rutas/acciones/hashes y snapshot ARPS (secuencia y digest). No se ha implementado ningún executor: el planificador no escribe, mueve ni elimina archivos.
 - CI #1414 (`47475747068`) SUCCESS, 4/4 jobs; 895 tests aprobados; smoke installers Linux/Windows/macOS aprobados; SBOM, auditoría de dependencias y build aprobados.
 - **ARPS-3 sigue parcial** hasta implementar el executor firmado/autorizarlo, journal persistente de operaciones, revalidación justo antes de cada acción, recuperación de interrupciones y aceptación nativa.
+
+
+### Estado ARPS-4 — verificador y consumo anti-replay local — 2026-12-05
+
+- `RecoveryAuthorizationVerifier` valida JSON canónico firmado Ed25519, clave de confianza identificada por `key_id`, dispositivo, instalación, incidente, nonce, expiración, secuencia y acciones allowlisted. Rechaza campos desconocidos, claves duplicadas, firmas no canónicas y ventanas temporales superiores a diez minutos.
+- `RecoveryChallengeStore` emite un nonce aleatorio y registra alcance/secuencia/expiración en SQLite. Al consumir, recupera el alcance desde la fila persistida, verifica el documento firmado y marca el nonce como consumido en la misma transacción `BEGIN IMMEDIATE`. La prueba con dos conexiones confirma un único consumo.
+- CI #latest run `47476949869`, commit `8227118318e342f7b8425ca07cf647050bf61830`: SUCCESS, 4/4 jobs; 909 tests aprobados; smoke installers Linux/Windows/macOS aprobados; SBOM y build sdist/wheel aprobados; `pip-audit` no encontró vulnerabilidades conocidas.
+- El almacenamiento SQLite local no es resistente a un atacante con control suficiente del usuario/root que pueda sustituir o reescribir la DB. POSIX aplica modo `0600`; ACL de Windows y protección externa/hardware siguen pendientes.
+- **ARPS-4 sigue parcial:** no hay provisión operacional del keyring, rotación/revocación de claves, Recovery Manager, ni ejecución de recuperación/limpieza. No se marca carrera completa.
