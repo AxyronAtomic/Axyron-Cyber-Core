@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from core.protection.cleanup_plan import ARPSCleanupAction, ARPSCleanupItem, ARPSCleanupPlan
 from core.protection.recovery_manager import RecoveryManager, RecoveryManagerError
+from core.protection.recovery_journal import RecoveryExecutionJournal
 from core.protection.recovery_store import RecoveryChallengeStore
 from core.protection.recovery_keyring import RecoveryKeyringVersionStore
 from core.protection.sqlite_store import ARPSStateStore
@@ -176,6 +177,33 @@ class RecoveryManagerTests(unittest.TestCase):
         )
         self.assertIn("quarantine_manifest_owned_component", verified.actions)
         self.assertIs(self.state.state, ARPSState.RECOVERY_PENDING)
+
+    def test_authorize_and_journal_plan_persists_before_any_execution(self):
+        sequence = self._enter_recovery_pending()
+        plan = self._cleanup_plan_bound_to_current_snapshot(sequence)
+        authorization, keyring = self._challenge_and_documents(
+            sequence,
+            plan_digest=plan.digest,
+            actions=("quarantine_manifest_owned_component", "revalidate_installation"),
+        )
+        manager = RecoveryManager(
+            state_store=self.state,
+            challenge_store=self.challenges,
+            keyring_version_store=self.versions,
+        )
+        with RecoveryExecutionJournal(self.root / "execution.sqlite3") as journal:
+            verified, snapshot = manager.authorize_and_journal_plan(
+                plan,
+                authorization,
+                keyring_document=keyring,
+                root_public_key=self.root_public,
+                journal=journal,
+                now=self.now + timedelta(seconds=2),
+            )
+            self.assertEqual(verified.target_plan_digest, plan.digest)
+            self.assertEqual(snapshot.status, "prepared")
+            self.assertEqual(snapshot.actions[0].status, "planned")
+            self.assertTrue(journal.verify())
 
     def test_authorize_plan_rejects_plan_from_previous_state_snapshot(self):
         sequence = self._enter_recovery_pending()
