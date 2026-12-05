@@ -229,26 +229,106 @@ cat > "$WORK/distribution.dist" <<DIST
 </installer-gui-script>
 DIST
 
-IDENTITY="${AXYRON_MACOS_INSTALLER_IDENTITY:-}"
-NOTARY_PROFILE="${AXYRON_MACOS_NOTARY_PROFILE:-}"
-if [[ -n "$IDENTITY" ]]; then
-  [[ -n "$NOTARY_PROFILE" ]] || {
-    echo "Production Developer ID Installer signing requires AXYRON_MACOS_NOTARY_PROFILE." >&2
+CODE_IDENTITY="$(printenv AXYRON_MACOS_CODE_SIGN_IDENTITY || true)"
+INSTALLER_IDENTITY="$(printenv AXYRON_MACOS_INSTALLER_IDENTITY || true)"
+NOTARY_PROFILE="$(printenv AXYRON_MACOS_NOTARY_PROFILE || true)"
+ALLOW_UNSIGNED="$(printenv AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE || true)"
+if [[ -n "$CODE_IDENTITY" || -n "$INSTALLER_IDENTITY" || -n "$NOTARY_PROFILE" ]]; then
+  [[ -n "$CODE_IDENTITY" && -n "$INSTALLER_IDENTITY" && -n "$NOTARY_PROFILE" ]] || {
+    echo "Production macOS release requires Developer ID Application, Developer ID Installer, and notarization profile credentials together." >&2
     exit 5
   }
-  productbuild --sign "$IDENTITY" --distribution "$WORK/distribution.dist" --package-path "$WORK" "$OUTPUT"
+  [[ -n "$(printenv AXYRON_RELEASE_MANIFEST_PRIVATE_KEY || true)" ]] || {
+    echo "Production code signing requires AXYRON_RELEASE_MANIFEST_PRIVATE_KEY to re-sign the post-signing Guardian manifest." >&2
+    exit 5
+  }
+  for tool in codesign security xcrun; do
+    command -v "$tool" >/dev/null 2>&1 || { echo "Required production signing tool is missing: $tool" >&2; exit 5; }
+  done
+  security find-identity -v -p codesigning > "$WORK/signing-identities.txt"
+  grep -F "$CODE_IDENTITY" "$WORK/signing-identities.txt" >/dev/null || {
+    echo "Configured Developer ID Application identity is not available in the signing keychain." >&2
+    exit 5
+  }
+  grep -F "$INSTALLER_IDENTITY" "$WORK/signing-identities.txt" >/dev/null || {
+    echo "Configured Developer ID Installer identity is not available in the signing keychain." >&2
+    exit 5
+  }
+
+  # Sign embedded Mach-O executables and libraries before signing containing
+  # frameworks. The Guardian manifest is regenerated afterwards because code
+  # signatures change the bytes of native extension modules.
+  python3 - "$PKG_PREFIX" "$CODE_IDENTITY" <<'PY'
+import subprocess
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+identity = sys.argv[2]
+candidates = []
+for path in root.rglob("*"):
+    if not path.is_file() or path.is_symlink():
+        continue
+    if not (path.stat().st_mode & 0o111 or path.suffix in {".so", ".dylib", ".bundle"}):
+        continue
+    description = subprocess.run(["file", "-b", str(path)], check=True, capture_output=True, text=True).stdout
+    if "Mach-O" in description:
+        candidates.append(path)
+if not candidates:
+    raise SystemExit("No embedded Mach-O code was found to sign in the macOS runtime payload")
+for path in sorted(candidates, key=lambda item: (len(item.parts), str(item)), reverse=True):
+    subprocess.run(
+        ["codesign", "--force", "--options", "runtime", "--timestamp", "--sign", identity, str(path)],
+        check=True,
+    )
+frameworks = sorted(
+    (path for path in root.rglob("*.framework") if path.is_dir() and not path.is_symlink()),
+    key=lambda item: (len(item.parts), str(item)),
+    reverse=True,
+)
+for framework in frameworks:
+    subprocess.run(
+        ["codesign", "--force", "--options", "runtime", "--timestamp", "--sign", identity, str(framework)],
+        check=True,
+    )
+for path in candidates:
+    subprocess.run(["codesign", "--verify", "--strict", str(path)], check=True)
+for framework in frameworks:
+    subprocess.run(["codesign", "--verify", "--deep", "--strict", str(framework)], check=True)
+details = subprocess.run(
+    ["codesign", "--display", "--verbose=4", str(candidates[0])],
+    check=False, capture_output=True, text=True,
+)
+authority = details.stdout + details.stderr
+if "Authority=Developer ID Application:" not in authority:
+    raise SystemExit("Embedded Mach-O code is not signed with a Developer ID Application certificate")
+print(f"Developer ID Application signatures verified for {len(candidates)} Mach-O files and {len(frameworks)} frameworks")
+PY
+
+  PYTHONPATH="$PKG_PREFIX/venv/lib/python3.12/site-packages" "$PYTHON" "$ROOT_DIR/scripts/release/build_integrity_manifest.py" \
+    --root "$PKG_PREFIX/venv/lib/python3.12/site-packages" \
+    --manifest "$PKG_PREFIX/trust/integrity-manifest.json" \
+    --public-key "$PKG_PREFIX/trust/integrity-public.pem" \
+    --version "$VERSION" \
+    --include core --include security --include integrations
+
+  productbuild --sign "$INSTALLER_IDENTITY" --distribution "$WORK/distribution.dist" --package-path "$WORK" "$OUTPUT"
   SIGNATURE="$(pkgutil --check-signature "$OUTPUT" 2>&1)"
   printf '%s\n' "$SIGNATURE"
-  grep -F "$IDENTITY" <<< "$SIGNATURE" >/dev/null || {
+  grep -F "$INSTALLER_IDENTITY" <<< "$SIGNATURE" >/dev/null || {
     echo "PKG signature does not match the configured Developer ID Installer identity." >&2
+    exit 6
+  }
+  grep -F "Developer ID Installer:" <<< "$SIGNATURE" >/dev/null || {
+    echo "PKG is not signed by a Developer ID Installer certificate." >&2
     exit 6
   }
   xcrun notarytool submit "$OUTPUT" --keychain-profile "$NOTARY_PROFILE" --wait
   xcrun stapler staple "$OUTPUT"
   xcrun stapler validate "$OUTPUT"
 else
-  [[ "${AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE:-0}" == "1" ]] || {
-    echo "A Developer ID Installer identity and notarization profile are required for production PKG output." >&2
+  [[ "$ALLOW_UNSIGNED" == "1" ]] || {
+    echo "A Developer ID Application identity, Developer ID Installer identity, and notarization profile are required for production PKG output." >&2
     exit 5
   }
   productbuild --distribution "$WORK/distribution.dist" --package-path "$WORK" "$OUTPUT"
