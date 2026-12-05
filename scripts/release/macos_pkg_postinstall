@@ -61,8 +61,13 @@ fi
 
 PREFIX="$HOME_REAL/Library/Application Support/Axyron-Core"
 
+TMP_CFG=""
 transaction_rollback_on_failure() {
   status=$?
+  trap - EXIT
+  if [[ -n "${TMP_CFG:-}" ]]; then
+    /bin/rm -f "$TMP_CFG" || true
+  fi
   if [[ "$status" -ne 0 ]]; then
     echo "macOS PKG postinstall failed; attempting durable runtime rollback." >&2
     run_as_target_user /usr/bin/python3 "$SCRIPT_DIR/macos_pkg_transaction.py" rollback --prefix "$PREFIX" || {
@@ -146,7 +151,6 @@ esac
 }
 NEW_HOME="$PREFIX/python/$RELATIVE_HOME"
 TMP_CFG="$(/usr/bin/mktemp "$PREFIX/venv/.pyvenv.cfg.XXXXXX")"
-trap 'rm -f "$TMP_CFG"' EXIT
 /usr/bin/awk -v prefix="$PREFIX" -v new_home="$NEW_HOME" '
   BEGIN { replaced = 0; token = "@AXYRON_CORE_PREFIX@" }
   /^home[[:space:]]*=/ {
@@ -168,7 +172,7 @@ trap 'rm -f "$TMP_CFG"' EXIT
 ' "$CFG" > "$TMP_CFG"
 /bin/chmod 0644 "$TMP_CFG"
 /bin/mv -f "$TMP_CFG" "$CFG"
-trap - EXIT
+TMP_CFG=""
 
 PYTHON="$PREFIX/venv/bin/python"
 [[ -x "$PYTHON" ]] || {
