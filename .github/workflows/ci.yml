@@ -268,10 +268,10 @@ jobs:
           test ! -e "$PREFIX/venv"
           test ! -e "$PREFIX/bin"
           test ! -e "$PREFIX/python"
-          test -s "$PREFIX/config/service.json"
-          test -s "$PREFIX/trust/axyron-release-ed25519.pub"
-          grep -Fxq 'customer-state-survives-uninstall' "$PREFIX/state/acceptance-state.txt"
-          test ! -e "$HOME/Library/LaunchAgents/com.axyron.atomic-core.plist"
+          if [[ ! -s "$PREFIX/config/service.json" ]]; then echo "Service config was not preserved"; exit 1; fi
+          if [[ ! -s "$PREFIX/trust/axyron-release-ed25519.pub" ]]; then echo "Release trust anchor was not preserved or was never provisioned"; find "$PREFIX/trust" -maxdepth 1 -type f -print; exit 1; fi
+          if ! grep -Fxq 'customer-state-survives-uninstall' "$PREFIX/state/acceptance-state.txt"; then echo "Customer state marker changed or disappeared"; cat "$PREFIX/state/acceptance-state.txt"; exit 1; fi
+          if [[ -e "$HOME/Library/LaunchAgents/com.axyron.atomic-core.plist" ]]; then echo "LaunchAgent plist remains after uninstall"; exit 1; fi
           echo "macOS runtime/launchd removal and customer-data preservation: PASS"
 
   installer-windows:
