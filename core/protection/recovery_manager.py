@@ -239,6 +239,65 @@ class RecoveryManager:
             raise RecoveryManagerError("authorized plan could not be durably journaled") from None
         return authorization, snapshot
 
+    def authorize_rollback(
+        self,
+        plan: ARPSCleanupPlan,
+        authorization_document: str | bytes,
+        *,
+        keyring_document: str | bytes,
+        root_public_key: bytes | str,
+        journal: RecoveryExecutionJournal,
+        now: datetime | None = None,
+    ) -> VerifiedRecoveryAuthorization:
+        """Consume a distinct signed authority for rolling back verified restores.
+
+        The original restore authorization is deliberately insufficient. Every
+        action must already be verified and have a journaled inode identity.
+        This method authorizes only; it performs no filesystem operation.
+        """
+        if not isinstance(plan, ARPSCleanupPlan) or not plan.verify_digest() or not plan.items:
+            raise RecoveryManagerError("rollback plan is malformed or empty")
+        if not isinstance(journal, RecoveryExecutionJournal):
+            raise TypeError("journal must be a RecoveryExecutionJournal")
+        if any(item.action is not ARPSCleanupAction.RESTORE_MISSING_FILE for item in plan.items):
+            raise RecoveryManagerError("rollback currently supports only signed-release restore plans")
+        try:
+            snapshot = journal.snapshot(plan.plan_id)
+            if (
+                snapshot.plan_digest != plan.digest
+                or snapshot.state_sequence != plan.state_sequence
+                or snapshot.state_digest != plan.state_digest
+                or len(snapshot.actions) != len(plan.items)
+            ):
+                raise RecoveryManagerError("journal is not bound to the exact rollback plan")
+            for index, action in enumerate(snapshot.actions):
+                if (
+                    action.index != index
+                    or action.relative_path != plan.items[index].relative_path
+                    or action.action != ARPSCleanupAction.RESTORE_MISSING_FILE.value
+                    or action.status != "verified"
+                    or action.expected_sha256 != plan.items[index].expected_sha256
+                    or journal.restored_identity(plan.plan_id, index) is None
+                ):
+                    raise RecoveryManagerError("every rollback target must be verified and inode-journaled")
+        except RecoveryManagerError:
+            raise
+        except Exception:
+            raise RecoveryManagerError("rollback journal could not be verified") from None
+
+        authorization = self.authorize(
+            authorization_document,
+            keyring_document=keyring_document,
+            root_public_key=root_public_key,
+            expected_plan_digest=plan.digest,
+            now=now,
+        )
+        required = {"rollback_restored_component"}
+        allowed = required | {"revalidate_installation"}
+        if not required.issubset(set(authorization.actions)) or not set(authorization.actions).issubset(allowed):
+            raise RecoveryManagerError("signed authorization does not exclusively cover rollback")
+        return authorization
+
     def authorize(
         self,
         authorization_document: str | bytes,
