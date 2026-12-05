@@ -7,12 +7,29 @@ ACTUAL_ARCH="$(uname -m)"
   echo "This AXYRON PKG targets $EXPECTED_ARCH, but the current Mac is $ACTUAL_ARCH." >&2
   exit 79
 }
+# Installer package scripts execute as root. Resolve the active console
+# account explicitly, then run user-scoped migration work in that account.
 if [[ "$(id -u)" -eq 0 ]]; then
-  echo "AXYRON per-user PKG upgrade must run in the current user's home domain, not as root." >&2
-  exit 80
+  TARGET_USER="$(/usr/bin/stat -f '%Su' /dev/console)"
+  [[ -n "$TARGET_USER" && "$TARGET_USER" != "root" && "$TARGET_USER" != "loginwindow" ]] || {
+    echo "No active non-root console user is available for this per-user package." >&2
+    exit 80
+  }
+  TARGET_UID="$(/usr/bin/id -u "$TARGET_USER")"
+  HOME_REAL="$(/usr/bin/dscl . -read "/Users/$TARGET_USER" NFSHomeDirectory | /usr/bin/awk '{print $2}')"
+  [[ -n "$HOME_REAL" && -d "$HOME_REAL" && ! -L "$HOME_REAL" ]] || {
+    echo "Active console user's home directory is missing or unsafe." >&2
+    exit 81
+  }
+  run_as_target_user() {
+    /bin/launchctl asuser "$TARGET_UID" /usr/bin/sudo -u "$TARGET_USER" -H /usr/bin/env HOME="$HOME_REAL" "$@"
+  }
+else
+  TARGET_USER="$(/usr/bin/id -un)"
+  TARGET_UID="$(/usr/bin/id -u)"
+  HOME_REAL="$(cd "${HOME:?Installer did not provide the current user's home directory}" && pwd -P)"
+  run_as_target_user() { env HOME="$HOME_REAL" "$@"; }
 fi
-: "${HOME:?Installer did not provide the current user's home directory}"
-HOME_REAL="$(cd "$HOME" && pwd -P)"
 [[ "$HOME_REAL" != "/" && "$HOME_REAL" != "/var/root" ]] || {
   echo "Refusing to upgrade an AXYRON installation outside a normal user home." >&2
   exit 81
@@ -42,4 +59,4 @@ HELPER="$PREFIX/share/axyron-core/installer/prepare_macos_pkg_upgrade.py"
   echo "Existing runtime lacks its trusted PKG upgrade helper; use the supported uninstaller before retrying." >&2
   exit 83
 }
-"$PYTHON" "$HELPER" --prefix "$PREFIX"
+run_as_target_user "$PYTHON" "$HELPER" --prefix "$PREFIX"
