@@ -291,6 +291,27 @@ jobs:
         run: |
           $prefix = Join-Path $env:ProgramData "Axyron-Core"
           $state = Join-Path $prefix "state"
+          $venvPython = Join-Path $prefix "venv\\Scripts\\python.exe"
+          $venvConfig = Join-Path $prefix "venv\\pyvenv.cfg"
+          if (-not (Test-Path -LiteralPath $venvConfig -PathType Leaf)) {
+              throw "Managed virtual environment metadata is missing."
+          }
+          $homeLine = Get-Content -LiteralPath $venvConfig | Where-Object { $_ -match '^home\\s*=' } | Select-Object -First 1
+          if (-not $homeLine) { throw "pyvenv.cfg has no base interpreter home." }
+          $baseHome = ($homeLine -split '=', 2)[1].Trim()
+          $basePython = Join-Path $baseHome "python.exe"
+          if (-not (Test-Path -LiteralPath $basePython -PathType Leaf)) {
+              $basePython = Join-Path $baseHome "python3.12.exe"
+          }
+          if (-not (Test-Path -LiteralPath $basePython -PathType Leaf)) {
+              throw "The venv base interpreter is missing from its configured home: $baseHome"
+          }
+          $managedRoot = [IO.Path]::GetFullPath((Join-Path $prefix "python")).TrimEnd('\\') + '\\'
+          if (-not [IO.Path]::GetFullPath($basePython).StartsWith($managedRoot, [StringComparison]::OrdinalIgnoreCase)) {
+              throw "The venv depends on a Python base runtime outside the installer-owned managed runtime directory: $basePython"
+          }
+          & $venvPython -c "import sys, cryptography; assert sys.version_info[:3] == (3, 12, 16); print('Windows managed runtime:', sys.executable); print('Base runtime:', sys.base_prefix); print('Cryptography:', cryptography.__version__)"
+          if ($LASTEXITCODE -ne 0) { throw "Windows managed runtime import smoke failed." }
           $marker = Join-Path $state "acceptance-state.txt"
           if (-not (Test-Path -LiteralPath (Join-Path $prefix "venv\Scripts\python.exe") -PathType Leaf)) {
               throw "Managed Python runtime was not installed."
