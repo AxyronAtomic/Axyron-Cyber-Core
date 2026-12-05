@@ -68,6 +68,16 @@ def _parse_timestamp(value: object, field: str) -> datetime:
 
 
 @dataclass(frozen=True, slots=True)
+class RecoveryTrustedKey:
+    """A provisioned recovery public key with explicit rotation/revocation dates."""
+
+    public_key: bytes | str
+    not_before: datetime
+    expires_at: datetime | None = None
+    revoked_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class VerifiedRecoveryAuthorization:
     key_id: str
     device_id: str
@@ -183,7 +193,31 @@ class RecoveryAuthorizationVerifier:
         key_material = trusted_keyring.get(key_id)
         if key_material is None:
             raise RecoveryAuthorizationError("recovery signing key is not trusted")
+        if isinstance(key_material, RecoveryTrustedKey):
+            not_before = key_material.not_before
+            expires_at = key_material.expires_at
+            revoked_at = key_material.revoked_at
+            for field_name, timestamp in (
+                ("not_before", not_before),
+                ("expires_at", expires_at),
+                ("revoked_at", revoked_at),
+            ):
+                if timestamp is not None and (
+                    not isinstance(timestamp, datetime)
+                    or timestamp.tzinfo is None
+                    or timestamp.utcoffset() != timedelta(0)
+                ):
+                    raise RecoveryAuthorizationError(f"trusted key {field_name} must be timezone-aware UTC")
+            if current < not_before:
+                raise RecoveryAuthorizationError("recovery signing key is not active yet")
+            if expires_at is not None and current >= expires_at:
+                raise RecoveryAuthorizationError("recovery signing key has expired")
+            if revoked_at is not None and current >= revoked_at:
+                raise RecoveryAuthorizationError("recovery signing key has been revoked")
+            key_material = key_material.public_key
         key_bytes = key_material.encode("utf-8") if isinstance(key_material, str) else key_material
+        if not isinstance(key_bytes, bytes):
+            raise RecoveryAuthorizationError("recovery public key material is invalid")
         try:
             if key_bytes.startswith(b"-----BEGIN"):
                 public_key = serialization.load_pem_public_key(key_bytes)
