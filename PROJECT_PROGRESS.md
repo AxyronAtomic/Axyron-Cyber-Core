@@ -1399,3 +1399,7 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - **Importante:** el journal solo registra. No realiza cuarentena, restauración, descarga de releases, rollback de archivos ni verificación de instalación. Tampoco constituye por sí solo una frontera de seguridad: el futuro executor deberá volver a validar la autorización original, el estado ARPS, el manifiesto firmado y cada ruta justo antes de cada operación.
 - CI final `47519329236`, commit `eb563ae7585b65d3c038b61b4eb3d8b4f2481af3`: SUCCESS, 4/4 jobs, **936 tests aprobados**, smoke installers Linux/Windows/macOS aprobados, SBOM generado y `pip-audit` sin vulnerabilidades conocidas.
 - El progreso global permanece sin cambios; ARPS-5 sigue parcial hasta implementar y probar executor real, rollback y recuperación tras interrupción.
+
+
+- Se integró `RecoveryManager.authorize_and_journal_plan()`: primero consume y valida la autorización firmada contra el plan y snapshot exactos; después persiste el plan y sus acciones en `RecoveryExecutionJournal`. Si el guardado del journal falla, el nonce permanece consumido y no se ejecuta ninguna operación. Test de integración aprobado.
+- CI de esta integración `47519571911`, commit `84a90f838e00fcfc39a9a180d5d12d016a9b146f`: SUCCESS, 4/4 jobs, **937 tests aprobados**, smoke installers Linux/Windows/macOS aprobados, SBOM generado y `pip-audit` sin vulnerabilidades conocidas.
