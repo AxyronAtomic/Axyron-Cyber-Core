@@ -1,0 +1,76 @@
+#!/bin/bash
+set -euo pipefail
+
+if [[ "$(id -u)" -eq 0 ]]; then
+  echo "AXYRON per-user PKG must run in the current user's home domain, not as root." >&2
+  exit 70
+fi
+: "${HOME:?Installer did not provide the current user's home directory}"
+HOME_REAL="$(cd "$HOME" && pwd -P)"
+[[ "$HOME_REAL" != "/" && "$HOME_REAL" != "/var/root" ]] || {
+  echo "Refusing to install AXYRON into a system/root home directory." >&2
+  exit 71
+}
+
+PREFIX="$HOME_REAL/Library/Application Support/Axyron-Core"
+CFG="$PREFIX/venv/pyvenv.cfg"
+[[ -f "$CFG" && ! -L "$CFG" ]] || {
+  echo "Installed venv configuration is missing or unsafe: $CFG" >&2
+  exit 72
+}
+
+HOME_LINE="$(/usr/bin/grep -m 1 '^home[[:space:]]*=' "$CFG" || true)"
+[[ "$HOME_LINE" == *"@AXYRON_CORE_PREFIX@/python/"* ]] || {
+  echo "PKG venv does not contain the expected relocatable runtime marker." >&2
+  exit 73
+}
+RELATIVE_HOME="${HOME_LINE#*@AXYRON_CORE_PREFIX@/python/}"
+case "/$RELATIVE_HOME/" in
+  *"/../"*|*"/./"*|*"//"*)
+    echo "PKG venv base runtime path contains unsafe components." >&2
+    exit 74
+    ;;
+esac
+[[ -n "$RELATIVE_HOME" && "$RELATIVE_HOME" != /* ]] || {
+  echo "PKG venv base runtime path is invalid." >&2
+  exit 75
+}
+NEW_HOME="$PREFIX/python/$RELATIVE_HOME"
+TMP_CFG="$(/usr/bin/mktemp "$PREFIX/venv/.pyvenv.cfg.XXXXXX")"
+trap 'rm -f "$TMP_CFG"' EXIT
+/usr/bin/awk -v new_home="$NEW_HOME" '
+  BEGIN { replaced = 0 }
+  /^home[[:space:]]*=/ {
+    if (replaced) exit 1
+    print "home = " new_home
+    replaced = 1
+    next
+  }
+  { print }
+  END { if (!replaced) exit 1 }
+' "$CFG" > "$TMP_CFG"
+/bin/chmod 0644 "$TMP_CFG"
+/bin/mv -f "$TMP_CFG" "$CFG"
+trap - EXIT
+
+PYTHON="$PREFIX/venv/bin/python"
+[[ -x "$PYTHON" && ! -L "$PYTHON" ]] || {
+  echo "Installed managed Python executable is missing or unsafe." >&2
+  exit 76
+}
+"$PYTHON" - "$NEW_HOME" <<'PY'
+from pathlib import Path
+import sys
+expected = Path(sys.argv[1]).resolve(strict=True)
+actual = Path(sys.base_prefix).resolve(strict=True)
+if actual != expected:
+    raise SystemExit(f"relocated Python base prefix mismatch: {actual} != {expected}")
+base = Path(sys._base_executable).resolve(strict=True)
+if not base.is_relative_to(expected):
+    raise SystemExit(f"relocated Python executable escapes its managed runtime: {base}")
+print(f"AXYRON embedded CPython relocation verified: {sys.version.split()[0]}")
+PY
+
+SITE_PACKAGES="$PREFIX/venv/lib/python3.12/site-packages"
+export PYTHONPATH="$SITE_PACKAGES"
+"$PYTHON" "$PREFIX/share/axyron-core/installer/configure_macos_pkg.py" --prefix "$PREFIX"
