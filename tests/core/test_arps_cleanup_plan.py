@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from core.integrity.guardian import (
+    IntegrityEntry,
+    IntegrityFinding,
+    IntegrityManifest,
+    IntegrityReport,
+)
+from core.protection.cleanup_plan import (
+    ARPSCleanupAction,
+    ARPSCleanupPlanError,
+    ARPSCleanupPlanner,
+)
+from core.protection.state_machine import ARPSState
+
+
+class ARPSCleanupPlannerTests(unittest.TestCase):
+    def _fixture(self, directory: Path, *, actual: bytes | None = b"modified"):
+        root = directory / "install"
+        root.mkdir()
+        component = root / "core.bin"
+        if actual is not None:
+            component.write_bytes(actual)
+        expected = b"trusted"
+        entry = IntegrityEntry("core.bin", hashlib.sha256(expected).hexdigest())
+        private = Ed25519PrivateKey.generate()
+        unsigned = IntegrityManifest("1.0.0", (entry,), "pending")
+        signature = base64.b64encode(private.sign(unsigned.signing_payload())).decode("ascii")
+        manifest = IntegrityManifest("1.0.0", (entry,), signature)
+        public = private.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        return root, component, manifest, public, entry
+
+    def test_mismatched_owned_file_gets_quarantine_plan_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, component, manifest, public, entry = self._fixture(Path(directory))
+            actual = hashlib.sha256(component.read_bytes()).hexdigest()
+            report = IntegrityReport(
+                "1.0.0", True,
+                (IntegrityFinding("core.bin", "HASH_MISMATCH", entry.sha256, actual),),
+            )
+            plan = ARPSCleanupPlanner().build(
+                report=report, manifest=manifest, trusted_public_key=public,
+                installation_root=root, current_state=ARPSState.CLEANUP_PENDING,
+            )
+            self.assertEqual(len(plan.items), 1)
+            self.assertEqual(plan.items[0].action, ARPSCleanupAction.QUARANTINE_MISMATCHED_FILE)
+            self.assertEqual(component.read_bytes(), b"modified")
+            self.assertEqual(len(plan.digest), 64)
+
+    def test_missing_owned_file_gets_restore_plan(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, _, manifest, public, entry = self._fixture(Path(directory), actual=None)
+            report = IntegrityReport(
+                "1.0.0", True,
+                (IntegrityFinding("core.bin", "CRITICAL_FILE_MISSING", entry.sha256),),
+            )
+            plan = ARPSCleanupPlanner().build(
+                report=report, manifest=manifest, trusted_public_key=public,
+                installation_root=root, current_state=ARPSState.CLEANUP_PENDING,
+            )
+            self.assertEqual(plan.items[0].action, ARPSCleanupAction.RESTORE_MISSING_FILE)
+
+    def test_cleanup_plan_requires_cleanup_pending_state(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, component, manifest, public, entry = self._fixture(Path(directory))
+            actual = hashlib.sha256(component.read_bytes()).hexdigest()
+            report = IntegrityReport("1.0.0", True, (
+                IntegrityFinding("core.bin", "HASH_MISMATCH", entry.sha256, actual),
+            ))
+            with self.assertRaises(ARPSCleanupPlanError):
+                ARPSCleanupPlanner().build(
+                    report=report, manifest=manifest, trusted_public_key=public,
+                    installation_root=root, current_state=ARPSState.LOCKDOWN,
+                )
+
+    def test_invalid_signature_or_unverified_report_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, component, manifest, public, entry = self._fixture(Path(directory))
+            actual = hashlib.sha256(component.read_bytes()).hexdigest()
+            report = IntegrityReport("1.0.0", True, (
+                IntegrityFinding("core.bin", "HASH_MISMATCH", entry.sha256, actual),
+            ))
+            wrong_key = Ed25519PrivateKey.generate().public_key().public_bytes(
+                encoding=serialization.Encoding.Raw,
+                format=serialization.PublicFormat.Raw,
+            )
+            planner = ARPSCleanupPlanner()
+            with self.assertRaises(ARPSCleanupPlanError):
+                planner.build(
+                    report=report, manifest=manifest, trusted_public_key=wrong_key,
+                    installation_root=root, current_state=ARPSState.CLEANUP_PENDING,
+                )
+            with self.assertRaises(ARPSCleanupPlanError):
+                planner.build(
+                    report=IntegrityReport("1.0.0", False, report.findings),
+                    manifest=manifest, trusted_public_key=public,
+                    installation_root=root, current_state=ARPSState.CLEANUP_PENDING,
+                )
+
+    def test_unrecognized_finding_is_never_planned(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, _, manifest, public, entry = self._fixture(Path(directory))
+            report = IntegrityReport(
+                "1.0.0", True,
+                (IntegrityFinding("core.bin", "SYMLINK_OR_REPARSE_IN_CRITICAL_PATH", entry.sha256),),
+            )
+            with self.assertRaises(ARPSCleanupPlanError):
+                ARPSCleanupPlanner().build(
+                    report=report, manifest=manifest, trusted_public_key=public,
+                    installation_root=root, current_state=ARPSState.CLEANUP_PENDING,
+                )
+
+    def test_symlink_target_is_never_planned(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, component, manifest, public, entry = self._fixture(Path(directory))
+            target = root / "external.bin"
+            target.write_bytes(b"external")
+            component.unlink()
+            component.symlink_to(target)
+            report = IntegrityReport(
+                "1.0.0", True,
+                (IntegrityFinding("core.bin", "HASH_MISMATCH", entry.sha256, hashlib.sha256(b"external").hexdigest()),),
+            )
+            with self.assertRaises(ARPSCleanupPlanError):
+                ARPSCleanupPlanner().build(
+                    report=report, manifest=manifest, trusted_public_key=public,
+                    installation_root=root, current_state=ARPSState.CLEANUP_PENDING,
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()
