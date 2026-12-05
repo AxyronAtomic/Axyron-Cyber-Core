@@ -114,6 +114,8 @@ class CoreServiceAuth:
                     reauthentication_required=True,
                 ) from None
             raise CoreServiceAuthError("Platform service credential refresh failed") from None
+        if not isinstance(response, dict):
+            raise CoreServiceAuthError("Platform returned an invalid service-token response; the same rotation request can be retried safely")
         access = response.get("token")
         refresh = response.get("refreshToken")
         expires = response.get("expiresIn")
@@ -129,6 +131,9 @@ class CoreServiceAuth:
             raise CoreServiceAuthError("Platform returned invalid service token metadata; the same rotation request can be retried safely")
         try:
             refresh = self._validate_token(refresh, "refresh_token")
+        except ValueError:
+            raise CoreServiceAuthError("Platform returned an invalid refresh token; the same rotation request can be retried safely") from None
+        try:
             self._store.put(ref, refresh)
             self._store.put(request_ref, str(uuid4()))
         except Exception:
