@@ -103,6 +103,7 @@ class RecoveryExecutionJournal:
                 CREATE TABLE IF NOT EXISTS recovery_plans (
                     plan_id TEXT PRIMARY KEY,
                     plan_digest TEXT NOT NULL UNIQUE,
+                    plan_payload TEXT NOT NULL,
                     authorization_digest TEXT NOT NULL,
                     state_sequence INTEGER NOT NULL CHECK(state_sequence > 0),
                     state_digest TEXT NOT NULL,
@@ -218,10 +219,10 @@ class RecoveryExecutionJournal:
                     return self.snapshot(plan.plan_id)
                 self._connection.execute("""
                     INSERT INTO recovery_plans(
-                        plan_id,plan_digest,authorization_digest,state_sequence,state_digest,status,created_at
-                    ) VALUES(?,?,?,?,?,?,?)
+                        plan_id,plan_digest,plan_payload,authorization_digest,state_sequence,state_digest,status,created_at
+                    ) VALUES(?,?,?,?,?,?,?,?)
                 """, (
-                    plan.plan_id, plan.digest, authorization.payload_sha256,
+                    plan.plan_id, plan.digest, plan._canonical_payload().decode("utf-8"), authorization.payload_sha256,
                     plan.state_sequence, plan.state_digest, "prepared", current.isoformat(),
                 ))
                 for index, item in enumerate(plan.items):
@@ -312,20 +313,82 @@ class RecoveryExecutionJournal:
     def verify(self) -> bool:
         with self._lock:
             self._ensure_open()
+            plans = self._connection.execute("""
+                SELECT plan_id,plan_digest,plan_payload
+                FROM recovery_plans ORDER BY plan_id
+            """).fetchall()
+            expected_actions = {}
+            for plan_id, plan_digest, plan_payload in plans:
+                if hashlib.sha256(plan_payload.encode("utf-8")).hexdigest() != plan_digest:
+                    raise RecoveryJournalError("stored recovery plan payload digest is invalid")
+                try:
+                    payload = json.loads(plan_payload)
+                    items = payload["items"]
+                    if payload["plan_id"] != plan_id or not isinstance(items, list) or not items:
+                        raise ValueError("invalid plan payload")
+                except (ValueError, TypeError, KeyError):
+                    raise RecoveryJournalError("stored recovery plan payload is malformed") from None
+                expected_actions[plan_id] = ["planned"] * len(items)
+                stored = self._connection.execute("""
+                    SELECT action_index,relative_path,action,expected_sha256,actual_sha256
+                    FROM recovery_actions WHERE plan_id=? ORDER BY action_index
+                """, (plan_id,)).fetchall()
+                if len(stored) != len(items):
+                    raise RecoveryJournalError("recovery action rows do not match the stored plan")
+                for index, (row, item) in enumerate(zip(stored, items)):
+                    if row != (
+                        index, item["relative_path"], item["action"],
+                        item["expected_sha256"], item["actual_sha256"],
+                    ):
+                        raise RecoveryJournalError("recovery action row differs from the stored plan")
+
             rows = self._connection.execute("""
                 SELECT sequence,event_id,plan_id,action_index,event,occurred_at,previous_digest,digest
                 FROM recovery_journal_events ORDER BY sequence
             """).fetchall()
             previous = ""
             expected_sequence = 1
+            prepared_plans = set()
             for row in rows:
                 if row[0] != expected_sequence or row[6] != previous:
                     raise RecoveryJournalError("recovery journal sequence or chain link is invalid")
                 expected = self._event_digest(*row[:7])
                 if not hmac.compare_digest(expected, row[7]):
                     raise RecoveryJournalError("recovery journal event digest is invalid")
+                plan_id, action_index, event = row[2], row[3], row[4]
+                if plan_id not in expected_actions:
+                    raise RecoveryJournalError("recovery journal event references an unknown plan")
+                if event == "plan_prepared":
+                    if action_index is not None or plan_id in prepared_plans:
+                        raise RecoveryJournalError("recovery plan preparation event is duplicated or malformed")
+                    prepared_plans.add(plan_id)
+                elif event.startswith("action_"):
+                    if plan_id not in prepared_plans or type(action_index) is not int:
+                        raise RecoveryJournalError("action event has no prepared plan or valid index")
+                    statuses = expected_actions[plan_id]
+                    if not 0 <= action_index < len(statuses):
+                        raise RecoveryJournalError("action event references an unknown action")
+                    target = event.removeprefix("action_")
+                    current_status = statuses[action_index]
+                    if target not in _ACTION_TRANSITIONS.get(current_status, set()):
+                        raise RecoveryJournalError("journal event sequence contains an invalid action transition")
+                    statuses[action_index] = target
+                else:
+                    raise RecoveryJournalError("recovery journal contains an unknown event")
                 previous = row[7]
                 expected_sequence += 1
+
+            if prepared_plans != set(expected_actions):
+                raise RecoveryJournalError("one or more recovery plans lack a preparation event")
+            for plan_id, expected_statuses in expected_actions.items():
+                stored_statuses = [
+                    row[0] for row in self._connection.execute(
+                        "SELECT status FROM recovery_actions WHERE plan_id=? ORDER BY action_index",
+                        (plan_id,),
+                    ).fetchall()
+                ]
+                if stored_statuses != expected_statuses:
+                    raise RecoveryJournalError("recovery action state differs from the verified event history")
             return True
 
     def close(self) -> None:
