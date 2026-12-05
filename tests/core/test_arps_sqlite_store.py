@@ -117,6 +117,18 @@ class ARPSStateStoreTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "symbolic link"):
                 ARPSStateStore(link)
 
+    def test_recovery_completion_event_requires_manager_capability(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "arps.sqlite3"
+            with ARPSStateStore(path) as store:
+                store.transition(ARPSEvent.INITIAL_TAMPER_CONFIRMED)
+                store.transition(ARPSEvent.LOCKDOWN_APPLIED)
+                store.transition(ARPSEvent.RECOVERY_CHALLENGE_ISSUED)
+                with self.assertRaisesRegex(PermissionError, "RecoveryManager completion gate"):
+                    store.transition(ARPSEvent.RECOVERY_ACTIONS_COMPLETED)
+                self.assertEqual(store.state, ARPSState.RECOVERY_PENDING)
+                self.assertEqual(len(store.history()), 3)
+
     def test_recovery_path_does_not_accept_unknown_events(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "arps.sqlite3"
