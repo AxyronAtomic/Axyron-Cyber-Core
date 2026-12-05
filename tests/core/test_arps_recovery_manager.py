@@ -362,6 +362,33 @@ class RecoveryManagerTests(unittest.TestCase):
         self.assertIn("rollback_restored_component", verified.actions)
         self.assertEqual(verified.target_plan_digest, plan.digest)
 
+
+    def test_authorize_rollback_rejects_wrong_scope_without_consuming_challenge(self):
+        sequence = self._enter_recovery_pending()
+        plan = self._restore_plan_bound_to_current_snapshot(sequence)
+        manager = RecoveryManager(
+            state_store=self.state, challenge_store=self.challenges,
+            keyring_version_store=self.versions,
+        )
+        journal = self._prepare_verified_restore_journal(manager, plan)
+        wrong_scope, keyring = self._challenge_and_documents(
+            sequence, plan_digest=plan.digest,
+            actions=("restore_manifest_owned_component",),
+        )
+        with self.assertRaises(RecoveryManagerError):
+            manager.authorize_rollback(
+                plan, wrong_scope, keyring_document=keyring,
+                root_public_key=self.root_public, journal=journal,
+                now=self.now + timedelta(seconds=6),
+            )
+        with self.assertRaises(Exception) as caught:
+            self.challenges.verify_consumed_with_keyring(
+                wrong_scope, verifier=manager._authorization_verifier,
+                keyring_document=keyring, root_public_key=self.root_public,
+                version_store=self.versions, now=self.now + timedelta(seconds=6),
+            )
+        self.assertIn("not been consumed", str(caught.exception))
+
     def test_authorize_rollback_rejects_restore_not_yet_verified(self):
         sequence = self._enter_recovery_pending()
         plan = self._restore_plan_bound_to_current_snapshot(sequence)
