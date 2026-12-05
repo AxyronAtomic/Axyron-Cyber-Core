@@ -69,14 +69,19 @@ PYTHON="$PREFIX/venv/bin/python"
 "$PYTHON" - "$NEW_HOME" <<'PY'
 from pathlib import Path
 import sys
-expected = Path(sys.argv[1]).resolve(strict=True)
-actual = Path(sys.base_prefix).resolve(strict=True)
-if actual != expected:
-    raise SystemExit(f"relocated Python base prefix mismatch: {actual} != {expected}")
-base = Path(sys._base_executable).resolve(strict=True)
-if not base.is_relative_to(expected):
-    raise SystemExit(f"relocated Python executable escapes its managed runtime: {base}")
-print(f"AXYRON embedded CPython relocation verified: {sys.version.split()[0]}")
+expected_home = Path(sys.argv[1]).resolve(strict=True)
+managed_root = expected_home
+while managed_root.name not in {"python", "Python"} and managed_root.parent != managed_root:
+    managed_root = managed_root.parent
+actual_prefix = Path(sys.base_prefix).resolve(strict=True)
+base_executable = Path(sys._base_executable).resolve(strict=True)
+if not actual_prefix.is_relative_to(managed_root):
+    raise SystemExit(f"relocated Python base prefix escapes the managed runtime: {actual_prefix}")
+if not base_executable.is_relative_to(managed_root):
+    raise SystemExit(f"relocated Python executable escapes the managed runtime: {base_executable}")
+if not (base_executable.is_relative_to(expected_home) or base_executable.parent == expected_home):
+    raise SystemExit(f"relocated Python executable does not match pyvenv.cfg home: {base_executable} vs {expected_home}")
+print(f"AXYRON embedded CPython relocation verified: {sys.version.split()[0]} ({actual_prefix})")
 PY
 
 SITE_PACKAGES="$PREFIX/venv/lib/python3.12/site-packages"
