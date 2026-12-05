@@ -12,6 +12,7 @@ from core.policy_engine.decision import PolicyDecision
 from core.protection.sqlite_store import ARPSStateStore
 from core.protection.state_machine import ARPSEvent, ARPSState
 from core.service.security_runtime import LocalSecurityRuntime, _LicenseGuardedAuthorizer
+from core.service.local_api import initialize_local_security_runtime
 
 
 class _Delegate:
@@ -93,6 +94,55 @@ class ARPSRuntimeGateTests(unittest.TestCase):
                 )
                 self.assertIsInstance(runtime.authorizer, _LicenseGuardedAuthorizer)
                 self.assertFalse(runtime._arps_valid())
+
+    def test_service_composition_assesses_and_persists_clean_startup(self):
+        class IntegrityGuard:
+            def verify(self):
+                return type("Report", (), {"verified": True, "findings": (), "clean": True})()
+
+            def verify_startup(self):
+                return self.verify()
+
+            def verify_runtime(self):
+                return self.verify()
+
+        class LicenseGuard:
+            def verify(self):
+                return type("Lease", (), {"status": "active"})()
+
+            def verify_startup(self):
+                return self.verify()
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            handle = initialize_local_security_runtime(
+                capabilities=CapabilitySet(),
+                identity_db=root / "identity.sqlite3",
+                audit_db=root / "audit.sqlite3",
+                arps_db=root / "arps.sqlite3",
+                integrity_guard=IntegrityGuard(),
+                license_guard=LicenseGuard(),
+            )
+            try:
+                self.assertEqual(handle.arps_state_store.state, ARPSState.NORMAL)
+                self.assertTrue(handle.runtime._arps_valid())
+            finally:
+                handle.close()
+
+    def test_service_composition_without_trust_guard_stays_in_review(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            handle = initialize_local_security_runtime(
+                capabilities=CapabilitySet(),
+                identity_db=root / "identity.sqlite3",
+                audit_db=root / "audit.sqlite3",
+                arps_db=root / "arps.sqlite3",
+            )
+            try:
+                self.assertEqual(handle.arps_state_store.state, ARPSState.TRUST_REVIEW)
+                self.assertFalse(handle.runtime._arps_valid())
+            finally:
+                handle.close()
 
     def test_state_store_integrity_error_fails_closed(self):
         class BrokenStore:
