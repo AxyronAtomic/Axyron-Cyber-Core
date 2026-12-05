@@ -283,9 +283,8 @@ class RecoveryManager:
             authorization = None
         if authorization is not None:
             snapshot = journal.snapshot(plan.plan_id)
-            try:
-                history = journal.authorization_history(plan.plan_id)
-            except RecoveryJournalError:
+            history = journal.authorization_history(plan.plan_id)
+            if not history:
                 # Backward compatibility: legacy journals did not persist the
                 # signed claims, so they may resume only with their exact
                 # original, still-valid authorization and never be renewed.
@@ -439,12 +438,31 @@ class RecoveryManager:
             allowed = required | {"revalidate_installation"}
             if not required.issubset(set(preverified.actions)) or not set(preverified.actions).issubset(allowed):
                 raise RecoveryManagerError("signed authorization does not exclusively cover rollback")
+            try:
+                rollback_history = journal.authorization_history(plan.plan_id, rollback=True)
+            except Exception:
+                raise RecoveryManagerError("rollback authorization history could not be verified") from None
+            current = now or datetime.now(preverified.expires_at.tzinfo)
+            if current.tzinfo is None or current.utcoffset() is None:
+                raise RecoveryManagerError("rollback authorization time must be timezone-aware")
+            if rollback_history and current.astimezone(preverified.expires_at.tzinfo) < datetime.fromisoformat(
+                str(rollback_history[-1]["expires_at"])
+            ):
+                raise RecoveryManagerError("previous rollback authority has not expired")
             authorization = self.authorize(
                 authorization_document, keyring_document=keyring_document,
                 root_public_key=root_public_key, expected_plan_digest=plan.digest, now=now,
             )
             if self._state_store.snapshot() != before:
                 raise RecoveryManagerError("ARPS state changed during rollback authorization")
+            if rollback_history:
+                journal.record_authorization_renewal(
+                    plan.plan_id, authorization, now=now, rollback=True,
+                )
+            else:
+                journal.record_authorization_initial(
+                    plan.plan_id, authorization, now=now, rollback=True,
+                )
             return authorization
         except RecoveryManagerError:
             raise
@@ -507,6 +525,9 @@ class RecoveryManager:
             allowed = required | {"revalidate_installation"}
             if not required.issubset(set(authorization.actions)) or not set(authorization.actions).issubset(allowed):
                 raise RecoveryManagerError("consumed authority does not exclusively cover rollback")
+            history = journal.authorization_history(plan.plan_id, rollback=True)
+            if not history or authorization.payload_sha256 != history[-1].get("payload_sha256"):
+                raise RecoveryManagerError("consumed rollback authority is not the latest journaled authorization")
             after = self._state_store.snapshot()
             if after != before:
                 raise RecoveryManagerError("ARPS state changed during rollback resume authorization")
@@ -515,6 +536,50 @@ class RecoveryManager:
             raise
         except Exception:
             raise RecoveryManagerError("previously consumed rollback authority cannot be resumed") from None
+
+    def resume_or_renew_rollback_authorization(
+        self,
+        plan: ARPSCleanupPlan,
+        authorization_document: str | bytes,
+        *,
+        keyring_document: str | bytes,
+        root_public_key: bytes | str,
+        journal: RecoveryExecutionJournal,
+        now: datetime | None = None,
+    ) -> VerifiedRecoveryAuthorization:
+        """Resume or renew rollback authority without reusing its original nonce."""
+        if not isinstance(journal, RecoveryExecutionJournal):
+            raise TypeError("journal must be a RecoveryExecutionJournal")
+        try:
+            authorization = self.resume_rollback_authorization(
+                plan, authorization_document,
+                keyring_document=keyring_document,
+                root_public_key=root_public_key,
+                journal=journal,
+                now=now,
+            )
+            return authorization
+        except RecoveryManagerError:
+            pass
+        try:
+            history = journal.authorization_history(plan.plan_id, rollback=True)
+            if not history:
+                raise RecoveryManagerError("rollback journal has no recorded authorization to renew")
+            latest_expiry = datetime.fromisoformat(str(history[-1]["expires_at"]))
+        except Exception:
+            raise RecoveryManagerError("rollback authorization history cannot be verified") from None
+        current = now or datetime.now(latest_expiry.tzinfo)
+        if current.tzinfo is None or current.utcoffset() is None:
+            raise RecoveryManagerError("rollback renewal time must be timezone-aware")
+        if current.astimezone(latest_expiry.tzinfo) < latest_expiry:
+            raise RecoveryManagerError("previous rollback authority has not expired")
+        return self.authorize_rollback(
+            plan, authorization_document,
+            keyring_document=keyring_document,
+            root_public_key=root_public_key,
+            journal=journal,
+            now=now,
+        )
 
     def authorize(
         self,
