@@ -150,7 +150,7 @@ Requisitos de ejecución:
 | ARPS-1 — clasificador de integridad/licencia | Adaptador sobre Guardian y LicenseGuard | Solo finding firmado de archivo crítico produce `TAMPER_CONFIRMED`; licencia/red producen revisión/bloqueo sin limpieza |
 | ARPS-2 — lockdown persistente | Store transaccional de incidente/estado | Bloquea autorización y dispatch incluso tras reinicio; no replay automático |
 | ARPS-3 — cleanup planner/executor | Planificador dry-run ligado a manifiesto firmado y snapshot ARPS persistente; executor pendiente | Planificación: ownership, path containment, rehash, rechazo de symlinks/reparse points y digest verificable. Pendiente executor con journal, idempotencia, interrupción y preservación |
-| ARPS-4 — Recovery Authority | Verificador Ed25519 y store SQLite de desafíos/consumo atómico de nonce | Verificación de firma/alcance y anti-replay local implementados; metadatos de activación/expiración/revocación soportados; provisión autenticada, rotación operacional del keyring y ancla externa pendientes |
+| ARPS-4 — Recovery Authority | Verificador de autorización, desafíos anti-replay y keyring raíz firmado | Verificación Ed25519 y anti-replay local implementados; keyring firmado por raíz provisionada fuera de banda y cache de versión local implementados; provisión operacional, ancla anti-rollback externa e integración end-to-end pendientes |
 | ARPS-5 — Recovery Manager | Restauración controlada y revalidación | No se ejecuta sin autorización; licencia sigue siendo obligatoria después de recuperar |
 | ARPS-6 — servicios nativos | Adaptadores systemd, LaunchAgent y Windows SCM | Bloqueo/recuperación probados en SO real; sin simular aceptación nativa |
 | ARPS-7 — validación adversarial | Suite de seguridad y pruebas de recuperación | Cobertura de ataques, carreras, fallos de disco, reinicios, replay, claves rotadas y preservación |
@@ -209,3 +209,14 @@ Esta matriz documenta el diseño y la auditoría estática; no implementa ARPS n
 - CI run `47477312952`, commit `630b59306335f2c2d0ef516b52bb999e4cce55ab`: SUCCESS, 4/4 jobs; 911 tests aprobados; smoke installers Linux/Windows/macOS aprobados; SBOM y build sdist/wheel aprobados; `pip-audit` no encontró vulnerabilidades conocidas.
 - El verificador acepta metadatos de activación, expiración y revocación por clave, aunque la distribución y rotación autenticada del keyring sigue pendiente. El almacenamiento SQLite local no es resistente a un atacante con control suficiente del usuario/root que pueda sustituir o reescribir la DB. POSIX aplica modo `0600`; ACL de Windows y protección externa/hardware siguen pendientes. La distribución/rotación autenticada del keyring todavía no está implementada.
 - **ARPS-4 sigue parcial:** no hay provisión operacional del keyring, rotación/revocación de claves, Recovery Manager, ni ejecución de recuperación/limpieza. No se marca carrera completa.
+
+
+### Ampliación ARPS-4 — keyring de recuperación firmado por raíz — 2026-12-05
+
+- `RecoveryKeyringVerifier` verifica un documento canónico completo mediante una clave pública raíz Ed25519 que debe llegar por un canal independiente. El documento está limitado a 64 KiB, exige esquema y campos exactos, versión positiva, vigencia máxima de 90 días y entre 1 y 128 claves.
+- Cada entrada contiene identificador único, clave pública Ed25519 raw de 32 bytes en base64 canónico y fechas UTC de activación, expiración y revocación. Rechaza IDs repetidos, material de clave repetido, JSON con claves duplicadas, campos desconocidos, firma inválida y ventanas temporales incorrectas.
+- `RecoveryKeyringVersionStore` registra versión y SHA-256 en SQLite con transacción `BEGIN IMMEDIATE`; rechaza rollback y reutilización de una versión con otro digest. Los archivos SQLite y sidecars reciben modo `0600` en POSIX.
+- Pruebas nuevas: firma raíz válida/incorrecta, campos y claves duplicados, material repetido, base64 inválido, ventanas de vigencia, emisión futura, persistencia y rollback de versión.
+- Commits: `18fe58e736736d5b08f2b7d6f134b0268cec517b`, `66a89f655b141114366f243f349a9855a138e97b`, `0a1ed80269cff84c63eb7c99dd690b9356aaee10`, `dc3d5d2351a0860d7d19649f3c4b34f09dccc6a0`.
+- **No equivale a un ancla fuerte:** el SQLite local puede ser reemplazado por un atacante con privilegios suficientes. No hay aún TPM/Secure Enclave, contador monotónico remoto ni provisión automatizada del trust anchor. Tampoco se ha conectado todavía el keyring verificado al flujo de consumo del nonce ni al Recovery Manager.
+- El CI específico de estos cambios está pendiente; no se declara aceptado ni se aumenta progreso.
