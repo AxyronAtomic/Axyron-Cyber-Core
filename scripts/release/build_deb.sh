@@ -62,6 +62,32 @@ RUNTIME_INFO="$("$PYTHON" -c 'import sys; print(f"{sys.version_info.major}.{sys.
   exit 3
 }
 
+# Validate all release-only prerequisites before deleting or recreating the
+# per-version staging directory. A missing or wrong signing key must never
+# leave a half-built package tree that looks like a usable release.
+: "${AXYRON_RELEASE_MANIFEST_PRIVATE_KEY:?AXYRON_RELEASE_MANIFEST_PRIVATE_KEY must contain the protected Ed25519 release signing key}"
+AXYRON_RELEASE_MANIFEST_PRIVATE_KEY="$AXYRON_RELEASE_MANIFEST_PRIVATE_KEY" "$PYTHON" - <<'PY'
+import os
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+value = os.environ["AXYRON_RELEASE_MANIFEST_PRIVATE_KEY"]
+try:
+    key = serialization.load_pem_private_key(
+        value.replace("\\n", "\n").encode("utf-8"),
+        password=None,
+    )
+except Exception:
+    raise SystemExit("Release signing key is not a valid unencrypted PEM key") from None
+if not isinstance(key, Ed25519PrivateKey):
+    raise SystemExit("Release signing key must be Ed25519")
+PY
+
+command -v dpkg-deb >/dev/null 2>&1 || {
+  echo "dpkg-deb is required to build the Debian package." >&2
+  exit 3
+}
+
 # Cross-architecture packaging is rejected: the runtime must match the host
 # package architecture. Build each architecture on a matching native runner.
 HOST_ARCH="$(dpkg --print-architecture)"
