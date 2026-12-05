@@ -291,4 +291,4 @@ CI final `47523842145`: SUCCESS, 4/4 jobs; **943 tests aprobados**; smoke instal
 - Firma canónica, expiración, parser JSON sin claves duplicadas ni campos adicionales, límites de tamaño/cantidad, validación de rutas y modos, correspondencia exacta de rutas/hashes con el manifiesto de integridad.
 - Verificación de archivos staged POSIX con apertura descriptor-relative y `O_NOFOLLOW`; rechaza symlinks y hard links, y verifica tamaño/hash.
 - Tests añadidos para firma, expiración, alteración, binding, parser estricto, metadatos inseguros, contenido y symlink.
-- No ejecuta restauración, no cambia permisos ni modifica la instalación. CI no ha sido observado para los commits nuevos; no declarar pruebas aprobadas hasta obtener ejecución verde.
+- No ejecuta restauración, no cambia permisos ni modifica la instalación. Validación del código y tests en CI `47524803920`: SUCCESS, 4/4 jobs, compile y **951 tests aprobados**, incluidos los 8 tests de release; smoke installers Linux/Windows/macOS, SBOM y `pip-audit` sin vulnerabilidades conocidas. El run del commit posterior de documentación `47524855583` estaba en curso al registrar esta nota.
