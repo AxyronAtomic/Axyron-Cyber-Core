@@ -302,7 +302,7 @@ jobs:
           $env:AXYRON_RELEASE_MANIFEST_PRIVATE_KEY = $privateKey
           $manifest = Join-Path $env:RUNNER_TEMP "windows-integrity-manifest.json"
           $publicKey = Join-Path $env:RUNNER_TEMP "windows-integrity-public.pem"
-          & $venvPython scripts/release/build_integrity_manifest.py --root $sitePackages --manifest $manifest --public-key $publicKey --include core --include security --include integrations
+          & $venvPython scripts/release/build_integrity_manifest.py --root $sitePackages --manifest $manifest --public-key $publicKey --version 0.1.0 --include core --include security --include integrations
           if ($LASTEXITCODE -ne 0) { throw "Could not build test-only Integrity Guardian manifest for the staged runtime." }
           $licenseKeyring = Join-Path $env:RUNNER_TEMP "windows-test-license-keyring.json"
           Set-Content -LiteralPath $licenseKeyring -Value '{"schema":1,"keys":[]}' -NoNewline
