@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from core.protection.recovery_authority import (
     RecoveryAuthorizationError,
     RecoveryAuthorizationVerifier,
+    RecoveryTrustedKey,
 )
 
 
@@ -120,6 +121,51 @@ class RecoveryAuthorizationVerifierTests(unittest.TestCase):
         document = self._document().replace('"revalidate_installation"', '"restore_signed_release"')
         with self.assertRaises(RecoveryAuthorizationError):
             self._verify(document)
+
+
+    def test_trusted_key_validity_rotation_and_revocation_metadata(self):
+        active = RecoveryTrustedKey(
+            public_key=self.public_key,
+            not_before=self.now - timedelta(days=1),
+            expires_at=self.now + timedelta(days=1),
+        )
+        verified = self._verify(
+            self._document(),
+            trusted_keyring={"recovery-admin-2026": active},
+        )
+        self.assertEqual(verified.key_id, "recovery-admin-2026")
+
+        revoked = RecoveryTrustedKey(
+            public_key=self.public_key,
+            not_before=self.now - timedelta(days=1),
+            revoked_at=self.now - timedelta(seconds=1),
+        )
+        not_yet_active = RecoveryTrustedKey(
+            public_key=self.public_key,
+            not_before=self.now + timedelta(seconds=1),
+        )
+        expired = RecoveryTrustedKey(
+            public_key=self.public_key,
+            not_before=self.now - timedelta(days=1),
+            expires_at=self.now,
+        )
+        for key in (revoked, not_yet_active, expired):
+            with self.subTest(key=key), self.assertRaises(RecoveryAuthorizationError):
+                self._verify(
+                    self._document(),
+                    trusted_keyring={"recovery-admin-2026": key},
+                )
+
+    def test_trusted_key_requires_utc_validity_metadata(self):
+        invalid = RecoveryTrustedKey(
+            public_key=self.public_key,
+            not_before=datetime(2026, 12, 5, 12, 0),
+        )
+        with self.assertRaises(RecoveryAuthorizationError):
+            self._verify(
+                self._document(),
+                trusted_keyring={"recovery-admin-2026": invalid},
+            )
 
     def test_verifier_does_not_claim_to_consume_nonce(self):
         first = self._verify(self._document())
