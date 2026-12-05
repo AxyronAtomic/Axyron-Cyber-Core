@@ -61,7 +61,7 @@
 
     <!-- Preserve the customer's service configuration across upgrade and uninstall. -->
     <Component Id="LicenseKeyringComponent" Directory="TRUST_DIR" Guid="*" Permanent="yes" NeverOverwrite="yes">
-      <File Id="LicenseKeyring" Source="$(var.PayloadDir)\trust\core-license-keys.json" KeyPath="yes" NeverOverwrite="yes" />
+      <File Id="LicenseKeyring" Source="$(var.PayloadDir)\trust\core-license-keys.json" KeyPath="yes" />
     </Component>
 
     <!-- The service configuration is immutable to the LocalService runtime identity. -->
