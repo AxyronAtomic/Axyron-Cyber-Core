@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import sqlite3
@@ -174,7 +175,7 @@ class ARPSStateStore:
             if row[0] != expected_sequence or row[6] != previous:
                 raise ARPSStateIntegrityError("ARPS event chain sequence or link is invalid")
             expected = self._digest(*row[:7])
-            if not hashlib.compare_digest(expected, row[7]):
+            if not hmac.compare_digest(expected, row[7]):
                 raise ARPSStateIntegrityError("ARPS event digest is invalid")
             self._decode_event(row)
             previous = row[7]
