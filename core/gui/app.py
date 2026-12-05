@@ -111,7 +111,7 @@ class AxyronCoreApp:
         self.platform_model.bind("<<ComboboxSelected>>",self._select_platform_model)
         actions=ttk.Frame(tab); actions.grid(row=4,column=0,columnspan=2,sticky="ew",pady=12)
         self.platform_connect_button=ttk.Button(actions,text="Conectar cuenta",command=self._connect_platform); self.platform_connect_button.pack(side="left")
-        self.platform_disconnect_button=ttk.Button(actions,text="Desconectar",command=self._disconnect_platform); self.platform_disconnect_button.pack(side="left",padx=(8,0))
+        self.platform_disconnect_button=ttk.Button(actions,text="Cerrar sesión y revocar",command=self._logout_platform); self.platform_disconnect_button.pack(side="left",padx=(8,0))
         self.platform_sync_button=ttk.Button(actions,text="Sincronizar licencia",command=self._sync_platform_license); self.platform_sync_button.pack(side="left",padx=(8,0))
         self.platform_detail=ttk.Label(tab,text="La inferencia requiere una licencia local válida y un modelo del catálogo."); self.platform_detail.grid(row=5,column=0,columnspan=2,sticky="w")
         if self._platform_connection is None:
@@ -547,6 +547,56 @@ class AxyronCoreApp:
         self.platform_detail.configure(
             text="Los trabajos pendientes siguen cifrados en este dispositivo. "
                  "Inicia sesión otra vez y selecciona un modelo para reanudarlos."
+        )
+
+    def _logout_platform(self):
+        """Revoke the remote OAuth family before clearing the local desktop session."""
+        connection=self._platform_connection
+        if connection is None:
+            return
+        self.platform_connect_button.configure(state="disabled")
+        self.platform_disconnect_button.configure(state="disabled")
+        self.platform_status.configure(text="Revocando la sesión remota en AXYRON ATOMIC…")
+
+        def worker():
+            try:
+                asyncio.run(connection.logout())
+                self._ui_after(0,lambda conn=connection: self._platform_logout_succeeded(conn))
+            except Exception as exc:
+                message=str(exc)
+                session_active=connection.token_provider.active
+                self._ui_after(
+                    0,lambda conn=connection,msg=message,active=session_active:
+                        self._platform_logout_failed(conn,msg,session_active=active)
+                )
+
+        threading.Thread(target=worker,name="axyron-core-platform-logout",daemon=True).start()
+
+    def _platform_logout_succeeded(self, connection):
+        if self._closing or connection is not self._platform_connection:
+            return
+        self._disconnect_platform()
+        self.platform_status.configure(text="Sesión cerrada y revocada en AXYRON ATOMIC")
+        self.platform_detail.configure(
+            text="La sesión remota y sus refresh tokens fueron revocados. "
+                 "La licencia local se conserva."
+        )
+
+    def _platform_logout_failed(self, connection, message, *, session_active):
+        if self._closing or connection is not self._platform_connection:
+            return
+        if not session_active:
+            # Platform may have committed revocation before local vault cleanup failed.
+            # Disable inference even though the OS vault may still need manual repair.
+            self._disconnect_platform()
+            self.platform_status.configure(text="Sesión revocada; limpieza local incompleta")
+            self.platform_detail.configure(text=message)
+            return
+        self.platform_connect_button.configure(state="normal")
+        self.platform_disconnect_button.configure(state="normal")
+        self.platform_status.configure(text=f"No se pudo revocar la sesión: {message}")
+        self.platform_detail.configure(
+            text="La credencial local se conserva para permitir reintentar la revocación."
         )
 
     def _disconnect_platform(self):
