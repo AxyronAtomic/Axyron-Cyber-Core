@@ -175,6 +175,8 @@ class ARPSRecoveryExecutor:
         re-enable a license.
         """
         libc = _require_linux_renameat2()
+        # Advisory lock coordinates cooperating recovery executors.
+        import fcntl
         if not isinstance(plan, ARPSCleanupPlan) or not plan.verify_digest() or not plan.items:
             raise RecoveryExecutorError("cleanup plan is invalid or empty")
         try:
@@ -224,7 +226,14 @@ class ARPSRecoveryExecutor:
 
         root_fd = _open_absolute_directory_no_follow(plan.installation_root)
         results: list[QuarantineResult] = []
+        installation_locked = False
         try:
+            fcntl.flock(root_fd, fcntl.LOCK_EX)
+            installation_locked = True
+            if self._state_store.snapshot() != (
+                ARPSState.RECOVERY_PENDING, plan.state_sequence, plan.state_digest,
+            ):
+                raise RecoveryExecutorError("ARPS state changed while waiting for the installation recovery lock")
             quarantine_root_fd = _open_private_directory(root_fd, _QUARANTINE_ROOT)
             try:
                 quarantine_plan_fd = _open_private_directory(quarantine_root_fd, str(uuid.UUID(plan.plan_id)))
@@ -264,6 +273,11 @@ class ARPSRecoveryExecutor:
             finally:
                 os.close(quarantine_root_fd)
         finally:
+            if installation_locked:
+                try:
+                    fcntl.flock(root_fd, fcntl.LOCK_UN)
+                except OSError:
+                    pass
             os.close(root_fd)
         self._journal.verify()
         return tuple(results)
