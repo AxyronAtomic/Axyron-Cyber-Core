@@ -3,7 +3,7 @@ from __future__ import annotations
 import base64
 from dataclasses import replace
 import hashlib
-import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,7 +22,8 @@ from core.protection.cleanup_plan import (
     ARPSCleanupPlanError,
     ARPSCleanupPlanner,
 )
-from core.protection.state_machine import ARPSState
+from core.protection.sqlite_store import ARPSStateStore
+from core.protection.state_machine import ARPSEvent, ARPSState
 
 
 class ARPSCleanupPlannerTests(unittest.TestCase):
@@ -44,6 +45,20 @@ class ARPSCleanupPlannerTests(unittest.TestCase):
         )
         return root, component, manifest, public, entry
 
+    def _build(self, root, report, manifest, public, *, state=ARPSState.CLEANUP_PENDING):
+        with ARPSStateStore(root.parent / "arps.sqlite3") as store:
+            store.transition(ARPSEvent.INITIAL_TAMPER_CONFIRMED)
+            store.transition(ARPSEvent.LOCKDOWN_APPLIED)
+            if state is ARPSState.CLEANUP_PENDING:
+                store.transition(ARPSEvent.CLEANUP_PLAN_VERIFIED)
+            return ARPSCleanupPlanner().build(
+                report=report,
+                manifest=manifest,
+                trusted_public_key=public,
+                installation_root=root,
+                state_store=store,
+            )
+
     def test_mismatched_owned_file_gets_quarantine_plan_only(self):
         with tempfile.TemporaryDirectory() as directory:
             root, component, manifest, public, entry = self._fixture(Path(directory))
@@ -52,10 +67,7 @@ class ARPSCleanupPlannerTests(unittest.TestCase):
                 "1.0.0", True,
                 (IntegrityFinding("core.bin", "HASH_MISMATCH", entry.sha256, actual),),
             )
-            plan = ARPSCleanupPlanner().build(
-                report=report, manifest=manifest, trusted_public_key=public,
-                installation_root=root, current_state=ARPSState.CLEANUP_PENDING,
-            )
+            plan = self._build(root, report, manifest, public)
             self.assertEqual(len(plan.items), 1)
             self.assertEqual(plan.items[0].action, ARPSCleanupAction.QUARANTINE_MISMATCHED_FILE)
             self.assertEqual(component.read_bytes(), b"modified")
@@ -70,26 +82,20 @@ class ARPSCleanupPlannerTests(unittest.TestCase):
                 "1.0.0", True,
                 (IntegrityFinding("core.bin", "CRITICAL_FILE_MISSING", entry.sha256),),
             )
-            plan = ARPSCleanupPlanner().build(
-                report=report, manifest=manifest, trusted_public_key=public,
-                installation_root=root, current_state=ARPSState.CLEANUP_PENDING,
-            )
+            plan = self._build(root, report, manifest, public)
             self.assertEqual(plan.items[0].action, ARPSCleanupAction.RESTORE_MISSING_FILE)
 
     def test_report_hash_is_rechecked_against_disk_before_planning(self):
         with tempfile.TemporaryDirectory() as directory:
-            root, component, manifest, public, entry = self._fixture(Path(directory))
+            root, _, manifest, public, entry = self._fixture(Path(directory))
             forged_actual = hashlib.sha256(b"forged report value").hexdigest()
             report = IntegrityReport("1.0.0", True, (
                 IntegrityFinding("core.bin", "HASH_MISMATCH", entry.sha256, forged_actual),
             ))
             with self.assertRaises(ARPSCleanupPlanError):
-                ARPSCleanupPlanner().build(
-                    report=report, manifest=manifest, trusted_public_key=public,
-                    installation_root=root, current_state=ARPSState.CLEANUP_PENDING,
-                )
+                self._build(root, report, manifest, public)
 
-    def test_cleanup_plan_requires_cleanup_pending_state(self):
+    def test_cleanup_plan_requires_persisted_cleanup_pending_state(self):
         with tempfile.TemporaryDirectory() as directory:
             root, component, manifest, public, entry = self._fixture(Path(directory))
             actual = hashlib.sha256(component.read_bytes()).hexdigest()
@@ -97,10 +103,30 @@ class ARPSCleanupPlannerTests(unittest.TestCase):
                 IntegrityFinding("core.bin", "HASH_MISMATCH", entry.sha256, actual),
             ))
             with self.assertRaises(ARPSCleanupPlanError):
-                ARPSCleanupPlanner().build(
-                    report=report, manifest=manifest, trusted_public_key=public,
-                    installation_root=root, current_state=ARPSState.LOCKDOWN,
-                )
+                self._build(root, report, manifest, public, state=ARPSState.LOCKDOWN)
+
+    def test_corrupt_persistent_state_blocks_cleanup_planning(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, component, manifest, public, entry = self._fixture(Path(directory))
+            db_path = root.parent / "arps.sqlite3"
+            with ARPSStateStore(db_path) as store:
+                store.transition(ARPSEvent.INITIAL_TAMPER_CONFIRMED)
+                store.transition(ARPSEvent.LOCKDOWN_APPLIED)
+                store.transition(ARPSEvent.CLEANUP_PLAN_VERIFIED)
+            connection = sqlite3.connect(db_path)
+            connection.execute("UPDATE arps_snapshot SET state='normal' WHERE singleton=1")
+            connection.commit()
+            connection.close()
+            actual = hashlib.sha256(component.read_bytes()).hexdigest()
+            report = IntegrityReport("1.0.0", True, (
+                IntegrityFinding("core.bin", "HASH_MISMATCH", entry.sha256, actual),
+            ))
+            with ARPSStateStore(db_path) as store:
+                with self.assertRaises(ARPSCleanupPlanError):
+                    ARPSCleanupPlanner().build(
+                        report=report, manifest=manifest, trusted_public_key=public,
+                        installation_root=root, state_store=store,
+                    )
 
     def test_invalid_signature_or_unverified_report_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -113,17 +139,18 @@ class ARPSCleanupPlannerTests(unittest.TestCase):
                 encoding=serialization.Encoding.Raw,
                 format=serialization.PublicFormat.Raw,
             )
-            planner = ARPSCleanupPlanner()
+            with ARPSStateStore(root.parent / "arps.sqlite3") as store:
+                store.transition(ARPSEvent.INITIAL_TAMPER_CONFIRMED)
+                store.transition(ARPSEvent.LOCKDOWN_APPLIED)
+                store.transition(ARPSEvent.CLEANUP_PLAN_VERIFIED)
+                with self.assertRaises(ARPSCleanupPlanError):
+                    ARPSCleanupPlanner().build(
+                        report=report, manifest=manifest, trusted_public_key=wrong_key,
+                        installation_root=root, state_store=store,
+                    )
             with self.assertRaises(ARPSCleanupPlanError):
-                planner.build(
-                    report=report, manifest=manifest, trusted_public_key=wrong_key,
-                    installation_root=root, current_state=ARPSState.CLEANUP_PENDING,
-                )
-            with self.assertRaises(ARPSCleanupPlanError):
-                planner.build(
-                    report=IntegrityReport("1.0.0", False, report.findings),
-                    manifest=manifest, trusted_public_key=public,
-                    installation_root=root, current_state=ARPSState.CLEANUP_PENDING,
+                self._build(
+                    root, IntegrityReport("1.0.0", False, report.findings), manifest, public,
                 )
 
     def test_report_version_must_match_signed_manifest(self):
@@ -134,20 +161,13 @@ class ARPSCleanupPlannerTests(unittest.TestCase):
                 IntegrityFinding("core.bin", "HASH_MISMATCH", entry.sha256, actual),
             ))
             with self.assertRaises(ARPSCleanupPlanError):
-                ARPSCleanupPlanner().build(
-                    report=report, manifest=manifest, trusted_public_key=public,
-                    installation_root=root, current_state=ARPSState.CLEANUP_PENDING,
-                )
+                self._build(root, report, manifest, public)
 
     def test_empty_report_cannot_create_cleanup_plan(self):
         with tempfile.TemporaryDirectory() as directory:
             root, _, manifest, public, _ = self._fixture(Path(directory))
             with self.assertRaises(ARPSCleanupPlanError):
-                ARPSCleanupPlanner().build(
-                    report=IntegrityReport("1.0.0", True, ()),
-                    manifest=manifest, trusted_public_key=public,
-                    installation_root=root, current_state=ARPSState.CLEANUP_PENDING,
-                )
+                self._build(root, IntegrityReport("1.0.0", True, ()), manifest, public)
 
     def test_unrecognized_finding_is_never_planned(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -157,10 +177,7 @@ class ARPSCleanupPlannerTests(unittest.TestCase):
                 (IntegrityFinding("core.bin", "SYMLINK_OR_REPARSE_IN_CRITICAL_PATH", entry.sha256),),
             )
             with self.assertRaises(ARPSCleanupPlanError):
-                ARPSCleanupPlanner().build(
-                    report=report, manifest=manifest, trusted_public_key=public,
-                    installation_root=root, current_state=ARPSState.CLEANUP_PENDING,
-                )
+                self._build(root, report, manifest, public)
 
     def test_symlink_target_is_never_planned(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -174,10 +191,7 @@ class ARPSCleanupPlannerTests(unittest.TestCase):
                 (IntegrityFinding("core.bin", "HASH_MISMATCH", entry.sha256, hashlib.sha256(b"external").hexdigest()),),
             )
             with self.assertRaises(ARPSCleanupPlanError):
-                ARPSCleanupPlanner().build(
-                    report=report, manifest=manifest, trusted_public_key=public,
-                    installation_root=root, current_state=ARPSState.CLEANUP_PENDING,
-                )
+                self._build(root, report, manifest, public)
 
 
 if __name__ == "__main__":
