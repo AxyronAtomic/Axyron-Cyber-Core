@@ -15,7 +15,7 @@ from core.protection.recovery_authority import (
     VerifiedRecoveryAuthorization,
 )
 from core.protection.recovery_keyring import RecoveryKeyringVersionStore, RecoveryKeyringVerifier
-from core.protection.recovery_journal import RecoveryExecutionJournal, RecoveryJournalSnapshot
+from core.protection.recovery_journal import RecoveryExecutionJournal, RecoveryJournalError, RecoveryJournalSnapshot
 from core.protection.recovery_store import RecoveryChallengeStore
 from core.protection.sqlite_store import ARPSStateStore, _RECOVERY_COMPLETION_CAPABILITY
 from core.protection.state_machine import ARPSEvent, ARPSState
@@ -268,13 +268,7 @@ class RecoveryManager:
         expected_release_digest: str | None = None,
         now: datetime | None = None,
     ) -> tuple[VerifiedRecoveryAuthorization, RecoveryJournalSnapshot]:
-        """Resume with the original authority or consume and journal a fresh renewal.
-
-        A renewal is accepted only through a new, still-pending challenge and
-        must preserve every immutable claim and the exact action scope recorded
-        by the original authorization. Legacy journals without signed claims
-        deliberately cannot be renewed.
-        """
+        """Resume with the latest authority or consume a fresh scoped renewal."""
         if not isinstance(journal, RecoveryExecutionJournal):
             raise TypeError("journal must be a RecoveryExecutionJournal")
         try:
@@ -285,16 +279,25 @@ class RecoveryManager:
                 expected_release_digest=expected_release_digest,
                 now=now,
             )
+        except RecoveryManagerError:
+            authorization = None
+        if authorization is not None:
             snapshot = journal.snapshot(plan.plan_id)
-            history = journal.authorization_history(plan.plan_id)
-            latest = history[-1]
-            if authorization.payload_sha256 != latest.get("payload_sha256"):
+            try:
+                history = journal.authorization_history(plan.plan_id)
+            except RecoveryJournalError:
+                # Backward compatibility: legacy journals did not persist the
+                # signed claims, so they may resume only with their exact
+                # original, still-valid authorization and never be renewed.
+                if snapshot.authorization_digest != authorization.payload_sha256:
+                    raise RecoveryManagerError("legacy journal cannot verify this recovery authorization")
+                return authorization, snapshot
+            if authorization.payload_sha256 != history[-1].get("payload_sha256"):
                 raise RecoveryManagerError("resumed authority is not the latest journaled authorization")
             return authorization, snapshot
-        except Exception:
-            # A consumed expired nonce cannot be reused. The only fallback is
-            # a distinct, pending challenge signed for this exact plan.
-            pass
+
+        # A consumed or expired challenge cannot be renewed. Only a separate,
+        # pending nonce can reach authorize_plan and be atomically consumed.
         authorization = self.authorize_plan(
             plan, authorization_document,
             keyring_document=keyring_document,
@@ -307,7 +310,7 @@ class RecoveryManager:
                 plan.plan_id, authorization, now=now,
             )
         except Exception:
-            # The new nonce remains consumed; no filesystem operation follows.
+            # The new nonce remains consumed; no filesystem action follows.
             raise RecoveryManagerError("renewed authority could not be linked to the original recovery journal") from None
         return authorization, snapshot
 
