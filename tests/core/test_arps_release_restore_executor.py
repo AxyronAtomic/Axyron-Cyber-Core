@@ -400,6 +400,19 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), self.payload)
         self.assertFalse((self.install / ".axyron-rollback").exists())
 
+    def test_invalid_authorization_does_not_create_rollback_plan_directory(self):
+        self._restore()
+        namespace = self.install / ".axyron-rollback"
+        namespace.mkdir(mode=0o700)
+        plan_dir = namespace / self.plan.plan_id
+        self.assertFalse(plan_dir.exists())
+
+        with self.assertRaises(RecoveryRollbackError):
+            self._rollback("not-a-valid-signed-authorization")
+
+        self.assertTrue(namespace.is_dir())
+        self.assertFalse(plan_dir.exists())
+
     def test_refuses_occupied_rollback_destination_without_overwriting(self):
         self._restore()
         namespace = self.install / ".axyron-rollback"
