@@ -170,7 +170,8 @@ class SignedUpdaterTests(unittest.TestCase):
                 encryption_algorithm=serialization.NoEncryption(),
             ))
             private_path.chmod(0o600)
-            artifact_path = root / "axyron-core.whl"
+            artifact_path = root / "packages" / "axyron-core.whl"
+            artifact_path.parent.mkdir()
             artifact_path.write_bytes(artifact)
             manifest_path = write_manifest(root / "manifest.json", signed_manifest)
             output = build_feed_document(
