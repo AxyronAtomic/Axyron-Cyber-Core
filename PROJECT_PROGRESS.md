@@ -1,3 +1,14 @@
+## ARPS-2 — persistencia y gate de autorización — 2026-12-05
+
+- Añadido `core/protection/sqlite_store.py`: snapshot de estado y journal append-only con transacciones `BEGIN IMMEDIATE`, secuencia, IDs únicos, digest SHA-256 encadenado, verificación antes de leer/transicionar, detección de alteración del journal/snapshot y permisos POSIX del fichero `0600`. Rechaza rutas de base de datos que sean symlinks o no sean archivos regulares.
+- Añadido `default_arps_db_path()`, configuración JSON `arps_db` y CLI `axyron-core serve --arps-db PATH`.
+- Añadido `core/protection/bootstrap.py`: evalúa integridad/licencia al iniciar y registra las transiciones permitidas. Un estado `LOCKDOWN`, `CLEANUP_PENDING` o `RECOVERY_PENDING` nunca se elimina automáticamente; `TAMPER_CONFIRMED` pasa a `LOCKDOWN`.
+- Integrado el gate en `LocalSecurityRuntime`: el wrapper de autorización y revalidación deniega si el estado ARPS no es `NORMAL`, `OFFLINE_LEASE` o `RECOVERED`; el envío de tareas del catálogo aplica el mismo control. Errores al leer el estado persistente se deniegan.
+- **Límite de seguridad:** el hash-chain local detecta alteraciones, pero no es un ancla externa resistente a un atacante con capacidad de reescribir la misma base de datos. El lockdown actual es una denegación lógica de operaciones protegidas; todavía no detiene procesos/servicios del sistema operativo ni limpia archivos.
+- GitHub Actions CI #1393 (`47475098340`), commit `dd1df8e22746872dc2048f541f884a0638f1dea5`: **SUCCESS**, 4/4 jobs; **884 tests aprobados** en 42.826 s; smoke installers Linux, Windows y macOS aprobados; SBOM generado; `pip-audit` no encontró vulnerabilidades conocidas; sdist y wheel construidos.
+- ARPS-0 y ARPS-1 aceptados por pruebas CI; ARPS-2 **parcial/en curso**, pendiente validar cobertura de todas las rutas de dispatch, anclaje externo y lockdown nativo. No se ejecutó limpieza ni recuperación real.
+- No se desplegó ni publicó una release. **Progreso porcentual sin cambio.**
+
 ## ARPS-1 — adaptador de evaluación de evidencia — 2026-12-05
 
 - Añadido `core/protection/assessment.py`: consulta el trust anchor mediante lectura segura, verifica Integrity Guardian y después evalúa el lease local mediante `license_guard.verify()`.
