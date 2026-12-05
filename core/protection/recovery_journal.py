@@ -337,6 +337,12 @@ class RecoveryExecutionJournal:
                 previous_issued = datetime.fromisoformat(str(latest["issued_at"]))
             except (KeyError, ValueError):
                 raise RecoveryJournalError("previous authorization history is invalid") from None
+            try:
+                previous_expires = datetime.fromisoformat(str(latest["expires_at"]))
+            except (KeyError, ValueError):
+                raise RecoveryJournalError("previous authorization expiry is invalid") from None
+            if current < previous_expires:
+                raise RecoveryJournalError("authorization renewal is premature; the previous authority has not expired")
             if authorization.issued_at <= previous_issued:
                 raise RecoveryJournalError("renewed authorization must have a later issue time")
             if current < authorization.issued_at or current >= authorization.expires_at:
@@ -796,8 +802,17 @@ class RecoveryExecutionJournal:
                 raise RecoveryJournalError("one or more recovery plans lack a preparation event")
             for plan_id, records in expected_authorizations.items():
                 stored_digest = next(row[1] for row in plans if row[0] == plan_id)
-                if not records or records[0].get("target_plan_digest") != stored_digest:
-                    raise RecoveryJournalError("authorization history is not bound to the stored plan digest")
+                stored_authorization = self._connection.execute(
+                    "SELECT authorization_digest FROM recovery_plans WHERE plan_id=?",
+                    (plan_id,),
+                ).fetchone()
+                if (
+                    not records
+                    or records[0].get("target_plan_digest") != stored_digest
+                    or stored_authorization is None
+                    or records[0].get("payload_sha256") != stored_authorization[0]
+                ):
+                    raise RecoveryJournalError("initial authorization history is not bound to the stored plan and authorization digest")
             for plan_id, expected_statuses in expected_actions.items():
                 stored_statuses = [
                     row[0] for row in self._connection.execute(
