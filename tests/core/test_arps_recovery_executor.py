@@ -177,6 +177,49 @@ class ARPSRecoveryExecutorTests(unittest.TestCase):
         self.assertIs(self.state.state, ARPSState.RECOVERY_PENDING)
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "quarantine execution is Linux-only in this phase")
+    def test_resumes_after_atomic_move_before_journal_completion(self):
+        expected_bytes = b"known-good release bytes"
+        actual_bytes = b"tampered bytes"
+        source = self.install / "core.bin"
+        source.write_bytes(actual_bytes)
+        manifest = self._signed_manifest(expected_bytes)
+        plan = self._plan(manifest, actual_bytes)
+        authorization, keyring = self._authorization(plan)
+        verified, prepared = self.manager.authorize_and_journal_plan(
+            plan,
+            authorization,
+            keyring_document=keyring,
+            root_public_key=self.root_public,
+            journal=self.journal,
+        )
+        self.assertEqual(prepared.actions[0].status, "planned")
+        self.journal.transition_action(plan.plan_id, 0, "started")
+
+        quarantine_root = self.install / ".axyron-quarantine"
+        quarantine_plan = quarantine_root / plan.plan_id
+        quarantine_plan.mkdir(parents=True, mode=0o700)
+        target = quarantine_plan / "000000-core.bin"
+        os.rename(source, target)  # Simulate a crash after the atomic move.
+
+        executor = ARPSRecoveryExecutor(
+            state_store=self.state, recovery_manager=self.manager, journal=self.journal,
+        )
+        results = executor.execute_quarantine_plan(
+            plan,
+            authorization,
+            keyring_document=keyring,
+            root_public_key=self.root_public,
+            manifest=manifest,
+            manifest_public_key=self.root_public,
+            resume=True,
+        )
+        self.assertEqual(results[0].status, "verified")
+        self.assertFalse(source.exists())
+        self.assertEqual(target.read_bytes(), actual_bytes)
+        self.assertEqual(self.journal.snapshot(plan.plan_id).actions[0].status, "verified")
+        self.assertTrue(self.journal.verify())
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "quarantine execution is Linux-only in this phase")
     def test_refuses_symlink_without_following_or_moving_its_target(self):
         expected_bytes = b"known-good"
         actual_bytes = b"tampered"
