@@ -216,12 +216,12 @@ class ARPSReleaseRestoreExecutor:
 
         release_digest = release_manifest.release_digest
         if resume:
-            authorization = self._recovery_manager.resume_authorization(
+            authorization, journal_snapshot = self._recovery_manager.resume_or_renew_authorization(
                 plan, authorization_document,
                 keyring_document=keyring_document, root_public_key=root_public_key,
+                journal=self._journal,
                 expected_release_digest=release_digest,
             )
-            journal_snapshot = self._journal.prepare(plan, authorization)
         else:
             authorization, journal_snapshot = self._recovery_manager.authorize_and_journal_plan(
                 plan, authorization_document,
