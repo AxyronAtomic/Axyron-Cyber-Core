@@ -1,6 +1,6 @@
 # AXYRON Recovery & Protection System (ARPS)
 
-**Estado:** diseño de implementación y auditoría estática; ARPS todavía no está implementado como sistema completo.  
+**Estado:** implementación parcial con persistencia, autorización firmada, cuarentena, restauración y rollback de archivos en Linux; ARPS todavía no está completo ni aceptado para producción.  
 **Fecha:** 2026-12-05  
 **Ámbito:** Axyron-Cyber-Core instalado y ejecutado localmente. No convierte Core en un servicio alojado en Railway.
 
@@ -149,9 +149,9 @@ Requisitos de ejecución:
 | ARPS-0 — contrato y amenazas | Tipos, eventos, estados y matriz de propiedad | Todas las causas se clasifican sin confundir licencia/red con manipulación; transiciones inválidas rechazadas |
 | ARPS-1 — clasificador de integridad/licencia | Adaptador sobre Guardian y LicenseGuard | Solo finding firmado de archivo crítico produce `TAMPER_CONFIRMED`; licencia/red producen revisión/bloqueo sin limpieza |
 | ARPS-2 — lockdown persistente | Store transaccional de incidente/estado | Bloquea autorización y dispatch incluso tras reinicio; no replay automático |
-| ARPS-3 — cleanup planner/executor | Planificador dry-run ligado a manifiesto firmado y snapshot ARPS persistente; executor pendiente | Planificación: ownership, path containment, rehash, rechazo de symlinks/reparse points y digest verificable. Pendiente executor con journal, idempotencia, interrupción y preservación |
+| ARPS-3 — cleanup planner/executor | Planificador dry-run y executor Linux de cuarentena con journal/reanudación | Planificación y cuarentena Linux implementadas y cubiertas por CI; faltan adaptadores Windows/macOS, aceptación nativa y validación adversarial ampliada |
 | ARPS-4 — Recovery Authority | Verificador Ed25519, desafíos anti-replay, keyring raíz firmado y Recovery Manager (puerta) | Integración keyring/nonce y gate de estado/secuencia implementados; provisión operacional del root trust anchor y ancla anti-rollback externa pendientes; no ejecuta acciones |
-| ARPS-5 — Recovery Manager | Restauración controlada y revalidación | No se ejecuta sin autorización; licencia sigue siendo obligatoria después de recuperar |
+| ARPS-5 — ejecución de recuperación | Cuarentena, restauración de release firmado y rollback reversible Linux | Operaciones Linux implementadas con autorización, journal e identidad de inode; falta coordinación transaccional completa, validación integral posterior y transición ARPS/licencia |
 | ARPS-6 — servicios nativos | Adaptadores systemd, LaunchAgent y Windows SCM | Bloqueo/recuperación probados en SO real; sin simular aceptación nativa |
 | ARPS-7 — validación adversarial | Suite de seguridad y pruebas de recuperación | Cobertura de ataques, carreras, fallos de disco, reinicios, replay, claves rotadas y preservación |
 | ARPS-8 — release acceptance | Instalación limpia, upgrade, recuperación y rollback | Artefactos firmados, trust anchors independientes y evidencia por cada SO soportado |
@@ -159,8 +159,8 @@ Requisitos de ejecución:
 ## 8. Bloqueos que deben resolverse antes de producción
 
 - Existe persistencia transaccional opt-in de estados y eventos ARPS (`core/protection/sqlite_store.py`), startup assessment y gate en autorización/revalidación. La carrera ARPS-2 sigue parcial: falta demostrar todas las rutas de dispatch, anclaje externo y lockdown nativo.
-- No existe el executor de limpieza selectiva basado en inventario de propiedad firmado.
-- No se ha verificado un Recovery Authority/Manager con autorización Ed25519 independiente, nonce anti-replay y rotación de claves.
+- Existe executor Linux de cuarentena limitado a componentes del manifiesto firmado, además de restauración desde release firmado y rollback reversible; no equivale a limpieza completa ni a aceptación multiplataforma.
+- Existe Recovery Authority/Manager Ed25519 con nonce anti-replay y keyring firmado por raíz; siguen pendientes la provisión operacional de la raíz, rotación/revocación operacional y ancla anti-rollback externa.
 - La integración de Integrity Guardian tiene pruebas de CI y smoke installers en Linux, Windows y macOS, pero no aceptación ARPS nativa completa en equipos reales.
 - El comportamiento de los servicios nativos ante lockdown, reinicio e interrupción no está aceptado en equipos reales.
 - La firma de producción, la provisión independiente de claves y las pruebas E2E requieren el entorno protegido de publicación/administración; no se deben simular con claves de producción en CI.
@@ -306,3 +306,15 @@ CI final `47523842145`: SUCCESS, 4/4 jobs; **943 tests aprobados**; smoke instal
 - Pruebas verifican identidad persistida y sustitución por inode diferente. CI `47529257903`: SUCCESS, 4/4 jobs; **969 tests aprobados** (4 skipped), smoke installers Linux/Windows/macOS, SBOM, `pip-audit` sin vulnerabilidades conocidas y wheel/sdist construidos.
 - CI `47526964202`: SUCCESS, 4/4 jobs; `test (3.12)` ejecutó **956 tests aprobados**, smoke installers Linux/Windows/macOS aprobados, SBOM generado y `pip-audit` informó `No known vulnerabilities found`. Incluye aislamiento de propósito de claves y prueba de que un destino existente no consume el nonce. El preflight abre los directorios padre sin seguir enlaces y comprueba que destino/temporal no existan antes de consumir la autorización.
 - Pendiente: ejecutores nativos Windows/macOS, rollback transaccional, verificación integral post-restauración, transición ARPS, revalidación de licencia y anclaje anti-rollback externo. Sin reactivación automática ni cambio de estado.
+
+
+### Actualización de estado ARPS-5 — restauración y rollback reversible (2026-12-05)
+
+- `ARPSReleaseRestoreExecutor` restaura en Linux únicamente archivos ausentes descritos por un release firmado y vinculados al manifiesto de integridad. La autorización administrativa exige `target_plan_digest` y `target_release_digest`; la clave de firma del release tiene propósito separado de la clave administrativa.
+- El journal encadenado registra la identidad exacta del inode staged (device, inode, tamaño, modo y SHA-256) antes del rename. La reanudación exige esa misma identidad; contenido y modo idénticos con inode sustituido se rechazan.
+- `ARPSReleaseRollbackExecutor` permite rollback reversible de los archivos restaurados: mueve el inode exacto a `.axyron-rollback/<plan_id>/` con `renameat2(RENAME_NOREPLACE)`, directorios privados, `fsync` y eventos durables de intención/movimiento/completado. No borra archivos, no sobrescribe destinos y no cambia el estado ARPS ni la licencia.
+- El preflight de rollback es de solo lectura antes de consumir la autorización: una autorización inválida no crea el directorio por plan. Se añadió regresión para este caso.
+- CI run `47534915423` (commit `179824a835eb9686aa5077dd8307368468c60547`): **SUCCESS, 4/4 jobs**. Suite Python 3.12: **982 tests aprobados, 4 skipped**, 43.570 s. Smoke installers Linux, Windows y macOS aprobados; verificación de almacenamiento nativo macOS Keychain aprobada; validación del catálogo, SBOM, auditoría de dependencias y build sdist/wheel completados. `pip-audit` no reportó vulnerabilidades conocidas, pero omitió auditar el paquete local `axyron-core` al no encontrarlo en PyPI; por tanto, ese resultado no cubre dependencias no publicadas/instalación local.
+- Advertencias no bloqueantes observadas en build: metadato `project.license` usa tabla TOML deprecada y deberá migrarse a expresión SPDX antes del 18-02-2027; algunas GitHub Actions `v4` aún generan aviso de runtime Node 20.
+- **Límites abiertos:** el rollback y restore solo ejecutan en Linux; no existe una transacción global multiarchivo con rollback automático garantizado; no hay defensa completa frente a atacante con el mismo UID/privilegios del proceso; SQLite local no es un ancla externa; no hay coordinación ARPS que pase a `RECOVERED_LICENSE_REQUIRED` tras verificación integral ni revalidación de licencia; no se acepta producción.
+- No se aumenta el porcentaje global. Sin release ni despliegue.
