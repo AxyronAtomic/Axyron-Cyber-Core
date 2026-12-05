@@ -545,7 +545,7 @@ jobs:
           Write-Output "Windows MSI major upgrade and customer-data preservation: PASS"
 
           $uninstallLog = Join-Path $env:RUNNER_TEMP "axyron-msi-uninstall.log"
-          $uninstallArgs = "/x `"$msiPath`" /qn /norestart /l*v `"$uninstallLog`""
+          $uninstallArgs = "/x `"$upgradeMsiPath`" /qn /norestart /l*v `"$uninstallLog`""
           $uninstallProcess = Start-Process -FilePath "msiexec.exe" -ArgumentList $uninstallArgs -Wait -PassThru
           if ($uninstallProcess.ExitCode -notin @(0, 3010)) {
               if (Test-Path -LiteralPath $uninstallLog -PathType Leaf) {
