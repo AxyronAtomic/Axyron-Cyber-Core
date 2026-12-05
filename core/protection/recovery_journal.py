@@ -249,11 +249,109 @@ class RecoveryExecutionJournal:
                         "planned", item.expected_sha256, item.actual_sha256,
                     ))
                 self._append_event_locked(plan.plan_id, None, "plan_prepared", current)
+                self._append_event_locked(
+                    plan.plan_id, None,
+                    "authorization_initial:" + self._authorization_record(authorization),
+                    current,
+                )
                 self._connection.execute("COMMIT")
             except Exception:
                 self._connection.execute("ROLLBACK")
                 raise
         return self.snapshot(plan.plan_id)
+
+    @staticmethod
+    def _authorization_record(authorization: VerifiedRecoveryAuthorization) -> str:
+        """Return canonical, non-secret claims needed to bind later renewals."""
+        payload = {
+            "key_id": authorization.key_id,
+            "device_id": authorization.device_id,
+            "installation_id": authorization.installation_id,
+            "incident_id": authorization.incident_id,
+            "nonce": authorization.nonce,
+            "issued_at": authorization.issued_at.astimezone(timezone.utc).isoformat(),
+            "expires_at": authorization.expires_at.astimezone(timezone.utc).isoformat(),
+            "actions": list(authorization.actions),
+            "recovery_sequence": authorization.recovery_sequence,
+            "target_release_digest": authorization.target_release_digest,
+            "target_plan_digest": authorization.target_plan_digest,
+            "payload_sha256": authorization.payload_sha256,
+        }
+        return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+    def authorization_history(self, plan_id: str) -> tuple[dict[str, object], ...]:
+        """Return the hash-chain-verified initial authorization and renewals."""
+        with self._lock:
+            self._ensure_open()
+            self.verify()
+            rows = self._connection.execute(
+                "SELECT event FROM recovery_journal_events WHERE plan_id=? AND action_index IS NULL "
+                "AND (event LIKE 'authorization_initial:%' OR event LIKE 'authorization_renewed:%') ORDER BY sequence",
+                (plan_id,),
+            ).fetchall()
+        records = []
+        for (event,) in rows:
+            try:
+                value = json.loads(event.split(":", 1)[1], object_pairs_hook=_unique_json_object)
+            except (ValueError, TypeError):
+                raise RecoveryJournalError("authorization history record is malformed") from None
+            records.append(value)
+        if not records:
+            raise RecoveryJournalError("journal has no verifiable authorization history")
+        return tuple(records)
+
+    def record_authorization_renewal(
+        self,
+        plan_id: str,
+        authorization: VerifiedRecoveryAuthorization,
+        *,
+        now: datetime | None = None,
+    ) -> RecoveryJournalSnapshot:
+        """Append a newly consumed authorization bound to the original operation."""
+        if not isinstance(authorization, VerifiedRecoveryAuthorization):
+            raise TypeError("authorization must be a verified recovery authorization")
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None or current.utcoffset() is None:
+            raise ValueError("now must be timezone-aware")
+        current = current.astimezone(timezone.utc)
+        with self._lock:
+            self._ensure_open()
+            self.verify()
+            history = self.authorization_history(plan_id)
+            initial = history[0]
+            latest = history[-1]
+            candidate = json.loads(self._authorization_record(authorization))
+            stable_fields = (
+                "device_id", "installation_id", "incident_id",
+                "recovery_sequence", "target_plan_digest",
+                "target_release_digest", "actions",
+            )
+            if any(candidate.get(field) != initial.get(field) for field in stable_fields):
+                raise RecoveryJournalError("renewed authorization changes the original recovery scope")
+            if candidate.get("nonce") in {entry.get("nonce") for entry in history}:
+                raise RecoveryJournalError("renewed authorization reuses a previous challenge nonce")
+            if candidate.get("payload_sha256") in {entry.get("payload_sha256") for entry in history}:
+                raise RecoveryJournalError("renewed authorization reuses a previous signed payload")
+            try:
+                previous_issued = datetime.fromisoformat(str(latest["issued_at"]))
+            except (KeyError, ValueError):
+                raise RecoveryJournalError("previous authorization history is invalid") from None
+            if authorization.issued_at <= previous_issued:
+                raise RecoveryJournalError("renewed authorization must have a later issue time")
+            if current < authorization.issued_at or current >= authorization.expires_at:
+                raise RecoveryJournalError("renewed authorization is not currently valid")
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                self._append_event_locked(
+                    plan_id, None,
+                    "authorization_renewed:" + self._authorization_record(authorization),
+                    current,
+                )
+                self._connection.execute("COMMIT")
+            except Exception:
+                self._connection.execute("ROLLBACK")
+                raise
+        return self.snapshot(plan_id)
 
     def transition_action(
         self,
@@ -529,6 +627,7 @@ class RecoveryExecutionJournal:
             expected_items = {}
             expected_identities: dict[tuple[str, int], dict[str, int | str]] = {}
             expected_rollback: dict[tuple[str, int], str] = {}
+            expected_authorizations: dict[str, list[dict[str, object]]] = {}
             for plan_id, plan_digest, plan_payload, state_sequence, state_digest, stored_plan_status in plans:
                 if hashlib.sha256(plan_payload.encode("utf-8")).hexdigest() != plan_digest:
                     raise RecoveryJournalError("stored recovery plan payload digest is invalid")
@@ -580,6 +679,53 @@ class RecoveryExecutionJournal:
                     if action_index is not None or plan_id in prepared_plans:
                         raise RecoveryJournalError("recovery plan preparation event is duplicated or malformed")
                     prepared_plans.add(plan_id)
+                elif event.startswith("authorization_initial:") or event.startswith("authorization_renewed:"):
+                    if plan_id not in prepared_plans or action_index is not None:
+                        raise RecoveryJournalError("authorization history event has no prepared plan or has an action index")
+                    try:
+                        record = json.loads(event.split(":", 1)[1], object_pairs_hook=_unique_json_object)
+                    except (ValueError, TypeError):
+                        raise RecoveryJournalError("authorization history event is malformed") from None
+                    required = {
+                        "key_id", "device_id", "installation_id", "incident_id", "nonce",
+                        "issued_at", "expires_at", "actions", "recovery_sequence",
+                        "target_release_digest", "target_plan_digest", "payload_sha256",
+                    }
+                    if (
+                        not isinstance(record, dict) or set(record) != required
+                        or any(not isinstance(record.get(name), str) or not record[name] for name in
+                               ("key_id", "device_id", "installation_id", "incident_id", "nonce", "issued_at", "expires_at", "payload_sha256"))
+                        or not isinstance(record.get("actions"), list) or not record["actions"]
+                        or type(record.get("recovery_sequence")) is not int or record["recovery_sequence"] < 1
+                        or not re.fullmatch(r"[0-9a-f]{64}", record["payload_sha256"])
+                    ):
+                        raise RecoveryJournalError("authorization history claims are invalid")
+                    try:
+                        issued = datetime.fromisoformat(record["issued_at"])
+                        expires = datetime.fromisoformat(record["expires_at"])
+                    except ValueError:
+                        raise RecoveryJournalError("authorization history timestamps are invalid") from None
+                    if issued.tzinfo is None or expires.tzinfo is None or expires <= issued:
+                        raise RecoveryJournalError("authorization history validity window is invalid")
+                    records = expected_authorizations.setdefault(plan_id, [])
+                    if event.startswith("authorization_initial:"):
+                        if records:
+                            raise RecoveryJournalError("initial authorization history is duplicated")
+                        records.append(record)
+                    else:
+                        if not records:
+                            raise RecoveryJournalError("authorization renewal precedes initial authorization")
+                        stable = ("device_id", "installation_id", "incident_id", "recovery_sequence",
+                                  "target_plan_digest", "target_release_digest", "actions")
+                        if any(record.get(name) != records[0].get(name) for name in stable):
+                            raise RecoveryJournalError("authorization renewal changes original recovery scope")
+                        if (
+                            record["nonce"] in {item["nonce"] for item in records}
+                            or record["payload_sha256"] in {item["payload_sha256"] for item in records}
+                            or issued <= datetime.fromisoformat(records[-1]["issued_at"])
+                        ):
+                            raise RecoveryJournalError("authorization renewal reuses identity or moves backwards")
+                        records.append(record)
                 elif event.startswith("artifact_identity:"):
                     if plan_id not in prepared_plans or type(action_index) is not int:
                         raise RecoveryJournalError("file identity event has no prepared plan or valid action index")
@@ -647,6 +793,10 @@ class RecoveryExecutionJournal:
 
             if prepared_plans != set(expected_actions):
                 raise RecoveryJournalError("one or more recovery plans lack a preparation event")
+            for plan_id, records in expected_authorizations.items():
+                stored_digest = next(row[1] for row in plans if row[0] == plan_id)
+                if not records or records[0].get("target_plan_digest") != stored_digest:
+                    raise RecoveryJournalError("authorization history is not bound to the stored plan digest")
             for plan_id, expected_statuses in expected_actions.items():
                 stored_statuses = [
                     row[0] for row in self._connection.execute(
