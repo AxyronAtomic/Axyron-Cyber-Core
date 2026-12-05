@@ -1,3 +1,18 @@
+## Carrera 2 — validación del workflow endurecido (2026-12-05)
+
+- GitHub Actions run **47466047794** sobre `main`: **SUCCESS** en los cuatro jobs.
+- Linux/Python 3.12: **814 tests aprobados** en 42,165 s; compileall, lockfile verificado sin modificaciones, dependency analyzer, validación de aprobación del catálogo, catalog smoke, SBOM, `pip-audit` (sin vulnerabilidades conocidas reportadas) y build sdist/wheel completados.
+- macOS: instalador smoke aprobado y prueba CRUD **real** con `keyring.backends.macOS`/Keychain completada; el test crea un elemento efímero, verifica lectura y lo elimina. La clave efímera del manifiesto aparece enmascarada en los logs de esta ejecución.
+- Windows y Linux: instaladores smoke aprobados.
+- El job de CI usa ahora `contents: read`; se eliminó la capacidad de empujar cambios a `main` desde el workflow. El lockfile se valida como archivo versionado y limpio.
+- Artefacto `dist` del run: ID `15910216186`, SHA-256 ZIP `a5391827aa9f97a3a026ea50e79cd5f6e80aa3fac21ae961a6e946d2f4711c56`. Incluye sdist/wheel, SBOM y diagnósticos del build.
+- Confirmación de seguridad: un run anterior imprimió la clave de firma efímera de test en sus logs; era una clave generada para esa ejecución, no una clave de producción ni de licencias. El workflow actual enmascara el valor antes de exportarlo y la nueva ejecución confirmó que el PEM no aparece sin enmascarar.
+- **Alcance no cubierto:** Keychain validado bajo el usuario del runner, no desde un LaunchAgent cargado con licencia/credenciales reales; no valida ACL/consentimiento en instalaciones de clientes, rotación OAuth real contra Platform, SCM de Windows ni comportamiento de servicio tras reinicios.
+- No se desplegó ni publicó una release a clientes. Los artefactos CI no equivalen a paquetes firmados/notarizados ni a aceptación de producción.
+- **Progreso:** sin cambio porcentual. Carrera 2 sigue ABIERTA por las pruebas end-to-end restantes.
+
+---
+
 ## Carrera 2 — primera validación CI y endurecimiento del workflow (2026-12-05)
 
 - GitHub Actions run **47465675471** sobre el commit de código `3d4fdf5d8f71dc9b74f21f3856e4b86362d58fd3`: conclusión **SUCCESS**.
