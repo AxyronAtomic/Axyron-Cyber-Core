@@ -5,9 +5,9 @@ separate, later-reviewed executor with its own journal and authorization gate.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
-import os
 import re
 import stat
 from dataclasses import dataclass
@@ -94,8 +94,18 @@ class ARPSCleanupPlanner:
             raise ARPSCleanupPlanError("authenticated integrity report is required")
         if not isinstance(manifest, IntegrityManifest):
             raise TypeError("manifest must be an IntegrityManifest")
+        if report.manifest_version != manifest.version:
+            raise ARPSCleanupPlanError("integrity report and signed manifest versions do not match")
+        try:
+            signature_bytes = base64.b64decode(manifest.signature, validate=True)
+        except (ValueError, TypeError):
+            raise ARPSCleanupPlanError("integrity manifest signature is malformed") from None
+        if len(signature_bytes) != 64 or base64.b64encode(signature_bytes).decode("ascii") != manifest.signature:
+            raise ARPSCleanupPlanError("integrity manifest signature is not canonical Ed25519")
         if not manifest.verify_signature(trusted_public_key):
             raise ARPSCleanupPlanError("integrity manifest signature is not trusted")
+        if not report.findings:
+            raise ARPSCleanupPlanError("cleanup plan requires at least one verified integrity finding")
         if current_state is not ARPSState.CLEANUP_PENDING:
             raise ARPSCleanupPlanError("ARPS must be in CLEANUP_PENDING before planning")
         if not isinstance(installation_root, (str, Path)) or not str(installation_root).strip():
