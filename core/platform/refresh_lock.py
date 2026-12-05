@@ -7,6 +7,7 @@ processes running as the same service identity serialize across sessions.
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import math
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -100,6 +101,85 @@ class InstallationRefreshLock:
                 os.close(runtime_fd)
 
     @staticmethod
+    def _open_macos_lock_file(installation_id: str) -> int:
+        if sys.platform != "darwin" or fcntl is None:
+            raise InstallationRefreshLockError("macOS flock is unavailable")
+        home = Path.home()
+        if not home.is_absolute():
+            raise InstallationRefreshLockError("the macOS home directory is not absolute")
+
+        directory_flags = (
+            os.O_RDONLY
+            | getattr(os, "O_DIRECTORY", 0)
+            | getattr(os, "O_NOFOLLOW", 0)
+            | getattr(os, "O_CLOEXEC", 0)
+        )
+        home_fd = None
+        current_fd = None
+        try:
+            home_fd = os.open(str(home), directory_flags)
+            home_info = os.fstat(home_fd)
+            uid = os.getuid()
+            if (
+                not stat.S_ISDIR(home_info.st_mode)
+                or home_info.st_uid != uid
+                or stat.S_IMODE(home_info.st_mode) & 0o022
+            ):
+                raise InstallationRefreshLockError("macOS home directory ownership or permissions are unsafe")
+
+            current_fd = home_fd
+            home_fd = None
+            for name, private in (
+                ("Library", False),
+                ("Caches", False),
+                ("Axyron-Core", True),
+                ("locks", True),
+            ):
+                try:
+                    os.mkdir(name, 0o700, dir_fd=current_fd)
+                except FileExistsError:
+                    pass
+                next_fd = os.open(name, directory_flags, dir_fd=current_fd)
+                info = os.fstat(next_fd)
+                mode = stat.S_IMODE(info.st_mode)
+                unsafe_mode = bool(mode & 0o077) if private else bool(mode & 0o022)
+                if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid or unsafe_mode:
+                    os.close(next_fd)
+                    raise InstallationRefreshLockError(
+                        f"macOS refresh-lock directory {name!r} has unsafe ownership or permissions"
+                    )
+                os.close(current_fd)
+                current_fd = next_fd
+
+            lock_name = f"refresh-{installation_id}.lock"
+            file_flags = (
+                os.O_RDWR
+                | os.O_CREAT
+                | getattr(os, "O_NOFOLLOW", 0)
+                | getattr(os, "O_CLOEXEC", 0)
+            )
+            fd = os.open(lock_name, file_flags, 0o600, dir_fd=current_fd)
+            info = os.fstat(fd)
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_uid != uid
+                or stat.S_IMODE(info.st_mode) & 0o077
+                or info.st_nlink != 1
+            ):
+                os.close(fd)
+                raise InstallationRefreshLockError("macOS refresh lock file ownership or permissions are unsafe")
+            return fd
+        except InstallationRefreshLockError:
+            raise
+        except OSError:
+            raise InstallationRefreshLockError("could not safely open the macOS per-installation refresh lock") from None
+        finally:
+            if current_fd is not None:
+                os.close(current_fd)
+            if home_fd is not None:
+                os.close(home_fd)
+
+    @staticmethod
     def _create_windows_mutex(installation_id: str):
         if sys.platform != "win32":
             raise InstallationRefreshLockError("Windows mutex locking is unavailable on this platform")
@@ -177,11 +257,14 @@ class InstallationRefreshLock:
     async def __aenter__(self) -> "InstallationRefreshLock":
         if sys.platform == "win32":
             return await self._enter_windows()
-        if not sys.platform.startswith("linux") or fcntl is None:
+        if sys.platform.startswith("linux"):
+            fd = self._open_lock_file(self._installation_id)
+        elif sys.platform == "darwin":
+            fd = self._open_macos_lock_file(self._installation_id)
+        else:
             raise InstallationRefreshLockError(
-                "cross-process refresh locking is currently supported only on Linux and Windows"
+                "cross-process refresh locking is currently supported only on Linux, macOS and Windows"
             )
-        fd = self._open_lock_file(self._installation_id)
         deadline = asyncio.get_running_loop().time() + self._wait_seconds
         try:
             while True:
