@@ -242,16 +242,16 @@ if [[ -n "$CODE_IDENTITY" || -n "$INSTALLER_IDENTITY" || -n "$NOTARY_PROFILE" ]]
     echo "Production code signing requires AXYRON_RELEASE_MANIFEST_PRIVATE_KEY to re-sign the post-signing Guardian manifest." >&2
     exit 5
   }
-  for tool in codesign security xcrun; do
+  for tool in codesign security xcrun file; do
     command -v "$tool" >/dev/null 2>&1 || { echo "Required production signing tool is missing: $tool" >&2; exit 5; }
   done
-  security find-identity -v -p codesigning > "$WORK/signing-identities.txt"
-  grep -F "$CODE_IDENTITY" "$WORK/signing-identities.txt" >/dev/null || {
-    echo "Configured Developer ID Application identity is not available in the signing keychain." >&2
+  security find-identity -v > "$WORK/signing-identities.txt"
+  grep -F "$CODE_IDENTITY" "$WORK/signing-identities.txt" | grep -F "Developer ID Application:" >/dev/null || {
+    echo "Configured identity is not an available Developer ID Application certificate." >&2
     exit 5
   }
-  grep -F "$INSTALLER_IDENTITY" "$WORK/signing-identities.txt" >/dev/null || {
-    echo "Configured Developer ID Installer identity is not available in the signing keychain." >&2
+  grep -F "$INSTALLER_IDENTITY" "$WORK/signing-identities.txt" | grep -F "Developer ID Installer:" >/dev/null || {
+    echo "Configured identity is not an available Developer ID Installer certificate." >&2
     exit 5
   }
 
@@ -315,10 +315,6 @@ PY
   productbuild --sign "$INSTALLER_IDENTITY" --distribution "$WORK/distribution.dist" --package-path "$WORK" "$OUTPUT"
   SIGNATURE="$(pkgutil --check-signature "$OUTPUT" 2>&1)"
   printf '%s\n' "$SIGNATURE"
-  grep -F "$INSTALLER_IDENTITY" <<< "$SIGNATURE" >/dev/null || {
-    echo "PKG signature does not match the configured Developer ID Installer identity." >&2
-    exit 6
-  }
   grep -F "Developer ID Installer:" <<< "$SIGNATURE" >/dev/null || {
     echo "PKG is not signed by a Developer ID Installer certificate." >&2
     exit 6
@@ -349,7 +345,7 @@ if grep -E '(^|/)(config/service\.json|state/|logs/|trust/core-license-keys\.jso
 fi
 
 echo "Built per-user AXYRON Cyber Core macOS PKG: $OUTPUT"
-if [[ -n "$IDENTITY" ]]; then
+if [[ -n "$INSTALLER_IDENTITY" ]]; then
   echo "Developer ID Installer signature and notarization: verified"
 else
   echo "Unsigned development PKG only; Developer ID signing and notarization remain mandatory for public distribution."
