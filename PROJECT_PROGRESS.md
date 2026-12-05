@@ -1,3 +1,13 @@
+## Endurecimiento del verificador de releases — 2026-12-05
+
+- Se endureció `core/service/update.py`: rechaza rutas de artefacto absolutas, traversal, segmentos normalizables ambiguos, rutas Windows y caracteres de control; exige hashes SHA-256 hexadecimales válidos y entradas tipadas.
+- El parser JSON ahora rechaza claves duplicadas y campos desconocidos en manifiestos actuales y legacy. Las firmas Ed25519 requieren base64 canónico y exactamente 64 bytes; la verificación de artefactos abre el archivo sin seguir symlinks cuando el SO lo permite y rechaza archivos no regulares/reparse points.
+- Se añadieron regresiones para firma válida PEM/raw, manipulación de metadatos, clave equivocada, firma ausente/malformada, JSON ambiguo, campos desconocidos, compatibilidad legacy, traversal, resolución exacta de rutas y symlinks.
+- GitHub Actions CI run **47473268252** (#1359), commit `8210fdc9b2c5a0a98ba0f7fb8f28f5d6d987c21a`: **SUCCESS**, 4/4 jobs. Suite Python 3.12: **836 tests aprobados** en 40.783 s; smoke installers Linux, Windows y macOS aprobado; Keychain CRUD macOS aprobado; SBOM generado; `pip-audit` no encontró vulnerabilidades conocidas; sdist/wheel construidos.
+- Artefacto CI `dist`: ID `15912542989`, SHA-256 ZIP `67544d68314f37f725f13ab12e6d8a13d5d151c0b8c8f22debd3d3a6f20de8b5`. Es un artefacto de CI, no una release de producción firmada ni aceptada para clientes.
+- **Pendiente:** build con claves de publicación protegidas por Platform, validación del artefacto con las claves reales de publicación, instalación limpia/upgrade/rollback en equipos objetivo y aceptación nativa de firma/notarización. No se usó ni se generó ninguna clave privada de producción o de licencia.
+- No se publicó una release ni se desplegó el Core como servicio remoto; mantiene instalación y ejecución local. **Progreso porcentual sin cambio.**
+
 ## Cierre de sesión remoto desde la GUI — 2026-12-05
 
 - La pestaña AXYRON ATOMIC ahora ofrece **Cerrar sesión y revocar**; el botón permanece deshabilitado hasta que existe una sesión autenticada.
