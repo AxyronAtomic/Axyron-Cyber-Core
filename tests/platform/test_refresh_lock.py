@@ -7,6 +7,7 @@ import stat
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from uuid import uuid4
 
@@ -91,6 +92,33 @@ class InstallationRefreshLockTests(unittest.TestCase):
         finally:
             if previous is not None:
                 os.environ["XDG_RUNTIME_DIR"] = previous
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS flock implementation")
+    def test_macos_lock_uses_private_owned_cache_path_and_serializes_clients(self):
+        with tempfile.TemporaryDirectory() as directory:
+            os.chmod(directory, 0o700)
+            installation_id = str(uuid4())
+
+            async def contend():
+                with patch("core.platform.refresh_lock.Path.home", return_value=Path(directory)):
+                    first = InstallationRefreshLock(installation_id)
+                    await first.__aenter__()
+                    try:
+                        lock_dir = Path(directory) / "Library" / "Caches" / "Axyron-Core" / "locks"
+                        lock_files = list(lock_dir.iterdir())
+                        self.assertEqual(len(lock_files), 1)
+                        lock_info = lock_files[0].stat()
+                        self.assertTrue(stat.S_ISREG(lock_info.st_mode))
+                        self.assertEqual(stat.S_IMODE(lock_info.st_mode), 0o600)
+                        self.assertEqual(stat.S_IMODE(lock_dir.stat().st_mode), 0o700)
+
+                        second = InstallationRefreshLock(installation_id, wait_seconds=0.1)
+                        with self.assertRaises(InstallationRefreshLockError):
+                            await second.__aenter__()
+                    finally:
+                        await first.__aexit__(None, None, None)
+
+            asyncio.run(contend())
 
     @unittest.skipUnless(sys.platform == "win32", "Windows named-mutex integration test")
     def test_windows_mutex_serializes_independent_processes(self):
