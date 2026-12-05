@@ -1,3 +1,12 @@
+## ARPS-1 — adaptador de evaluación de evidencia — 2026-12-05
+
+- Añadido `core/protection/assessment.py`: consulta el trust anchor mediante lectura segura, verifica Integrity Guardian y después evalúa el lease local mediante `license_guard.verify()`.
+- La prioridad es integridad antes que licencia: un mismatch crítico bajo manifiesto firmado válido se clasifica como manipulación confirmada; trust anchor/manifiesto ausente o inválido pasa a revisión; licencia no verificable pasa a revisión; solo lease `active` o `offline_grace` con integridad limpia se considera utilizable.
+- Es un evaluador de solo lectura: no bloquea servicios, no cambia estados persistentes, no borra archivos y no ejecuta recuperación.
+- Añadidas pruebas de integridad limpia, lease offline, mismatch firmado, firma inválida, trust anchor ausente, licencia no verificable y findings operativos.
+- CI del commit actual `ae180fe84fabda10bf673b667f46cdf6fdb2e79f`: run #1372 (`47474064122`) todavía en curso en la última comprobación. ARPS-1 no se marca aceptado hasta que finalice correctamente.
+- Sin aumento porcentual ni despliegue.
+
 ## ARPS-0 — clasificador y máquina de estados inicial — 2026-12-05
 
 - Añadido `core/protection/state_machine.py` con clasificación separada de integridad y licencia y transiciones explícitas para revisión, tamper confirmado, lockdown, limpieza pendiente y recuperación.
