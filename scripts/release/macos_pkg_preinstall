@@ -1,0 +1,39 @@
+#!/bin/bash
+set -euo pipefail
+
+if [[ "$(id -u)" -eq 0 ]]; then
+  echo "AXYRON per-user PKG upgrade must run in the current user's home domain, not as root." >&2
+  exit 80
+fi
+: "${HOME:?Installer did not provide the current user's home directory}"
+HOME_REAL="$(cd "$HOME" && pwd -P)"
+[[ "$HOME_REAL" != "/" && "$HOME_REAL" != "/var/root" ]] || {
+  echo "Refusing to upgrade an AXYRON installation outside a normal user home." >&2
+  exit 81
+}
+PREFIX="$HOME_REAL/Library/Application Support/Axyron-Core"
+if [[ ! -e "$PREFIX" && ! -L "$PREFIX" ]]; then
+  echo "No previous AXYRON installation; continuing with first install."
+  exit 0
+fi
+[[ -d "$PREFIX" && ! -L "$PREFIX" ]] || {
+  echo "Existing AXYRON prefix is unsafe; refusing package upgrade." >&2
+  exit 82
+}
+
+HAS_MANAGED=0
+for name in venv bin python share; do
+  if [[ -e "$PREFIX/$name" || -L "$PREFIX/$name" ]]; then HAS_MANAGED=1; fi
+done
+if [[ "$HAS_MANAGED" -eq 0 ]]; then
+  echo "No previous managed runtime exists; customer data will be preserved."
+  exit 0
+fi
+
+PYTHON="$PREFIX/venv/bin/python"
+HELPER="$PREFIX/share/axyron-core/installer/prepare_macos_pkg_upgrade.py"
+[[ -x "$PYTHON" && -f "$HELPER" && ! -L "$HELPER" ]] || {
+  echo "Existing runtime lacks its trusted PKG upgrade helper; use the supported uninstaller before retrying." >&2
+  exit 83
+}
+"$PYTHON" "$HELPER" --prefix "$PREFIX"
