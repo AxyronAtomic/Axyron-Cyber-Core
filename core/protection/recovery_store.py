@@ -267,6 +267,104 @@ class RecoveryChallengeStore:
             now=now,
         )
 
+    def verify_consumed(
+        self,
+        document: str | bytes,
+        *,
+        verifier: RecoveryAuthorizationVerifier,
+        trusted_keyring,
+        now: datetime | None = None,
+    ):
+        """Re-verify a previously consumed signed authorization without replaying it.
+
+        This is for crash recovery only: the persisted nonce must already be
+        consumed and its stored payload digest must match the supplied document.
+        """
+        if not isinstance(document, (str, bytes)):
+            raise TypeError("document must be UTF-8 JSON text or bytes")
+        raw_bytes = document.encode("utf-8") if isinstance(document, str) else document
+        if not raw_bytes or len(raw_bytes) > 16 * 1024:
+            raise RecoveryChallengeError("authorization document is empty or exceeds size limit")
+        try:
+            untrusted = json.loads(raw_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise RecoveryChallengeError("authorization document is not valid JSON") from None
+        if not isinstance(untrusted, dict) or not isinstance(untrusted.get("nonce"), str):
+            raise RecoveryChallengeError("authorization document has no valid challenge nonce")
+        nonce = untrusted["nonce"]
+        current = self._utc_now(now)
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute("""
+                SELECT device_id,installation_id,incident_id,recovery_sequence,
+                       issued_at,expires_at,consumed_at,authorization_digest
+                FROM recovery_challenges WHERE nonce=?
+            """, (nonce,)).fetchone()
+            if row is None:
+                raise RecoveryChallengeError("recovery challenge does not exist")
+            device_id, installation_id, incident_id, sequence, issued, expires, consumed, digest = row
+            if consumed is None or digest is None:
+                raise RecoveryChallengeError("recovery challenge has not been consumed")
+            issued_at = datetime.fromisoformat(issued)
+            expires_at = datetime.fromisoformat(expires)
+            if current < issued_at or current >= expires_at:
+                raise RecoveryChallengeError("recovery challenge is no longer valid")
+            try:
+                authorization = verifier.verify(
+                    raw_bytes,
+                    trusted_keyring=trusted_keyring,
+                    expected_device_id=device_id,
+                    expected_installation_id=installation_id,
+                    expected_incident_id=incident_id,
+                    expected_nonce=nonce,
+                    minimum_recovery_sequence=sequence,
+                    now=current,
+                )
+            except (ValueError, TypeError):
+                raise RecoveryChallengeError("consumed recovery authorization failed verification") from None
+            if authorization.payload_sha256 != digest:
+                raise RecoveryChallengeError("authorization document differs from the consumed challenge")
+            if authorization.recovery_sequence != sequence:
+                raise RecoveryChallengeError("authorization recovery sequence does not match challenge")
+            if authorization.issued_at < issued_at or authorization.expires_at > expires_at:
+                raise RecoveryChallengeError("authorization validity exceeds the recovery challenge")
+            return authorization
+
+    def verify_consumed_with_keyring(
+        self,
+        document: str | bytes,
+        *,
+        verifier: RecoveryAuthorizationVerifier,
+        keyring_document: str | bytes,
+        root_public_key: bytes | str,
+        version_store,
+        keyring_verifier=None,
+        now: datetime | None = None,
+    ):
+        """Re-verify consumed authority against the independently rooted keyring."""
+        from core.protection.recovery_keyring import (
+            RecoveryKeyringVerifier,
+            RecoveryKeyringVersionStore,
+        )
+
+        if not isinstance(version_store, RecoveryKeyringVersionStore):
+            raise TypeError("version_store must be a RecoveryKeyringVersionStore")
+        selected_verifier = keyring_verifier or RecoveryKeyringVerifier()
+        if not isinstance(selected_verifier, RecoveryKeyringVerifier):
+            raise TypeError("keyring_verifier must be a RecoveryKeyringVerifier")
+        trusted_keys = selected_verifier.verify_and_accept(
+            keyring_document,
+            root_public_key=root_public_key,
+            version_store=version_store,
+            now=now,
+        )
+        return self.verify_consumed(
+            document,
+            verifier=verifier,
+            trusted_keyring=trusted_keys,
+            now=now,
+        )
+
     def close(self) -> None:
         with self._lock:
             if self._closed:
