@@ -19,6 +19,7 @@ _ALLOWED_KEYS = {
     "audit_db",
     "capability_db",
     "tool_permission_db",
+    "arps_db",
     "assessment_outbox_alert_path",
     "host",
     "port",
@@ -152,6 +153,7 @@ def load_local_service_config(path: str | Path) -> LocalServiceConfig:
         audit_db=_optional_path(data.get("audit_db"), "audit_db"),
         capability_db=_optional_path(data.get("capability_db"), "capability_db"),
         tool_permission_db=_optional_path(data.get("tool_permission_db"), "tool_permission_db"),
+        arps_db=_optional_path(data.get("arps_db"), "arps_db"),
         assessment_outbox_alert_path=_optional_path(
             data.get("assessment_outbox_alert_path"), "assessment_outbox_alert_path"
         ),
