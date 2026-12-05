@@ -47,6 +47,8 @@ class ARPSCleanupPlan:
     plan_id: str
     manifest_version: str
     manifest_payload_sha256: str
+    state_sequence: int
+    state_digest: str
     installation_root: str
     created_at: datetime
     items: tuple[ARPSCleanupItem, ...]
@@ -58,6 +60,8 @@ class ARPSCleanupPlan:
             "plan_id": self.plan_id,
             "manifest_version": self.manifest_version,
             "manifest_payload_sha256": self.manifest_payload_sha256,
+            "state_sequence": self.state_sequence,
+            "state_digest": self.state_digest,
             "installation_root": self.installation_root,
             "created_at": self.created_at.isoformat(),
             "items": [
@@ -139,7 +143,7 @@ class ARPSCleanupPlanner:
         if not isinstance(state_store, ARPSStateStore):
             raise TypeError("state_store must be an ARPSStateStore")
         try:
-            current_state = state_store.state
+            current_state, state_sequence, state_digest = state_store.snapshot()
         except Exception:
             raise ARPSCleanupPlanError("persistent ARPS state could not be verified") from None
         if current_state is not ARPSState.CLEANUP_PENDING:
@@ -207,6 +211,8 @@ class ARPSCleanupPlanner:
             plan_id=plan_id,
             manifest_version=manifest.version,
             manifest_payload_sha256=manifest_payload_sha256,
+            state_sequence=state_sequence,
+            state_digest=state_digest,
             installation_root=str(root),
             created_at=created_at,
             items=items,
@@ -216,6 +222,8 @@ class ARPSCleanupPlanner:
             plan_id=unsigned_plan.plan_id,
             manifest_version=unsigned_plan.manifest_version,
             manifest_payload_sha256=unsigned_plan.manifest_payload_sha256,
+            state_sequence=unsigned_plan.state_sequence,
+            state_digest=unsigned_plan.state_digest,
             installation_root=unsigned_plan.installation_root,
             created_at=unsigned_plan.created_at,
             items=unsigned_plan.items,
