@@ -257,6 +257,60 @@ class RecoveryManager:
             raise RecoveryManagerError("authorized plan could not be durably journaled") from None
         return authorization, snapshot
 
+    def resume_or_renew_authorization(
+        self,
+        plan: ARPSCleanupPlan,
+        authorization_document: str | bytes,
+        *,
+        keyring_document: str | bytes,
+        root_public_key: bytes | str,
+        journal: RecoveryExecutionJournal,
+        expected_release_digest: str | None = None,
+        now: datetime | None = None,
+    ) -> tuple[VerifiedRecoveryAuthorization, RecoveryJournalSnapshot]:
+        """Resume with the original authority or consume and journal a fresh renewal.
+
+        A renewal is accepted only through a new, still-pending challenge and
+        must preserve every immutable claim and the exact action scope recorded
+        by the original authorization. Legacy journals without signed claims
+        deliberately cannot be renewed.
+        """
+        if not isinstance(journal, RecoveryExecutionJournal):
+            raise TypeError("journal must be a RecoveryExecutionJournal")
+        try:
+            authorization = self.resume_authorization(
+                plan, authorization_document,
+                keyring_document=keyring_document,
+                root_public_key=root_public_key,
+                expected_release_digest=expected_release_digest,
+                now=now,
+            )
+            snapshot = journal.snapshot(plan.plan_id)
+            history = journal.authorization_history(plan.plan_id)
+            latest = history[-1]
+            if authorization.payload_sha256 != latest.get("payload_sha256"):
+                raise RecoveryManagerError("resumed authority is not the latest journaled authorization")
+            return authorization, snapshot
+        except Exception:
+            # A consumed expired nonce cannot be reused. The only fallback is
+            # a distinct, pending challenge signed for this exact plan.
+            pass
+        authorization = self.authorize_plan(
+            plan, authorization_document,
+            keyring_document=keyring_document,
+            root_public_key=root_public_key,
+            expected_release_digest=expected_release_digest,
+            now=now,
+        )
+        try:
+            snapshot = journal.record_authorization_renewal(
+                plan.plan_id, authorization, now=now,
+            )
+        except Exception:
+            # The new nonce remains consumed; no filesystem operation follows.
+            raise RecoveryManagerError("renewed authority could not be linked to the original recovery journal") from None
+        return authorization, snapshot
+
     def complete_recovery_actions(
         self,
         plan: ARPSCleanupPlan,
