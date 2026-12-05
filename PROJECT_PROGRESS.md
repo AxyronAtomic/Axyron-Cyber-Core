@@ -1486,3 +1486,12 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - CI `47536109172`: **SUCCESS 4/4**; **984 tests aprobados, 4 skipped**; instaladores smoke Linux/Windows/macOS, validación de catálogo, SBOM, auditoría de dependencias y build sdist/wheel completados; `pip-audit` no encontró vulnerabilidades conocidas.
 - Riesgo residual documentado: el preflight no reserva el nonce. La exclusión se garantiza por la operación atómica posterior de consumo; un competidor puede ganar el nonce, pero el perdedor falla cerrado antes de tocar archivos.
 - No se incrementa el progreso global: sigue pendiente la transacción multiarchivo, reconciliación integral tras interrupciones y validación final de integridad/licencia. No release ni despliegue.
+
+
+### ARPS — finalización condicionada al journal — 2026-12-05
+
+- Añadido `RecoveryManager.complete_recovery_actions()` en `core/protection/recovery_manager.py`. Antes de cambiar estado, verifica plan/digest, snapshot exacto `RECOVERY_PENDING`, journal íntegro y vinculado, todas las acciones `verified`, hash observado de cuarentena y, para restauraciones, identidad de inode/hash registrado.
+- La transición autorizada por esta barrera termina en `RECOVERED_LICENSE_REQUIRED`; no reactiva la licencia ni habilita el producto. Integridad posterior y validación de licencia siguen pendientes.
+- Tests añadidos: journal incompleto bloqueado; journal completo y verificado puede pasar a la etapa restringida de licencia requerida.
+- CI `47537209136` (1607): **SUCCESS 4/4**; **986 tests aprobados, 4 skipped**; smoke Linux/Windows/macOS; validación de catálogo, SBOM, auditoría de dependencias y build completados; `pip-audit` no detectó vulnerabilidades conocidas.
+- Límite: SQLite y su cadena hash no resisten a un atacante local privilegiado; falta verificación independiente real de integridad y licencia antes de llegar a `RECOVERED`. No se incrementa el progreso global ni se publica/despliega.
