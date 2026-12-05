@@ -45,6 +45,7 @@ class LocalServiceConfig:
     audit_db: str | None = None
     capability_db: str | None = None
     tool_permission_db: str | None = None
+    arps_db: str | None = None
     assessment_outbox_alert_path: str | None = None
     catalog: bool = False
     license_required: bool = False
