@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from core.protection.assessment import ARPSAssessment
+from core.protection.assessment import ARPSAssessment, ARPSAssessor
 from core.protection.sqlite_store import ARPSStateStore, _POST_RECOVERY_ASSESSMENT_CAPABILITY
 from core.protection.state_machine import ARPSEvent, ARPSClassification, ARPSState
 
@@ -19,8 +19,8 @@ def assess_and_record_startup(
     """
     if not isinstance(store, ARPSStateStore):
         raise TypeError("store must be an ARPSStateStore")
-    if not callable(getattr(assessor, "assess", None)):
-        raise TypeError("assessor must provide assess()")
+    if type(assessor) is not ARPSAssessor:
+        raise TypeError("assessor must be the trusted ARPSAssessor implementation")
     assessment = assessor.assess()
     if not isinstance(assessment, ARPSAssessment):
         raise TypeError("assessor must return ARPSAssessment")
