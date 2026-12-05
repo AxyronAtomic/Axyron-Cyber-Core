@@ -228,6 +228,70 @@ class RecoveryChallengeStore:
                 self._connection.execute("ROLLBACK")
                 raise
 
+    def verify_pending_with_keyring(
+        self, document: str | bytes, *, verifier: RecoveryAuthorizationVerifier,
+        keyring_document: str | bytes, root_public_key: bytes | str,
+        version_store, keyring_verifier=None, now: datetime | None = None,
+    ):
+        """Verify an unconsumed challenge without changing its replay state.
+
+        The subsequent consume call repeats cryptographic validation atomically.
+        """
+        from core.protection.recovery_keyring import RecoveryKeyringVerifier, RecoveryKeyringVersionStore
+        if not isinstance(version_store, RecoveryKeyringVersionStore):
+            raise TypeError("version_store must be a RecoveryKeyringVersionStore")
+        selected = keyring_verifier or RecoveryKeyringVerifier()
+        if not isinstance(selected, RecoveryKeyringVerifier):
+            raise TypeError("keyring_verifier must be a RecoveryKeyringVerifier")
+        trusted = selected.verify_and_accept(
+            keyring_document, root_public_key=root_public_key,
+            version_store=version_store, now=now,
+        )
+        if not isinstance(document, (str, bytes)):
+            raise TypeError("document must be UTF-8 JSON text or bytes")
+        raw_bytes = document.encode("utf-8") if isinstance(document, str) else document
+        if not raw_bytes or len(raw_bytes) > 16 * 1024:
+            raise RecoveryChallengeError("authorization document is empty or exceeds size limit")
+        try:
+            untrusted = json.loads(raw_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise RecoveryChallengeError("authorization document is not valid JSON") from None
+        if not isinstance(untrusted, dict) or not isinstance(untrusted.get("nonce"), str):
+            raise RecoveryChallengeError("authorization document has no valid challenge nonce")
+        nonce = untrusted["nonce"]
+        current = self._utc_now(now)
+        with self._lock:
+            self._ensure_open()
+            row = self._connection.execute("""
+                SELECT device_id,installation_id,incident_id,recovery_sequence,
+                       issued_at,expires_at,consumed_at,authorization_digest
+                FROM recovery_challenges WHERE nonce=?
+            """, (nonce,)).fetchone()
+            if row is None:
+                raise RecoveryChallengeError("recovery challenge does not exist")
+            device_id, installation_id, incident_id, sequence, issued, expires, consumed, digest = row
+            if consumed is not None or digest is not None:
+                raise RecoveryChallengeError("recovery challenge has already been consumed")
+            issued_at, expires_at = datetime.fromisoformat(issued), datetime.fromisoformat(expires)
+            if current < issued_at or current >= expires_at:
+                raise RecoveryChallengeError("recovery challenge is not currently valid")
+            try:
+                authorization = verifier.verify(
+                    raw_bytes, trusted_keyring=trusted,
+                    expected_device_id=device_id, expected_installation_id=installation_id,
+                    expected_incident_id=incident_id, expected_nonce=nonce,
+                    minimum_recovery_sequence=sequence, now=current,
+                )
+            except (ValueError, TypeError):
+                raise RecoveryChallengeError("recovery authorization failed verification") from None
+            if (
+                authorization.recovery_sequence != sequence
+                or authorization.issued_at < issued_at
+                or authorization.expires_at > expires_at
+            ):
+                raise RecoveryChallengeError("authorization validity or sequence differs from active challenge")
+            return authorization
+
     def consume_with_keyring(
         self,
         document: str | bytes,
