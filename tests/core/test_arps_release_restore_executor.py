@@ -216,6 +216,10 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
         self.assertEqual(restored.read_bytes(), self.payload)
         self.assertEqual(restored.stat().st_mode & 0o777, 0o755)
         self.assertEqual(self.journal.snapshot(self.plan.plan_id).actions[0].status, "verified")
+        identity = self.journal.restored_identity(self.plan.plan_id, 0)
+        self.assertEqual(identity["device"], restored.stat().st_dev)
+        self.assertEqual(identity["inode"], restored.stat().st_ino)
+        self.assertEqual(identity["sha256"], hashlib.sha256(self.payload).hexdigest())
         self.assertTrue(self.journal.verify())
         self.assertIs(self.state.state, ARPSState.RECOVERY_PENDING)
 
@@ -267,6 +271,25 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
                 verifier=self.manager._authorization_verifier,
                 trusted_keyring=trusted,
             )
+
+    def test_resume_rejects_same_content_replacement_with_different_inode(self):
+        original = self.journal.transition_action
+        def fail_on_completed(plan_id, index, target_status, **kwargs):
+            if target_status == "completed":
+                raise RuntimeError("simulated interruption after rename")
+            return original(plan_id, index, target_status, **kwargs)
+        self.journal.transition_action = fail_on_completed
+        with self.assertRaises(RuntimeError):
+            self._restore()
+        self.journal.transition_action = original
+        target = self.install / self.path
+        target.unlink()
+        target.write_bytes(self.payload)
+        target.chmod(0o755)
+        with self.assertRaisesRegex(RecoveryRestoreError, "inode identity"):
+            self._restore(resume=True)
+        self.assertEqual(target.read_bytes(), self.payload)
+        self.assertEqual(self.journal.snapshot(self.plan.plan_id).actions[0].status, "started")
 
     def test_resumes_after_atomic_rename_before_journal_completion(self):
         original = self.journal.transition_action
