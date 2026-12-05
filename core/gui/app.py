@@ -117,6 +117,8 @@ class AxyronCoreApp:
         if self._platform_connection is None:
             self.platform_connect_button.configure(state="disabled"); self.platform_disconnect_button.configure(state="disabled"); self.platform_sync_button.configure(state="disabled")
             self.platform_status.configure(text="Conexión de plataforma no configurada por el host local")
+        else:
+            self.platform_disconnect_button.configure(state="disabled")
 
     def _inference(self):
         tab=ttk.Frame(self.notebook,padding=16); self.notebook.add(tab,text="NanoGPT")
@@ -508,6 +510,7 @@ class AxyronCoreApp:
         models=self._platform_connection.models
         self._platform_model_values={f"{model.name} ({model.id})":model.id for model in models}
         self.platform_model.configure(values=tuple(self._platform_model_values)); self.platform_connect_button.configure(state="normal")
+        self.platform_disconnect_button.configure(state="normal")
         self.platform_detail.configure(text=f"{len(models)} modelos disponibles. Selecciona uno para preparar el proveedor local.")
         self.platform_sync_button.configure(state="normal")
 
@@ -618,6 +621,7 @@ class AxyronCoreApp:
         self.platform_account.configure(text="Cuenta: —"); self.platform_status.configure(text="Desconectado")
         self.platform_detail.configure(text="La sesión temporal se ha cerrado; la licencia local se conserva.")
         self.platform_connect_button.configure(state="normal")
+        self.platform_disconnect_button.configure(state="disabled")
         self.platform_sync_button.configure(state="disabled")
 
     def _schedule_session_watch(self):
