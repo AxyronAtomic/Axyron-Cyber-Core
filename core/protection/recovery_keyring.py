@@ -11,6 +11,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import sqlite3
 import stat
 from datetime import datetime, timedelta, timezone
@@ -21,7 +22,6 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from core.protection.recovery_authority import (
-    RecoveryAuthorizationError,
     RecoveryTrustedKey,
 )
 
@@ -187,6 +187,9 @@ class RecoveryKeyringVerifier:
         return version, hashlib.sha256(payload).hexdigest(), trusted
 
 
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
 class RecoveryKeyringVersionStore:
     """Persist accepted keyring version/digest; not resistant to privileged rollback."""
 
@@ -217,7 +220,7 @@ class RecoveryKeyringVersionStore:
             raise
 
     def accept(self, version: int, digest: str) -> None:
-        if type(version) is not int or version < 1 or not isinstance(digest, str) or len(digest) != 64:
+        if type(version) is not int or version < 1 or not isinstance(digest, str) or not _SHA256_RE.fullmatch(digest):
             raise RecoveryKeyringError("invalid keyring version or digest")
         self._db.execute("BEGIN IMMEDIATE")
         try:
