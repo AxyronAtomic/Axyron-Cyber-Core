@@ -57,7 +57,14 @@ if [[ "$YES" -ne 1 ]]; then
 fi
 
 PYTHON="$PREFIX/venv/bin/python"
-UNINSTALL_AGENT="$PWD/scripts/service/uninstall_launchd_user.py"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+UNINSTALL_AGENT="$PREFIX/share/axyron-core/installer/uninstall_launchd_user.py"
+if [[ ! -f "$UNINSTALL_AGENT" || -L "$UNINSTALL_AGENT" ]]; then
+  UNINSTALL_AGENT="$SCRIPT_DIR/../service/uninstall_launchd_user.py"
+fi
+if [[ ! -f "$UNINSTALL_AGENT" || -L "$UNINSTALL_AGENT" ]]; then
+  UNINSTALL_AGENT="$PWD/scripts/service/uninstall_launchd_user.py"
+fi
 if [[ ! -x "$PYTHON" || ! -f "$UNINSTALL_AGENT" || -L "$UNINSTALL_AGENT" ]]; then
   echo "Managed Python or trusted launchd uninstaller is missing; no files were removed." >&2
   exit 4
@@ -69,7 +76,7 @@ fi
 
 # Remove only the three installer-owned executable/runtime directories.
 # find -P never follows symlinks; -xdev avoids crossing mounted filesystems.
-for name in venv bin python; do
+for name in venv bin python share; do
   target="$PREFIX/$name"
   if [[ -e "$target" || -L "$target" ]]; then
     if [[ -L "$target" || ! -d "$target" ]]; then
