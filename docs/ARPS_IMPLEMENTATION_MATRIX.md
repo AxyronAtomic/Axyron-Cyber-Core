@@ -258,3 +258,7 @@ Esta matriz documenta el diseño y la auditoría estática; no implementa ARPS n
 - Se exige autorización todavía vigente y ligada al digest y secuencia exactos del plan. Las pruebas incluyen persistencia tras reabrir, transiciones, rollback de estado de journal, expiración y manipulación de eventos/filas.
 - CI `47519329236`: SUCCESS, 4/4 jobs; 936 tests aprobados; smoke installers Linux/Windows/macOS; SBOM generado y `pip-audit` sin vulnerabilidades conocidas.
 - **Alcance actual:** el journal registra estados, pero no ejecuta acciones. No se puede declarar limpieza/restauración funcional. El executor aún necesita validación fresca de autorización, estado y rutas en cada operación, operaciones seguras contra symlink/reparse/TOCTOU, staging atómico, rollback y recuperación de interrupciones. La base SQLite local sigue sin ser ancla anti-tamper externa.
+
+
+- `RecoveryManager.authorize_and_journal_plan()` integra la validación firmada del plan con el journal durable. El nonce se consume antes de registrar el plan; ante fallo de persistencia se deniega el flujo y el nonce no se reutiliza. No se ejecuta ninguna acción de filesystem.
+- CI `47519571911`: SUCCESS, 4/4 jobs, 937 tests aprobados; smoke installers Linux/Windows/macOS aprobados; SBOM generado y auditoría `pip-audit` sin vulnerabilidades conocidas.
