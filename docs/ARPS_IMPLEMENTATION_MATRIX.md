@@ -285,10 +285,22 @@ El executor vuelve a comprobar el snapshot ARPS después del movimiento; si ha c
 CI final `47523842145`: SUCCESS, 4/4 jobs; **943 tests aprobados**; smoke installers Linux/Windows/macOS; SBOM y `pip-audit` sin vulnerabilidades conocidas.
 
 
-### ARPS-5 — metadatos de release firmados (implementación inicial, pendiente de CI)
+### ARPS-5 — metadatos firmados y restauración Linux (CI aprobado)
 
 - Nuevo `recovery_release.py`: esquema estricto para metadatos firmados Ed25519, con key ID de release, release/version, digest del manifiesto de integridad y entradas con ruta, hash, tamaño y modo permitido.
 - Firma canónica, expiración, parser JSON sin claves duplicadas ni campos adicionales, límites de tamaño/cantidad, validación de rutas y modos, correspondencia exacta de rutas/hashes con el manifiesto de integridad.
 - Verificación de archivos staged POSIX con apertura descriptor-relative y `O_NOFOLLOW`; rechaza symlinks y hard links, y verifica tamaño/hash.
 - Tests añadidos para firma, expiración, alteración, binding, parser estricto, metadatos inseguros, contenido y symlink.
-- No ejecuta restauración, no cambia permisos ni modifica la instalación. Validación del código y tests en CI `47524803920`: SUCCESS, 4/4 jobs, compile y **951 tests aprobados**, incluidos los 8 tests de release; smoke installers Linux/Windows/macOS, SBOM y `pip-audit` sin vulnerabilidades conocidas. El run del commit posterior de documentación `47524855583` estaba en curso al registrar esta nota.
+- El módulo de manifiesto no modifica la instalación; la ejecución está separada en `recovery_restore_executor.py` y se limita a Linux. La clave de release procede del keyring root-signed con propósito `release_signing`, distinta de las claves administrativas. El restaurador exige autorización ligada al digest exacto del plan y del release, verifica artefactos antes de consumir el nonce y durante la copia, crea un temporal exclusivo, aplica modo firmado, hace `fsync` y usa `renameat2(RENAME_NOREPLACE)`. No sobrescribe destinos ni cambia ARPS/licencia. CI `47525787725`: SUCCESS, 4/4 jobs, compile y **955 tests aprobados**, smoke installers Linux/Windows/macOS, SBOM y `pip-audit` sin vulnerabilidades conocidas.
+
+
+### ARPS-5 — restaurador Linux de releases firmados (validado)
+
+- `ARPSReleaseRestoreExecutor` restaura únicamente elementos `RESTORE_MISSING_FILE` ligados a ambos manifiestos firmados.
+- La clave release debe aparecer en el keyring firmado por la raíz con `purpose: release_signing`; las claves de recuperación administrativa usan `recovery_admin`. El verificador administrativo rechaza las claves de release.
+- La autorización exige `target_plan_digest` y `target_release_digest`; resume vuelve a validar ambos.
+- Validación staged antes de consumir nonce y revalidación descriptor-based al copiar. Sin symlinks, hard links, archivos no regulares ni directorios staged escribibles por grupo/otros.
+- Escritura a temporal exclusivo, modo permitido firmado, `fsync`, comprobación hash/tamaño/modo y rename atómico `RENAME_NOREPLACE`. Nunca sobrescribe el destino.
+- Reanudación crash probada tras rename y antes de completar journal. Temporales parciales/ambiguos se bloquean para reconciliación manual.
+- CI `47525787725`: SUCCESS, 4/4 jobs, **955 tests**, smoke installers Linux/Windows/macOS, SBOM y auditoría de dependencias sin vulnerabilidades conocidas.
+- Pendiente: ejecutores nativos Windows/macOS, rollback transaccional, verificación integral post-restauración, transición ARPS, revalidación de licencia y anclaje anti-rollback externo. Sin reactivación automática ni cambio de estado.
