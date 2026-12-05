@@ -18,7 +18,7 @@ from core.protection.recovery_keyring import RecoveryKeyringVersionStore, Recove
 from core.protection.recovery_journal import RecoveryExecutionJournal, RecoveryJournalSnapshot
 from core.protection.recovery_store import RecoveryChallengeStore
 from core.protection.sqlite_store import ARPSStateStore
-from core.protection.state_machine import ARPSState
+from core.protection.state_machine import ARPSEvent, ARPSState
 
 
 class RecoveryManagerError(RuntimeError):
@@ -256,6 +256,72 @@ class RecoveryManager:
         except Exception:
             raise RecoveryManagerError("authorized plan could not be durably journaled") from None
         return authorization, snapshot
+
+    def complete_recovery_actions(
+        self,
+        plan: ARPSCleanupPlan,
+        *,
+        journal: RecoveryExecutionJournal,
+    ) -> ARPSState:
+        """Move to license-required only after every planned action is verified.
+
+        This is a completion gate, not the final recovery decision: the system
+        remains restricted until independent post-recovery integrity and
+        license verification drive the next ARPS transition.
+        """
+        if not isinstance(plan, ARPSCleanupPlan) or not plan.verify_digest() or not plan.items:
+            raise RecoveryManagerError("recovery completion plan is malformed or empty")
+        if not isinstance(journal, RecoveryExecutionJournal):
+            raise TypeError("journal must be a RecoveryExecutionJournal")
+        try:
+            before = self._state_store.snapshot()
+            if before != (ARPSState.RECOVERY_PENDING, plan.state_sequence, plan.state_digest):
+                raise RecoveryManagerError("ARPS state is not bound to this exact recovery plan")
+            journal.verify()
+            snapshot = journal.snapshot(plan.plan_id)
+            if (
+                snapshot.plan_digest != plan.digest
+                or snapshot.state_sequence != plan.state_sequence
+                or snapshot.state_digest != plan.state_digest
+                or not snapshot.authorization_digest
+                or snapshot.status != "verified"
+                or len(snapshot.actions) != len(plan.items)
+            ):
+                raise RecoveryManagerError("recovery journal is not a fully verified record of this plan")
+            for index, (action, item) in enumerate(zip(snapshot.actions, plan.items)):
+                if (
+                    action.index != index
+                    or action.relative_path != item.relative_path
+                    or action.action != item.action.value
+                    or action.status != "verified"
+                    or action.expected_sha256 != item.expected_sha256
+                ):
+                    raise RecoveryManagerError("every recovery action must match the plan and be verified")
+                if item.action is ARPSCleanupAction.QUARANTINE_MISMATCHED_FILE:
+                    if action.actual_sha256 != item.actual_sha256:
+                        raise RecoveryManagerError("quarantine journal digest differs from the observed plan digest")
+                elif item.action is ARPSCleanupAction.RESTORE_MISSING_FILE:
+                    identity = journal.restored_identity(plan.plan_id, index)
+                    if (
+                        identity is None
+                        or identity.get("sha256") != item.expected_sha256
+                        or type(identity.get("device")) is not int
+                        or type(identity.get("inode")) is not int
+                    ):
+                        raise RecoveryManagerError("restored component lacks its verified inode identity")
+                else:
+                    raise RecoveryManagerError("recovery plan contains an unsupported action")
+            if self._state_store.snapshot() != before:
+                raise RecoveryManagerError("ARPS state changed during recovery completion checks")
+            return self._state_store.transition(
+                ARPSEvent.RECOVERY_ACTIONS_COMPLETED,
+                expected_state=ARPSState.RECOVERY_PENDING,
+                event_id=f"recovery-complete:{plan.plan_id}",
+            )
+        except RecoveryManagerError:
+            raise
+        except Exception:
+            raise RecoveryManagerError("recovery completion gate failed closed") from None
 
     def authorize_rollback(
         self, plan: ARPSCleanupPlan, authorization_document: str | bytes, *,
