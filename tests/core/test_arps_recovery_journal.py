@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import sqlite3
 import tempfile
@@ -89,6 +89,57 @@ class RecoveryExecutionJournalTests(unittest.TestCase):
                     now=self.now.replace(minute=6),
                 )
 
+    def test_authorization_renewal_requires_same_scope_fresh_nonce_and_expiry(self):
+        with RecoveryExecutionJournal(self.path) as journal:
+            journal.prepare(self.plan, self.authorization, now=self.now)
+            renewed_at = self.now + timedelta(minutes=5)
+            renewed = replace(
+                self.authorization,
+                nonce="r" * 43,
+                issued_at=renewed_at,
+                expires_at=renewed_at + timedelta(minutes=5),
+                payload_sha256="a" * 64,
+            )
+            journal.record_authorization_renewal(
+                self.plan.plan_id, renewed, now=renewed_at,
+            )
+            history = journal.authorization_history(self.plan.plan_id)
+            self.assertEqual(len(history), 2)
+            self.assertEqual(history[-1]["nonce"], renewed.nonce)
+
+            early = replace(
+                renewed, nonce="e" * 43,
+                issued_at=self.now + timedelta(minutes=4),
+                expires_at=self.now + timedelta(minutes=9),
+                payload_sha256="b" * 64,
+            )
+            with self.assertRaises(RecoveryJournalError):
+                journal.record_authorization_renewal(
+                    self.plan.plan_id, early, now=self.now + timedelta(minutes=4),
+                )
+
+            replay = replace(
+                renewed, issued_at=renewed_at + timedelta(minutes=6),
+                expires_at=renewed_at + timedelta(minutes=11),
+                payload_sha256="c" * 64,
+            )
+            with self.assertRaises(RecoveryJournalError):
+                journal.record_authorization_renewal(
+                    self.plan.plan_id, replay, now=replay.issued_at,
+                )
+
+            changed_scope = replace(
+                renewed, nonce="s" * 43,
+                actions=("revalidate_installation",),
+                issued_at=renewed_at + timedelta(minutes=6),
+                expires_at=renewed_at + timedelta(minutes=11),
+                payload_sha256="d" * 64,
+            )
+            with self.assertRaises(RecoveryJournalError):
+                journal.record_authorization_renewal(
+                    self.plan.plan_id, changed_scope, now=changed_scope.issued_at,
+                )
+            self.assertTrue(journal.verify())
     def test_rejects_authorization_for_different_plan(self):
         altered = replace(self.authorization, target_plan_digest="a" * 64)
         with RecoveryExecutionJournal(self.path) as journal:
