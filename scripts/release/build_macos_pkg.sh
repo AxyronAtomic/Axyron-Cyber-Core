@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-VERSION="${1:-$(/usr/bin/sed -n 's/^version = "\\([^"]*\\)".*/\\1/p' "$ROOT_DIR/pyproject.toml" | /usr/bin/head -n 1)}"
-[[ "$VERSION" =~ ^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$ ]] || {
+VERSION="${1:-$(/usr/bin/sed -n 's/^version = "\([^"]*\)".*/\1/p' "$ROOT_DIR/pyproject.toml" | /usr/bin/head -n 1)}"
+[[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
   echo "macOS PKG version must use major.minor.patch: $VERSION" >&2
   exit 2
 }
@@ -106,6 +106,11 @@ for current, dirs, files in os.walk(stage, followlinks=False):
         except (OSError, RuntimeError) as exc:
             raise SystemExit(f"unresolved runtime symlink: {link} -> {raw}: {exc}")
         try:
+            resolved.relative_to(stage)
+            continue
+        except ValueError:
+            pass
+        try:
             relative_to_source = resolved.relative_to(source)
         except ValueError:
             if not any(resolved == root or root in resolved.parents for root in system_roots):
@@ -136,11 +141,14 @@ source = Path(sys.argv[1]).resolve(strict=True)
 stage = Path(sys.argv[2]).resolve(strict=True)
 cfg = stage / "venv" / "pyvenv.cfg"
 text = cfg.read_text(encoding="utf-8")
-home = re.search(r"(?m)^home\\s*=\\s*(.+)$", text)
+home = re.search(r"(?m)^home\s*=\s*(.+)$", text)
 if not home:
     raise SystemExit("staged macOS venv has no home entry")
 source_python = (source / "python").resolve(strict=True)
-home_path = Path(home.group(1).strip()).resolve(strict=True)
+home_path = Path(home.group(1).strip())
+if not home_path.is_absolute():
+    raise SystemExit("staged macOS venv base Python home is not absolute")
+home_path = home_path.resolve(strict=True)
 try:
     relative = home_path.relative_to(source_python)
 except ValueError as exc:
@@ -215,7 +223,7 @@ if [[ -n "$IDENTITY" ]]; then
   }
   productbuild --sign "$IDENTITY" --distribution "$WORK/distribution.dist" --package-path "$WORK" "$OUTPUT"
   SIGNATURE="$(pkgutil --check-signature "$OUTPUT" 2>&1)"
-  printf '%s\\n' "$SIGNATURE"
+  printf '%s\n' "$SIGNATURE"
   grep -F "$IDENTITY" <<< "$SIGNATURE" >/dev/null || {
     echo "PKG signature does not match the configured Developer ID Installer identity." >&2
     exit 6
@@ -240,7 +248,7 @@ grep -F 'install-location="~"' "$EXPANDED/Distribution" >/dev/null
 pkgutil --payload-files "$COMPONENT" > "$WORK/payload-files.txt"
 grep -F 'venv/bin/python' "$WORK/payload-files.txt" >/dev/null
 grep -F 'python/' "$WORK/payload-files.txt" >/dev/null
-if grep -E '(^|/)(config/service\\.json|state/|logs/|trust/core-license-keys\\.json)$' "$WORK/payload-files.txt"; then
+if grep -E '(^|/)(config/service\.json|state/|logs/|trust/core-license-keys\.json)$' "$WORK/payload-files.txt"; then
   echo "PKG payload unexpectedly contains mutable customer data." >&2
   exit 8
 fi
