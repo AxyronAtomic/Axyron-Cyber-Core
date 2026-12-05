@@ -56,6 +56,36 @@ def atomic_json(path: Path, payload: dict[str, object]) -> None:
             pass
 
 
+def relocate_text_entrypoints(prefix: Path) -> None:
+    marker = b"@AXYRON_CORE_PREFIX@"
+    replacement = str(prefix).encode("utf-8")
+    entrypoint_dir = prefix / "venv" / "bin"
+    for candidate in entrypoint_dir.rglob("*"):
+        try:
+            info = candidate.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            continue
+        content = candidate.read_bytes()
+        if marker not in content or b"\\x00" in content:
+            continue
+        updated = content.replace(marker, replacement)
+        fd, temporary = tempfile.mkstemp(prefix=".relocate.", dir=candidate.parent)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(updated)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.chmod(temporary, stat.S_IMODE(info.st_mode))
+            os.replace(temporary, candidate)
+        finally:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+
+
 def configure(prefix: Path) -> None:
     home = Path.home().resolve(strict=True)
     if not prefix.is_absolute() or prefix.parent != home / "Library" / "Application Support":
@@ -85,6 +115,8 @@ def configure(prefix: Path) -> None:
         raise ValueError("managed Python executable resolves outside the protected installation prefix")
     if not site_packages.is_dir() or site_packages.is_symlink():
         raise ValueError("managed Python site-packages directory is missing or unsafe")
+
+    relocate_text_entrypoints(prefix)
 
     manifest = trust_dir / "integrity-manifest.json"
     integrity_key = trust_dir / "integrity-public.pem"
