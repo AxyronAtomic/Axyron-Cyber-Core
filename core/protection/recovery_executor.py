@@ -181,6 +181,8 @@ class ARPSRecoveryExecutor:
         if hashlib.sha256(manifest.signing_payload()).hexdigest() != plan.manifest_payload_sha256:
             raise RecoveryExecutorError("signed manifest does not match the cleanup plan")
         manifest_entries = {entry.path: entry for entry in manifest.entries}
+        if any(PurePosixPath(entry.path).parts[0] == _QUARANTINE_ROOT for entry in manifest.entries):
+            raise RecoveryExecutorError("signed manifest must not claim the reserved quarantine namespace")
         if not all(item.action is ARPSCleanupAction.QUARANTINE_MISMATCHED_FILE for item in plan.items):
             raise RecoveryExecutorError("plan includes unsupported actions; no authorization was consumed")
         for item in plan.items:
@@ -189,6 +191,8 @@ class ARPSRecoveryExecutor:
                 raise RecoveryExecutorError("plan item is not owned by the supplied signed manifest")
             if not isinstance(item.actual_sha256, str) or not _SHA256.fullmatch(item.actual_sha256):
                 raise RecoveryExecutorError("plan item has no valid observed file digest")
+            if item.actual_sha256 == item.expected_sha256:
+                raise RecoveryExecutorError("plan item does not represent a hash mismatch")
 
         authorization, journal_snapshot = self._recovery_manager.authorize_and_journal_plan(
             plan,
