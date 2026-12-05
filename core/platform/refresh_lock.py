@@ -129,8 +129,6 @@ class InstallationRefreshLock:
             raise InstallationRefreshLockError("Windows refresh mutex initialization failed") from None
 
     async def _enter_windows(self) -> "InstallationRefreshLock":
-        import ctypes
-
         executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="axyron-refresh-lock")
         handle = None
         kernel32 = None
