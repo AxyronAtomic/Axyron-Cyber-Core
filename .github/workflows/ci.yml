@@ -321,7 +321,8 @@ jobs:
         run: |
           PREFIX="$HOME/Library/Application Support/Axyron-Core"
           VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
-          ARCH="$(uname -m)"\n          PKG="$RUNNER_TEMP/axyron-core-$VERSION-$ARCH.pkg"
+          ARCH="$(uname -m)"
+          PKG="$RUNNER_TEMP/axyron-core-$VERSION-$ARCH.pkg"
           test -s "$PKG"
           installer -allowUntrusted -pkg "$PKG" -target CurrentUserHomeDirectory -verbose
           PYTHON="$PREFIX/venv/bin/python"
