@@ -168,3 +168,11 @@ Requisitos de ejecución:
 ## 9. Regla de progreso
 
 Esta matriz documenta el diseño y la auditoría estática; no implementa ARPS ni cierra ninguna carrera. No se aumenta el porcentaje del proyecto por este documento. Cada carrera se marca completada solo cuando su código, pruebas, evidencia de aceptación y documentación correspondiente estén presentes.
+
+
+### Estado de ARPS-0 — 2026-12-05
+
+- Implementado el contrato puro en `core/protection/state_machine.py` y exportado desde `core/protection/__init__.py`.
+- Clasificación y transiciones probadas: solo trust anchor + manifiesto válidos con mismatch crítico confirma tampering; fallos de licencia/red no abren limpieza; se exige lockdown antes del gate de limpieza y autorización antes de recuperación; tras recuperar se exige licencia e integridad válidas.
+- CI #1365 (`47473780797`) SUCCESS, 4/4 jobs; 851 tests aprobados, incluidos 16 tests ARPS; instaladores smoke Linux/Windows/macOS aprobados.
+- **ARPS-0 aceptado como contrato de estados/clasificación local.** No equivale a ARPS completo: no hay persistencia de estados, ejecución real de lockdown, cleanup executor, verificador de autorización Ed25519 ni integración nativa.
