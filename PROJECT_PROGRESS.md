@@ -1477,3 +1477,12 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - CI run `47535407992` para commit `049b9ceeae278442d891cc6e8fed6a28f65463ee`: **SUCCESS, 4/4 jobs**; Python 3.12: **983 tests aprobados, 4 skipped**; instaladores smoke Linux/Windows/macOS aprobados; Keychain macOS aprobado; validación de catálogo, SBOM, auditoría de dependencias y build sdist/wheel completados. `pip-audit` informó que no encontró vulnerabilidades conocidas.
 - Riesgo restante: no hay aún prueba dedicada que fuerce dos procesos reales a competir por el bloqueo. `flock` es advisory y no impide que procesos maliciosos del mismo UID ignoren el lock. Se debe probar esa condición en Linux CI antes de considerar cerrada la concurrencia.
 - No se incrementa el porcentaje global: la prueba de carrera, la transacción global multiarchivo, la validación integral post-recuperación y la revalidación de licencia siguen pendientes. No release ni despliegue.
+
+
+### Corrección de autorización ARPS — CI 1601 — 2026-12-05
+
+- `RecoveryManager.authorize_plan()` ahora valida primero firma, snapshot ARPS, digest del plan, release firmado cuando aplica y alcance exacto de acciones con preflight de solo lectura. El nonce se consume únicamente después de superar ese preflight y la ruta de consumo vuelve a verificar la autorización.
+- Nueva regresión: `test_authorize_plan_rejects_wrong_scope_without_consuming_challenge`. Verifica que una autorización de alcance insuficiente no consume el nonce ni cambia `RECOVERY_PENDING`.
+- CI `47536109172`: **SUCCESS 4/4**; **984 tests aprobados, 4 skipped**; instaladores smoke Linux/Windows/macOS, validación de catálogo, SBOM, auditoría de dependencias y build sdist/wheel completados; `pip-audit` no encontró vulnerabilidades conocidas.
+- Riesgo residual documentado: el preflight no reserva el nonce. La exclusión se garantiza por la operación atómica posterior de consumo; un competidor puede ganar el nonce, pero el perdedor falla cerrado antes de tocar archivos.
+- No se incrementa el progreso global: sigue pendiente la transacción multiarchivo, reconciliación integral tras interrupciones y validación final de integridad/licencia. No release ni despliegue.
