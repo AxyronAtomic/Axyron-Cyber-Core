@@ -422,6 +422,20 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
                 trusted_keyring=trusted,
             )
 
+        issued_too_early_at = self.now + timedelta(seconds=10)
+        issued_too_early = self._rollback_authorization(now=issued_too_early_at)
+        after_previous_expiry = self.now + timedelta(minutes=5, seconds=1)
+        with self.assertRaises(RecoveryRollbackError):
+            self._rollback(
+                issued_too_early, resume=True, now=after_previous_expiry,
+            )
+        with self.assertRaises(RecoveryChallengeError):
+            self.challenges.verify_consumed(
+                issued_too_early,
+                verifier=self.manager._authorization_verifier,
+                trusted_keyring=trusted,
+            )
+
         renewed_at = self.now + timedelta(minutes=6)
         renewed_authorization = self._rollback_authorization(now=renewed_at)
         results = self._rollback(
