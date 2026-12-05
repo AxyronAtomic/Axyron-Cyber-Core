@@ -283,9 +283,11 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
             self._restore()
         self.journal.transition_action = original
         target = self.install / self.path
+        replacement = target.with_name("replacement.bin")
+        replacement.write_bytes(self.payload)
+        replacement.chmod(0o755)
         target.unlink()
-        target.write_bytes(self.payload)
-        target.chmod(0o755)
+        replacement.rename(target)
         with self.assertRaisesRegex(RecoveryRestoreError, "inode identity"):
             self._restore(resume=True)
         self.assertEqual(target.read_bytes(), self.payload)
