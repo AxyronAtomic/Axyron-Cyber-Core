@@ -198,39 +198,7 @@ try {
     if ($VenvConfigText -notmatch '(?m)^home\s*=') {
         throw "Staged pyvenv.cfg has no home entry for its base runtime."
     }
-    $TempHomeLine = "home = " + $TempBaseHome
-    $VenvConfigText = [regex]::Replace($VenvConfigText, '(?m)^home\s*=.*        New-Item -ItemType Directory -Force -Path (Join-Path $Temp $directory) | Out-Null
-    }
-    $Utf8 = New-Object System.Text.UTF8Encoding($false)
-    $ConfigJson = ConvertTo-Json -InputObject $ConfigData -Depth 20
-    [IO.File]::WriteAllText((Join-Path $Temp "config\service.json"), $ConfigJson + [Environment]::NewLine, $Utf8)
-    [IO.File]::Copy($ManifestSource, (Join-Path $Temp "share\axyron-core\integrity-manifest.json"), $false)
-    [IO.File]::Copy($IntegrityKeySource, (Join-Path $Temp "trust\integrity-public.pem"), $false)
-    [IO.File]::Copy($LicenseKeySource, (Join-Path $Temp "trust\core-license-keys.json"), $false)
-    $ManifestHash = (Get-FileHash -LiteralPath (Join-Path $Temp "share\axyron-core\integrity-manifest.json") -Algorithm SHA256).Hash.ToLowerInvariant()
-    $IntegrityKeyHash = (Get-FileHash -LiteralPath (Join-Path $Temp "trust\integrity-public.pem") -Algorithm SHA256).Hash.ToLowerInvariant()
-    $LicenseKeyHash = (Get-FileHash -LiteralPath (Join-Path $Temp "trust\core-license-keys.json") -Algorithm SHA256).Hash.ToLowerInvariant()
-    $PayloadRecord = [ordered]@{
-        schema = 1
-        version = $Version
-        architecture = "x64"
-        manifest_sha256 = $ManifestHash
-        integrity_public_key_sha256 = $IntegrityKeyHash
-        license_keyring_sha256 = $LicenseKeyHash
-    }
-    $PayloadRecordJson = ConvertTo-Json -InputObject $PayloadRecord -Depth 4
-    [IO.File]::WriteAllText((Join-Path $Temp "release-payload.json"), $PayloadRecordJson + [Environment]::NewLine, $Utf8)
-    if (-not (Test-Path -LiteralPath (Join-Path $Temp "venv\Lib\site-packages\core\service\windows_service.py") -PathType Leaf)) {
-        throw "Payload does not include the native Windows SCM host module."
-    }
-    [IO.Directory]::Move($Temp, $Output)
-} catch {
-    if (Test-Path -LiteralPath $Temp) { Remove-Item -LiteralPath $Temp -Recurse -Force }
-    throw
-}
-Write-Output "Prepared protected Windows payload for $Version at $Output"
-Write-Output "No private signing keys, customer license state, or mutable runtime databases were copied."
-, [System.Text.RegularExpressions.MatchEvaluator]{ param($match) $TempHomeLine }, 1)
+    $VenvConfigText = [regex]::Replace($VenvConfigText, '(?m)^home\s*=.*$', ("home = " + $TempBaseHome))
     [IO.File]::WriteAllText($TempVenvConfig, $VenvConfigText, (New-Object System.Text.UTF8Encoding($false)))
     $TempPython = Join-Path (Join-Path $Temp "venv") "Scripts\python.exe"
     $RuntimeSmoke = @'
@@ -244,6 +212,9 @@ expected = Path(sys.argv[1]).resolve()
 actual = Path(sys.base_prefix).resolve()
 if actual != expected:
     raise SystemExit(f"relocated venv base prefix mismatch: {actual} != {expected}")
+base_executable = Path(sys._base_executable).resolve()
+if not base_executable.is_relative_to(expected):
+    raise SystemExit(f"relocated base executable escaped the payload runtime: {base_executable}")
 print(f"relocated embedded CPython: {sys.version.split()[0]} ({actual})")
 print(f"cryptography: {cryptography.__version__}")
 '@
@@ -252,39 +223,7 @@ print(f"cryptography: {cryptography.__version__}")
         throw "Copied MSI payload cannot run from its relocated managed CPython runtime."
     }
     $FinalBaseHome = Join-Path (Join-Path $InstallRoot "python") $RelativeBaseHome
-    $FinalHomeLine = "home = " + $FinalBaseHome
-    $FinalConfigText = [regex]::Replace($VenvConfigText, '(?m)^home\s*=.*        New-Item -ItemType Directory -Force -Path (Join-Path $Temp $directory) | Out-Null
-    }
-    $Utf8 = New-Object System.Text.UTF8Encoding($false)
-    $ConfigJson = ConvertTo-Json -InputObject $ConfigData -Depth 20
-    [IO.File]::WriteAllText((Join-Path $Temp "config\service.json"), $ConfigJson + [Environment]::NewLine, $Utf8)
-    [IO.File]::Copy($ManifestSource, (Join-Path $Temp "share\axyron-core\integrity-manifest.json"), $false)
-    [IO.File]::Copy($IntegrityKeySource, (Join-Path $Temp "trust\integrity-public.pem"), $false)
-    [IO.File]::Copy($LicenseKeySource, (Join-Path $Temp "trust\core-license-keys.json"), $false)
-    $ManifestHash = (Get-FileHash -LiteralPath (Join-Path $Temp "share\axyron-core\integrity-manifest.json") -Algorithm SHA256).Hash.ToLowerInvariant()
-    $IntegrityKeyHash = (Get-FileHash -LiteralPath (Join-Path $Temp "trust\integrity-public.pem") -Algorithm SHA256).Hash.ToLowerInvariant()
-    $LicenseKeyHash = (Get-FileHash -LiteralPath (Join-Path $Temp "trust\core-license-keys.json") -Algorithm SHA256).Hash.ToLowerInvariant()
-    $PayloadRecord = [ordered]@{
-        schema = 1
-        version = $Version
-        architecture = "x64"
-        manifest_sha256 = $ManifestHash
-        integrity_public_key_sha256 = $IntegrityKeyHash
-        license_keyring_sha256 = $LicenseKeyHash
-    }
-    $PayloadRecordJson = ConvertTo-Json -InputObject $PayloadRecord -Depth 4
-    [IO.File]::WriteAllText((Join-Path $Temp "release-payload.json"), $PayloadRecordJson + [Environment]::NewLine, $Utf8)
-    if (-not (Test-Path -LiteralPath (Join-Path $Temp "venv\Lib\site-packages\core\service\windows_service.py") -PathType Leaf)) {
-        throw "Payload does not include the native Windows SCM host module."
-    }
-    [IO.Directory]::Move($Temp, $Output)
-} catch {
-    if (Test-Path -LiteralPath $Temp) { Remove-Item -LiteralPath $Temp -Recurse -Force }
-    throw
-}
-Write-Output "Prepared protected Windows payload for $Version at $Output"
-Write-Output "No private signing keys, customer license state, or mutable runtime databases were copied."
-, [System.Text.RegularExpressions.MatchEvaluator]{ param($match) $FinalHomeLine }, 1)
+    $FinalConfigText = [regex]::Replace($VenvConfigText, '(?m)^home\s*=.*$', ("home = " + $FinalBaseHome))
     [IO.File]::WriteAllText($TempVenvConfig, $FinalConfigText, (New-Object System.Text.UTF8Encoding($false)))
     foreach ($directory in @("config", "share\axyron-core", "trust", "state")) {
         New-Item -ItemType Directory -Force -Path (Join-Path $Temp $directory) | Out-Null
