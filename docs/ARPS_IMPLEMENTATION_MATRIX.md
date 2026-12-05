@@ -231,3 +231,12 @@ Esta matriz documenta el diseño y la auditoría estática; no implementa ARPS n
 - **Límite funcional:** este Recovery Manager es únicamente una puerta de autorización. No ejecuta operaciones, no cambia `RECOVERY_PENDING`, no mueve/restaura archivos ni reinicia servicios. No debe confundirse con ARPS-5 terminado.
 - **Límite de confianza:** la clave raíz debe provisionarse por canal independiente. El version store SQLite local no es una defensa contra un atacante con privilegios suficientes; sigue pendiente un contador monotónico o ancla externa protegida.
 - CI previo del keyring `47517712098`: SUCCESS, 4/4 jobs. CI de esta integración está pendiente de resultado.
+
+
+### Endurecimiento adicional ARPS-4 — autorización ligada al plan — 2026-12-05
+
+- El documento de autorización admite `target_plan_digest` (SHA-256 lowercase) y lo incluye en el payload firmado.
+- `RecoveryManager.authorize()` exige un digest esperado proporcionado por el consumidor y compara el valor con el claim firmado. No basta con que la acción esté allowlisted: la autorización queda vinculada al plan exacto.
+- La puerta verifica `RECOVERY_PENDING`, secuencia del journal, keyring raíz firmado, consumo atómico del nonce y estabilidad del snapshot ARPS. No ejecuta el plan ni cambia el estado.
+- CI `47518341431`: SUCCESS, 4/4 jobs, 926 tests; smoke installers Linux/Windows/macOS aprobados; SBOM y auditoría de dependencias aprobados (`pip-audit`: no known vulnerabilities).
+- ARPS-4 sigue parcial: trust anchor de raíz provisionado por canal independiente y anti-rollback externo pendientes. ARPS-5 no tiene executor.
