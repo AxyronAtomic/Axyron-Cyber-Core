@@ -115,8 +115,21 @@ finally:
         pass
 PY
 chmod 600 "$CONFIG"
+# Keep the native service lifecycle helpers with the installed client so
+# uninstall and PKG post-install do not depend on a source checkout.
+INSTALLER_DIR="$PREFIX/share/axyron-core/installer"
+for directory in "$PREFIX/share" "$PREFIX/share/axyron-core" "$INSTALLER_DIR"; do
+  [[ ! -L "$directory" ]] || { echo "Refusing symlinked installer helper directory: $directory" >&2; exit 5; }
+done
+mkdir -p "$INSTALLER_DIR"
+for helper in install_launchd_user.py uninstall_launchd_user.py; do
+  install -m 600 "$ROOT_DIR/scripts/service/$helper" "$INSTALLER_DIR/$helper"
+done
+install -m 600 "$ROOT_DIR/scripts/install/uninstall_macos.sh" "$INSTALLER_DIR/uninstall_macos.sh"
+install -m 600 "$RELEASE_PUBLIC_KEY" "$INSTALLER_DIR/axyron-release-ed25519.pub"
+
 # Install the launchd agent definition without starting it before license activation.
-"$VENV/bin/python" "$ROOT_DIR/scripts/service/install_launchd_user.py" --prefix "$PREFIX"
+PYTHONPATH="$SITE_PACKAGES" "$VENV/bin/python" "$INSTALLER_DIR/install_launchd_user.py" --prefix "$PREFIX"
 
 
 echo "CORE installed. Production service config: $CONFIG"
