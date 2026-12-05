@@ -2,6 +2,7 @@
 from core.protection.assessment import ARPSAssessment, ARPSAssessor
 from core.protection.cleanup_plan import ARPSCleanupAction, ARPSCleanupItem, ARPSCleanupPlan, ARPSCleanupPlanError, ARPSCleanupPlanner
 from core.protection.sqlite_store import ARPSStateEvent, ARPSStateIntegrityError, ARPSStateStore
+from core.protection.recovery_store import RecoveryChallenge, RecoveryChallengeError, RecoveryChallengeStore
 from core.protection.recovery_authority import (
     RecoveryAuthorizationError,
     RecoveryAuthorizationVerifier,
@@ -26,6 +27,9 @@ __all__ = [
     "ARPSCleanupPlanError",
     "ARPSCleanupPlanner",
     "ARPSStateEvent",
+    "RecoveryChallenge",
+    "RecoveryChallengeError",
+    "RecoveryChallengeStore",
     "RecoveryAuthorizationError",
     "RecoveryAuthorizationVerifier",
     "VerifiedRecoveryAuthorization",
