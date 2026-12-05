@@ -6,6 +6,7 @@ re-enables a license.
 """
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import os
 import stat
@@ -130,8 +131,16 @@ class ARPSReleaseRollbackExecutor:
             raise RecoveryRollbackError("ARPS state is not the exact RECOVERY_PENDING snapshot for this plan")
 
         install_fd = -1
+        installation_locked = False
         try:
             install_fd = _open_absolute_directory_no_follow(plan.installation_root)
+            # Serialize cooperating rollback executors across processes. The
+            # lock is advisory and does not defend against hostile same-UID
+            # processes that deliberately ignore it.
+            fcntl.flock(install_fd, fcntl.LOCK_EX)
+            installation_locked = True
+            if self._state_store.snapshot() != before:
+                raise RecoveryRollbackError("ARPS state changed while waiting for the installation rollback lock")
             preflight = []
             for index, item in enumerate(plan.items):
                 identity = self._journal.restored_identity(plan.plan_id, index)
@@ -318,4 +327,9 @@ class ARPSReleaseRollbackExecutor:
                 except OSError:
                     pass
             if install_fd >= 0:
+                if installation_locked:
+                    try:
+                        fcntl.flock(install_fd, fcntl.LOCK_UN)
+                    except OSError:
+                        pass
                 os.close(install_fd)
