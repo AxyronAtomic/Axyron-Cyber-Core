@@ -255,6 +255,7 @@ class RecoveryExecutionJournal:
                     "authorization_initial:" + self._authorization_record(authorization),
                     current,
                 )
+                self.verify()
                 self._connection.execute("COMMIT")
             except Exception:
                 self._connection.execute("ROLLBACK")
@@ -343,6 +344,7 @@ class RecoveryExecutionJournal:
                 self._append_event_locked(
                     plan_id, None, prefix + "_initial:" + self._authorization_record(authorization), current,
                 )
+                self.verify()
                 self._connection.execute("COMMIT")
             except Exception:
                 self._connection.execute("ROLLBACK")
@@ -405,6 +407,7 @@ class RecoveryExecutionJournal:
                 self._append_event_locked(
                     plan_id, None, prefix + "_renewed:" + self._authorization_record(authorization), current,
                 )
+                self.verify()
                 self._connection.execute("COMMIT")
             except Exception:
                 self._connection.execute("ROLLBACK")
