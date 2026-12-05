@@ -180,6 +180,10 @@ class ARPSReleaseRestoreExecutor:
         if type(resume) is not bool:
             raise TypeError("resume must be a boolean")
 
+        from core.protection.recovery_release import verify_staged_release_file
+        for item in plan.items:
+            verify_staged_release_file(staging_root, release_files[item.relative_path])
+
         release_digest = release_manifest.release_digest
         if resume:
             authorization = self._recovery_manager.resume_authorization(
@@ -201,10 +205,6 @@ class ARPSReleaseRestoreExecutor:
             or len(journal_snapshot.actions) != len(plan.items)
         ):
             raise RecoveryRestoreError("durable journal does not match the authorized restore plan")
-
-        from core.protection.recovery_release import verify_staged_release_file
-        for item in plan.items:
-            verify_staged_release_file(staging_root, release_files[item.relative_path])
 
         staging_fd = -1
         install_fd = -1
