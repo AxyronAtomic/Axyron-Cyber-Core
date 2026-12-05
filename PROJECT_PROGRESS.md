@@ -1342,3 +1342,15 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - Commits Core: `a908a2d1`, `e9eb3117`, `b6c0fe35`.
 - No se ejecutaron pruebas, builds, typecheck, migraciones reales, servicios, despliegues ni Actions. La revisión hasta ahora es estática.
 - Riesgos pendientes: verificar la implementación con PostgreSQL y SQLite reales, probar pérdida de respuesta en distintos puntos de persistencia, revisar concurrencia entre réplicas y confirmar configuración/rotación operativa de `SESSION_SECRET`. Carrera 2 permanece ABIERTA; progreso sin cambios.
+
+
+### ARPS-4 — keyring raíz firmado y control local de rollback (2026-12-05)
+
+- Se añadió `core/protection/recovery_keyring.py`: verifica un keyring JSON canónico firmado con Ed25519 por una raíz pública provisionada fuera de banda. La raíz privada no se almacena en Core ni en el repositorio.
+- Cada clave de recuperación incluye `key_id`, clave Ed25519 pública en base64 canónico, fecha de activación, expiración opcional y revocación opcional. Se rechazan firmas inválidas, campos/pares JSON duplicados, claves duplicadas, material de clave repetido, fechas inválidas y ventanas de keyring superiores a 90 días.
+- `RecoveryKeyringVersionStore` persiste versión y digest en SQLite, rechaza versiones antiguas y reutilización de versión con contenido diferente. POSIX protege DB/WAL/SHM con modo `0600`.
+- Se añadieron pruebas en `tests/core/test_arps_recovery_keyring.py` para firma raíz, alteración, JSON duplicado, IDs/material duplicados, codificación de clave, ventanas temporales y persistencia/rollback.
+- **Límite explícito:** el control anti-rollback local no es un contador monotónico hardware ni resiste a un atacante con privilegios suficientes para reemplazar/recalcular la DB. La raíz pública debe ser provisionada por un canal independiente; aún no existe instalador/gestor de provisión, anclaje TPM/Secure Enclave/servicio remoto ni rotación operacional end-to-end.
+- Commits: `18fe58e736736d5b08f2b7d6f134b0268cec517b` (módulo), `66a89f655b141114366f243f349a9855a138e97b` (tests), `0a1ed80269cff84c63eb7c99dd690b9356aaee10` (exports), `dc3d5d2351a0860d7d19649f3c4b34f09dccc6a0` (validación digest).
+- Los dos CI de documentación anteriores finalizaron SUCCESS: `47477532716` y `47477537198`. El CI de esta nueva implementación todavía debe ejecutarse y aprobarse.
+- Progreso global sin cambios; ARPS-4 sigue parcial hasta integrar provisión autenticada, consumo de keyring en el flujo de Recovery Authority, Recovery Manager y aceptación de seguridad/nativa.
