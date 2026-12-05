@@ -150,6 +150,14 @@ class RecoveryExecutionJournalTests(unittest.TestCase):
             )
             journal.transition_action(plan.plan_id, 0, "completed", now=self.now)
             journal.transition_action(plan.plan_id, 0, "verified", now=self.now)
+            rollback_authorization = replace(
+                authorization,
+                actions=("rollback_restored_component",),
+                payload_sha256="a" * 64,
+            )
+            journal.record_authorization_initial(
+                plan.plan_id, rollback_authorization, now=self.now, rollback=True,
+            )
             journal.record_rollback_intent(plan.plan_id, 0, now=self.now)
             self.assertEqual(journal.rollback_state(plan.plan_id, 0), "intent")
             journal.record_rollback_moved(plan.plan_id, 0, now=self.now)
@@ -173,6 +181,14 @@ class RecoveryExecutionJournalTests(unittest.TestCase):
             )
             journal.transition_action(plan.plan_id, 0, "completed", now=self.now)
             journal.transition_action(plan.plan_id, 0, "verified", now=self.now)
+            rollback_authorization = replace(
+                authorization,
+                actions=("rollback_restored_component",),
+                payload_sha256="a" * 64,
+            )
+            journal.record_authorization_initial(
+                plan.plan_id, rollback_authorization, now=self.now, rollback=True,
+            )
             with self.assertRaises(RecoveryJournalError):
                 journal.record_rollback_moved(plan.plan_id, 0, now=self.now)
             journal.record_rollback_intent(plan.plan_id, 0, now=self.now)
