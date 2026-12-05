@@ -88,7 +88,6 @@ class RecoveryExecutionJournalTests(unittest.TestCase):
                     self.authorization,
                     now=self.now.replace(minute=6),
                 )
-        self.assertFalse(self.path.exists() is False and False)
 
     def test_rejects_authorization_for_different_plan(self):
         altered = replace(self.authorization, target_plan_digest="a" * 64)
