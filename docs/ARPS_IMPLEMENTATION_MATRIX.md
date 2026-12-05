@@ -337,3 +337,13 @@ CI final `47523842145`: SUCCESS, 4/4 jobs; **943 tests aprobados**; smoke instal
 - CI run `47536109172` para commit `d933f0a8a20ee06df8a5ee6e229c9904096883e5`: **SUCCESS, 4/4 jobs**. Python 3.12: **984 tests aprobados, 4 skipped**. Smoke installers Linux/Windows/macOS aprobados; validación de catálogo, SBOM, auditoría de dependencias y build de paquetes completados. `pip-audit` informó `No known vulnerabilities found`.
 - El preflight no reserva el nonce: otra operación concurrente puede consumirlo entre preflight y consumo; la segunda validación atómica hará que la operación perdedora falle cerrada. No se ejecuta ninguna acción de filesystem en esta fase.
 - Pendiente: transacción multiarchivo coordinada, recuperación post-crash integral y validación final de integridad/licencia antes de transición terminal. Sin incremento de progreso global, release ni despliegue.
+
+
+### ARPS — barrera de finalización de acciones (CI 1607)
+
+- `RecoveryManager.complete_recovery_actions()` valida el digest del plan, el snapshot persistido exacto `RECOVERY_PENDING`, la integridad del journal, el digest y secuencia vinculados, el estado global `verified` y la correspondencia de cada acción con el plan antes de emitir `RECOVERY_ACTIONS_COMPLETED`.
+- Para cuarentena exige que el hash observado del journal coincida con el plan. Para restauración exige identidad de inode registrada y hash esperado. Una acción pendiente, fallida, incompleta o no verificada bloquea la transición.
+- La transición solo lleva a `RECOVERED_LICENSE_REQUIRED`. No habilita operaciones protegidas ni reactiva la licencia. La verificación independiente posterior de integridad y licencia sigue siendo obligatoria.
+- Pruebas de regresión: el journal incompleto no puede completar ARPS; un journal completo y verificado permite entrar únicamente en `RECOVERED_LICENSE_REQUIRED`.
+- CI run `47537209136` (1607): **SUCCESS, 4/4 jobs**. Python 3.12: **986 tests aprobados, 4 skipped**. Smoke installers Linux/Windows/macOS aprobados; catálogo, SBOM, auditoría de dependencias y build de paquetes aprobados. `pip-audit` informó `No known vulnerabilities found`.
+- Límite: esta barrera coordina la transición de finalización, pero no convierte SQLite/hash-chain local en almacenamiento resistente a un atacante con privilegios. Tampoco sustituye la verificación real del sistema de archivos ni la comprobación criptográfica/online de licencia. No hay despliegue ni release.
