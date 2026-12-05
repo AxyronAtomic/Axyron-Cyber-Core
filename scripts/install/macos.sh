@@ -125,6 +125,7 @@ mkdir -p "$INSTALLER_DIR"
 for helper in install_launchd_user.py uninstall_launchd_user.py; do
   install -m 600 "$ROOT_DIR/scripts/service/$helper" "$INSTALLER_DIR/$helper"
 done
+install -m 600 "$ROOT_DIR/scripts/release/prepare_macos_pkg_upgrade.py" "$INSTALLER_DIR/prepare_macos_pkg_upgrade.py"
 install -m 600 "$ROOT_DIR/scripts/install/uninstall_macos.sh" "$INSTALLER_DIR/uninstall_macos.sh"
 install -m 600 "$RELEASE_PUBLIC_KEY" "$INSTALLER_DIR/axyron-release-ed25519.pub"
 
