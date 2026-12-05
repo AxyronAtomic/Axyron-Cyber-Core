@@ -190,6 +190,21 @@ class RecoveryExecutionJournalTests(unittest.TestCase):
         )
         return plan, authorization
 
+    def test_rollback_authority_cannot_be_journaled_before_restore_verification(self):
+        plan, authorization = self._restore_plan_and_authorization()
+        rollback_authorization = replace(
+            authorization,
+            actions=("rollback_restored_component",),
+            payload_sha256="b" * 64,
+        )
+        with RecoveryExecutionJournal(self.path) as journal:
+            journal.prepare(plan, authorization, now=self.now)
+            with self.assertRaises(RecoveryJournalError):
+                journal.record_authorization_initial(
+                    plan.plan_id, rollback_authorization, now=self.now, rollback=True,
+                )
+            self.assertEqual(journal.authorization_history(plan.plan_id, rollback=True), ())
+            self.assertTrue(journal.verify())
     def test_rollback_journal_records_ordered_events_without_mutating_verified_restore(self):
         plan, authorization = self._restore_plan_and_authorization()
         with RecoveryExecutionJournal(self.path) as journal:
