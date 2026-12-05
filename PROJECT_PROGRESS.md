@@ -1,3 +1,12 @@
+## Revocación remota OAuth y cierre seguro de sesión Core — 2026-12-05
+
+- `CorePlatformConnection.logout()` llama a `POST /api/core/oauth/revoke` con el bearer efímero vigente. Tras confirmación remota (o HTTP 401, que indica que ese bearer ya no es válido), elimina la credencial de refresh del almacén del sistema y limpia sesión/capacidades en memoria.
+- Un fallo transitorio de red conserva la credencial local para permitir reintentar. `disconnect()` mantiene su semántica anterior de desconexión solo local; no se presenta como revocación remota.
+- Se añadieron pruebas de logout remoto confirmado y de conservación de credenciales ante HTTP 503.
+- Platform implementó el endpoint y lo desplegó en Railway producción: commit `75b24f351b0d1958b7cea721cb1793c22e160cff`, deployment `730dd74c-3d54-40ee-bdeb-12e0245f6eb9` SUCCESS, API Online y healthcheck 200.
+- GitHub Actions CI run `47468708663` (#1352), commit `e5f967760eea55172e6f0b9e40003fb4e7378c61`: SUCCESS, 4/4 jobs. Pasaron lint/compile, suite de tests, validación del catálogo, SBOM, auditoría de dependencias, build de paquetes y smoke installers Linux/Windows/macOS; Keychain CRUD macOS también pasó.
+- La integración sigue ABIERTA hasta ejecutar una prueba E2E autenticada Core↔Platform en un entorno de prueba y validar el flujo real de revocación en PostgreSQL y SQLite. No se aumentó el porcentaje de la carrera.
+
 ## Carrera 2 — validación estricta del contrato OAuth y recuperación ante respuesta perdida (2026-12-05)
 
 - Se corrigió la validación del intercambio OAuth inicial: ahora rechaza respuestas que no sean objetos, tiempos de vida booleanos, expiraciones fuera de rango, tokens con caracteres de control y scopes distintos de `core_service`.
