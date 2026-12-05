@@ -6,6 +6,7 @@ import hashlib
 import sqlite3
 import tempfile
 import unittest
+from uuid import uuid4
 from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
@@ -46,7 +47,7 @@ class ARPSCleanupPlannerTests(unittest.TestCase):
         return root, component, manifest, public, entry
 
     def _build(self, root, report, manifest, public, *, state=ARPSState.CLEANUP_PENDING):
-        with ARPSStateStore(root.parent / "arps.sqlite3") as store:
+        with ARPSStateStore(root.parent / f"arps-{uuid4().hex}.sqlite3") as store:
             store.transition(ARPSEvent.INITIAL_TAMPER_CONFIRMED)
             store.transition(ARPSEvent.LOCKDOWN_APPLIED)
             if state is ARPSState.CLEANUP_PENDING:
