@@ -304,7 +304,7 @@ jobs:
           VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
           PKG="$RUNNER_TEMP/axyron-core-$VERSION.pkg"
           test -s "$PKG"
-          installer -pkg "$PKG" -target CurrentUserHomeDirectory -verbose
+          installer -allowUntrusted -pkg "$PKG" -target CurrentUserHomeDirectory -verbose
           PYTHON="$PREFIX/venv/bin/python"
           SITE_PACKAGES="$PREFIX/venv/lib/python3.12/site-packages"
           test -x "$PYTHON"
