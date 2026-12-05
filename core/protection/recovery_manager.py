@@ -15,6 +15,7 @@ from core.protection.recovery_authority import (
     VerifiedRecoveryAuthorization,
 )
 from core.protection.recovery_keyring import RecoveryKeyringVersionStore
+from core.protection.recovery_journal import RecoveryExecutionJournal, RecoveryJournalSnapshot
 from core.protection.recovery_store import RecoveryChallengeStore
 from core.protection.sqlite_store import ARPSStateStore
 from core.protection.state_machine import ARPSState
@@ -100,6 +101,37 @@ class RecoveryManager:
         if not set(authorization.actions).issubset(allowed_actions):
             raise RecoveryManagerError("authorization includes actions outside this cleanup plan")
         return authorization
+
+    def authorize_and_journal_plan(
+        self,
+        plan: ARPSCleanupPlan,
+        authorization_document: str | bytes,
+        *,
+        keyring_document: str | bytes,
+        root_public_key: bytes | str,
+        journal: RecoveryExecutionJournal,
+        now: datetime | None = None,
+    ) -> tuple[VerifiedRecoveryAuthorization, RecoveryJournalSnapshot]:
+        """Authorize the exact plan and persist its journal before any executor exists.
+
+        If journal persistence fails after nonce consumption, the authorization
+        remains consumed. This intentionally fails closed; no filesystem action
+        is performed by this method.
+        """
+        if not isinstance(journal, RecoveryExecutionJournal):
+            raise TypeError("journal must be a RecoveryExecutionJournal")
+        authorization = self.authorize_plan(
+            plan,
+            authorization_document,
+            keyring_document=keyring_document,
+            root_public_key=root_public_key,
+            now=now,
+        )
+        try:
+            snapshot = journal.prepare(plan, authorization, now=now)
+        except Exception:
+            raise RecoveryManagerError("authorized plan could not be durably journaled") from None
+        return authorization, snapshot
 
     def authorize(
         self,
