@@ -18,6 +18,10 @@ from core.protection.state_machine import ARPSEvent, ARPSState, ARPSStateMachine
 _SCHEMA_VERSION = 1
 _MAX_EVENTS = 1_000_000
 
+# Internal API capability: prevents accidental direct completion transitions.
+# This is not a security boundary against code executing in the same process.
+_RECOVERY_COMPLETION_CAPABILITY = object()
+
 
 class ARPSStateIntegrityError(RuntimeError):
     """Raised when the durable ARPS event chain or snapshot is inconsistent."""
@@ -247,6 +251,7 @@ class ARPSStateStore:
         *,
         expected_state: ARPSState | None = None,
         event_id: str | None = None,
+        _recovery_completion_capability: object | None = None,
     ) -> ARPSState:
         if not isinstance(event, ARPSEvent):
             raise TypeError("event must be ARPSEvent")
@@ -256,6 +261,10 @@ class ARPSStateStore:
             not isinstance(event_id, str) or not event_id.strip() or len(event_id) > 128
         ):
             raise ValueError("event_id must be a non-empty string up to 128 characters")
+        if event is ARPSEvent.RECOVERY_ACTIONS_COMPLETED and (
+            _recovery_completion_capability is not _RECOVERY_COMPLETION_CAPABILITY
+        ):
+            raise PermissionError("RECOVERY_ACTIONS_COMPLETED requires the RecoveryManager completion gate")
         stable_event_id = event_id or str(uuid4())
         occurred_at = datetime.now(timezone.utc).isoformat()
         with self._lock:
