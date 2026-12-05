@@ -11,8 +11,9 @@ from pathlib import Path
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from core.protection.recovery_authority import RecoveryAuthorizationVerifier
+from core.protection.recovery_authority import RecoveryAuthorizationError, RecoveryAuthorizationVerifier
 from core.protection.recovery_store import RecoveryChallengeError, RecoveryChallengeStore
+from core.protection.recovery_keyring import RecoveryKeyringError, RecoveryKeyringVersionStore
 
 
 class RecoveryChallengeStoreTests(unittest.TestCase):
@@ -144,6 +145,87 @@ class RecoveryChallengeStoreTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(attempt, (self.store, other_store)))
         self.assertCountEqual(results, ["consumed", "rejected"])
+
+    def _signed_keyring(self, *, revoked_at=None):
+        root = Ed25519PrivateKey.generate()
+        root_public = root.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        payload = {
+            "schema_version": 1,
+            "keyring_version": 1,
+            "issued_at": (self.now - timedelta(minutes=1)).isoformat(),
+            "expires_at": (self.now + timedelta(days=7)).isoformat(),
+            "keys": [{
+                "key_id": "admin-key",
+                "public_key": base64.b64encode(self.public_key).decode("ascii"),
+                "not_before": (self.now - timedelta(days=1)).isoformat(),
+                "expires_at": (self.now + timedelta(days=6)).isoformat(),
+                "revoked_at": revoked_at.isoformat() if revoked_at else None,
+            }],
+        }
+        canonical = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=True, allow_nan=False,
+        ).encode("utf-8")
+        signature = base64.b64encode(root.sign(canonical)).decode("ascii")
+        return json.dumps({**payload, "signature": signature}), root_public
+
+    def test_consume_with_keyring_authenticates_root_and_anti_rollback(self):
+        challenge = self._issue()
+        authorization = self._authorization(challenge)
+        keyring_document, root_public = self._signed_keyring()
+        version_store = RecoveryKeyringVersionStore(Path(self.temp.name) / "keyring.sqlite3")
+        self.addCleanup(version_store.close)
+        verified = self.store.consume_with_keyring(
+            authorization,
+            verifier=RecoveryAuthorizationVerifier(),
+            keyring_document=keyring_document,
+            root_public_key=root_public,
+            version_store=version_store,
+            now=self.now + timedelta(seconds=2),
+        )
+        self.assertEqual(verified.key_id, "admin-key")
+        with self.assertRaises(RecoveryChallengeError):
+            self.store.consume_with_keyring(
+                authorization,
+                verifier=RecoveryAuthorizationVerifier(),
+                keyring_document=keyring_document,
+                root_public_key=root_public,
+                version_store=version_store,
+                now=self.now + timedelta(seconds=3),
+            )
+
+    def test_consume_with_keyring_rejects_revoked_key_before_nonce_consumption(self):
+        challenge = self._issue()
+        authorization = self._authorization(challenge)
+        keyring_document, root_public = self._signed_keyring(
+            revoked_at=self.now - timedelta(seconds=1),
+        )
+        version_store = RecoveryKeyringVersionStore(Path(self.temp.name) / "revoked-keyring.sqlite3")
+        self.addCleanup(version_store.close)
+        with self.assertRaises(RecoveryAuthorizationError):
+            self.store.consume_with_keyring(
+                authorization,
+                verifier=RecoveryAuthorizationVerifier(),
+                keyring_document=keyring_document,
+                root_public_key=root_public,
+                version_store=version_store,
+                now=self.now + timedelta(seconds=2),
+            )
+        # A fresh valid keyring version can still authorize the same challenge.
+        valid_document, valid_root = self._signed_keyring()
+        valid_store = RecoveryKeyringVersionStore(Path(self.temp.name) / "valid-keyring.sqlite3")
+        self.addCleanup(valid_store.close)
+        self.store.consume_with_keyring(
+            authorization,
+            verifier=RecoveryAuthorizationVerifier(),
+            keyring_document=valid_document,
+            root_public_key=valid_root,
+            version_store=valid_store,
+            now=self.now + timedelta(seconds=2),
+        )
 
     def test_rejects_invalid_ttl_and_naive_clock(self):
         with self.assertRaises(ValueError):
