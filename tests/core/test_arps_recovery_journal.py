@@ -86,6 +86,20 @@ class RecoveryExecutionJournalTests(unittest.TestCase):
             with self.assertRaises(RecoveryJournalError):
                 journal.prepare(self.plan, altered, now=self.now)
 
+    def test_detects_action_row_tampering_even_when_event_chain_is_unchanged(self):
+        with RecoveryExecutionJournal(self.path) as journal:
+            journal.prepare(self.plan, self.authorization, now=self.now)
+        connection = sqlite3.connect(self.path)
+        connection.execute(
+            "UPDATE recovery_actions SET relative_path='outside.bin' WHERE plan_id=?",
+            (self.plan.plan_id,),
+        )
+        connection.commit()
+        connection.close()
+        with RecoveryExecutionJournal(self.path) as reopened:
+            with self.assertRaises(RecoveryJournalError):
+                reopened.verify()
+
     def test_detects_journal_event_tampering(self):
         with RecoveryExecutionJournal(self.path) as journal:
             journal.prepare(self.plan, self.authorization, now=self.now)
