@@ -5,7 +5,7 @@
 - La máquina inicia en `UNVERIFIED`; bloquea operaciones hasta verificación inicial. Después de recuperación exige volver a verificar integridad y licencia antes de permitir operaciones.
 - Añadidos `tests/core/test_arps_state_machine.py` con pruebas de clasificación, transición inválida, aislamiento de fallo de licencia/red y gates de recuperación.
 - **Límite actual:** contrato puro en memoria; todavía no persiste estados, no ejecuta lockdown, no limpia archivos y no valida autorizaciones Ed25519 de recuperación. No es aún una frontera de seguridad integrada.
-- CI asociados a los commits de esta unidad: #1363 (`47473774344`), #1364 (`47473778036`) y #1365 (`47473780797`). En la última comprobación, los smoke installers Linux/macOS/Windows estaban aprobados y el job de tests seguía en curso; ARPS-0 no se marca validado hasta obtener el resultado final.
+- GitHub Actions CI #1365 (`47473780797`), commit de tests `3bd5069098f39ae6a338fdbbcf851607c2695cc8`: **SUCCESS**, 4/4 jobs. Suite Python 3.12: **851 tests aprobados** en 42.592 s, incluidos los 16 tests ARPS; smoke installers Linux, Windows y macOS aprobados; Keychain CRUD macOS aprobado; SBOM generado; `pip-audit` sin vulnerabilidades conocidas reportadas; sdist/wheel construidos. Artefacto `dist`: ID `15913147166`, SHA-256 ZIP `baac01e7490609b4da9ebb36e04b0814582dcdb7e8b29c589e5c6923704d4aa2`.
 - No se desplegó ni publicó una release. **Progreso porcentual sin cambio.**
 
 ## ARPS — auditoría estática y matriz de implementación — 2026-12-05
