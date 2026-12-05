@@ -195,6 +195,8 @@ class RecoveryAuthorizationVerifier:
             raise RecoveryAuthorizationError("recovery signing key is not trusted")
         if isinstance(key_material, RecoveryTrustedKey):
             not_before = key_material.not_before
+            if not isinstance(not_before, datetime):
+                raise RecoveryAuthorizationError("trusted key not_before must be a UTC timestamp")
             expires_at = key_material.expires_at
             revoked_at = key_material.revoked_at
             for field_name, timestamp in (
