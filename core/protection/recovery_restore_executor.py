@@ -312,6 +312,16 @@ class ARPSReleaseRestoreExecutor:
             temporary_info = os.stat(temporary_name, dir_fd=target_parent_fd, follow_symlinks=False)
         except FileNotFoundError:
             temporary_info = None
+        recorded_identity = self._journal.restored_identity(plan.plan_id, index)
+
+        def identity_matches(info, digest: str, size: int) -> bool:
+            return recorded_identity == {
+                "device": info.st_dev,
+                "inode": info.st_ino,
+                "size": size,
+                "mode": stat.S_IMODE(info.st_mode),
+                "sha256": digest,
+            }
 
         if target_info is not None:
             if not resume or journal_status not in {"started", "completed", "verified"}:
@@ -327,8 +337,11 @@ class ARPSReleaseRestoreExecutor:
                     not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
                     or digest != entry.sha256 or size != entry.size
                     or stat.S_IMODE(info.st_mode) != entry.mode
+                    or not identity_matches(info, digest, size)
                 ):
-                    raise RecoveryRestoreError("existing destination does not match the signed restored artifact")
+                    raise RecoveryRestoreError(
+                        "existing destination does not match the signed artifact and journaled inode identity"
+                    )
             finally:
                 os.close(target_fd)
             if temporary_info is not None:
@@ -346,6 +359,8 @@ class ARPSReleaseRestoreExecutor:
             raise RecoveryRestoreError("journal says verified but restored destination is missing")
         if journal_status == "completed" and temporary_info is None:
             raise RecoveryRestoreError("journal says completed but destination is missing")
+        if recorded_identity is not None and temporary_info is None:
+            raise RecoveryRestoreError("journaled restore inode is missing from both destination and temporary path")
 
         source_fd = _open_staged_file(staging_fd, entry.path)
         try:
@@ -370,8 +385,11 @@ class ARPSReleaseRestoreExecutor:
                         not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
                         or digest != entry.sha256 or size != entry.size
                         or stat.S_IMODE(info.st_mode) != entry.mode
+                        or not identity_matches(info, digest, size)
                     ):
-                        raise RecoveryRestoreError("interrupted temporary file is incomplete or untrusted")
+                        raise RecoveryRestoreError(
+                            "interrupted temporary file does not match its journaled inode identity"
+                        )
                 finally:
                     os.close(temporary_fd)
             else:
@@ -397,6 +415,22 @@ class ARPSReleaseRestoreExecutor:
                         or stat.S_IMODE(info.st_mode) != entry.mode
                     ):
                         raise RecoveryRestoreError("temporary restored file failed hash, size or mode verification")
+                    self._journal.record_restored_identity(
+                        plan.plan_id,
+                        index,
+                        device=info.st_dev,
+                        inode=info.st_ino,
+                        size=size,
+                        mode=stat.S_IMODE(info.st_mode),
+                        sha256=digest,
+                    )
+                    recorded_identity = {
+                        "device": info.st_dev,
+                        "inode": info.st_ino,
+                        "size": size,
+                        "mode": stat.S_IMODE(info.st_mode),
+                        "sha256": digest,
+                    }
                 finally:
                     os.close(temporary_fd)
 
@@ -413,8 +447,9 @@ class ARPSReleaseRestoreExecutor:
                     not stat.S_ISREG(final_info.st_mode) or final_info.st_nlink != 1
                     or digest != entry.sha256 or size != entry.size
                     or stat.S_IMODE(final_info.st_mode) != entry.mode
+                    or not identity_matches(final_info, digest, size)
                 ):
-                    raise RecoveryRestoreError("atomically restored file failed final verification")
+                    raise RecoveryRestoreError("atomically restored file failed final content or inode verification")
             finally:
                 os.close(final_fd)
             self._journal.transition_action(plan.plan_id, index, "completed")
