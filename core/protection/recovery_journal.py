@@ -397,6 +397,8 @@ class RecoveryExecutionJournal:
                     raise RecoveryJournalError("previous authorization history is invalid") from None
                 if current < previous_expires:
                     raise RecoveryJournalError("authorization renewal is premature; previous authority has not expired")
+                if authorization.issued_at < previous_expires:
+                    raise RecoveryJournalError("renewed authorization was issued before previous authority expired")
                 if authorization.issued_at <= previous_issued:
                     raise RecoveryJournalError("renewed authorization must have a later issue time")
                 prefix = "rollback_authorization" if rollback else "authorization"
@@ -830,6 +832,7 @@ class RecoveryExecutionJournal:
                             record["nonce"] in {item["nonce"] for item in records}
                             or record["payload_sha256"] in {item["payload_sha256"] for item in records}
                             or issued <= datetime.fromisoformat(records[-1]["issued_at"])
+                            or issued < datetime.fromisoformat(records[-1]["expires_at"])
                         ):
                             raise RecoveryJournalError("authorization renewal reuses identity or moves backwards")
                         records.append(record)
