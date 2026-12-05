@@ -79,8 +79,8 @@ def _open_absolute_directory_no_follow(path: str) -> int:
             os.close(current)
             current = next_fd
         info = os.fstat(current)
-        if not stat.S_ISDIR(info.st_mode):
-            raise RecoveryExecutorError("installation root is not a directory")
+        if not stat.S_ISDIR(info.st_mode) or stat.S_IMODE(info.st_mode) & 0o022:
+            raise RecoveryExecutorError("installation root must be a directory not writable by group or others")
         return current
     except Exception:
         os.close(current)
@@ -98,6 +98,10 @@ def _open_parent_directory(root_fd: int, relative_path: str) -> tuple[int, str]:
     try:
         for part in candidate.parts[:-1]:
             next_fd = os.open(part, flags, dir_fd=current)
+            info = os.fstat(next_fd)
+            if not stat.S_ISDIR(info.st_mode) or stat.S_IMODE(info.st_mode) & 0o022:
+                os.close(next_fd)
+                raise RecoveryExecutorError("installation subdirectories must not be writable by group or others")
             os.close(current)
             current = next_fd
         return current, candidate.name
