@@ -48,6 +48,48 @@ fi
 }
 
 PREFIX="$HOME_REAL/Library/Application Support/Axyron-Core"
+
+# The package is installed into a root-owned staging directory because the
+# Installer CLI runs as root (and therefore cannot resolve CurrentUserHomeDirectory
+# to the invoking user). Relocate only publisher-managed payload into the
+# verified account home; never replace customer state or trust keyrings.
+EXPECTED_VERSION="@AXYRON_PACKAGE_VERSION@"
+STAGED_ROOT="/private/var/tmp/axyron-core-pkg-${EXPECTED_VERSION}-${EXPECTED_ARCH}"
+STAGED_PREFIX="$STAGED_ROOT/Library/Application Support/Axyron-Core"
+[[ "$(id -u)" -eq 0 ]] || {
+  echo "Native macOS package relocation must run with administrative privileges." >&2
+  exit 77
+}
+[[ -d "$STAGED_ROOT" && ! -L "$STAGED_ROOT" && -d "$STAGED_PREFIX" && ! -L "$STAGED_PREFIX" ]] || {
+  echo "Root-owned staged macOS package payload is missing or unsafe: $STAGED_PREFIX" >&2
+  exit 77
+}
+for name in venv python bin share; do
+  [[ -d "$STAGED_PREFIX/$name" && ! -L "$STAGED_PREFIX/$name" ]] || {
+    echo "Staged managed package directory is missing or unsafe: $name" >&2
+    exit 77
+  }
+  [[ ! -e "$PREFIX/$name" && ! -L "$PREFIX/$name" ]] || {
+    echo "Refusing to overwrite an existing managed destination after upgrade preparation: $PREFIX/$name" >&2
+    exit 77
+  }
+done
+/usr/bin/install -d -m 0755 "$PREFIX" "$PREFIX/trust"
+[[ ! -L "$PREFIX" && ! -L "$PREFIX/trust" ]] || {
+  echo "Final macOS installation or trust directory is a symbolic link." >&2
+  exit 77
+}
+for name in venv python bin share; do
+  /bin/mv "$STAGED_PREFIX/$name" "$PREFIX/$name"
+done
+for name in integrity-manifest.json integrity-public.pem; do
+  [[ -f "$STAGED_PREFIX/trust/$name" && ! -L "$STAGED_PREFIX/trust/$name" ]] || {
+    echo "Staged Guardian trust artifact is missing or unsafe: $name" >&2
+    exit 77
+  }
+  /bin/mv -f "$STAGED_PREFIX/trust/$name" "$PREFIX/trust/$name"
+done
+/bin/rm -rf "$STAGED_ROOT"
 if [[ "$(id -u)" -eq 0 ]]; then
   OWNER_HELPER="$PREFIX/share/axyron-core/installer/set_macos_pkg_owner.py"
   [[ -f "$OWNER_HELPER" && ! -L "$OWNER_HELPER" ]] || {
