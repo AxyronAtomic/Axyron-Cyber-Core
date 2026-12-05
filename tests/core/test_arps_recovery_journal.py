@@ -123,5 +123,64 @@ class RecoveryExecutionJournalTests(unittest.TestCase):
                 reopened.verify()
 
 
+    def _restore_plan_and_authorization(self):
+        item = replace(
+            self.plan.items[0],
+            action=ARPSCleanupAction.RESTORE_MISSING_FILE,
+            actual_sha256=None,
+        )
+        unsigned = replace(self.plan, items=(item,), digest="")
+        plan = replace(unsigned, digest=hashlib.sha256(unsigned._canonical_payload()).hexdigest())
+        authorization = replace(
+            self.authorization,
+            actions=("restore_manifest_owned_component", "restore_signed_release"),
+            target_plan_digest=plan.digest,
+        )
+        return plan, authorization
+
+    def test_rollback_journal_records_ordered_events_without_mutating_verified_restore(self):
+        plan, authorization = self._restore_plan_and_authorization()
+        with RecoveryExecutionJournal(self.path) as journal:
+            journal.prepare(plan, authorization, now=self.now)
+            journal.transition_action(plan.plan_id, 0, "started", now=self.now)
+            journal.record_restored_identity(
+                plan.plan_id, 0, device=1, inode=22, size=8, mode=0o644,
+                sha256=plan.items[0].expected_sha256, now=self.now,
+            )
+            journal.transition_action(plan.plan_id, 0, "completed", now=self.now)
+            journal.transition_action(plan.plan_id, 0, "verified", now=self.now)
+            journal.record_rollback_intent(plan.plan_id, 0, now=self.now)
+            self.assertEqual(journal.rollback_state(plan.plan_id, 0), "intent")
+            journal.record_rollback_moved(plan.plan_id, 0, now=self.now)
+            self.assertEqual(journal.rollback_state(plan.plan_id, 0), "moved")
+            journal.record_rollback_completed(plan.plan_id, 0, now=self.now)
+            self.assertEqual(journal.rollback_state(plan.plan_id, 0), "completed")
+            self.assertEqual(journal.snapshot(plan.plan_id).actions[0].status, "verified")
+            self.assertTrue(journal.verify())
+        with RecoveryExecutionJournal(self.path) as reopened:
+            self.assertEqual(reopened.rollback_state(plan.plan_id, 0), "completed")
+            self.assertTrue(reopened.verify())
+
+    def test_rollback_journal_rejects_out_of_order_or_duplicate_events(self):
+        plan, authorization = self._restore_plan_and_authorization()
+        with RecoveryExecutionJournal(self.path) as journal:
+            journal.prepare(plan, authorization, now=self.now)
+            journal.transition_action(plan.plan_id, 0, "started", now=self.now)
+            journal.record_restored_identity(
+                plan.plan_id, 0, device=1, inode=22, size=8, mode=0o644,
+                sha256=plan.items[0].expected_sha256, now=self.now,
+            )
+            journal.transition_action(plan.plan_id, 0, "completed", now=self.now)
+            journal.transition_action(plan.plan_id, 0, "verified", now=self.now)
+            with self.assertRaises(RecoveryJournalError):
+                journal.record_rollback_moved(plan.plan_id, 0, now=self.now)
+            journal.record_rollback_intent(plan.plan_id, 0, now=self.now)
+            with self.assertRaises(RecoveryJournalError):
+                journal.record_rollback_intent(plan.plan_id, 0, now=self.now)
+            with self.assertRaises(RecoveryJournalError):
+                journal.record_rollback_completed(plan.plan_id, 0, now=self.now)
+            self.assertTrue(journal.verify())
+
+
 if __name__ == "__main__":
     unittest.main()
