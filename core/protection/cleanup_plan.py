@@ -19,7 +19,7 @@ from uuid import uuid4
 
 from core.integrity.guardian import IntegrityManifest, IntegrityReport, _hash_beneath_root
 from core.protection.sqlite_store import ARPSStateStore
-from core.protection.state_machine import ARPSState, ARPSEvent
+from core.protection.state_machine import ARPSState
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _ALLOWED_FINDINGS = frozenset({"HASH_MISMATCH", "CRITICAL_FILE_MISSING"})
