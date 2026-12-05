@@ -5,6 +5,7 @@ from core.protection.sqlite_store import ARPSStateEvent, ARPSStateIntegrityError
 from core.protection.recovery_store import RecoveryChallenge, RecoveryChallengeError, RecoveryChallengeStore
 from core.protection.recovery_keyring import RecoveryKeyringError, RecoveryKeyringVerifier, RecoveryKeyringVersionStore
 from core.protection.recovery_manager import RecoveryManager, RecoveryManagerError
+from core.protection.recovery_journal import RecoveryExecutionJournal, RecoveryJournalAction, RecoveryJournalError, RecoveryJournalSnapshot
 from core.protection.recovery_authority import (
     RecoveryAuthorizationError,
     RecoveryAuthorizationVerifier,
@@ -38,6 +39,10 @@ __all__ = [
     "RecoveryKeyringVersionStore",
     "RecoveryManager",
     "RecoveryManagerError",
+    "RecoveryExecutionJournal",
+    "RecoveryJournalAction",
+    "RecoveryJournalError",
+    "RecoveryJournalSnapshot",
     "RecoveryAuthorizationError",
     "RecoveryAuthorizationVerifier",
     "RecoveryTrustedKey",
