@@ -463,10 +463,19 @@ class RecoveryManager:
             current = now or datetime.now(preverified.expires_at.tzinfo)
             if current.tzinfo is None or current.utcoffset() is None:
                 raise RecoveryManagerError("rollback authorization time must be timezone-aware")
-            if rollback_history and current.astimezone(preverified.expires_at.tzinfo) < datetime.fromisoformat(
-                str(rollback_history[-1]["expires_at"])
-            ):
-                raise RecoveryManagerError("previous rollback authority has not expired")
+            if rollback_history:
+                previous_expiry = datetime.fromisoformat(str(rollback_history[-1]["expires_at"]))
+                if current.astimezone(previous_expiry.tzinfo) < previous_expiry:
+                    raise RecoveryManagerError("previous rollback authority has not expired")
+                if preverified.issued_at < previous_expiry:
+                    raise RecoveryManagerError("renewed rollback authority was issued before previous authority expired")
+                if (
+                    preverified.nonce in {record.get("nonce") for record in rollback_history}
+                    or preverified.payload_sha256 in {
+                        record.get("payload_sha256") for record in rollback_history
+                    }
+                ):
+                    raise RecoveryManagerError("rollback renewal reuses a previous nonce or signed payload")
             authorization = self.authorize(
                 authorization_document, keyring_document=keyring_document,
                 root_public_key=root_public_key, expected_plan_digest=plan.digest, now=now,
