@@ -7,7 +7,7 @@
 - Pruebas nuevas cubren firma/alcance, expiración, secuencia, persistencia tras reabrir DB, consumo repetido, autorización alterada y dos conexiones concurrentes.
 - GitHub Actions CI #latest, run `47476949869`, commit `8227118318e342f7b8425ca07cf647050bf61830`: **SUCCESS**, 4/4 jobs; **909 tests aprobados** en 42.461 s; smoke installers Linux, Windows y macOS aprobados; SBOM generado; `pip-audit` sin vulnerabilidades conocidas reportadas; sdist y wheel construidos.
 - **Límite explícito:** la base SQLite ofrece consumo atómico dentro del límite de confianza local, pero un atacante con control suficiente del usuario/root puede alterar o sustituir la DB. No es un ancla hardware/externa. El componente no ejecuta recuperación ni limpieza y no emite autorizaciones administrativas.
-- ARPS-4 sigue **parcial**: falta key rotation/revocation operacional, provisión segura del keyring, integración con un Recovery Manager y aceptación nativa en Linux/macOS/Windows. Sin limpieza real, despliegue ni release; **progreso porcentual sin cambio**.
+- ARPS-4 sigue **parcial**: el verificador acepta metadatos de activación, expiración y revocación por clave, pero falta un keyring provisionado/actualizado por canal autenticado, rotación/revocación operacional, integración con un Recovery Manager y aceptación nativa en Linux/macOS/Windows. Sin limpieza real, despliegue ni release; **progreso porcentual sin cambio**.
 
 ## ARPS-3 — planificador de limpieza selectiva (dry-run) — 2026-12-05
 
