@@ -1,4 +1,5 @@
 """ARPS local protection and recovery controls."""
+from core.protection.assessment import ARPSAssessment, ARPSAssessor
 from core.protection.state_machine import (
     ARPSClassification,
     ARPSEvent,
@@ -11,6 +12,8 @@ from core.protection.state_machine import (
 )
 
 __all__ = [
+    "ARPSAssessment",
+    "ARPSAssessor",
     "ARPSClassification",
     "ARPSEvent",
     "ARPSState",
