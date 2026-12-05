@@ -19,6 +19,8 @@ from core.integrity.guardian import IntegrityManifest
 from core.protection.cleanup_plan import ARPSCleanupAction, ARPSCleanupPlan
 from core.protection.recovery_executor import (
     RecoveryExecutorError,
+    _lock_installation,
+    _unlock_installation,
     _open_absolute_directory_no_follow,
     _open_parent_directory,
     _rename_noreplace,
@@ -150,7 +152,6 @@ class ARPSReleaseRestoreExecutor:
             raise RecoveryRestoreError("atomic release restoration is currently Linux-only")
         libc = _require_linux_renameat2()
         # Advisory lock coordinates cooperating restore, quarantine and rollback executors.
-        import fcntl
         if not isinstance(plan, ARPSCleanupPlan) or not plan.verify_digest() or not plan.items:
             raise RecoveryRestoreError("recovery plan is invalid or empty")
         if any(item.action is not ARPSCleanupAction.RESTORE_MISSING_FILE for item in plan.items):
@@ -245,7 +246,7 @@ class ARPSReleaseRestoreExecutor:
         try:
             staging_fd = _open_absolute_directory_no_follow(str(Path(staging_root).expanduser()))
             install_fd = _open_absolute_directory_no_follow(plan.installation_root)
-            fcntl.flock(install_fd, fcntl.LOCK_EX)
+            _lock_installation(install_fd)
             installation_locked = True
             if self._state_store.snapshot() != (
                 ARPSState.RECOVERY_PENDING, plan.state_sequence, plan.state_digest,
@@ -295,7 +296,7 @@ class ARPSReleaseRestoreExecutor:
             if install_fd >= 0:
                 if installation_locked:
                     try:
-                        fcntl.flock(install_fd, fcntl.LOCK_UN)
+                        _unlock_installation(install_fd)
                     except OSError:
                         pass
                 os.close(install_fd)
