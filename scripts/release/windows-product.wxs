@@ -56,12 +56,12 @@
     </Component>
 
     <Component Id="ServiceConfigComponent" Directory="CONFIG_DIR" Guid="*" Permanent="yes">
-      <File Id="ServiceConfig" Source="$(var.PayloadDir)\config\service.json" KeyPath="yes" />
+      <File Id="ServiceConfig" Source="$(var.PayloadDir)\config\service.json" KeyPath="yes" NeverOverwrite="yes" />
     </Component>
 
     <!-- Preserve the customer's service configuration across upgrade and uninstall. -->
     <Component Id="LicenseKeyringComponent" Directory="TRUST_DIR" Guid="*" Permanent="yes">
-      <File Id="LicenseKeyring" Source="$(var.PayloadDir)\\trust\\core-license-keys.json" KeyPath="yes" NeverOverwrite="yes" />
+      <File Id="LicenseKeyring" Source="$(var.PayloadDir)\trust\core-license-keys.json" KeyPath="yes" NeverOverwrite="yes" />
     </Component>
 
     <!-- The service configuration is immutable to the LocalService runtime identity. -->
@@ -94,7 +94,7 @@
     <ComponentGroup Id="PayloadComponents" Directory="INSTALLFOLDER">
       <Files
         Include="$(var.PayloadDir)\**"
-        Exclude="$(var.PayloadDir)\venv\Scripts\python.exe;$(var.PayloadDir)\config\service.json" />
+        Exclude="$(var.PayloadDir)\venv\Scripts\python.exe;$(var.PayloadDir)\config\service.json;$(var.PayloadDir)\trust\core-license-keys.json" />
     </ComponentGroup>
   </Package>
 </Wix>
