@@ -37,9 +37,9 @@ def require_directory_chain(path: Path, field: str) -> None:
 def atomic_json(path: Path, payload: dict[str, object]) -> None:
     fd, temporary = tempfile.mkstemp(prefix=".service.json.", dir=path.parent)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\\n") as stream:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
             json.dump(payload, stream, indent=2, sort_keys=True)
-            stream.write("\\n")
+            stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
         os.chmod(temporary, 0o600)
