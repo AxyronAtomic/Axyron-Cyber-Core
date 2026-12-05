@@ -79,6 +79,7 @@ done
 /bin/cp -p "$PREFIX/trust/axyron-release-ed25519.pub" "$PKG_PREFIX/share/axyron-core/installer/axyron-release-ed25519.pub"
 /bin/cp -p "$ROOT_DIR/scripts/service/install_launchd_user.py" "$PKG_PREFIX/share/axyron-core/installer/install_launchd_user.py"
 /bin/cp -p "$ROOT_DIR/scripts/service/uninstall_launchd_user.py" "$PKG_PREFIX/share/axyron-core/installer/uninstall_launchd_user.py"
+/bin/cp -p "$ROOT_DIR/scripts/install/uninstall_macos.sh" "$PKG_PREFIX/share/axyron-core/installer/uninstall_macos.sh"
 /bin/cp -p "$ROOT_DIR/scripts/release/configure_macos_pkg.py" "$PKG_PREFIX/share/axyron-core/installer/configure_macos_pkg.py"
 
 # Convert only absolute links that point back into the source prefix to
