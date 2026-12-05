@@ -5,6 +5,7 @@ installation. The database is local integrity state, not a hardware trust anchor
 """
 from __future__ import annotations
 
+import json
 import os
 import secrets
 import sqlite3
@@ -14,10 +15,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import RLock
 
-from core.protection.recovery_authority import (
-    RecoveryAuthorizationError,
-    VerifiedRecoveryAuthorization,
-)
+from core.protection.recovery_authority import RecoveryAuthorizationVerifier
+
 
 _MAX_CHALLENGE_TTL_SECONDS = 300
 
@@ -153,13 +152,29 @@ class RecoveryChallengeStore:
 
     def consume(
         self,
-        authorization: VerifiedRecoveryAuthorization,
+        document: str | bytes,
         *,
+        verifier: RecoveryAuthorizationVerifier,
+        trusted_keyring,
         now: datetime | None = None,
-    ) -> None:
-        """Atomically mark a verified authorization's matching challenge as used."""
-        if not isinstance(authorization, VerifiedRecoveryAuthorization):
-            raise TypeError("authorization must be VerifiedRecoveryAuthorization")
+    ):
+        """Verify and consume a signed document in one atomic transaction.
+
+        Claims are loaded from the persisted challenge, never trusted from a
+        caller-constructed VerifiedRecoveryAuthorization instance.
+        """
+        if not isinstance(document, (str, bytes)):
+            raise TypeError("document must be UTF-8 JSON text or bytes")
+        raw_bytes = document.encode("utf-8") if isinstance(document, str) else document
+        if not raw_bytes or len(raw_bytes) > 16 * 1024:
+            raise RecoveryChallengeError("authorization document is empty or exceeds size limit")
+        try:
+            untrusted = json.loads(raw_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise RecoveryChallengeError("authorization document is not valid JSON") from None
+        if not isinstance(untrusted, dict) or not isinstance(untrusted.get("nonce"), str):
+            raise RecoveryChallengeError("authorization document has no valid challenge nonce")
+        nonce = untrusted["nonce"]
         current = self._utc_now(now)
         with self._lock:
             self._ensure_open()
@@ -169,33 +184,44 @@ class RecoveryChallengeStore:
                     SELECT device_id,installation_id,incident_id,recovery_sequence,
                            issued_at,expires_at,consumed_at,authorization_digest
                     FROM recovery_challenges WHERE nonce=?
-                """, (authorization.nonce,)).fetchone()
+                """, (nonce,)).fetchone()
                 if row is None:
                     raise RecoveryChallengeError("recovery challenge does not exist")
                 device_id, installation_id, incident_id, sequence, issued, expires, consumed, digest = row
-                if (
-                    device_id != authorization.device_id
-                    or installation_id != authorization.installation_id
-                    or incident_id != authorization.incident_id
-                    or sequence != authorization.recovery_sequence
-                ):
-                    raise RecoveryChallengeError("authorization does not match the issued recovery challenge")
                 if consumed is not None or digest is not None:
                     raise RecoveryChallengeError("recovery challenge has already been consumed")
                 issued_at = datetime.fromisoformat(issued)
                 expires_at = datetime.fromisoformat(expires)
                 if current < issued_at or current >= expires_at:
                     raise RecoveryChallengeError("recovery challenge is not currently valid")
+
+                try:
+                    authorization = verifier.verify(
+                        raw_bytes,
+                        trusted_keyring=trusted_keyring,
+                        expected_device_id=device_id,
+                        expected_installation_id=installation_id,
+                        expected_incident_id=incident_id,
+                        expected_nonce=nonce,
+                        minimum_recovery_sequence=sequence,
+                        now=current,
+                    )
+                except (ValueError, TypeError):
+                    raise RecoveryChallengeError("recovery authorization failed verification") from None
+
+                if authorization.recovery_sequence != sequence:
+                    raise RecoveryChallengeError("authorization recovery sequence does not match challenge")
                 if authorization.issued_at < issued_at or authorization.expires_at > expires_at:
                     raise RecoveryChallengeError("authorization validity exceeds the recovery challenge")
                 updated = self._connection.execute("""
                     UPDATE recovery_challenges
                     SET consumed_at=?, authorization_digest=?
                     WHERE nonce=? AND consumed_at IS NULL AND authorization_digest IS NULL
-                """, (current.isoformat(), authorization.payload_sha256, authorization.nonce))
+                """, (current.isoformat(), authorization.payload_sha256, nonce))
                 if updated.rowcount != 1:
                     raise RecoveryChallengeError("recovery challenge was concurrently consumed")
                 self._connection.execute("COMMIT")
+                return authorization
             except Exception:
                 self._connection.execute("ROLLBACK")
                 raise
