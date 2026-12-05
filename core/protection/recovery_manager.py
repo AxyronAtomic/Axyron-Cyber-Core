@@ -179,6 +179,12 @@ class RecoveryManager:
             raise RecoveryManagerError("previously consumed recovery authorization cannot be resumed") from None
         if authorization.recovery_sequence != sequence or authorization.target_plan_digest != plan.digest:
             raise RecoveryManagerError("consumed authorization is not bound to this exact recovery plan")
+        if expected_release_digest is not None and authorization.target_release_digest != expected_release_digest:
+            raise RecoveryManagerError("consumed authorization is not bound to the exact signed release")
+        if expected_release_digest is None and any(
+            item.action is ARPSCleanupAction.RESTORE_MISSING_FILE for item in plan.items
+        ):
+            raise RecoveryManagerError("signed release digest is required for missing-file restoration")
         required_actions = set()
         for item in plan.items:
             if item.action is ARPSCleanupAction.QUARANTINE_MISMATCHED_FILE:
