@@ -332,6 +332,17 @@ jobs:
           test -x /opt/axyron-core/runtime/bin/python3.12
           test -s /etc/axyron-core/service.json
           test -s /usr/lib/systemd/user/axyron-core.service
+          systemd-analyze verify /usr/lib/systemd/user/axyron-core.service
+          INSPECT_DIR="$RUNNER_TEMP/axyron-deb-inspect"
+          dpkg-deb --extract "$PACKAGE" "$INSPECT_DIR"
+          MANIFEST="$INSPECT_DIR/opt/axyron-core/share/axyron-core/integrity-manifest.json"
+          test -s "$MANIFEST"
+          MANIFEST_SIZE="$(stat -c '%s' "$MANIFEST")"
+          test "$MANIFEST_SIZE" -le 33554432
+          if find "$INSPECT_DIR/opt/axyron-core/runtime" -type l -print -quit | grep -q .; then
+            echo "Installed runtime unexpectedly contains symlinks." >&2
+            exit 1
+          fi
           /opt/axyron-core/runtime/bin/python3.12 -c 'import cryptography, sys; assert sys.version_info[:3] == (3, 12, 16); print("Installed embedded runtime:", sys.version.split()[0], "cryptography:", cryptography.__version__)'
 
           install -d -m 0700 "$(dirname "$USER_DATA")"
