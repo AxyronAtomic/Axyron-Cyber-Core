@@ -213,6 +213,10 @@ class RecoveryManagerTests(unittest.TestCase):
                 now=self.now + timedelta(seconds=2),
             )
         self.assertIn("not been consumed", str(caught.exception))
+        accepted = self.versions._db.execute(
+            "SELECT version,digest FROM accepted_keyring WHERE singleton=1"
+        ).fetchone()
+        self.assertIsNone(accepted, "failed scope preflight must not advance keyring anti-rollback state")
         self.assertIs(self.state.state, ARPSState.RECOVERY_PENDING)
 
     def test_authorize_and_journal_plan_persists_before_any_execution(self):
