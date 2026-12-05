@@ -1403,3 +1403,15 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 
 - Se integró `RecoveryManager.authorize_and_journal_plan()`: primero consume y valida la autorización firmada contra el plan y snapshot exactos; después persiste el plan y sus acciones en `RecoveryExecutionJournal`. Si el guardado del journal falla, el nonce permanece consumido y no se ejecuta ninguna operación. Test de integración aprobado.
 - CI de esta integración `47519571911`, commit `84a90f838e00fcfc39a9a180d5d12d016a9b146f`: SUCCESS, 4/4 jobs, **937 tests aprobados**, smoke installers Linux/Windows/macOS aprobados, SBOM generado y `pip-audit` sin vulnerabilidades conocidas.
+
+
+### ARPS-5 — executor inicial de cuarentena Linux y reanudación limitada — 2026-12-05
+
+- Nuevo `core/protection/recovery_executor.py`: ejecuta únicamente `QUARANTINE_MISMATCHED_FILE` para componentes incluidos en un manifiesto Ed25519 válido y ligado al digest del plan. Rechaza restauración de archivos ausentes y cualquier acción no soportada antes de consumir la autorización.
+- En Linux usa apertura relativa a descriptores de directorio, `O_NOFOLLOW`, `renameat2(RENAME_NOREPLACE)`, directorio de cuarentena privado (`0700`), verificación de archivo regular sin hard links, comprobación de hash e identidad del inode después del movimiento y `fsync` de ambos directorios.
+- Rechaza rutas raíz no normalizadas, symlinks, hard links, namespace reservado y directorios de instalación modificables por grupo/otros. No elimina los archivos: los mueve a `.axyron-quarantine/<plan_id>/`.
+- Se añadió revalidación de una autorización ya consumida para reanudar una interrupción sin consumir otro nonce. La reanudación vuelve a verificar firma, digest persistido, keyring raíz, snapshot ARPS y ventana de validez; permite reconciliar el caso en que el movimiento atómico ocurrió antes de registrar `completed`.
+- Tests cubren cuarentena real en directorio temporal Linux, reanudación después del movimiento, rechazo de symlinks/hard links, manifiesto inválido y acción de restauración todavía no soportada.
+- CI `47523513570`, commit `55ac51d8ddc7a075502287ad56c9a172729f9ec6`: SUCCESS, 4/4 jobs, **943 tests aprobados**, smoke installers Linux/Windows/macOS aprobados, SBOM generado y `pip-audit` sin vulnerabilidades conocidas.
+- **Limitaciones de plataforma y seguridad:** la ejecución de archivos solo está implementada para Linux; Windows/macOS tienen smoke de instalador, no executor nativo. La reanudación exige que la autorización original siga vigente (ventana máxima del challenge: 5 minutos); después de expirar, no hay reanudación automática. El journal SQLite local y procesos del mismo usuario/administrador no constituyen una frontera anti-tamper externa; aún se requiere backend nativo por plataforma, anclaje externo anti-rollback, restauración desde release firmado, rollback transaccional, reconciliación posterior completa y revalidación de licencia.
+- No se incrementa el porcentaje global: ARPS-5 continúa parcial hasta completar esos controles y aceptación de extremo a extremo.
