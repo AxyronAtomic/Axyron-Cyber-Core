@@ -11,7 +11,7 @@ permissions:
 jobs:
   test:
     permissions:
-      contents: write
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -55,17 +55,10 @@ jobs:
           name: resolved-uv-lock
           path: uv.lock
           if-no-files-found: error
-      - name: Commit resolved lockfile to main
+      - name: Require committed resolved lockfile
         run: |
-          if git status --porcelain -- uv.lock | grep -q .; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add uv.lock
-            git commit -m "build: add resolved uv lockfile"
-            git push origin HEAD:main
-          else
-            echo "uv.lock is already committed and unchanged."
-          fi
+          git ls-files --error-unmatch uv.lock
+          git diff --exit-code -- uv.lock
       - name: Lint/compile
         run: python -m compileall -q core security integrations tests
       - name: Test
