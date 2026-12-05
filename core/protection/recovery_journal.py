@@ -876,8 +876,11 @@ class RecoveryExecutionJournal:
                         expected_items[plan_id][action_index].get("action") != "restore_missing_file"
                         or expected_actions[plan_id][action_index] != "verified"
                         or key not in expected_identities
+                        or not expected_authorizations.get((plan_id, "rollback"))
                     ):
-                        raise RecoveryJournalError("rollback events require a verified restore and recorded inode identity")
+                        raise RecoveryJournalError(
+                            "rollback events require a verified restore, recorded inode identity, and prior rollback authority"
+                        )
                     previous_rollback = expected_rollback.get(key, "none")
                     allowed = {
                         "none": ("rollback_intent", "intent"),
@@ -922,6 +925,23 @@ class RecoveryExecutionJournal:
                     )
                 ):
                     raise RecoveryJournalError("initial recovery authorization differs from the stored authorization digest")
+            for plan_id in expected_actions:
+                recovery_records = expected_authorizations.get((plan_id, "recovery"), [])
+                rollback_records = expected_authorizations.get((plan_id, "rollback"), [])
+                if rollback_records:
+                    if not recovery_records:
+                        raise RecoveryJournalError("rollback authorization has no original recovery authority")
+                    stable = (
+                        "device_id", "installation_id", "incident_id",
+                        "recovery_sequence", "target_plan_digest", "target_release_digest",
+                    )
+                    if any(
+                        rollback_records[0].get(field) != recovery_records[0].get(field)
+                        for field in stable
+                    ):
+                        raise RecoveryJournalError(
+                            "rollback authorization identity differs from the original recovery authority"
+                        )
             for plan_id, expected_statuses in expected_actions.items():
                 stored_statuses = [
                     row[0] for row in self._connection.execute(
