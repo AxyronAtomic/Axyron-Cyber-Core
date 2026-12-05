@@ -146,8 +146,8 @@ class ARPSCleanupPlanner:
             current_state, state_sequence, state_digest = state_store.snapshot()
         except Exception:
             raise ARPSCleanupPlanError("persistent ARPS state could not be verified") from None
-        if current_state is not ARPSState.CLEANUP_PENDING:
-            raise ARPSCleanupPlanError("ARPS must be in CLEANUP_PENDING before planning")
+        if current_state not in {ARPSState.CLEANUP_PENDING, ARPSState.RECOVERY_PENDING}:
+            raise ARPSCleanupPlanError("ARPS must be in CLEANUP_PENDING or RECOVERY_PENDING before planning")
         if not isinstance(installation_root, (str, Path)) or not str(installation_root).strip():
             raise ValueError("installation_root is required")
 
