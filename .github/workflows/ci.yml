@@ -510,7 +510,7 @@ jobs:
           $customConfigData | Add-Member -NotePropertyName acceptance_marker -NotePropertyValue "preserve-custom-prefix-config" -Force
           [IO.File]::WriteAllText($customConfig, (ConvertTo-Json -InputObject $customConfigData -Depth 20) + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))
 
-          ./scripts/install/uninstall_windows.ps1 -Prefix $customPrefix -Confirm:$false
+          ./scripts/install/uninstall_windows.ps1 -Prefix $customPrefix
           if (Get-CimInstance Win32_Service -Filter "Name='AxyronCore'" -ErrorAction SilentlyContinue) {
               throw "Custom-prefix uninstall left the AxyronCore service registered."
           }
