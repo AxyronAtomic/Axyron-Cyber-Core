@@ -309,7 +309,7 @@ jobs:
           $licenseKeyring = Join-Path $env:RUNNER_TEMP "windows-test-license-keyring.json"
           Set-Content -LiteralPath $licenseKeyring -Value '{"schema":1,"keys":[]}' -NoNewline
           $payload = Join-Path $env:RUNNER_TEMP "axyron-windows-payload"
-          & ./scripts/release/build_windows_payload.ps1 -StagedVenv (Join-Path $prefix "venv") -ManagedPythonRoot (Join-Path $prefix "python") -ServiceConfigTemplate (Join-Path $prefix "config\service.json") -IntegrityManifest $manifest -IntegrityPublicKey $publicKey -LicenseKeyring $licenseKeyring -Version "0.1.0" -OutputPayload $payload
+          & ./scripts/release/build_windows_payload.ps1 -StagedVenv (Join-Path $prefix "venv") -ManagedPythonRoot (Join-Path $stagedPayload "python") -ServiceConfigTemplate (Join-Path $prefix "config\service.json") -IntegrityManifest $manifest -IntegrityPublicKey $publicKey -LicenseKeyring $licenseKeyring -Version "0.1.0" -OutputPayload $payload
           if ($LASTEXITCODE -ne 0) { throw "Windows MSI payload builder rejected the managed runtime." }
           if (-not (Test-Path -LiteralPath (Join-Path $payload "python") -PathType Container)) { throw "Windows MSI payload omitted the managed CPython runtime." }
           if (-not (Test-Path -LiteralPath (Join-Path $payload "venv\Scripts\python.exe") -PathType Leaf)) { throw "Windows MSI payload omitted the application venv." }
@@ -433,7 +433,8 @@ jobs:
           $env:AXYRON_WINDOWS_SIGN_CERT_THUMBPRINT = $cert.Thumbprint
           $output = Join-Path $env:RUNNER_TEMP "windows-msi"
           $prefix = Join-Path $env:ProgramData "Axyron-Core"
-          $venv = Join-Path $prefix "venv"
+          $stagedPayload = Join-Path $env:RUNNER_TEMP "axyron-windows-payload"
+          $venv = Join-Path $stagedPayload "venv"
           $venvPython = Join-Path $venv "Scripts\python.exe"
           $sitePackages = Join-Path $venv "Lib\site-packages"
           $licenseKeyring = Join-Path $env:RUNNER_TEMP "windows-test-license-keyring.json"
