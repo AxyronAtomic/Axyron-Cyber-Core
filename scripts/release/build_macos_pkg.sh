@@ -260,7 +260,7 @@ if [[ -n "$CODE_IDENTITY" || -n "$INSTALLER_IDENTITY" || -n "$NOTARY_PROFILE" ]]
     echo "Production code signing requires AXYRON_RELEASE_MANIFEST_PRIVATE_KEY to re-sign the post-signing Guardian manifest." >&2
     exit 5
   }
-  for tool in codesign security xcrun file; do
+  for tool in codesign security xcrun file productsign; do
     command -v "$tool" >/dev/null 2>&1 || { echo "Required production signing tool is missing: $tool" >&2; exit 5; }
   done
   security find-identity -v > "$WORK/signing-identities.txt"
@@ -369,6 +369,14 @@ cat > "$WORK/distribution.dist" <<DIST
 DIST
 
 if [[ -n "$INSTALLER_IDENTITY" ]]; then
+  COMPONENT_SIGNED="$WORK/axyron-core-component-signed.pkg"
+  productsign --sign "$INSTALLER_IDENTITY" "$COMPONENT" "$COMPONENT_SIGNED"
+  COMPONENT_SIGNATURE="$(pkgutil --check-signature "$COMPONENT_SIGNED" 2>&1)"
+  grep -F "Developer ID Installer:" <<< "$COMPONENT_SIGNATURE" >/dev/null || {
+    echo "Component PKG is not signed by a Developer ID Installer certificate." >&2
+    exit 6
+  }
+  /bin/mv "$COMPONENT_SIGNED" "$COMPONENT"
   productbuild --sign "$INSTALLER_IDENTITY" --distribution "$WORK/distribution.dist" --package-path "$WORK" "$OUTPUT"
   SIGNATURE="$(pkgutil --check-signature "$OUTPUT" 2>&1)"
   printf '%s\\n' "$SIGNATURE"
