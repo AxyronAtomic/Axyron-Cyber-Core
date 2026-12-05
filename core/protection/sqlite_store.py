@@ -204,6 +204,19 @@ class ARPSStateStore:
             except (TypeError, ValueError) as exc:
                 raise ARPSStateIntegrityError("ARPS state snapshot is invalid") from exc
 
+    def snapshot(self) -> tuple[ARPSState, int, str]:
+        """Return one verified state/sequence/digest snapshot under the store lock."""
+        with self._lock:
+            self._ensure_open()
+            self._verify_locked()
+            row = self._connection.execute(
+                "SELECT state,sequence,digest FROM arps_snapshot WHERE singleton=1"
+            ).fetchone()
+            try:
+                return ARPSState(row[0]), row[1], row[2]
+            except (TypeError, ValueError) as exc:
+                raise ARPSStateIntegrityError("ARPS state snapshot is invalid") from exc
+
     def history(self) -> tuple[ARPSStateEvent, ...]:
         with self._lock:
             self._ensure_open()
