@@ -1,53 +1,24 @@
 """Cross-process serialization for installation-bound OAuth refresh rotation.
 
-Linux uses advisory flock in the private systemd runtime directory. Windows
-uses LockFileEx in a per-user LocalAppData directory. Other platforms fail
-closed until a platform-specific lock with equivalent guarantees is available.
+Linux uses a private runtime-directory flock. Windows uses a global named
+mutex whose default DACL is inherited from the creating process token, so
+processes running as the same service identity serialize across sessions.
 """
 from __future__ import annotations
 
 import asyncio
-import ctypes
 import math
-import os
-import stat
 import sys
-from pathlib import Path
-from uuid import UUID
+from concurrent.futures import ThreadPoolExecutor
 
 try:
     import fcntl
 except ImportError:  # Windows imports remain usable.
     fcntl = None
-
-if os.name == "nt":
-    from ctypes import wintypes
-
-    class _Overlapped(ctypes.Structure):
-        _fields_ = [
-            ("Internal", ctypes.c_size_t),
-            ("InternalHigh", ctypes.c_size_t),
-            ("Offset", wintypes.DWORD),
-            ("OffsetHigh", wintypes.DWORD),
-            ("hEvent", wintypes.HANDLE),
-        ]
-
-    class _ByHandleFileInformation(ctypes.Structure):
-        _fields_ = [
-            ("dwFileAttributes", wintypes.DWORD),
-            ("ftCreationTime", wintypes.FILETIME),
-            ("ftLastAccessTime", wintypes.FILETIME),
-            ("ftLastWriteTime", wintypes.FILETIME),
-            ("dwVolumeSerialNumber", wintypes.DWORD),
-            ("nFileSizeHigh", wintypes.DWORD),
-            ("nFileSizeLow", wintypes.DWORD),
-            ("nNumberOfLinks", wintypes.DWORD),
-            ("nFileIndexHigh", wintypes.DWORD),
-            ("nFileIndexLow", wintypes.DWORD),
-        ]
-else:
-    _Overlapped = None
-    _ByHandleFileInformation = None
+import os
+import stat
+from pathlib import Path
+from uuid import UUID
 
 
 class InstallationRefreshLockError(RuntimeError):
@@ -55,24 +26,7 @@ class InstallationRefreshLockError(RuntimeError):
 
 
 class InstallationRefreshLock:
-    """Async context manager backed by an OS-level per-installation lock."""
-
-    _WINDOWS_ERROR_LOCK_VIOLATION = 33
-    _WINDOWS_FILE_ATTRIBUTE_DIRECTORY = 0x10
-    _WINDOWS_FILE_ATTRIBUTE_REPARSE_POINT = 0x400
-    _WINDOWS_GENERIC_READ = 0x80000000
-    _WINDOWS_GENERIC_WRITE = 0x40000000
-    _WINDOWS_FILE_READ_ATTRIBUTES = 0x80
-    _WINDOWS_FILE_SHARE_READ = 0x1
-    _WINDOWS_FILE_SHARE_WRITE = 0x2
-    _WINDOWS_OPEN_EXISTING = 3
-    _WINDOWS_OPEN_ALWAYS = 4
-    _WINDOWS_FILE_ATTRIBUTE_NORMAL = 0x80
-    _WINDOWS_FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
-    _WINDOWS_FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
-    _WINDOWS_LOCKFILE_EXCLUSIVE_LOCK = 0x2
-    _WINDOWS_LOCKFILE_FAIL_IMMEDIATELY = 0x1
-    _WINDOWS_INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+    """Async context manager backed by an OS-level inter-process lock."""
 
     def __init__(self, installation_id: str, *, wait_seconds: float = 30.0) -> None:
         try:
@@ -84,14 +38,16 @@ class InstallationRefreshLock:
             raise ValueError("wait_seconds must be positive")
         self._wait_seconds = float(wait_seconds)
         self._fd: int | None = None
-        self._win_handle = None
-        self._win_overlapped = None
-        self._win_kernel32 = None
+        self._windows_kernel32 = None
+        self._windows_handle = None
+        self._windows_executor: ThreadPoolExecutor | None = None
 
     @staticmethod
-    def _open_lock_file_linux(installation_id: str) -> int:
+    def _open_lock_file(installation_id: str) -> int:
         if not sys.platform.startswith("linux") or fcntl is None:
-            raise InstallationRefreshLockError("Linux flock is unavailable")
+            raise InstallationRefreshLockError(
+                "file-based refresh locking is supported only on Linux"
+            )
         runtime = os.environ.get("XDG_RUNTIME_DIR")
         if not runtime:
             raise InstallationRefreshLockError(
@@ -143,163 +99,128 @@ class InstallationRefreshLock:
             if runtime_fd is not None:
                 os.close(runtime_fd)
 
-    @classmethod
-    def _windows_kernel32(cls):
-        if os.name != "nt":
-            raise InstallationRefreshLockError("Windows locking is unavailable on this platform")
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel32.CreateFileW.argtypes = [
-            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
-            wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
-        ]
-        kernel32.CreateFileW.restype = wintypes.HANDLE
-        kernel32.GetFileInformationByHandle.argtypes = [
-            wintypes.HANDLE, ctypes.POINTER(_ByHandleFileInformation),
-        ]
-        kernel32.GetFileInformationByHandle.restype = wintypes.BOOL
-        kernel32.LockFileEx.argtypes = [
-            wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
-            wintypes.DWORD, ctypes.POINTER(_Overlapped),
-        ]
-        kernel32.LockFileEx.restype = wintypes.BOOL
-        kernel32.UnlockFileEx.argtypes = [
-            wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
-            ctypes.POINTER(_Overlapped),
-        ]
-        kernel32.UnlockFileEx.restype = wintypes.BOOL
-        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-        kernel32.CloseHandle.restype = wintypes.BOOL
-        return kernel32
-
-    @classmethod
-    def _open_windows_path(cls, kernel32, path: Path, *, directory: bool):
-        flags = cls._WINDOWS_FILE_FLAG_OPEN_REPARSE_POINT
-        if directory:
-            flags |= cls._WINDOWS_FILE_FLAG_BACKUP_SEMANTICS
-        handle = kernel32.CreateFileW(
-            str(path),
-            cls._WINDOWS_FILE_READ_ATTRIBUTES if directory else cls._WINDOWS_GENERIC_READ | cls._WINDOWS_GENERIC_WRITE,
-            cls._WINDOWS_FILE_SHARE_READ | cls._WINDOWS_FILE_SHARE_WRITE,
-            None,
-            cls._WINDOWS_OPEN_EXISTING if directory else cls._WINDOWS_OPEN_ALWAYS,
-            flags | cls._WINDOWS_FILE_ATTRIBUTE_NORMAL,
-            None,
-        )
-        if handle == cls._WINDOWS_INVALID_HANDLE_VALUE:
-            raise InstallationRefreshLockError("could not open the Windows refresh-lock path safely")
-        info = _ByHandleFileInformation()
-        if not kernel32.GetFileInformationByHandle(handle, ctypes.byref(info)):
-            kernel32.CloseHandle(handle)
-            raise InstallationRefreshLockError("could not inspect the Windows refresh-lock path")
-        attrs = info.dwFileAttributes
-        if directory:
-            valid = bool(attrs & cls._WINDOWS_FILE_ATTRIBUTE_DIRECTORY)
-        else:
-            valid = not bool(attrs & cls._WINDOWS_FILE_ATTRIBUTE_DIRECTORY)
-        if not valid or attrs & cls._WINDOWS_FILE_ATTRIBUTE_REPARSE_POINT:
-            kernel32.CloseHandle(handle)
-            raise InstallationRefreshLockError("Windows refresh-lock path is not a safe regular file or directory")
-        return handle
-
     @staticmethod
-    def _try_windows_lock(kernel32, handle, overlapped):
-        acquired = kernel32.LockFileEx(
-            handle,
-            InstallationRefreshLock._WINDOWS_LOCKFILE_EXCLUSIVE_LOCK
-            | InstallationRefreshLock._WINDOWS_LOCKFILE_FAIL_IMMEDIATELY,
-            0, 1, 0, ctypes.byref(overlapped),
-        )
-        return bool(acquired), 0 if acquired else ctypes.get_last_error()
+    def _create_windows_mutex(installation_id: str):
+        if sys.platform != "win32":
+            raise InstallationRefreshLockError("Windows mutex locking is unavailable on this platform")
+        import ctypes
+        from ctypes import wintypes
 
-    @classmethod
-    def _open_lock_file_windows(cls, installation_id: str):
-        kernel32 = cls._windows_kernel32()
-        local_app_data = os.environ.get("LOCALAPPDATA")
-        if not local_app_data:
-            raise InstallationRefreshLockError("LOCALAPPDATA is required for Windows refresh locking")
-        root = Path(local_app_data)
-        if not root.is_absolute():
-            raise InstallationRefreshLockError("LOCALAPPDATA must be an absolute path")
-        root_handle = cls._open_windows_path(kernel32, root, directory=True)
-        kernel32.CloseHandle(root_handle)
-
-        app_dir = root / "Axyron-Core"
-        lock_dir = app_dir / "locks"
         try:
-            os.makedirs(lock_dir, exist_ok=True)
-        except OSError:
-            raise InstallationRefreshLockError("could not create the per-user Windows refresh-lock directory") from None
-        app_handle = cls._open_windows_path(kernel32, app_dir, directory=True)
-        kernel32.CloseHandle(app_handle)
-        directory_handle = cls._open_windows_path(kernel32, lock_dir, directory=True)
-        kernel32.CloseHandle(directory_handle)
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+            kernel32.CreateMutexW.restype = wintypes.HANDLE
+            kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+            kernel32.WaitForSingleObject.restype = wintypes.DWORD
+            kernel32.ReleaseMutex.argtypes = [wintypes.HANDLE]
+            kernel32.ReleaseMutex.restype = wintypes.BOOL
+            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+            kernel32.CloseHandle.restype = wintypes.BOOL
+            # NULL security attributes select the process token's default DACL.
+            # Global scope coordinates service processes across Windows sessions.
+            name = f"Global\\AxyronCoreRefresh-{installation_id}"
+            handle = kernel32.CreateMutexW(None, False, name)
+            if not handle:
+                raise InstallationRefreshLockError("could not create the protected Windows refresh mutex")
+            return kernel32, handle
+        except InstallationRefreshLockError:
+            raise
+        except Exception:
+            raise InstallationRefreshLockError("Windows refresh mutex initialization failed") from None
 
-        lock_path = lock_dir / f"refresh-{installation_id}.lock"
-        handle = cls._open_windows_path(kernel32, lock_path, directory=False)
-        return kernel32, handle
+    async def _enter_windows(self) -> "InstallationRefreshLock":
+        import ctypes
+
+        executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="axyron-refresh-lock")
+        handle = None
+        kernel32 = None
+        wait_future = None
+        loop = asyncio.get_running_loop()
+        try:
+            kernel32, handle = self._create_windows_mutex(self._installation_id)
+            timeout_ms = min(0xFFFFFFFE, max(1, math.ceil(self._wait_seconds * 1000)))
+            # A mutex is owned by a thread, not merely by a process. Keep both
+            # WaitForSingleObject and ReleaseMutex on this dedicated worker.
+            wait_future = loop.run_in_executor(
+                executor, kernel32.WaitForSingleObject, handle, timeout_ms
+            )
+            result = await asyncio.shield(wait_future)
+            if result in (0x00000000, 0x00000080):  # WAIT_OBJECT_0 / WAIT_ABANDONED
+                self._windows_kernel32 = kernel32
+                self._windows_handle = handle
+                self._windows_executor = executor
+                return self
+            if result == 0x00000102:  # WAIT_TIMEOUT
+                raise InstallationRefreshLockError("timed out waiting for the Windows installation refresh mutex")
+            error = ctypes.get_last_error() if result == 0xFFFFFFFF else 0
+            raise InstallationRefreshLockError(
+                f"Windows installation refresh mutex wait failed (winerror={error})"
+            )
+        except BaseException:
+            # If the coroutine is cancelled while the worker is waiting, let
+            # that same worker finish and release ownership before closing.
+            if wait_future is not None:
+                try:
+                    result = await asyncio.shield(wait_future)
+                    if result in (0x00000000, 0x00000080) and kernel32 is not None and handle:
+                        await loop.run_in_executor(executor, kernel32.ReleaseMutex, handle)
+                except BaseException:
+                    pass
+            if kernel32 is not None and handle:
+                try:
+                    await loop.run_in_executor(executor, kernel32.CloseHandle, handle)
+                except BaseException:
+                    pass
+            executor.shutdown(wait=True)
+            raise
 
     async def __aenter__(self) -> "InstallationRefreshLock":
+        if sys.platform == "win32":
+            return await self._enter_windows()
+        if not sys.platform.startswith("linux") or fcntl is None:
+            raise InstallationRefreshLockError(
+                "cross-process refresh locking is currently supported only on Linux and Windows"
+            )
+        fd = self._open_lock_file(self._installation_id)
         deadline = asyncio.get_running_loop().time() + self._wait_seconds
-        if sys.platform.startswith("linux"):
-            fd = self._open_lock_file_linux(self._installation_id)
-            try:
-                while True:
-                    try:
-                        await asyncio.to_thread(fcntl.flock, fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                        self._fd = fd
-                        return self
-                    except BlockingIOError:
-                        if asyncio.get_running_loop().time() >= deadline:
-                            raise InstallationRefreshLockError("timed out waiting for the installation refresh lock")
-                        await asyncio.sleep(0.05)
-            except BaseException:
-                os.close(fd)
-                raise
-
-        if os.name == "nt":
-            kernel32, handle = self._open_lock_file_windows(self._installation_id)
-            try:
-                while True:
-                    overlapped = _Overlapped()
-                    acquired, error = await asyncio.to_thread(
-                        self._try_windows_lock, kernel32, handle, overlapped
-                    )
-                    if acquired:
-                        self._win_kernel32 = kernel32
-                        self._win_handle = handle
-                        self._win_overlapped = overlapped
-                        return self
-                    if error != self._WINDOWS_ERROR_LOCK_VIOLATION:
-                        raise InstallationRefreshLockError("Windows could not acquire the installation refresh lock")
+        try:
+            while True:
+                try:
+                    await asyncio.to_thread(fcntl.flock, fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    self._fd = fd
+                    return self
+                except BlockingIOError:
                     if asyncio.get_running_loop().time() >= deadline:
                         raise InstallationRefreshLockError("timed out waiting for the installation refresh lock")
                     await asyncio.sleep(0.05)
-            except BaseException:
-                kernel32.CloseHandle(handle)
-                raise
-
-        raise InstallationRefreshLockError(
-            "cross-process refresh locking is supported only on Linux and Windows"
-        )
+        except BaseException:
+            os.close(fd)
+            raise
 
     async def __aexit__(self, exc_type, exc, traceback) -> None:
+        if self._windows_handle is not None:
+            handle = self._windows_handle
+            kernel32 = self._windows_kernel32
+            executor = self._windows_executor
+            self._windows_handle = None
+            self._windows_kernel32 = None
+            self._windows_executor = None
+            if executor is not None and kernel32 is not None:
+                loop = asyncio.get_running_loop()
+                try:
+                    released = await loop.run_in_executor(executor, kernel32.ReleaseMutex, handle)
+                    if not released:
+                        raise InstallationRefreshLockError("Windows refresh mutex release failed")
+                finally:
+                    try:
+                        await loop.run_in_executor(executor, kernel32.CloseHandle, handle)
+                    finally:
+                        executor.shutdown(wait=True)
+            return
+
         fd, self._fd = self._fd, None
         if fd is not None:
             try:
                 await asyncio.to_thread(fcntl.flock, fd, fcntl.LOCK_UN)
             finally:
                 os.close(fd)
-            return
-
-        handle, self._win_handle = self._win_handle, None
-        kernel32, self._win_kernel32 = self._win_kernel32, None
-        overlapped, self._win_overlapped = self._win_overlapped, None
-        if handle is not None and kernel32 is not None and overlapped is not None:
-            try:
-                unlocked = await asyncio.to_thread(
-                    kernel32.UnlockFileEx, handle, 0, 1, 0, ctypes.byref(overlapped)
-                )
-                if not unlocked:
-                    raise InstallationRefreshLockError("Windows could not release the installation refresh lock")
-            finally:
-                kernel32.CloseHandle(handle)
