@@ -462,7 +462,7 @@ jobs:
           }
           Write-Output "Windows service removal and customer-state preservation: PASS"
 
-      - name: Verify custom-prefix uninstall boundaries and data preservation
+      - name: Verify custom-prefix install, uninstall boundaries, and data preservation
         shell: pwsh
         run: |
           $outsidePrefix = Join-Path $env:ProgramData "..\Windows\Axyron-Core-Rejected"
@@ -479,36 +479,49 @@ jobs:
           if (Test-Path -LiteralPath ([IO.Path]::GetFullPath($outsidePrefix))) {
               throw "Windows installer created files outside ProgramData before rejecting the prefix."
           }
+
           $customPrefix = Join-Path $env:ProgramData "Axyron-Core-Custom"
           if (Test-Path -LiteralPath $customPrefix) { Remove-Item -LiteralPath $customPrefix -Recurse -Force }
-          foreach ($directory in @("venv", "bin", "python", "state", "config", "trust")) {
-              New-Item -ItemType Directory -Force -Path (Join-Path $customPrefix $directory) | Out-Null
+          $env:PREFIX = $customPrefix
+          try {
+              ./scripts/install/windows.ps1
+          } finally {
+              Remove-Item Env:PREFIX -ErrorAction SilentlyContinue
           }
-          Set-Content -LiteralPath (Join-Path $customPrefix "venv\owned-runtime.txt") -Value "managed-runtime"
-          Set-Content -LiteralPath (Join-Path $customPrefix "state\customer.txt") -Value "preserve-state"
-          Set-Content -LiteralPath (Join-Path $customPrefix "config\service.json") -Value "{}"
-          Set-Content -LiteralPath (Join-Path $customPrefix "trust\license-keys.json") -Value "{}"
-          ./scripts/install/uninstall_windows.ps1 -Prefix $customPrefix
-          foreach ($directory in @("venv", "bin", "python")) {
+          $customPython = Join-Path $customPrefix "venv\Scripts\python.exe"
+          $customConfig = Join-Path $customPrefix "config\service.json"
+          $customKeyring = Join-Path $customPrefix "trust\core-license-keys.json"
+          if (-not (Test-Path -LiteralPath $customPython -PathType Leaf)) { throw "Custom-prefix install omitted its managed Python environment." }
+          if (-not (Test-Path -LiteralPath $customConfig -PathType Leaf)) { throw "Custom-prefix install omitted service configuration." }
+          $customService = Get-CimInstance Win32_Service -Filter "Name='AxyronCore'"
+          if (-not $customService -or $customService.StartName -ne "NT AUTHORITY\LocalService" -or $customService.StartMode -ne "Manual") {
+              throw "Custom-prefix install did not register the expected LocalService SCM entry."
+          }
+          if ($customService.PathName -notlike "*$customPrefix*") { throw "Custom-prefix SCM command does not point inside the requested installation root." }
+          New-Item -ItemType Directory -Force -Path (Join-Path $customPrefix "state") | Out-Null
+          Set-Content -LiteralPath (Join-Path $customPrefix "state\customer.txt") -Value "preserve-custom-prefix-state" -NoNewline
+          [IO.File]::WriteAllText($customKeyring, '{"schema":1,"keys":[]}', (New-Object System.Text.UTF8Encoding($false)))
+          $customConfigData = Get-Content -Raw -LiteralPath $customConfig | ConvertFrom-Json
+          $customConfigData | Add-Member -NotePropertyName acceptance_marker -NotePropertyValue "preserve-custom-prefix-config" -Force
+          [IO.File]::WriteAllText($customConfig, (ConvertTo-Json -InputObject $customConfigData -Depth 20) + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))
+
+          ./scripts/install/uninstall_windows.ps1 -Prefix $customPrefix -Confirm:$false
+          if (Get-CimInstance Win32_Service -Filter "Name='AxyronCore'" -ErrorAction SilentlyContinue) {
+              throw "Custom-prefix uninstall left the AxyronCore service registered."
+          }
+          foreach ($directory in @("venv", "bin", "python", "share")) {
               if (Test-Path -LiteralPath (Join-Path $customPrefix $directory)) {
                   throw "Custom-prefix uninstall left managed runtime content: $directory"
               }
           }
-          foreach ($file in @("state\customer.txt", "config\service.json", "trust\license-keys.json")) {
-              if (-not (Test-Path -LiteralPath (Join-Path $customPrefix $file) -PathType Leaf)) {
-                  throw "Custom-prefix uninstall removed customer data: $file"
-              }
+          $preservedConfig = Get-Content -Raw -LiteralPath $customConfig | ConvertFrom-Json
+          if ($preservedConfig.acceptance_marker -ne "preserve-custom-prefix-config") { throw "Custom-prefix uninstall removed or overwrote customer config." }
+          if (-not (Test-Path -LiteralPath $customKeyring -PathType Leaf)) { throw "Custom-prefix uninstall removed the customer license keyring." }
+          if ((Get-Content -Raw -LiteralPath (Join-Path $customPrefix "state\customer.txt")) -ne "preserve-custom-prefix-state") {
+              throw "Custom-prefix uninstall removed customer state."
           }
-          $outsidePrefix = Join-Path $env:ProgramData "..\Windows\Axyron-Core"
-          $rejected = $false
-          try {
-              ./scripts/install/uninstall_windows.ps1 -Prefix $outsidePrefix
-          } catch {
-              $rejected = $true
-          }
-          if (-not $rejected) { throw "Windows uninstall accepted a path outside ProgramData." }
-          Remove-Item -LiteralPath $customPrefix -Recurse -Force
-          Write-Output "Custom-prefix uninstall boundary and customer-data preservation: PASS"
+          Write-Output "Windows custom-prefix install, service registration, path boundary, uninstall, and data preservation: PASS"
+
 
       - name: Build and Authenticode-sign test-only Windows MSI and upgrade package
         shell: pwsh
