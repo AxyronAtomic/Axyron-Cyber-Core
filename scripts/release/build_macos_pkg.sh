@@ -7,6 +7,11 @@ VERSION="${1:-$(/usr/bin/sed -n 's/^version = "\([^"]*\)".*/\1/p' "$ROOT_DIR/pyp
   echo "macOS PKG version must use major.minor.patch: $VERSION" >&2
   exit 2
 }
+ARCH="$(uname -m)"
+case "$ARCH" in
+  arm64|x86_64) ;;
+  *) echo "Unsupported macOS PKG architecture: $ARCH" >&2; exit 2 ;;
+esac
 for tool in pkgbuild productbuild pkgutil ditto python3; do
   command -v "$tool" >/dev/null 2>&1 || { echo "Required macOS packaging tool is missing: $tool" >&2; exit 2; }
 done
@@ -235,8 +240,8 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 # at build time; this placeholder is never executed in a release artifact.
 exit 70
 POSTINSTALL
-/bin/cp "$ROOT_DIR/scripts/release/macos_pkg_preinstall" "$PKG_SCRIPTS/preinstall"
-/bin/cp "$ROOT_DIR/scripts/release/macos_pkg_postinstall" "$PKG_SCRIPTS/postinstall"
+/usr/bin/sed "s/@AXYRON_PACKAGE_ARCH@/$ARCH/g" "$ROOT_DIR/scripts/release/macos_pkg_preinstall" > "$PKG_SCRIPTS/preinstall"
+/usr/bin/sed "s/@AXYRON_PACKAGE_ARCH@/$ARCH/g" "$ROOT_DIR/scripts/release/macos_pkg_postinstall" > "$PKG_SCRIPTS/postinstall"
 /bin/chmod 755 "$PKG_SCRIPTS/preinstall" "$PKG_SCRIPTS/postinstall"
 
 CODE_IDENTITY="$(printenv AXYRON_MACOS_CODE_SIGN_IDENTITY || true)"
@@ -332,7 +337,7 @@ fi
 COMPONENT="$WORK/axyron-core-component.pkg"
 OUTPUT_DIR="${OUTPUT_DIR:-$ROOT_DIR/dist/macos}"
 mkdir -p "$OUTPUT_DIR"
-OUTPUT="$OUTPUT_DIR/axyron-core-$VERSION.pkg"
+OUTPUT="$OUTPUT_DIR/axyron-core-$VERSION-$ARCH.pkg"
 [[ ! -e "$OUTPUT" ]] || { echo "Refusing to overwrite existing PKG: $OUTPUT" >&2; exit 4; }
 
 pkgbuild \
