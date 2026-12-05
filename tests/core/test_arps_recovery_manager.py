@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 import tempfile
 import unittest
@@ -10,6 +11,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from core.protection.cleanup_plan import ARPSCleanupAction, ARPSCleanupItem, ARPSCleanupPlan
 from core.protection.recovery_manager import RecoveryManager, RecoveryManagerError
 from core.protection.recovery_store import RecoveryChallengeStore
 from core.protection.recovery_keyring import RecoveryKeyringVersionStore
@@ -48,7 +50,7 @@ class RecoveryManagerTests(unittest.TestCase):
         self.assertIs(state, ARPSState.RECOVERY_PENDING)
         return sequence
 
-    def _challenge_and_documents(self, sequence):
+    def _challenge_and_documents(self, sequence, *, plan_digest="a" * 64, actions=("revalidate_installation",)):
         challenge = self.challenges.issue(
             device_id="device-1",
             installation_id="install-1",
@@ -65,9 +67,9 @@ class RecoveryManagerTests(unittest.TestCase):
             "nonce": challenge.nonce,
             "issued_at": (self.now + timedelta(seconds=1)).isoformat(),
             "expires_at": (challenge.expires_at - timedelta(seconds=1)).isoformat(),
-            "actions": ["revalidate_installation"],
+            "actions": list(actions),
             "recovery_sequence": sequence,
-            "target_plan_digest": "a" * 64,
+            "target_plan_digest": plan_digest,
         }
         canonical_auth = json.dumps(
             authorization_payload, sort_keys=True, separators=(",", ":"),
@@ -119,6 +121,80 @@ class RecoveryManagerTests(unittest.TestCase):
         self.assertEqual(verified.key_id, "admin-key")
         self.assertEqual(verified.recovery_sequence, sequence)
         self.assertIs(self.state.state, ARPSState.RECOVERY_PENDING)
+
+    def _cleanup_plan_bound_to_current_snapshot(self, sequence):
+        state, current_sequence, state_digest = self.state.snapshot()
+        self.assertIs(state, ARPSState.RECOVERY_PENDING)
+        self.assertEqual(sequence, current_sequence)
+        unsigned = ARPSCleanupPlan(
+            plan_id="plan-1",
+            manifest_version="1.0.0",
+            manifest_payload_sha256="c" * 64,
+            state_sequence=current_sequence,
+            state_digest=state_digest,
+            installation_root=str(self.root / "install"),
+            created_at=self.now,
+            items=(ARPSCleanupItem(
+                relative_path="core.bin",
+                action=ARPSCleanupAction.QUARANTINE_MISMATCHED_FILE,
+                expected_sha256="d" * 64,
+                actual_sha256="e" * 64,
+            ),),
+            digest="",
+        )
+        return ARPSCleanupPlan(
+            plan_id=unsigned.plan_id,
+            manifest_version=unsigned.manifest_version,
+            manifest_payload_sha256=unsigned.manifest_payload_sha256,
+            state_sequence=unsigned.state_sequence,
+            state_digest=unsigned.state_digest,
+            installation_root=unsigned.installation_root,
+            created_at=unsigned.created_at,
+            items=unsigned.items,
+            digest=hashlib.sha256(unsigned._canonical_payload()).hexdigest(),
+        )
+
+    def test_authorize_plan_binds_exact_snapshot_digest_and_action_scope(self):
+        sequence = self._enter_recovery_pending()
+        plan = self._cleanup_plan_bound_to_current_snapshot(sequence)
+        authorization, keyring = self._challenge_and_documents(
+            sequence,
+            plan_digest=plan.digest,
+            actions=("quarantine_manifest_owned_component", "revalidate_installation"),
+        )
+        manager = RecoveryManager(
+            state_store=self.state,
+            challenge_store=self.challenges,
+            keyring_version_store=self.versions,
+        )
+        verified = manager.authorize_plan(
+            plan,
+            authorization,
+            keyring_document=keyring,
+            root_public_key=self.root_public,
+            now=self.now + timedelta(seconds=2),
+        )
+        self.assertIn("quarantine_manifest_owned_component", verified.actions)
+        self.assertIs(self.state.state, ARPSState.RECOVERY_PENDING)
+
+    def test_authorize_plan_rejects_plan_from_previous_state_snapshot(self):
+        sequence = self._enter_recovery_pending()
+        plan = self._cleanup_plan_bound_to_current_snapshot(sequence)
+        # A later persisted event changes the sequence and digest.
+        self.state.transition(ARPSEvent.RECOVERY_AUTHORIZATION_REJECTED)
+        manager = RecoveryManager(
+            state_store=self.state,
+            challenge_store=self.challenges,
+            keyring_version_store=self.versions,
+        )
+        with self.assertRaises(RecoveryManagerError):
+            manager.authorize_plan(
+                plan,
+                "{}",
+                keyring_document="{}",
+                root_public_key=self.root_public,
+                now=self.now,
+            )
 
     def test_rejects_authorization_when_state_is_not_recovery_pending(self):
         self.state.transition(ARPSEvent.INITIAL_VERIFICATION_PASSED)
