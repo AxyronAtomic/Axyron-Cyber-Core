@@ -320,7 +320,6 @@ class ARPSRecoveryExecutorTests(unittest.TestCase):
                 root_public_key=self.root_public,
                 manifest=manifest,
                 manifest_public_key=self.root_public,
-                now=self.now + timedelta(seconds=2),
             )
         self.assertFalse((self.install / ".axyron-quarantine").exists())
 
