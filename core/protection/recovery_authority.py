@@ -89,6 +89,7 @@ class VerifiedRecoveryAuthorization:
     actions: tuple[str, ...]
     recovery_sequence: int
     target_release_digest: str | None
+    target_plan_digest: str | None
     payload_sha256: str
 
 
@@ -100,7 +101,7 @@ class RecoveryAuthorizationVerifier:
         "incident_id", "nonce", "issued_at", "expires_at", "actions",
         "recovery_sequence",
     })
-    OPTIONAL_FIELDS = frozenset({"target_release_digest"})
+    OPTIONAL_FIELDS = frozenset({"target_release_digest", "target_plan_digest"})
 
     def verify(
         self,
@@ -184,6 +185,11 @@ class RecoveryAuthorizationVerifier:
         if raw["recovery_sequence"] < minimum_recovery_sequence:
             raise RecoveryAuthorizationError("authorization recovery sequence is stale")
         target_digest = raw.get("target_release_digest")
+        target_plan_digest = raw.get("target_plan_digest")
+        if target_plan_digest is not None and (
+            not isinstance(target_plan_digest, str) or not _DIGEST_RE.fullmatch(target_plan_digest)
+        ):
+            raise RecoveryAuthorizationError("target_plan_digest must be a lowercase SHA-256 digest")
         if target_digest is not None and (
             not isinstance(target_digest, str) or not _DIGEST_RE.fullmatch(target_digest)
         ):
@@ -243,5 +249,6 @@ class RecoveryAuthorizationVerifier:
             actions=tuple(actions),
             recovery_sequence=raw["recovery_sequence"],
             target_release_digest=target_digest,
+            target_plan_digest=target_plan_digest,
             payload_sha256=hashlib.sha256(payload).hexdigest(),
         )
