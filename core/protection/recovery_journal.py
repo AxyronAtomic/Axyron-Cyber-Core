@@ -797,6 +797,16 @@ class RecoveryExecutionJournal:
                             raise RecoveryJournalError("authorization history is attached to an unsupported plan action")
                     if is_rollback_authority:
                         if (
+                            any(status != "verified" for status in expected_actions[plan_id])
+                            or any(
+                                (plan_id, index) not in expected_identities
+                                for index in range(len(plan_items))
+                            )
+                        ):
+                            raise RecoveryJournalError(
+                                "rollback authority must be appended after every restore is verified and inode-journaled"
+                            )
+                        if (
                             any(item.get("action") != "restore_missing_file" for item in plan_items)
                             or not {"rollback_restored_component"}.issubset(set(record["actions"]))
                             or not set(record["actions"]).issubset(
