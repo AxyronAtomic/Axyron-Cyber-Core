@@ -302,5 +302,5 @@ CI final `47523842145`: SUCCESS, 4/4 jobs; **943 tests aprobados**; smoke instal
 - Validación staged antes de consumir nonce y revalidación descriptor-based al copiar. Sin symlinks, hard links, archivos no regulares ni directorios staged escribibles por grupo/otros.
 - Escritura a temporal exclusivo, modo permitido firmado, `fsync`, comprobación hash/tamaño/modo y rename atómico `RENAME_NOREPLACE`. Nunca sobrescribe el destino.
 - Reanudación crash probada tras rename y antes de completar journal. Temporales parciales/ambiguos se bloquean para reconciliación manual.
-- CI `47525787725`: SUCCESS, 4/4 jobs, **955 tests**, smoke installers Linux/Windows/macOS, SBOM y auditoría de dependencias sin vulnerabilidades conocidas.
+- CI final `47526035960`: SUCCESS, 4/4 jobs, **956 tests**, smoke installers Linux/Windows/macOS, SBOM y auditoría de dependencias sin vulnerabilidades conocidas; incluye test de purpose isolation.
 - Pendiente: ejecutores nativos Windows/macOS, rollback transaccional, verificación integral post-restauración, transición ARPS, revalidación de licencia y anclaje anti-rollback externo. Sin reactivación automática ni cambio de estado.
