@@ -143,7 +143,10 @@ class SignedUpdaterTests(unittest.TestCase):
         public, feed, manifest, artifact = self._build_channel()
         client = self._client(public, feed, manifest, artifact)
         candidate = client.check_for_update("1.1.0")
-        with patch("core.service.updater.upgrade_release_with_health_check", return_value="activated") as apply:
+        with (
+            patch("core.service.updater._installed_version", return_value="1.1.0"),
+            patch("core.service.updater.upgrade_release_with_health_check", return_value="activated") as apply,
+        ):
             result = client.apply_update(
                 candidate,
                 root="/tmp/axyron-test",
