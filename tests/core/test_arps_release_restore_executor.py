@@ -34,6 +34,7 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
         self.base = Path(self.temp.name)
         self.install = self.base / "install"
         self.install.mkdir(mode=0o700)
+        (self.install / "bin").mkdir(mode=0o700)
         self.stage = self.base / "staged-release"
         self.stage.mkdir(mode=0o700)
         (self.stage / "bin").mkdir(mode=0o700)
@@ -235,7 +236,6 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
 
     def test_refuses_existing_destination_without_overwriting(self):
         target = self.install / self.path
-        target.parent.mkdir()
         target.write_bytes(b"preserve existing")
         with self.assertRaises(RecoveryRestoreError):
             self._restore()
