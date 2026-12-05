@@ -44,9 +44,23 @@ function Remove-ManagedTreeNoFollow([string]$Root) {
 }
 
 $InstallRoot = [IO.Path]::GetFullPath($Prefix).TrimEnd('\')
-$ExpectedRoot = [IO.Path]::GetFullPath("$env:ProgramData\Axyron-Core").TrimEnd('\')
-if ($InstallRoot -ne $ExpectedRoot) {
-    throw "Windows uninstall is restricted to the managed per-machine installation root: $ExpectedRoot"
+$ProgramDataRoot = [IO.Path]::GetFullPath($env:ProgramData).TrimEnd('\')
+$AllowedPrefix = $ProgramDataRoot + '\'
+if (-not $InstallRoot.StartsWith($AllowedPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "Windows uninstall is restricted to installation directories below ProgramData: $ProgramDataRoot"
+}
+$RelativePrefix = $InstallRoot.Substring($AllowedPrefix.Length)
+$Components = @($RelativePrefix -split '[\\/]')
+if ($Components.Count -eq 0 -or $Components -contains '' -or $Components -contains '.' -or $Components -contains '..') {
+    throw "Windows installation prefix contains an unsafe path component: $InstallRoot"
+}
+Assert-PlainDirectory $ProgramDataRoot
+$Cursor = $ProgramDataRoot
+foreach ($Component in $Components) {
+    $Cursor = Join-Path $Cursor $Component
+    if (Test-Path -LiteralPath $Cursor) {
+        Assert-PlainDirectory $Cursor
+    }
 }
 if (-not (Test-Path -LiteralPath $InstallRoot -PathType Container)) {
     Write-Output "AXYRON Cyber Core program files are already absent; no data was changed."
