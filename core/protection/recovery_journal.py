@@ -206,6 +206,7 @@ class RecoveryExecutionJournal:
         current = current.astimezone(timezone.utc)
         with self._lock:
             self._ensure_open()
+            self.verify()
             self._connection.execute("BEGIN IMMEDIATE")
             try:
                 existing = self._connection.execute(
@@ -259,6 +260,7 @@ class RecoveryExecutionJournal:
         current = current.astimezone(timezone.utc)
         with self._lock:
             self._ensure_open()
+            self.verify()
             self._connection.execute("BEGIN IMMEDIATE")
             try:
                 row = self._connection.execute("""
@@ -289,6 +291,7 @@ class RecoveryExecutionJournal:
     def snapshot(self, plan_id: str) -> RecoveryJournalSnapshot:
         with self._lock:
             self._ensure_open()
+            self.verify()
             plan = self._connection.execute("""
                 SELECT plan_digest,authorization_digest,state_sequence,state_digest,status
                 FROM recovery_plans WHERE plan_id=?
