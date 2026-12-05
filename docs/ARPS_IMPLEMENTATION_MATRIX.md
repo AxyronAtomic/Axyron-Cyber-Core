@@ -283,3 +283,12 @@ Esta matriz documenta el diseño y la auditoría estática; no implementa ARPS n
 El executor vuelve a comprobar el snapshot ARPS después del movimiento; si ha cambiado, intenta revertir el rename sin sobrescribir el nombre original y no marca la acción como completada si no puede validar el estado.
 
 CI final `47523842145`: SUCCESS, 4/4 jobs; **943 tests aprobados**; smoke installers Linux/Windows/macOS; SBOM y `pip-audit` sin vulnerabilidades conocidas.
+
+
+### ARPS-5 — metadatos de release firmados (implementación inicial, pendiente de CI)
+
+- Nuevo `recovery_release.py`: esquema estricto para metadatos firmados Ed25519, con key ID de release, release/version, digest del manifiesto de integridad y entradas con ruta, hash, tamaño y modo permitido.
+- Firma canónica, expiración, parser JSON sin claves duplicadas ni campos adicionales, límites de tamaño/cantidad, validación de rutas y modos, correspondencia exacta de rutas/hashes con el manifiesto de integridad.
+- Verificación de archivos staged POSIX con apertura descriptor-relative y `O_NOFOLLOW`; rechaza symlinks y hard links, y verifica tamaño/hash.
+- Tests añadidos para firma, expiración, alteración, binding, parser estricto, metadatos inseguros, contenido y symlink.
+- No ejecuta restauración, no cambia permisos ni modifica la instalación. CI no ha sido observado para los commits nuevos; no declarar pruebas aprobadas hasta obtener ejecución verde.
