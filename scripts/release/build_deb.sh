@@ -142,6 +142,9 @@ cat > "$ROOT/etc/axyron-core/service.json" <<EOF_CONFIG
 EOF_CONFIG
 chmod 0644 "$ROOT/etc/axyron-core/service.json" "$ROOT/etc/axyron-core/trust/integrity-public.pem"
 
+# Preserve the service configuration on dpkg remove; purge explicitly deletes it.
+printf '/etc/axyron-core/service.json\\n' > "$ROOT/DEBIAN/conffiles"
+
 cat > "$ROOT/DEBIAN/control" <<EOF
 Package: axyron-core
 Version: $VER
