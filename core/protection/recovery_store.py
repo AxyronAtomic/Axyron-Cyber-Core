@@ -243,9 +243,12 @@ class RecoveryChallengeStore:
         selected = keyring_verifier or RecoveryKeyringVerifier()
         if not isinstance(selected, RecoveryKeyringVerifier):
             raise TypeError("keyring_verifier must be a RecoveryKeyringVerifier")
-        trusted = selected.verify_and_accept(
-            keyring_document, root_public_key=root_public_key,
-            version_store=version_store, now=now,
+        # Preflight must not mutate the anti-rollback cache: malformed or
+        # out-of-scope authorization documents must leave both the challenge
+        # and trusted-keyring version untouched. The consume path repeats
+        # verification and accepts the version only when the nonce is used.
+        _, _, trusted = selected.verify(
+            keyring_document, root_public_key=root_public_key, now=now,
         )
         if not isinstance(document, (str, bytes)):
             raise TypeError("document must be UTF-8 JSON text or bytes")
