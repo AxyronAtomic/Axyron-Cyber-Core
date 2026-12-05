@@ -1388,3 +1388,14 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - CI final `47518799420`, commit `d0fd9fce46c4247947813f18d6bc332bc2aadb30`: SUCCESS, 4/4 jobs, **929 tests aprobados**, smoke installers Linux/Windows/macOS aprobados, SBOM generado y `pip-audit` sin vulnerabilidades conocidas.
 - Los CI documentales anteriores `47518494231` y `47518497830` finalizaron SUCCESS.
 - **Límite:** `authorize_plan()` es todavía una puerta de autorización; no mueve ni restaura archivos. No hay executor ni journal de ejecución. Tampoco hay anclaje anti-rollback externo o provisionamiento operacional del root trust anchor. El porcentaje global no cambia.
+
+
+### ARPS-5 — journal persistente de ejecución (solo registro; sin executor) (2026-12-05)
+
+- Nuevo `core/protection/recovery_journal.py`: registra plan, digest de autorización, secuencia/digest ARPS y cada acción con estados `planned → started → completed/failed → verified` o ruta de rollback registrada. Las transiciones son transaccionales y validadas.
+- El journal mantiene una cadena SHA-256 de eventos, persiste el payload canónico del plan y compara sus items con las filas de acciones. Al abrir, consultar o cambiar el journal, verifica la cadena, el digest del plan y que el estado materializado coincida con la reproducción de eventos.
+- Protege DB/WAL/SHM con permisos POSIX `0600`; esto no es un ancla externa y no resiste a un atacante local privilegiado capaz de reemplazar toda la base.
+- Rechaza autorizaciones expiradas, plan/digest/alcance distintos y transiciones inválidas. Pruebas cubren persistencia, orden, re-apertura, manipulación del evento y de filas de acciones, caducidad y re-binding.
+- **Importante:** el journal solo registra. No realiza cuarentena, restauración, descarga de releases, rollback de archivos ni verificación de instalación. Tampoco constituye por sí solo una frontera de seguridad: el futuro executor deberá volver a validar la autorización original, el estado ARPS, el manifiesto firmado y cada ruta justo antes de cada operación.
+- CI final `47519329236`, commit `eb563ae7585b65d3c038b61b4eb3d8b4f2481af3`: SUCCESS, 4/4 jobs, **936 tests aprobados**, smoke installers Linux/Windows/macOS aprobados, SBOM generado y `pip-audit` sin vulnerabilidades conocidas.
+- El progreso global permanece sin cambios; ARPS-5 sigue parcial hasta implementar y probar executor real, rollback y recuperación tras interrupción.
