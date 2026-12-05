@@ -127,6 +127,35 @@ class CoreServiceAuthTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(api.calls[1][1]["requestId"], first_request_id)
         self.assertEqual(store.get("core-service-refresh:" + INSTALLATION_ID), ROTATED_REFRESH)
 
+    async def test_non_object_rotation_response_is_rejected_without_replacing_credential(self):
+        for response in (None, [], "invalid"):
+            with self.subTest(response_type=type(response).__name__):
+                store = MemoryCredentialStore(INITIAL_REFRESH)
+                auth = CoreServiceAuth(FakeAPI(response=response), credential_store=store)
+
+                with self.assertRaises(CoreServiceAuthError):
+                    await auth.refresh_access_token(installation_id=INSTALLATION_ID)
+
+                self.assertEqual(
+                    store.get("core-service-refresh:" + INSTALLATION_ID),
+                    INITIAL_REFRESH,
+                )
+
+    async def test_invalid_refresh_token_is_rejected_without_replacing_credential(self):
+        store = MemoryCredentialStore(INITIAL_REFRESH)
+        response = valid_response()
+        response["refreshToken"] = "bad\\nrefresh"
+        auth = CoreServiceAuth(FakeAPI(response=response), credential_store=store)
+
+        with self.assertRaises(CoreServiceAuthError) as raised:
+            await auth.refresh_access_token(installation_id=INSTALLATION_ID)
+
+        self.assertIn("invalid refresh token", str(raised.exception))
+        self.assertEqual(
+            store.get("core-service-refresh:" + INSTALLATION_ID),
+            INITIAL_REFRESH,
+        )
+
     async def test_connection_reuses_one_service_auth_manager(self):
         import threading
         from core.platform.connection import CorePlatformConnection
