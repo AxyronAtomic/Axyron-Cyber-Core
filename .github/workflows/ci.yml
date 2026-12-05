@@ -189,7 +189,11 @@ jobs:
 
   installer-macos:
     name: Installer smoke (macOS)
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -229,7 +233,10 @@ jobs:
             --public-key "$RUNNER_TEMP/integrity-public.pem" \
             --include core --include security --include integrations
       - name: Run macOS installer
-        run: bash scripts/install/macos.sh
+        run: |
+          echo "macOS architecture: $(uname -m)"
+          sw_vers
+          bash scripts/install/macos.sh
       - name: Build unsigned test-only macOS PKG
         shell: bash
         env:
@@ -314,7 +321,7 @@ jobs:
         run: |
           PREFIX="$HOME/Library/Application Support/Axyron-Core"
           VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
-          PKG="$RUNNER_TEMP/axyron-core-$VERSION.pkg"
+          ARCH="$(uname -m)"\n          PKG="$RUNNER_TEMP/axyron-core-$VERSION-$ARCH.pkg"
           test -s "$PKG"
           installer -allowUntrusted -pkg "$PKG" -target CurrentUserHomeDirectory -verbose
           PYTHON="$PREFIX/venv/bin/python"
@@ -337,7 +344,7 @@ jobs:
           test -s "$PREFIX/share/axyron-core/installer/uninstall_macos.sh"
           test -s "$HOME/Library/LaunchAgents/com.axyron.atomic-core.plist"
           plutil -lint "$HOME/Library/LaunchAgents/com.axyron.atomic-core.plist"
-          installer -allowUntrusted -pkg "$RUNNER_TEMP/axyron-core-0.1.1.pkg" -target CurrentUserHomeDirectory -verbose
+          installer -allowUntrusted -pkg "$RUNNER_TEMP/axyron-core-0.1.1-$(uname -m).pkg" -target CurrentUserHomeDirectory -verbose
           PYTHON="$PREFIX/venv/bin/python"
           SITE_PACKAGES="$PREFIX/venv/lib/python3.12/site-packages"
           PYTHONPATH="$SITE_PACKAGES" "$PYTHON" - "$PREFIX/trust/integrity-manifest.json" <<'PY'
