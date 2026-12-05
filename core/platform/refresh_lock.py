@@ -141,10 +141,13 @@ class InstallationRefreshLock:
             timeout_ms = min(0xFFFFFFFE, max(1, math.ceil(self._wait_seconds * 1000)))
             # A mutex is owned by a thread, not merely by a process. Keep both
             # WaitForSingleObject and ReleaseMutex on this dedicated worker.
-            wait_future = loop.run_in_executor(
-                executor, kernel32.WaitForSingleObject, handle, timeout_ms
-            )
-            result = await asyncio.shield(wait_future)
+            def wait_for_mutex():
+                result = kernel32.WaitForSingleObject(handle, timeout_ms)
+                error = ctypes.get_last_error() if result == 0xFFFFFFFF else 0
+                return result, error
+
+            wait_future = loop.run_in_executor(executor, wait_for_mutex)
+            result, error = await asyncio.shield(wait_future)
             if result in (0x00000000, 0x00000080):  # WAIT_OBJECT_0 / WAIT_ABANDONED
                 self._windows_kernel32 = kernel32
                 self._windows_handle = handle
@@ -152,7 +155,6 @@ class InstallationRefreshLock:
                 return self
             if result == 0x00000102:  # WAIT_TIMEOUT
                 raise InstallationRefreshLockError("timed out waiting for the Windows installation refresh mutex")
-            error = ctypes.get_last_error() if result == 0xFFFFFFFF else 0
             raise InstallationRefreshLockError(
                 f"Windows installation refresh mutex wait failed (winerror={error})"
             )
@@ -161,7 +163,7 @@ class InstallationRefreshLock:
             # that same worker finish and release ownership before closing.
             if wait_future is not None:
                 try:
-                    result = await asyncio.shield(wait_future)
+                    result, _ = await asyncio.shield(wait_future)
                     if result in (0x00000000, 0x00000080) and kernel32 is not None and handle:
                         await loop.run_in_executor(executor, kernel32.ReleaseMutex, handle)
                 except BaseException:
