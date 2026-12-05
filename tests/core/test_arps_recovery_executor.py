@@ -32,7 +32,7 @@ class ARPSRecoveryExecutorTests(unittest.TestCase):
         self.base = Path(self.temp.name)
         self.install = self.base / "install"
         self.install.mkdir()
-        self.now = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
+        self.now = datetime.now(timezone.utc)
         self.admin = Ed25519PrivateKey.generate()
         self.admin_public = self.admin.public_key().public_bytes(
             encoding=serialization.Encoding.Raw,
@@ -102,7 +102,7 @@ class ARPSRecoveryExecutorTests(unittest.TestCase):
             installation_id="install-1",
             incident_id="incident-1",
             recovery_sequence=self.sequence,
-            now=self.now,
+            now=self.now - timedelta(seconds=2),
         )
         payload = {
             "schema_version": 1,
@@ -111,7 +111,7 @@ class ARPSRecoveryExecutorTests(unittest.TestCase):
             "installation_id": challenge.installation_id,
             "incident_id": challenge.incident_id,
             "nonce": challenge.nonce,
-            "issued_at": (self.now + timedelta(seconds=1)).isoformat(),
+            "issued_at": (self.now - timedelta(seconds=1)).isoformat(),
             "expires_at": (challenge.expires_at - timedelta(seconds=1)).isoformat(),
             "actions": ["quarantine_manifest_owned_component", "revalidate_installation"],
             "recovery_sequence": self.sequence,
@@ -165,7 +165,6 @@ class ARPSRecoveryExecutorTests(unittest.TestCase):
             root_public_key=self.root_public,
             manifest=manifest,
             manifest_public_key=self.root_public,
-            now=self.now + timedelta(seconds=2),
         )
 
         self.assertEqual(len(results), 1)
