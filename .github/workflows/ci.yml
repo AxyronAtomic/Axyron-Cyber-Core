@@ -221,7 +221,7 @@ jobs:
           done <<< "$AXYRON_RELEASE_MANIFEST_PRIVATE_KEY"
           {
             echo 'AXYRON_RELEASE_MANIFEST_PRIVATE_KEY<<AXYRON_TEST_KEY_EOF'
-            printf '%s\\n' "$AXYRON_RELEASE_MANIFEST_PRIVATE_KEY"
+            printf '%s\n' "$AXYRON_RELEASE_MANIFEST_PRIVATE_KEY"
             echo 'AXYRON_TEST_KEY_EOF'
             echo "AXYRON_CORE_ALLOW_TEST_MANIFEST_GENERATION=1"
           } >> "$GITHUB_ENV"
