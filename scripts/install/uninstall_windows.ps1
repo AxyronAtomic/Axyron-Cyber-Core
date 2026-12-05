@@ -103,7 +103,7 @@ if ($Service) {
 
 # Preserve state, service configuration, trust anchors and customer data.
 # Remove only managed executable/runtime directories after service removal.
-foreach ($Directory in @("venv", "bin", "python")) {
+foreach ($Directory in @("venv", "bin", "python", "share")) {
     $Target = Join-Path $InstallRoot $Directory
     if (Test-Path -LiteralPath $Target) {
         Remove-ManagedTreeNoFollow $Target
