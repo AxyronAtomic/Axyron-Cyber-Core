@@ -95,6 +95,20 @@ class ARPSRuntimeGateTests(unittest.TestCase):
                 self.assertIsInstance(runtime.authorizer, _LicenseGuardedAuthorizer)
                 self.assertFalse(runtime._arps_valid())
 
+    def test_catalog_submission_is_denied_when_arps_state_is_unverified(self):
+        runtime = LocalSecurityRuntime.__new__(LocalSecurityRuntime)
+        runtime.arps_state_store = type("UnverifiedStore", (), {"state": ARPSState.UNVERIFIED})()
+        runtime.audit = InMemoryAuditTrail()
+        task = self._task()
+        result = asyncio.run(runtime.submit_catalog_task(
+            principal_id="principal-1",
+            auth_context=None,
+            task=task,
+        ))
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["error"], "arps-protection-state-blocks-operation")
+        self.assertEqual(runtime.audit.events()[0].event_type, "authorization.arps")
+
     def test_service_composition_assesses_and_persists_clean_startup(self):
         class IntegrityGuard:
             def verify(self):
