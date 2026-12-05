@@ -180,6 +180,41 @@ class RecoveryManagerTests(unittest.TestCase):
         self.assertIn("quarantine_manifest_owned_component", verified.actions)
         self.assertIs(self.state.state, ARPSState.RECOVERY_PENDING)
 
+    def test_authorize_plan_rejects_wrong_scope_without_consuming_challenge(self):
+        sequence = self._enter_recovery_pending()
+        plan = self._cleanup_plan_bound_to_current_snapshot(sequence)
+        wrong_scope, keyring = self._challenge_and_documents(
+            sequence,
+            plan_digest=plan.digest,
+            actions=("revalidate_installation",),
+        )
+        manager = RecoveryManager(
+            state_store=self.state,
+            challenge_store=self.challenges,
+            keyring_version_store=self.versions,
+        )
+
+        with self.assertRaises(RecoveryManagerError):
+            manager.authorize_plan(
+                plan,
+                wrong_scope,
+                keyring_document=keyring,
+                root_public_key=self.root_public,
+                now=self.now + timedelta(seconds=2),
+            )
+
+        with self.assertRaises(Exception) as caught:
+            self.challenges.verify_consumed_with_keyring(
+                wrong_scope,
+                verifier=manager._authorization_verifier,
+                keyring_document=keyring,
+                root_public_key=self.root_public,
+                version_store=self.versions,
+                now=self.now + timedelta(seconds=2),
+            )
+        self.assertIn("not been consumed", str(caught.exception))
+        self.assertIs(self.state.state, ARPSState.RECOVERY_PENDING)
+
     def test_authorize_and_journal_plan_persists_before_any_execution(self):
         sequence = self._enter_recovery_pending()
         plan = self._cleanup_plan_bound_to_current_snapshot(sequence)
