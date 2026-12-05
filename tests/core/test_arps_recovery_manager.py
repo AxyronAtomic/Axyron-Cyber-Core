@@ -277,5 +277,131 @@ class RecoveryManagerTests(unittest.TestCase):
         self.assertIs(self.state.state, ARPSState.RECOVERY_PENDING)
 
 
+    def _restore_plan_bound_to_current_snapshot(self, sequence):
+        state, current_sequence, state_digest = self.state.snapshot()
+        self.assertIs(state, ARPSState.RECOVERY_PENDING)
+        self.assertEqual(sequence, current_sequence)
+        unsigned = ARPSCleanupPlan(
+            plan_id="rollback-plan-1",
+            manifest_version="1.0.0",
+            manifest_payload_sha256="c" * 64,
+            state_sequence=current_sequence,
+            state_digest=state_digest,
+            installation_root=str(self.root / "install"),
+            created_at=self.now,
+            items=(ARPSCleanupItem(
+                relative_path="core.bin",
+                action=ARPSCleanupAction.RESTORE_MISSING_FILE,
+                expected_sha256="d" * 64,
+                actual_sha256=None,
+            ),),
+            digest="",
+        )
+        return ARPSCleanupPlan(
+            plan_id=unsigned.plan_id,
+            manifest_version=unsigned.manifest_version,
+            manifest_payload_sha256=unsigned.manifest_payload_sha256,
+            state_sequence=unsigned.state_sequence,
+            state_digest=unsigned.state_digest,
+            installation_root=unsigned.installation_root,
+            created_at=unsigned.created_at,
+            items=unsigned.items,
+            digest=hashlib.sha256(unsigned._canonical_payload()).hexdigest(),
+        )
+
+    def _prepare_verified_restore_journal(self, manager, plan):
+        initial_doc, keyring = self._challenge_and_documents(
+            plan.state_sequence,
+            plan_digest=plan.digest,
+            actions=("restore_manifest_owned_component", "restore_signed_release"),
+        )
+        initial_authority = manager.authorize(
+            initial_doc,
+            keyring_document=keyring,
+            root_public_key=self.root_public,
+            expected_plan_digest=plan.digest,
+            expected_release_digest="f" * 64,
+            now=self.now + timedelta(seconds=2),
+        )
+        with RecoveryExecutionJournal(self.root / "rollback-journal.sqlite3") as journal:
+            journal.prepare(plan, initial_authority, now=self.now + timedelta(seconds=2))
+            journal.transition_action(plan.plan_id, 0, "started", now=self.now + timedelta(seconds=3))
+            journal.record_restored_identity(
+                plan.plan_id, 0, device=1, inode=42, size=12, mode=0o644,
+                sha256="d" * 64, now=self.now + timedelta(seconds=3),
+            )
+            journal.transition_action(plan.plan_id, 0, "completed", now=self.now + timedelta(seconds=4))
+            journal.transition_action(plan.plan_id, 0, "verified", now=self.now + timedelta(seconds=5))
+            return journal
+
+    def test_authorize_rollback_requires_verified_inode_journal_and_distinct_scope(self):
+        sequence = self._enter_recovery_pending()
+        plan = self._restore_plan_bound_to_current_snapshot(sequence)
+        manager = RecoveryManager(
+            state_store=self.state,
+            challenge_store=self.challenges,
+            keyring_version_store=self.versions,
+        )
+        with self._prepare_verified_restore_journal(manager, plan) as journal:
+            rollback_doc, keyring = self._challenge_and_documents(
+                sequence,
+                plan_digest=plan.digest,
+                actions=("rollback_restored_component", "revalidate_installation"),
+            )
+            verified = manager.authorize_rollback(
+                plan,
+                rollback_doc,
+                keyring_document=keyring,
+                root_public_key=self.root_public,
+                journal=journal,
+                now=self.now + timedelta(seconds=6),
+            )
+            self.assertIn("rollback_restored_component", verified.actions)
+            self.assertEqual(verified.target_plan_digest, plan.digest)
+
+    def test_authorize_rollback_rejects_restore_not_yet_verified(self):
+        sequence = self._enter_recovery_pending()
+        plan = self._restore_plan_bound_to_current_snapshot(sequence)
+        manager = RecoveryManager(
+            state_store=self.state,
+            challenge_store=self.challenges,
+            keyring_version_store=self.versions,
+        )
+        initial_doc, keyring = self._challenge_and_documents(
+            sequence,
+            plan_digest=plan.digest,
+            actions=("restore_manifest_owned_component", "restore_signed_release"),
+        )
+        initial_authority = manager.authorize(
+            initial_doc,
+            keyring_document=keyring,
+            root_public_key=self.root_public,
+            expected_plan_digest=plan.digest,
+            expected_release_digest="f" * 64,
+            now=self.now + timedelta(seconds=2),
+        )
+        with RecoveryExecutionJournal(self.root / "unverified-rollback.sqlite3") as journal:
+            journal.prepare(plan, initial_authority, now=self.now + timedelta(seconds=2))
+            journal.transition_action(plan.plan_id, 0, "started", now=self.now + timedelta(seconds=3))
+            journal.record_restored_identity(
+                plan.plan_id, 0, device=1, inode=42, size=12, mode=0o644,
+                sha256="d" * 64, now=self.now + timedelta(seconds=3),
+            )
+            rollback_doc, keyring = self._challenge_and_documents(
+                sequence,
+                plan_digest=plan.digest,
+                actions=("rollback_restored_component",),
+            )
+            with self.assertRaises(RecoveryManagerError):
+                manager.authorize_rollback(
+                    plan,
+                    rollback_doc,
+                    keyring_document=keyring,
+                    root_public_key=self.root_public,
+                    journal=journal,
+                    now=self.now + timedelta(seconds=4),
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
