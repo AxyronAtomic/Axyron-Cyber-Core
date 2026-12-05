@@ -186,6 +186,21 @@ class RecoveryKeyringVerifier:
             raise RecoveryKeyringError("keyring root signature is invalid") from None
         return version, hashlib.sha256(payload).hexdigest(), trusted
 
+    def verify_and_accept(
+        self,
+        document: str | bytes,
+        *,
+        root_public_key: bytes | str,
+        version_store: "RecoveryKeyringVersionStore",
+        now: datetime | None = None,
+    ) -> Mapping[str, RecoveryTrustedKey]:
+        """Verify root signature and persist anti-rollback state before returning keys."""
+        version, digest, trusted = self.verify(
+            document, root_public_key=root_public_key, now=now,
+        )
+        version_store.accept(version, digest)
+        return trusted
+
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
