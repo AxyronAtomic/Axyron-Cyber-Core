@@ -280,15 +280,20 @@ class RecoveryExecutionJournal:
         }
         return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
-    def authorization_history(self, plan_id: str) -> tuple[dict[str, object], ...]:
-        """Return the hash-chain-verified initial authorization and renewals."""
+    def authorization_history(
+        self, plan_id: str, *, rollback: bool = False,
+    ) -> tuple[dict[str, object], ...]:
+        """Return the hash-chain-verified authorization history for one scope."""
+        if type(rollback) is not bool:
+            raise TypeError("rollback must be a boolean")
+        prefix = "rollback_authorization" if rollback else "authorization"
         with self._lock:
             self._ensure_open()
             self.verify()
             rows = self._connection.execute(
                 "SELECT event FROM recovery_journal_events WHERE plan_id=? AND action_index IS NULL "
-                "AND (event LIKE 'authorization_initial:%' OR event LIKE 'authorization_renewed:%') ORDER BY sequence",
-                (plan_id,),
+                "AND (event LIKE ? OR event LIKE ?) ORDER BY sequence",
+                (plan_id, prefix + "_initial:%", prefix + "_renewed:%"),
             ).fetchall()
         records = []
         for (event,) in rows:
@@ -301,14 +306,17 @@ class RecoveryExecutionJournal:
             raise RecoveryJournalError("journal has no verifiable authorization history")
         return tuple(records)
 
-    def record_authorization_renewal(
+    def record_authorization_initial(
         self,
         plan_id: str,
         authorization: VerifiedRecoveryAuthorization,
         *,
         now: datetime | None = None,
+        rollback: bool = False,
     ) -> RecoveryJournalSnapshot:
-        """Append a newly consumed authorization bound to the original operation."""
+        """Persist the first authorization for a distinct recovery operation scope."""
+        if type(rollback) is not bool:
+            raise TypeError("rollback must be a boolean")
         if not isinstance(authorization, VerifiedRecoveryAuthorization):
             raise TypeError("authorization must be a verified recovery authorization")
         current = now or datetime.now(timezone.utc)
@@ -318,7 +326,41 @@ class RecoveryExecutionJournal:
         with self._lock:
             self._ensure_open()
             self.verify()
-            history = self.authorization_history(plan_id)
+            if self.authorization_history(plan_id, rollback=rollback):
+                raise RecoveryJournalError("authorization scope already has an initial record")
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                prefix = "rollback_authorization" if rollback else "authorization"
+                self._append_event_locked(
+                    plan_id, None, prefix + "_initial:" + self._authorization_record(authorization), current,
+                )
+                self._connection.execute("COMMIT")
+            except Exception:
+                self._connection.execute("ROLLBACK")
+                raise
+        return self.snapshot(plan_id)
+
+    def record_authorization_renewal(
+        self,
+        plan_id: str,
+        authorization: VerifiedRecoveryAuthorization,
+        *,
+        now: datetime | None = None,
+        rollback: bool = False,
+    ) -> RecoveryJournalSnapshot:
+        """Append a newly consumed authorization bound to the original operation."""
+        if type(rollback) is not bool:
+            raise TypeError("rollback must be a boolean")
+        if not isinstance(authorization, VerifiedRecoveryAuthorization):
+            raise TypeError("authorization must be a verified recovery authorization")
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None or current.utcoffset() is None:
+            raise ValueError("now must be timezone-aware")
+        current = current.astimezone(timezone.utc)
+        with self._lock:
+            self._ensure_open()
+            self.verify()
+            history = self.authorization_history(plan_id, rollback=rollback)
             initial = history[0]
             latest = history[-1]
             candidate = json.loads(self._authorization_record(authorization))
@@ -351,7 +393,8 @@ class RecoveryExecutionJournal:
             try:
                 self._append_event_locked(
                     plan_id, None,
-                    "authorization_renewed:" + self._authorization_record(authorization),
+                    ("rollback_authorization" if rollback else "authorization")
+                    + "_renewed:" + self._authorization_record(authorization),
                     current,
                 )
                 self._connection.execute("COMMIT")
@@ -686,7 +729,12 @@ class RecoveryExecutionJournal:
                     if action_index is not None or plan_id in prepared_plans:
                         raise RecoveryJournalError("recovery plan preparation event is duplicated or malformed")
                     prepared_plans.add(plan_id)
-                elif event.startswith("authorization_initial:") or event.startswith("authorization_renewed:"):
+                elif (
+                    event.startswith("authorization_initial:")
+                    or event.startswith("authorization_renewed:")
+                    or event.startswith("rollback_authorization_initial:")
+                    or event.startswith("rollback_authorization_renewed:")
+                ):
                     if plan_id not in prepared_plans or action_index is not None:
                         raise RecoveryJournalError("authorization history event has no prepared plan or has an action index")
                     try:
@@ -714,8 +762,14 @@ class RecoveryExecutionJournal:
                         raise RecoveryJournalError("authorization history timestamps are invalid") from None
                     if issued.tzinfo is None or expires.tzinfo is None or expires <= issued:
                         raise RecoveryJournalError("authorization history validity window is invalid")
-                    records = expected_authorizations.setdefault(plan_id, [])
-                    if event.startswith("authorization_initial:"):
+                    is_rollback_authority = event.startswith("rollback_authorization_")
+                    records = expected_authorizations.setdefault(
+                        (plan_id, "rollback" if is_rollback_authority else "recovery"), []
+                    )
+                    if event.endswith("_initial:" + event.split(":", 1)[1]) and (
+                        event.startswith("authorization_initial:")
+                        or event.startswith("rollback_authorization_initial:")
+                    ):
                         if records:
                             raise RecoveryJournalError("initial authorization history is duplicated")
                         records.append(record)
@@ -800,19 +854,22 @@ class RecoveryExecutionJournal:
 
             if prepared_plans != set(expected_actions):
                 raise RecoveryJournalError("one or more recovery plans lack a preparation event")
-            for plan_id, records in expected_authorizations.items():
+            for (plan_id, scope), records in expected_authorizations.items():
                 stored_digest = next(row[1] for row in plans if row[0] == plan_id)
                 stored_authorization = self._connection.execute(
                     "SELECT authorization_digest FROM recovery_plans WHERE plan_id=?",
                     (plan_id,),
                 ).fetchone()
+                if not records or records[0].get("target_plan_digest") != stored_digest:
+                    raise RecoveryJournalError("initial authorization history is not bound to the stored plan")
                 if (
-                    not records
-                    or records[0].get("target_plan_digest") != stored_digest
-                    or stored_authorization is None
-                    or records[0].get("payload_sha256") != stored_authorization[0]
+                    scope == "recovery"
+                    and (
+                        stored_authorization is None
+                        or records[0].get("payload_sha256") != stored_authorization[0]
+                    )
                 ):
-                    raise RecoveryJournalError("initial authorization history is not bound to the stored plan and authorization digest")
+                    raise RecoveryJournalError("initial recovery authorization differs from the stored authorization digest")
             for plan_id, expected_statuses in expected_actions.items():
                 stored_statuses = [
                     row[0] for row in self._connection.execute(
