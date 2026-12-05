@@ -371,6 +371,20 @@ jobs:
       - name: Verify custom-prefix uninstall boundaries and data preservation
         shell: pwsh
         run: |
+          $outsidePrefix = Join-Path $env:ProgramData "..\Windows\Axyron-Core-Rejected"
+          $env:PREFIX = $outsidePrefix
+          $installerRejected = $false
+          try {
+              ./scripts/install/windows.ps1
+          } catch {
+              $installerRejected = $_.Exception.Message -like "*must be below ProgramData*"
+          } finally {
+              Remove-Item Env:PREFIX -ErrorAction SilentlyContinue
+          }
+          if (-not $installerRejected) { throw "Windows installer did not reject a prefix outside ProgramData." }
+          if (Test-Path -LiteralPath ([IO.Path]::GetFullPath($outsidePrefix))) {
+              throw "Windows installer created files outside ProgramData before rejecting the prefix."
+          }
           $customPrefix = Join-Path $env:ProgramData "Axyron-Core-Custom"
           if (Test-Path -LiteralPath $customPrefix) { Remove-Item -LiteralPath $customPrefix -Recurse -Force }
           foreach ($directory in @("venv", "bin", "python", "state", "config", "trust")) {
