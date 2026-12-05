@@ -11,6 +11,27 @@ if (($LockItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
     throw "Refusing a reparse-point uv.lock: $Lockfile"
 }
 $Prefix = if ($env:PREFIX) { $env:PREFIX } else { "$env:ProgramData\Axyron-Core" }
+$Prefix = [IO.Path]::GetFullPath($Prefix).TrimEnd('\')
+$ProgramDataRoot = [IO.Path]::GetFullPath($env:ProgramData).TrimEnd('\')
+$AllowedPrefix = $ProgramDataRoot + '\'
+if (-not $Prefix.StartsWith($AllowedPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "Windows installation prefix must be below ProgramData: $ProgramDataRoot"
+}
+$RelativePrefix = $Prefix.Substring($AllowedPrefix.Length)
+$PrefixComponents = @($RelativePrefix -split '[\\/]')
+if ($PrefixComponents.Count -eq 0 -or $PrefixComponents -contains '' -or $PrefixComponents -contains '.' -or $PrefixComponents -contains '..') {
+    throw "Windows installation prefix contains an unsafe path component: $Prefix"
+}
+$Cursor = $ProgramDataRoot
+foreach ($Component in $PrefixComponents) {
+    $Cursor = Join-Path $Cursor $Component
+    if (Test-Path -LiteralPath $Cursor) {
+        $Existing = Get-Item -LiteralPath $Cursor -Force
+        if (-not $Existing.PSIsContainer -or ($Existing.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw "Windows installation prefix contains a non-directory or reparse point: $Cursor"
+        }
+    }
+}
 $Venv = Join-Path $Prefix "venv"
 $UvInstallDir = Join-Path $Prefix "bin"
 $PythonInstallDir = Join-Path $Prefix "python"
