@@ -265,9 +265,13 @@ jobs:
           test -s "$PREFIX/config/service.json"
           test -s "$PREFIX/trust/core-license-keys.json"
           PREFIX="$PREFIX" bash scripts/install/uninstall_macos.sh --yes
-          test ! -e "$PREFIX/venv"
-          test ! -e "$PREFIX/bin"
-          test ! -e "$PREFIX/python"
+          for managed in venv bin python; do
+            if [[ -e "$PREFIX/$managed" || -L "$PREFIX/$managed" ]]; then
+              echo "Managed runtime path remains after uninstall: $PREFIX/$managed"
+              find "$PREFIX/$managed" -maxdepth 2 -print 2>/dev/null || true
+              exit 1
+            fi
+          done
           if [[ ! -s "$PREFIX/config/service.json" ]]; then echo "Service config was not preserved"; exit 1; fi
           if [[ ! -s "$PREFIX/trust/axyron-release-ed25519.pub" ]]; then echo "Release trust anchor was not preserved or was never provisioned"; find "$PREFIX/trust" -maxdepth 1 -type f -print; exit 1; fi
           if ! grep -Fxq 'customer-state-survives-uninstall' "$PREFIX/state/acceptance-state.txt"; then echo "Customer state marker changed or disappeared"; cat "$PREFIX/state/acceptance-state.txt"; exit 1; fi
