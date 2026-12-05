@@ -16,7 +16,7 @@ from enum import Enum
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
-from core.integrity.guardian import IntegrityManifest, IntegrityReport
+from core.integrity.guardian import IntegrityManifest, IntegrityReport, _hash_beneath_root
 from core.protection.state_machine import ARPSState
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -149,6 +149,13 @@ class ARPSCleanupPlanner:
                 root, finding.path,
                 expect_missing=action is ARPSCleanupAction.RESTORE_MISSING_FILE,
             )
+            if action is ARPSCleanupAction.QUARANTINE_MISMATCHED_FILE:
+                try:
+                    observed_hash = _hash_beneath_root(root, finding.path)
+                except (OSError, ValueError):
+                    raise ARPSCleanupPlanError("mismatched component could not be revalidated safely") from None
+                if observed_hash != finding.actual_sha256 or observed_hash == entry.sha256:
+                    raise ARPSCleanupPlanError("integrity finding no longer matches the file on disk")
             findings_by_path[finding.path] = ARPSCleanupItem(
                 relative_path=finding.path,
                 action=action,
