@@ -7,6 +7,7 @@ restart services, or mark recovery complete.
 from __future__ import annotations
 
 from datetime import datetime
+import re
 
 from core.protection.recovery_authority import (
     RecoveryAuthorizationVerifier,
@@ -20,6 +21,9 @@ from core.protection.state_machine import ARPSState
 
 class RecoveryManagerError(RuntimeError):
     """Raised when the persisted ARPS state cannot authorize recovery."""
+
+
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 class RecoveryManager:
@@ -53,14 +57,18 @@ class RecoveryManager:
         *,
         keyring_document: str | bytes,
         root_public_key: bytes | str,
+        expected_plan_digest: str,
         now: datetime | None = None,
     ) -> VerifiedRecoveryAuthorization:
         """Consume one signed challenge only while the same ARPS state snapshot remains pending.
 
-        The authorization's recovery_sequence must equal the durable ARPS
-        event sequence. A state change during verification consumes the nonce
+        The authorization's recovery_sequence and target_plan_digest must
+        equal the durable ARPS event sequence and supplied plan digest. A state
+        change during verification consumes the nonce
         but fails closed, requiring a fresh challenge after state reconciliation.
         """
+        if not isinstance(expected_plan_digest, str) or not _SHA256_RE.fullmatch(expected_plan_digest):
+            raise RecoveryManagerError("expected_plan_digest must be a lowercase SHA-256 digest")
         try:
             before = self._state_store.snapshot()
         except Exception:
@@ -81,6 +89,8 @@ class RecoveryManager:
             raise RecoveryManagerError("signed recovery authorization was rejected") from None
         if authorization.recovery_sequence != sequence:
             raise RecoveryManagerError("authorization is not bound to the current ARPS sequence")
+        if authorization.target_plan_digest != expected_plan_digest:
+            raise RecoveryManagerError("authorization is not bound to the exact recovery plan")
         try:
             after = self._state_store.snapshot()
         except Exception:
