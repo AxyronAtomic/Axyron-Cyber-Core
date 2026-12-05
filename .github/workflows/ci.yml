@@ -299,22 +299,22 @@ jobs:
           $venvPython = Join-Path (Join-Path $prefix "venv") "Scripts\python.exe"
           $sitePackages = Join-Path (Join-Path $prefix "venv") "Lib\site-packages"
           $env:PYTHONPATH = $PWD.Path
-          $env:PYTHONPATH = $sitePackages
-          $privateKey = & $basePython -c "from cryptography.hazmat.primitives import serialization; from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey; k=Ed25519PrivateKey.generate(); print(k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode(), end='')"
+          $privateKey = & $venvPython -c "from cryptography.hazmat.primitives import serialization; from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey; k=Ed25519PrivateKey.generate(); print(k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode(), end='')"
           if ($LASTEXITCODE -ne 0 -or -not $privateKey) { throw "Could not create ephemeral test-only manifest signing key." }
           $env:AXYRON_RELEASE_MANIFEST_PRIVATE_KEY = $privateKey
           $manifest = Join-Path $env:RUNNER_TEMP "windows-integrity-manifest.json"
           $publicKey = Join-Path $env:RUNNER_TEMP "windows-integrity-public.pem"
-          & $basePython scripts/release/build_integrity_manifest.py --root $sitePackages --manifest $manifest --public-key $publicKey --version 0.1.0 --include core --include security --include integrations
+          & $venvPython scripts/release/build_integrity_manifest.py --root $sitePackages --manifest $manifest --public-key $publicKey --version 0.1.0 --include core --include security --include integrations
           if ($LASTEXITCODE -ne 0) { throw "Could not build test-only Integrity Guardian manifest for the staged runtime." }
           $licenseKeyring = Join-Path $env:RUNNER_TEMP "windows-test-license-keyring.json"
           Set-Content -LiteralPath $licenseKeyring -Value '{"schema":1,"keys":[]}' -NoNewline
           $payload = Join-Path $env:RUNNER_TEMP "axyron-windows-payload"
-          & ./scripts/release/build_windows_payload.ps1 -StagedVenv (Join-Path $prefix "venv") -ManagedPythonRoot (Join-Path $stagedPayload "python") -ServiceConfigTemplate (Join-Path $prefix "config\service.json") -IntegrityManifest $manifest -IntegrityPublicKey $publicKey -LicenseKeyring $licenseKeyring -Version "0.1.0" -OutputPayload $payload
+          & ./scripts/release/build_windows_payload.ps1 -StagedVenv (Join-Path $prefix "venv") -ManagedPythonRoot (Join-Path $prefix "python") -ServiceConfigTemplate (Join-Path $prefix "config\service.json") -IntegrityManifest $manifest -IntegrityPublicKey $publicKey -LicenseKeyring $licenseKeyring -Version "0.1.0" -OutputPayload $payload
           if ($LASTEXITCODE -ne 0) { throw "Windows MSI payload builder rejected the managed runtime." }
           if (-not (Test-Path -LiteralPath (Join-Path $payload "python") -PathType Container)) { throw "Windows MSI payload omitted the managed CPython runtime." }
           if (-not (Test-Path -LiteralPath (Join-Path $payload "venv\Scripts\python.exe") -PathType Leaf)) { throw "Windows MSI payload omitted the application venv." }
           Write-Output "Windows MSI payload contains application venv and managed CPython; relocated runtime smoke passed."
+
       - name: Verify Windows service registration, ACLs, and uninstall preservation
         shell: pwsh
         run: |
@@ -459,15 +459,16 @@ jobs:
           if (-not (Test-Path -LiteralPath $msi -PathType Leaf)) { throw "Signed test MSI was not produced." }
 
           # Build a second independently signed payload to exercise MajorUpgrade.
-          $privateKey = & $venvPython -c "from cryptography.hazmat.primitives import serialization; from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey; k=Ed25519PrivateKey.generate(); print(k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode(), end='')"
+          $env:PYTHONPATH = $sitePackages
+          $privateKey = & $basePython -c "from cryptography.hazmat.primitives import serialization; from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey; k=Ed25519PrivateKey.generate(); print(k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode(), end='')"
           if ($LASTEXITCODE -ne 0 -or -not $privateKey) { throw "Could not create the second ephemeral manifest signing key." }
           $env:AXYRON_RELEASE_MANIFEST_PRIVATE_KEY = $privateKey
           $manifestV11 = Join-Path $env:RUNNER_TEMP "windows-integrity-manifest-0.1.1.json"
           $publicKeyV11 = Join-Path $env:RUNNER_TEMP "windows-integrity-public-0.1.1.pem"
-          & $venvPython scripts/release/build_integrity_manifest.py --root $sitePackages --manifest $manifestV11 --public-key $publicKeyV11 --version 0.1.1 --include core --include security --include integrations
+          & $basePython scripts/release/build_integrity_manifest.py --root $sitePackages --manifest $manifestV11 --public-key $publicKeyV11 --version 0.1.1 --include core --include security --include integrations
           if ($LASTEXITCODE -ne 0) { throw "Could not build the 0.1.1 Integrity Guardian manifest." }
           $payloadV11 = Join-Path $env:RUNNER_TEMP "axyron-windows-payload-0.1.1"
-          & ./scripts/release/build_windows_payload.ps1 -StagedVenv $venv -ManagedPythonRoot (Join-Path $prefix "python") -ServiceConfigTemplate (Join-Path $prefix "config\service.json") -IntegrityManifest $manifestV11 -IntegrityPublicKey $publicKeyV11 -LicenseKeyring $licenseKeyring -Version "0.1.1" -OutputPayload $payloadV11
+          & ./scripts/release/build_windows_payload.ps1 -StagedVenv $venv -ManagedPythonRoot (Join-Path $stagedPayload "python") -ServiceConfigTemplate (Join-Path $prefix "config\service.json") -IntegrityManifest $manifestV11 -IntegrityPublicKey $publicKeyV11 -LicenseKeyring $licenseKeyring -Version "0.1.1" -OutputPayload $payloadV11
           if ($LASTEXITCODE -ne 0) { throw "Windows 0.1.1 upgrade payload build failed." }
           & ./scripts/release/build_windows_msi.ps1 -PayloadRoot $payloadV11 -Version "0.1.1" -OutputDirectory $output -Wix (Get-Command wix).Source -SignTool $signTool.FullName
           if ($LASTEXITCODE -ne 0) { throw "Test-only Windows upgrade MSI build or Authenticode verification failed." }
