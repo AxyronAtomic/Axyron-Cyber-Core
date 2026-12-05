@@ -70,6 +70,10 @@ def _version_is_newer(candidate: str, current: str) -> bool:
         if x == y:
             continue
         if x[0] != y[0]:
+            if x[0] == 2:
+                return True
+            if y[0] == 2:
+                return False
             return x[0] < y[0]
         return x[1] > y[1]
     return len(a) > len(b)
