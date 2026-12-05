@@ -1,6 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 
+EXPECTED_ARCH="@AXYRON_PACKAGE_ARCH@"
+ACTUAL_ARCH="$(uname -m)"
+[[ "$ACTUAL_ARCH" == "$EXPECTED_ARCH" ]] || {
+  echo "This AXYRON PKG targets $EXPECTED_ARCH, but the current Mac is $ACTUAL_ARCH." >&2
+  exit 79
+}
 if [[ "$(id -u)" -eq 0 ]]; then
   echo "AXYRON per-user PKG upgrade must run in the current user's home domain, not as root." >&2
   exit 80
