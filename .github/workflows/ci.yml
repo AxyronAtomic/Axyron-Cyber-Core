@@ -291,7 +291,7 @@ jobs:
           }
           New-Item -ItemType Directory -Force -Path $state | Out-Null
           Set-Content -LiteralPath $marker -Value "customer-state-survives-uninstall" -NoNewline
-          ./scripts/install/uninstall_windows.ps1 -Confirm:$false
+          ./scripts/install/uninstall_windows.ps1
           if (Get-CimInstance Win32_Service -Filter "Name='AxyronCore'" -ErrorAction SilentlyContinue) {
               throw "AxyronCore service remains registered after uninstall."
           }
