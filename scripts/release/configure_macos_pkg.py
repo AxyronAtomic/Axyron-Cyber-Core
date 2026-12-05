@@ -68,7 +68,7 @@ def relocate_text_entrypoints(prefix: Path) -> None:
         if not stat.S_ISREG(info.st_mode):
             continue
         content = candidate.read_bytes()
-        if marker not in content or b"\\x00" in content:
+        if marker not in content or b"\x00" in content:
             continue
         updated = content.replace(marker, replacement)
         fd, temporary = tempfile.mkstemp(prefix=".relocate.", dir=candidate.parent)
