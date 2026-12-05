@@ -60,6 +60,7 @@ class RecoveryManager:
         *,
         keyring_document: str | bytes,
         root_public_key: bytes | str,
+        expected_release_digest: str | None = None,
         now: datetime | None = None,
     ) -> VerifiedRecoveryAuthorization:
         """Authorize only the exact verified plan bound to the current ARPS snapshot.
@@ -85,7 +86,7 @@ class RecoveryManager:
             if item.action is ARPSCleanupAction.QUARANTINE_MISMATCHED_FILE:
                 required_actions.add("quarantine_manifest_owned_component")
             elif item.action is ARPSCleanupAction.RESTORE_MISSING_FILE:
-                required_actions.add("restore_manifest_owned_component")
+                required_actions.update({"restore_manifest_owned_component", "restore_signed_release"})
             else:
                 raise RecoveryManagerError("cleanup plan contains an unsupported action")
         authorization = self.authorize(
@@ -93,8 +94,15 @@ class RecoveryManager:
             keyring_document=keyring_document,
             root_public_key=root_public_key,
             expected_plan_digest=plan.digest,
+            expected_release_digest=expected_release_digest,
             now=now,
         )
+        if expected_release_digest is not None and authorization.target_release_digest != expected_release_digest:
+            raise RecoveryManagerError("authorization is not bound to the exact signed release")
+        if expected_release_digest is None and any(
+            item.action is ARPSCleanupAction.RESTORE_MISSING_FILE for item in plan.items
+        ):
+            raise RecoveryManagerError("signed release digest is required for missing-file restoration")
         allowed_actions = required_actions | {"revalidate_installation"}
         if not required_actions.issubset(set(authorization.actions)):
             raise RecoveryManagerError("authorization does not cover every cleanup plan action")
@@ -109,6 +117,7 @@ class RecoveryManager:
         *,
         keyring_document: str | bytes,
         root_public_key: bytes | str,
+        expected_release_digest: str | None = None,
         now: datetime | None = None,
     ) -> VerifiedRecoveryAuthorization:
         """Re-verify the exact already-consumed authority for crash resumption.
@@ -146,7 +155,7 @@ class RecoveryManager:
             if item.action is ARPSCleanupAction.QUARANTINE_MISMATCHED_FILE:
                 required_actions.add("quarantine_manifest_owned_component")
             elif item.action is ARPSCleanupAction.RESTORE_MISSING_FILE:
-                required_actions.add("restore_manifest_owned_component")
+                required_actions.update({"restore_manifest_owned_component", "restore_signed_release"})
             else:
                 raise RecoveryManagerError("cleanup plan contains an unsupported action")
         allowed_actions = required_actions | {"revalidate_installation"}
@@ -200,6 +209,7 @@ class RecoveryManager:
         keyring_document: str | bytes,
         root_public_key: bytes | str,
         expected_plan_digest: str,
+        expected_release_digest: str | None = None,
         now: datetime | None = None,
     ) -> VerifiedRecoveryAuthorization:
         """Consume one signed challenge only while the same ARPS state snapshot remains pending.
@@ -233,6 +243,8 @@ class RecoveryManager:
             raise RecoveryManagerError("authorization is not bound to the current ARPS sequence")
         if authorization.target_plan_digest != expected_plan_digest:
             raise RecoveryManagerError("authorization is not bound to the exact recovery plan")
+        if expected_release_digest is not None and authorization.target_release_digest != expected_release_digest:
+            raise RecoveryManagerError("authorization is not bound to the exact signed release")
         try:
             after = self._state_store.snapshot()
         except Exception:
