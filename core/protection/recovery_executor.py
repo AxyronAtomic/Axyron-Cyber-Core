@@ -352,6 +352,11 @@ class ARPSRecoveryExecutor:
                     raise RecoveryExecutorError("quarantined object identity differs from the validated source")
                 if _hash_fd(moved_fd) != item.actual_sha256:
                     raise RecoveryExecutorError("quarantined object digest differs from the validated source")
+                state, sequence, state_digest = self._state_store.snapshot()
+                if (state, sequence, state_digest) != (
+                    ARPSState.RECOVERY_PENDING, plan.state_sequence, plan.state_digest,
+                ):
+                    raise RecoveryExecutorError("ARPS state changed during the quarantine operation")
             except Exception:
                 # Undo an unexpected path substitution if the original name is still free.
                 try:
