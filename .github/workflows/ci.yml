@@ -218,6 +218,8 @@ jobs:
           ).decode("utf-8"), end="")
           PY
           )"
+          # Mask the one-run test key before exporting it to later steps.
+          echo "::add-mask::$AXYRON_RELEASE_MANIFEST_PRIVATE_KEY"
           {
             echo 'AXYRON_RELEASE_MANIFEST_PRIVATE_KEY<<AXYRON_TEST_KEY_EOF'
             printf '%s\n' "$AXYRON_RELEASE_MANIFEST_PRIVATE_KEY"
@@ -233,6 +235,32 @@ jobs:
             --include core --include security --include integrations
       - name: Run macOS installer
         run: bash scripts/install/macos.sh
+      - name: Verify native macOS Keychain credential storage
+        shell: bash
+        run: |
+          python - <<'PY'
+          import secrets
+          import uuid
+
+          from core.service.credential_store import OSKeyringCredentialStore
+
+          store = OSKeyringCredentialStore()
+          backend = type(store._backend).__module__
+          if backend != "keyring.backends.macOS":
+              raise SystemExit(f"Expected macOS Keychain backend, got {backend}")
+
+          ref = f"ci-keychain-smoke-{uuid.uuid4()}"
+          value = secrets.token_urlsafe(48)
+          try:
+              store.put(ref, value)
+              if store.get(ref) != value:
+                  raise SystemExit("macOS Keychain read-after-write mismatch")
+          finally:
+              store.delete(ref)
+          if store.get(ref) is not None:
+              raise SystemExit("macOS Keychain item remained after deletion")
+          print("Native macOS Keychain credential CRUD: PASS")
+          PY
 
   installer-windows:
     name: Installer smoke (Windows)
