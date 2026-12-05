@@ -67,6 +67,7 @@ class RecoveryManagerTests(unittest.TestCase):
             "expires_at": (challenge.expires_at - timedelta(seconds=1)).isoformat(),
             "actions": ["revalidate_installation"],
             "recovery_sequence": sequence,
+            "target_plan_digest": "a" * 64,
         }
         canonical_auth = json.dumps(
             authorization_payload, sort_keys=True, separators=(",", ":"),
@@ -112,6 +113,7 @@ class RecoveryManagerTests(unittest.TestCase):
             authorization,
             keyring_document=keyring,
             root_public_key=self.root_public,
+            expected_plan_digest="a" * 64,
             now=self.now + timedelta(seconds=2),
         )
         self.assertEqual(verified.key_id, "admin-key")
@@ -130,8 +132,27 @@ class RecoveryManagerTests(unittest.TestCase):
                 "{}",
                 keyring_document="{}",
                 root_public_key=self.root_public,
+                expected_plan_digest="a" * 64,
                 now=self.now,
             )
+
+    def test_rejects_authorization_bound_to_different_plan_digest(self):
+        sequence = self._enter_recovery_pending()
+        authorization, keyring = self._challenge_and_documents(sequence)
+        manager = RecoveryManager(
+            state_store=self.state,
+            challenge_store=self.challenges,
+            keyring_version_store=self.versions,
+        )
+        with self.assertRaises(RecoveryManagerError):
+            manager.authorize(
+                authorization,
+                keyring_document=keyring,
+                root_public_key=self.root_public,
+                expected_plan_digest="b" * 64,
+                now=self.now + timedelta(seconds=2),
+            )
+        self.assertIs(self.state.state, ARPSState.RECOVERY_PENDING)
 
     def test_rejects_authorization_bound_to_different_arps_sequence(self):
         sequence = self._enter_recovery_pending()
@@ -146,6 +167,7 @@ class RecoveryManagerTests(unittest.TestCase):
                 authorization,
                 keyring_document=keyring,
                 root_public_key=self.root_public,
+                expected_plan_digest="a" * 64,
                 now=self.now + timedelta(seconds=2),
             )
         self.assertIs(self.state.state, ARPSState.RECOVERY_PENDING)
