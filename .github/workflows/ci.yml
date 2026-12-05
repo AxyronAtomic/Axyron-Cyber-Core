@@ -335,7 +335,7 @@ jobs:
           /opt/axyron-core/runtime/bin/python3.12 -c 'import cryptography, sys; assert sys.version_info[:3] == (3, 12, 16); print("Installed embedded runtime:", sys.version.split()[0], "cryptography:", cryptography.__version__)'
 
           install -d -m 0700 "$(dirname "$USER_DATA")"
-          printf 'customer-state-survives-upgrade-and-removal\\n' > "$USER_DATA"
+          printf '%s\n' 'customer-state-survives-upgrade-and-removal' > "$USER_DATA"
           export AXYRON_PYTHON_RUNTIME_DIR="$PWD/dist/runtime/python-3.12.16-linux-x86_64"
           bash scripts/release/build_deb.sh 0.1.1 amd64
           sudo dpkg --install "$UPGRADE_PACKAGE"
