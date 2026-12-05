@@ -17,7 +17,9 @@ from pathlib import Path, PurePosixPath
 from typing import Callable
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
-_MAX_MANIFEST_BYTES = 4 * 1024 * 1024
+# Runtime-inclusive manifests can cover the embedded CPython standard library,
+# extension modules and pinned site-packages, not only application source.
+_MAX_MANIFEST_BYTES = 32 * 1024 * 1024
 _CHUNK_SIZE = 1024 * 1024
 _REPARSE_ATTRIBUTE = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 
