@@ -320,7 +320,6 @@ class RecoveryManagerTests(unittest.TestCase):
             keyring_document=keyring,
             root_public_key=self.root_public,
             expected_plan_digest=plan.digest,
-            expected_release_digest="f" * 64,
             now=self.now + timedelta(seconds=2),
         )
         with RecoveryExecutionJournal(self.root / "rollback-journal.sqlite3") as journal:
