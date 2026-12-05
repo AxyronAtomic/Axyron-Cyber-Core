@@ -238,6 +238,18 @@ jobs:
         run: |
           VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
           bash scripts/release/build_macos_pkg.sh "$VERSION"
+          PREFIX="$HOME/Library/Application Support/Axyron-Core"
+          PYTHON="$PREFIX/venv/bin/python"
+          SITE_PACKAGES="$PREFIX/venv/lib/python3.12/site-packages"
+          PYTHONPATH="$SITE_PACKAGES" "$PYTHON" scripts/release/build_integrity_manifest.py \
+            --root "$SITE_PACKAGES" \
+            --manifest "$RUNNER_TEMP/macos-integrity-manifest-0.1.1.json" \
+            --public-key "$RUNNER_TEMP/macos-integrity-public-0.1.1.pem" \
+            --version 0.1.1 \
+            --include core --include security --include integrations
+          install -m 600 "$RUNNER_TEMP/macos-integrity-manifest-0.1.1.json" "$PREFIX/trust/integrity-manifest.json"
+          install -m 600 "$RUNNER_TEMP/macos-integrity-public-0.1.1.pem" "$PREFIX/trust/integrity-public.pem"
+          bash scripts/release/build_macos_pkg.sh 0.1.1
       - name: Verify native macOS Keychain credential storage
         shell: bash
         run: |
@@ -323,6 +335,29 @@ jobs:
           grep -Fxq 'customer-state-survives-uninstall' "$PREFIX/state/acceptance-state.txt"
           test -s "$PREFIX/trust/axyron-release-ed25519.pub"
           test -s "$PREFIX/share/axyron-core/installer/uninstall_macos.sh"
+          test -s "$HOME/Library/LaunchAgents/com.axyron.atomic-core.plist"
+          plutil -lint "$HOME/Library/LaunchAgents/com.axyron.atomic-core.plist"
+          installer -allowUntrusted -pkg "$RUNNER_TEMP/axyron-core-0.1.1.pkg" -target CurrentUserHomeDirectory -verbose
+          PYTHON="$PREFIX/venv/bin/python"
+          SITE_PACKAGES="$PREFIX/venv/lib/python3.12/site-packages"
+          PYTHONPATH="$SITE_PACKAGES" "$PYTHON" - "$PREFIX/trust/integrity-manifest.json" <<'PY'
+          import sys
+          from core.integrity.guardian import IntegrityManifest
+          manifest = IntegrityManifest.read(sys.argv[1])
+          assert manifest.version == "0.1.1", manifest.version
+          print("macOS PKG major upgrade installed Guardian manifest 0.1.1: PASS")
+          PY
+          python3 - "$PREFIX/config/service.json" <<'PY'
+          import json
+          import pathlib
+          import sys
+          config = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          assert config.get("port") == 8766, config
+          print("macOS PKG upgrade preserved customer config: PASS")
+          PY
+          shasum -a 256 "$PREFIX/trust/core-license-keys.json" | awk '{print $1}' > "$RUNNER_TEMP/axyron-keyring-upgraded.sha256"
+          cmp "$RUNNER_TEMP/axyron-keyring.sha256" "$RUNNER_TEMP/axyron-keyring-upgraded.sha256"
+          grep -Fxq 'customer-state-survives-uninstall' "$PREFIX/state/acceptance-state.txt"
           test -s "$HOME/Library/LaunchAgents/com.axyron.atomic-core.plist"
           plutil -lint "$HOME/Library/LaunchAgents/com.axyron.atomic-core.plist"
           PREFIX="$PREFIX" bash "$PREFIX/share/axyron-core/installer/uninstall_macos.sh" --yes
