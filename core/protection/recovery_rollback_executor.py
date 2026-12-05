@@ -215,7 +215,7 @@ class ARPSReleaseRollbackExecutor:
                 pass
 
             if resume:
-                authorization = self._recovery_manager.resume_rollback_authorization(
+                authorization = self._recovery_manager.resume_or_renew_rollback_authorization(
                     plan, authorization_document,
                     keyring_document=keyring_document,
                     root_public_key=root_public_key,
