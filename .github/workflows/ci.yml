@@ -299,12 +299,13 @@ jobs:
           $venvPython = Join-Path (Join-Path $prefix "venv") "Scripts\python.exe"
           $sitePackages = Join-Path (Join-Path $prefix "venv") "Lib\site-packages"
           $env:PYTHONPATH = $PWD.Path
-          $privateKey = & $venvPython -c "from cryptography.hazmat.primitives import serialization; from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey; k=Ed25519PrivateKey.generate(); print(k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode(), end='')"
+          $env:PYTHONPATH = $sitePackages
+          $privateKey = & $basePython -c "from cryptography.hazmat.primitives import serialization; from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey; k=Ed25519PrivateKey.generate(); print(k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode(), end='')"
           if ($LASTEXITCODE -ne 0 -or -not $privateKey) { throw "Could not create ephemeral test-only manifest signing key." }
           $env:AXYRON_RELEASE_MANIFEST_PRIVATE_KEY = $privateKey
           $manifest = Join-Path $env:RUNNER_TEMP "windows-integrity-manifest.json"
           $publicKey = Join-Path $env:RUNNER_TEMP "windows-integrity-public.pem"
-          & $venvPython scripts/release/build_integrity_manifest.py --root $sitePackages --manifest $manifest --public-key $publicKey --version 0.1.0 --include core --include security --include integrations
+          & $basePython scripts/release/build_integrity_manifest.py --root $sitePackages --manifest $manifest --public-key $publicKey --version 0.1.0 --include core --include security --include integrations
           if ($LASTEXITCODE -ne 0) { throw "Could not build test-only Integrity Guardian manifest for the staged runtime." }
           $licenseKeyring = Join-Path $env:RUNNER_TEMP "windows-test-license-keyring.json"
           Set-Content -LiteralPath $licenseKeyring -Value '{"schema":1,"keys":[]}' -NoNewline
@@ -435,8 +436,21 @@ jobs:
           $prefix = Join-Path $env:ProgramData "Axyron-Core"
           $stagedPayload = Join-Path $env:RUNNER_TEMP "axyron-windows-payload"
           $venv = Join-Path $stagedPayload "venv"
-          $venvPython = Join-Path $venv "Scripts\python.exe"
           $sitePackages = Join-Path $venv "Lib\site-packages"
+          $venvConfig = Get-Content -Raw -LiteralPath (Join-Path $venv "pyvenv.cfg")
+          $homeMatch = [regex]::Match($venvConfig, '(?m)^home\s*=\s*(.+)$')
+          if (-not $homeMatch.Success) { throw "Staged Windows venv has no managed base Python home." }
+          $managedRoot = Join-Path $prefix "python"
+          $relativeBaseHome = [IO.Path]::GetRelativePath($managedRoot, $homeMatch.Groups[1].Value.Trim())
+          if ([IO.Path]::IsPathRooted($relativeBaseHome) -or $relativeBaseHome -eq ".." -or $relativeBaseHome.StartsWith(".." + [IO.Path]::DirectorySeparatorChar)) {
+              throw "Staged Windows venv base Python path escapes the managed runtime root."
+          }
+          $basePythonHome = Join-Path (Join-Path $stagedPayload "python") $relativeBaseHome
+          $basePython = Join-Path $basePythonHome "python.exe"
+          if (-not (Test-Path -LiteralPath $basePython -PathType Leaf)) {
+              $basePython = Join-Path $basePythonHome "python3.12.exe"
+          }
+          if (-not (Test-Path -LiteralPath $basePython -PathType Leaf)) { throw "Staged Windows base Python executable is missing." }
           $licenseKeyring = Join-Path $env:RUNNER_TEMP "windows-test-license-keyring.json"
 
           & ./scripts/release/build_windows_msi.ps1 -PayloadRoot (Join-Path $env:RUNNER_TEMP "axyron-windows-payload") -Version "0.1.0" -OutputDirectory $output -Wix (Get-Command wix).Source -SignTool $signTool.FullName
