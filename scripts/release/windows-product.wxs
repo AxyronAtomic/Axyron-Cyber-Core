@@ -55,12 +55,12 @@
         Wait="yes" />
     </Component>
 
-    <Component Id="ServiceConfigComponent" Directory="CONFIG_DIR" Guid="*" Permanent="yes">
-      <File Id="ServiceConfig" Source="$(var.PayloadDir)\config\service.json" KeyPath="yes" NeverOverwrite="yes" />
+    <Component Id="ServiceConfigComponent" Directory="CONFIG_DIR" Guid="*" Permanent="yes" NeverOverwrite="yes">
+      <File Id="ServiceConfig" Source="$(var.PayloadDir)\config\service.json" KeyPath="yes" />
     </Component>
 
     <!-- Preserve the customer's service configuration across upgrade and uninstall. -->
-    <Component Id="LicenseKeyringComponent" Directory="TRUST_DIR" Guid="*" Permanent="yes">
+    <Component Id="LicenseKeyringComponent" Directory="TRUST_DIR" Guid="*" Permanent="yes" NeverOverwrite="yes">
       <File Id="LicenseKeyring" Source="$(var.PayloadDir)\trust\core-license-keys.json" KeyPath="yes" NeverOverwrite="yes" />
     </Component>
 
