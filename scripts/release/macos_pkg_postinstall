@@ -7,12 +7,29 @@ ACTUAL_ARCH="$(uname -m)"
   echo "This AXYRON PKG targets $EXPECTED_ARCH, but the current Mac is $ACTUAL_ARCH." >&2
   exit 78
 }
+# Installer package scripts execute as root. Provision LaunchAgent and
+# user-owned state only after switching to the active console user's context.
 if [[ "$(id -u)" -eq 0 ]]; then
-  echo "AXYRON per-user PKG must run in the current user's home domain, not as root." >&2
-  exit 70
+  TARGET_USER="$(/usr/bin/stat -f '%Su' /dev/console)"
+  [[ -n "$TARGET_USER" && "$TARGET_USER" != "root" && "$TARGET_USER" != "loginwindow" ]] || {
+    echo "No active non-root console user is available for this per-user package." >&2
+    exit 70
+  }
+  TARGET_UID="$(/usr/bin/id -u "$TARGET_USER")"
+  HOME_REAL="$(/usr/bin/dscl . -read "/Users/$TARGET_USER" NFSHomeDirectory | /usr/bin/awk '{print $2}')"
+  [[ -n "$HOME_REAL" && -d "$HOME_REAL" && ! -L "$HOME_REAL" ]] || {
+    echo "Active console user's home directory is missing or unsafe." >&2
+    exit 71
+  }
+  run_as_target_user() {
+    /bin/launchctl asuser "$TARGET_UID" /usr/bin/sudo -u "$TARGET_USER" -H /usr/bin/env HOME="$HOME_REAL" "$@"
+  }
+else
+  TARGET_USER="$(/usr/bin/id -un)"
+  TARGET_UID="$(/usr/bin/id -u)"
+  HOME_REAL="$(cd "${HOME:?Installer did not provide the current user's home directory}" && pwd -P)"
+  run_as_target_user() { env HOME="$HOME_REAL" "$@"; }
 fi
-: "${HOME:?Installer did not provide the current user's home directory}"
-HOME_REAL="$(cd "$HOME" && pwd -P)"
 [[ "$HOME_REAL" != "/" && "$HOME_REAL" != "/var/root" ]] || {
   echo "Refusing to install AXYRON into a system/root home directory." >&2
   exit 71
@@ -72,7 +89,7 @@ PYTHON="$PREFIX/venv/bin/python"
   echo "Installed managed Python executable is missing or unsafe." >&2
   exit 76
 }
-"$PYTHON" - "$NEW_HOME" <<'PY'
+run_as_target_user "$PYTHON" - "$NEW_HOME" <<'PY'
 from pathlib import Path
 import sys
 expected_home = Path(sys.argv[1]).resolve(strict=True)
@@ -92,4 +109,4 @@ PY
 
 SITE_PACKAGES="$PREFIX/venv/lib/python3.12/site-packages"
 export PYTHONPATH="$SITE_PACKAGES"
-"$PYTHON" "$PREFIX/share/axyron-core/installer/configure_macos_pkg.py" --prefix "$PREFIX"
+run_as_target_user "$PYTHON" "$PREFIX/share/axyron-core/installer/configure_macos_pkg.py" --prefix "$PREFIX"
