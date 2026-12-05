@@ -439,6 +439,7 @@ class RecoveryManagerTests(unittest.TestCase):
         rollback_doc, keyring = self._challenge_and_documents(
             sequence,
             plan_digest=plan.digest,
+            release_digest="f" * 64,
             actions=("rollback_restored_component", "revalidate_installation"),
         )
         verified = manager.authorize_rollback(
