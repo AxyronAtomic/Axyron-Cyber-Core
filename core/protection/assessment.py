@@ -55,11 +55,15 @@ class ARPSAssessor:
     ) -> None:
         paths = (manifest_path, installation_root, integrity_public_key_path)
         if integrity_guard is None:
-            for name, value in zip(
-                ("manifest_path", "installation_root", "integrity_public_key_path"), paths,
-            ):
-                if not isinstance(value, (str, Path)) or not str(value).strip():
-                    raise ValueError(f"{name} must be a non-empty path when integrity_guard is not supplied")
+            supplied = [value is not None for value in paths]
+            if any(supplied) and not all(supplied):
+                raise ValueError("all integrity paths must be supplied together")
+            if all(supplied):
+                for name, value in zip(
+                    ("manifest_path", "installation_root", "integrity_public_key_path"), paths,
+                ):
+                    if not isinstance(value, (str, Path)) or not str(value).strip():
+                        raise ValueError(f"{name} must be a non-empty path")
         elif not callable(getattr(integrity_guard, "verify", None)):
             raise TypeError("integrity_guard must provide verify()")
         self._manifest_path = Path(manifest_path) if manifest_path is not None else None
@@ -77,6 +81,11 @@ class ARPSAssessor:
                     ARPSClassification.OPERATIONAL_REVIEW,
                     "integrity_verification_error",
                 )
+        elif self._integrity_manifest_path is None:
+            return ARPSAssessment(
+                ARPSClassification.TRUST_REVIEW,
+                "integrity_guard_unavailable",
+            )
         else:
             try:
                 public_key = read_trusted_public_key(self._integrity_public_key_path)
