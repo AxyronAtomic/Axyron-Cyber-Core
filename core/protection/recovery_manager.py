@@ -439,9 +439,27 @@ class RecoveryManager:
             if not required.issubset(set(preverified.actions)) or not set(preverified.actions).issubset(allowed):
                 raise RecoveryManagerError("signed authorization does not exclusively cover rollback")
             try:
+                recovery_history = journal.authorization_history(plan.plan_id)
                 rollback_history = journal.authorization_history(plan.plan_id, rollback=True)
             except Exception:
                 raise RecoveryManagerError("rollback authorization history could not be verified") from None
+            if not recovery_history:
+                raise RecoveryManagerError("rollback requires a journaled original recovery authorization")
+            original = recovery_history[0]
+            identity_fields = (
+                "device_id", "installation_id", "incident_id",
+                "recovery_sequence", "target_plan_digest", "target_release_digest",
+            )
+            candidate = {
+                "device_id": preverified.device_id,
+                "installation_id": preverified.installation_id,
+                "incident_id": preverified.incident_id,
+                "recovery_sequence": preverified.recovery_sequence,
+                "target_plan_digest": preverified.target_plan_digest,
+                "target_release_digest": preverified.target_release_digest,
+            }
+            if any(candidate[field] != original.get(field) for field in identity_fields):
+                raise RecoveryManagerError("rollback authority does not match the original recovery identity and signed release")
             current = now or datetime.now(preverified.expires_at.tzinfo)
             if current.tzinfo is None or current.utcoffset() is None:
                 raise RecoveryManagerError("rollback authorization time must be timezone-aware")
