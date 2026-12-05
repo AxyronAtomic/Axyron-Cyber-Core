@@ -239,37 +239,6 @@ POSTINSTALL
 /bin/cp "$ROOT_DIR/scripts/release/macos_pkg_postinstall" "$PKG_SCRIPTS/postinstall"
 /bin/chmod 755 "$PKG_SCRIPTS/preinstall" "$PKG_SCRIPTS/postinstall"
 
-COMPONENT="$WORK/axyron-core-component.pkg"
-OUTPUT_DIR="${OUTPUT_DIR:-$ROOT_DIR/dist/macos}"
-mkdir -p "$OUTPUT_DIR"
-OUTPUT="$OUTPUT_DIR/axyron-core-$VERSION.pkg"
-[[ ! -e "$OUTPUT" ]] || { echo "Refusing to overwrite existing PKG: $OUTPUT" >&2; exit 4; }
-
-pkgbuild \
-  --root "$PKGROOT" \
-  --identifier "com.axyron.atomic-core" \
-  --version "$VERSION" \
-  --install-location "/" \
-  --scripts "$PKG_SCRIPTS" \
-  --ownership preserve \
-  "$COMPONENT"
-
-cat > "$WORK/distribution.dist" <<DIST
-<?xml version="1.0" encoding="utf-8"?>
-<installer-gui-script minSpecVersion="2">
-  <title>AXYRON Cyber Core</title>
-  <options customize="never" require-scripts="false"/>
-  <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
-  <choices-outline>
-    <line choice="default"/>
-  </choices-outline>
-  <choice id="default" title="AXYRON Cyber Core">
-    <pkg-ref id="com.axyron.atomic-core"/>
-  </choice>
-  <pkg-ref id="com.axyron.atomic-core" version="$VERSION">axyron-core-component.pkg</pkg-ref>
-</installer-gui-script>
-DIST
-
 CODE_IDENTITY="$(printenv AXYRON_MACOS_CODE_SIGN_IDENTITY || true)"
 INSTALLER_IDENTITY="$(printenv AXYRON_MACOS_INSTALLER_IDENTITY || true)"
 NOTARY_PROFILE="$(printenv AXYRON_MACOS_NOTARY_PROFILE || true)"
@@ -353,9 +322,48 @@ PY
     --version "$VERSION" \
     --include core --include security --include integrations
 
+else
+  [[ "$ALLOW_UNSIGNED" == "1" ]] || {
+    echo "A Developer ID Application identity, Developer ID Installer identity, and notarization profile are required for production PKG output." >&2
+    exit 5
+  }
+fi
+
+COMPONENT="$WORK/axyron-core-component.pkg"
+OUTPUT_DIR="${OUTPUT_DIR:-$ROOT_DIR/dist/macos}"
+mkdir -p "$OUTPUT_DIR"
+OUTPUT="$OUTPUT_DIR/axyron-core-$VERSION.pkg"
+[[ ! -e "$OUTPUT" ]] || { echo "Refusing to overwrite existing PKG: $OUTPUT" >&2; exit 4; }
+
+pkgbuild \
+  --root "$PKGROOT" \
+  --identifier "com.axyron.atomic-core" \
+  --version "$VERSION" \
+  --install-location "/" \
+  --scripts "$PKG_SCRIPTS" \
+  --ownership preserve \
+  "$COMPONENT"
+
+cat > "$WORK/distribution.dist" <<DIST
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>AXYRON Cyber Core</title>
+  <options customize="never" require-scripts="false"/>
+  <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="false"/>
+  <choices-outline>
+    <line choice="default"/>
+  </choices-outline>
+  <choice id="default" title="AXYRON Cyber Core">
+    <pkg-ref id="com.axyron.atomic-core"/>
+  </choice>
+  <pkg-ref id="com.axyron.atomic-core" version="$VERSION">axyron-core-component.pkg</pkg-ref>
+</installer-gui-script>
+DIST
+
+if [[ -n "$INSTALLER_IDENTITY" ]]; then
   productbuild --sign "$INSTALLER_IDENTITY" --distribution "$WORK/distribution.dist" --package-path "$WORK" "$OUTPUT"
   SIGNATURE="$(pkgutil --check-signature "$OUTPUT" 2>&1)"
-  printf '%s\n' "$SIGNATURE"
+  printf '%s\\n' "$SIGNATURE"
   grep -F "Developer ID Installer:" <<< "$SIGNATURE" >/dev/null || {
     echo "PKG is not signed by a Developer ID Installer certificate." >&2
     exit 6
@@ -364,12 +372,9 @@ PY
   xcrun stapler staple "$OUTPUT"
   xcrun stapler validate "$OUTPUT"
 else
-  [[ "$ALLOW_UNSIGNED" == "1" ]] || {
-    echo "A Developer ID Application identity, Developer ID Installer identity, and notarization profile are required for production PKG output." >&2
-    exit 5
-  }
   productbuild --distribution "$WORK/distribution.dist" --package-path "$WORK" "$OUTPUT"
 fi
+
 
 EXPANDED="$WORK/expanded"
 pkgutil --expand "$OUTPUT" "$EXPANDED"
