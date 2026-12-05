@@ -356,7 +356,10 @@ jobs:
           sudo dpkg --remove axyron-core
           test ! -e /opt/axyron-core
           test -f "$USER_DATA"
+          test -s /etc/axyron-core/service.json
+          test "$(dpkg-query --show --showformat='\${db:Status-Status}' axyron-core)" = "config-files"
           sudo dpkg --purge axyron-core
+          test ! -e /etc/axyron-core/service.json
           grep -Fxq 'customer-state-survives-upgrade-and-removal' "$USER_DATA"
           echo "Debian clean-runner install, upgrade, remove, purge, and customer-data preservation: PASS"
       - name: Upload test-only Debian package diagnostics
