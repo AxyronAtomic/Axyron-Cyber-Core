@@ -322,16 +322,17 @@ class RecoveryManagerTests(unittest.TestCase):
             expected_plan_digest=plan.digest,
             now=self.now + timedelta(seconds=2),
         )
-        with RecoveryExecutionJournal(self.root / "rollback-journal.sqlite3") as journal:
-            journal.prepare(plan, initial_authority, now=self.now + timedelta(seconds=2))
-            journal.transition_action(plan.plan_id, 0, "started", now=self.now + timedelta(seconds=3))
-            journal.record_restored_identity(
-                plan.plan_id, 0, device=1, inode=42, size=12, mode=0o644,
-                sha256="d" * 64, now=self.now + timedelta(seconds=3),
-            )
-            journal.transition_action(plan.plan_id, 0, "completed", now=self.now + timedelta(seconds=4))
-            journal.transition_action(plan.plan_id, 0, "verified", now=self.now + timedelta(seconds=5))
-            return journal
+        journal = RecoveryExecutionJournal(self.root / "rollback-journal.sqlite3")
+        self.addCleanup(journal.close)
+        journal.prepare(plan, initial_authority, now=self.now + timedelta(seconds=2))
+        journal.transition_action(plan.plan_id, 0, "started", now=self.now + timedelta(seconds=3))
+        journal.record_restored_identity(
+            plan.plan_id, 0, device=1, inode=42, size=12, mode=0o644,
+            sha256="d" * 64, now=self.now + timedelta(seconds=3),
+        )
+        journal.transition_action(plan.plan_id, 0, "completed", now=self.now + timedelta(seconds=4))
+        journal.transition_action(plan.plan_id, 0, "verified", now=self.now + timedelta(seconds=5))
+        return journal
 
     def test_authorize_rollback_requires_verified_inode_journal_and_distinct_scope(self):
         sequence = self._enter_recovery_pending()
@@ -341,22 +342,22 @@ class RecoveryManagerTests(unittest.TestCase):
             challenge_store=self.challenges,
             keyring_version_store=self.versions,
         )
-        with self._prepare_verified_restore_journal(manager, plan) as journal:
-            rollback_doc, keyring = self._challenge_and_documents(
-                sequence,
-                plan_digest=plan.digest,
-                actions=("rollback_restored_component", "revalidate_installation"),
-            )
-            verified = manager.authorize_rollback(
-                plan,
-                rollback_doc,
-                keyring_document=keyring,
-                root_public_key=self.root_public,
-                journal=journal,
-                now=self.now + timedelta(seconds=6),
-            )
-            self.assertIn("rollback_restored_component", verified.actions)
-            self.assertEqual(verified.target_plan_digest, plan.digest)
+        journal = self._prepare_verified_restore_journal(manager, plan)
+        rollback_doc, keyring = self._challenge_and_documents(
+            sequence,
+            plan_digest=plan.digest,
+            actions=("rollback_restored_component", "revalidate_installation"),
+        )
+        verified = manager.authorize_rollback(
+            plan,
+            rollback_doc,
+            keyring_document=keyring,
+            root_public_key=self.root_public,
+            journal=journal,
+            now=self.now + timedelta(seconds=6),
+        )
+        self.assertIn("rollback_restored_component", verified.actions)
+        self.assertEqual(verified.target_plan_digest, plan.digest)
 
     def test_authorize_rollback_rejects_restore_not_yet_verified(self):
         sequence = self._enter_recovery_pending()
@@ -376,7 +377,6 @@ class RecoveryManagerTests(unittest.TestCase):
             keyring_document=keyring,
             root_public_key=self.root_public,
             expected_plan_digest=plan.digest,
-            expected_release_digest="f" * 64,
             now=self.now + timedelta(seconds=2),
         )
         with RecoveryExecutionJournal(self.root / "unverified-rollback.sqlite3") as journal:
