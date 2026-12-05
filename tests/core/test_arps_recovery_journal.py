@@ -46,7 +46,7 @@ class RecoveryExecutionJournalTests(unittest.TestCase):
             expires_at=self.now.replace(minute=5),
             actions=("quarantine_manifest_owned_component", "revalidate_installation"),
             recovery_sequence=7,
-            target_release_digest="a" * 64,
+            target_release_digest=None,
             target_plan_digest=self.plan.digest,
             payload_sha256="f" * 64,
         )
@@ -134,6 +134,7 @@ class RecoveryExecutionJournalTests(unittest.TestCase):
         authorization = replace(
             self.authorization,
             actions=("restore_manifest_owned_component", "restore_signed_release"),
+            target_release_digest="a" * 64,
             target_plan_digest=plan.digest,
         )
         return plan, authorization
