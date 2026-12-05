@@ -110,6 +110,29 @@ class ARPSCleanupPlannerTests(unittest.TestCase):
                     installation_root=root, current_state=ARPSState.CLEANUP_PENDING,
                 )
 
+    def test_report_version_must_match_signed_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, component, manifest, public, entry = self._fixture(Path(directory))
+            actual = hashlib.sha256(component.read_bytes()).hexdigest()
+            report = IntegrityReport("0.9.0", True, (
+                IntegrityFinding("core.bin", "HASH_MISMATCH", entry.sha256, actual),
+            ))
+            with self.assertRaises(ARPSCleanupPlanError):
+                ARPSCleanupPlanner().build(
+                    report=report, manifest=manifest, trusted_public_key=public,
+                    installation_root=root, current_state=ARPSState.CLEANUP_PENDING,
+                )
+
+    def test_empty_report_cannot_create_cleanup_plan(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, _, manifest, public, _ = self._fixture(Path(directory))
+            with self.assertRaises(ARPSCleanupPlanError):
+                ARPSCleanupPlanner().build(
+                    report=IntegrityReport("1.0.0", True, ()),
+                    manifest=manifest, trusted_public_key=public,
+                    installation_root=root, current_state=ARPSState.CLEANUP_PENDING,
+                )
+
     def test_unrecognized_finding_is_never_planned(self):
         with tempfile.TemporaryDirectory() as directory:
             root, _, manifest, public, entry = self._fixture(Path(directory))
