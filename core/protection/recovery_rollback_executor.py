@@ -6,7 +6,6 @@ re-enables a license.
 """
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import os
 import stat
@@ -113,6 +112,10 @@ class ARPSReleaseRollbackExecutor:
     ) -> tuple[RolledBackFileResult, ...]:
         if not sys.platform.startswith("linux") or os.name != "posix":
             raise RecoveryRollbackError("atomic release rollback is currently Linux-only")
+        # Import only after the platform gate: fcntl is unavailable on Windows,
+        # but importing this module must remain safe on every supported platform.
+        import fcntl
+
         libc = _require_linux_renameat2()
         if not isinstance(plan, ARPSCleanupPlan) or not plan.verify_digest() or not plan.items:
             raise RecoveryRollbackError("rollback plan is invalid or empty")
