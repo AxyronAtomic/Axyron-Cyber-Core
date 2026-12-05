@@ -146,7 +146,7 @@ class RecoveryKeyringVerifier:
             ):
                 raise RecoveryKeyringError("key entry fields are incomplete or unknown")
             purpose = entry.get("purpose", "recovery_admin")
-            if purpose not in {"recovery_admin", "release_signing"}:
+            if not isinstance(purpose, str) or purpose not in {"recovery_admin", "release_signing"}:
                 raise RecoveryKeyringError("key purpose is unsupported")
             key_id = entry["key_id"]
             if not isinstance(key_id, str) or not key_id.strip() or len(key_id) > 128:
