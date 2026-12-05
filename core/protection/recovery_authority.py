@@ -75,6 +75,7 @@ class RecoveryTrustedKey:
     not_before: datetime
     expires_at: datetime | None = None
     revoked_at: datetime | None = None
+    purpose: str = "recovery_admin"
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,6 +201,8 @@ class RecoveryAuthorizationVerifier:
         if key_material is None:
             raise RecoveryAuthorizationError("recovery signing key is not trusted")
         if isinstance(key_material, RecoveryTrustedKey):
+            if key_material.purpose != "recovery_admin":
+                raise RecoveryAuthorizationError("key is not authorized for administrative recovery")
             not_before = key_material.not_before
             if not isinstance(not_before, datetime):
                 raise RecoveryAuthorizationError("trusted key not_before must be a UTC timestamp")
