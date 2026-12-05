@@ -584,3 +584,60 @@ mutates the client runtime. This preflight does not make the current
 client-side dependency resolution reproducible: `uv lock`/`uv sync`, a
 staged macOS payload, a reviewed lockfile, signed/notarized .pkg packaging,
 and native macOS acceptance remain release blockers.
+
+
+
+## Signed update channel and staged updater (implementation; integration pending)
+
+The updater now has two separated responsibilities:
+
+- `core.service.updater.UpdateClient.check_for_update(current_version)` checks a
+  platform-specific HTTPS channel document, verifies its Ed25519 signature,
+  validity window, channel/platform identity and semantic version, then
+  verifies the signed release manifest and exact artifact path, SHA-256 and
+  size before staging a candidate in a private temporary directory.
+- `UpdateClient.apply_update(candidate, root=..., restart_service=...,
+  health_check=...)` re-reads the currently active signed release manifest,
+  refuses downgrades, verifies the staged candidate again, and delegates
+  activation/restart/health-check/rollback to
+  `upgrade_release_with_health_check`.
+
+The feed must be signed with the independently protected release publisher
+key. The updater requires HTTPS and an explicit hostname allowlist, rejects
+cross-host redirects, unsupported platform/channel feeds, expired metadata,
+unsafe artifact paths, tampered manifests and artifacts, and versions that are
+not newer than the installed release. Checking/downloading and applying are
+separate operations: the application must present the candidate to an
+authorized administrator and call `apply_update` only after approval. The
+library does not silently install an update.
+
+Generate a per-platform feed from a publisher-signed release manifest and its
+matching artifact:
+
+```bash
+python scripts/release/build_update_feed.py \
+  --manifest dist/release-manifest.json \
+  --artifact dist/axyron_core-<version>-py3-none-any.whl \
+  --private-key /secure/signing/axyron-release-ed25519.pem \
+  --channel stable \
+  --platform linux-x86_64 \
+  --manifest-url https://updates.example.com/releases/<version>/manifest.json \
+  --artifact-url https://updates.example.com/releases/<version>/axyron_core.whl \
+  --output dist/update-linux-x86_64-stable.json
+```
+
+The signing key must be an owner-only Ed25519 PEM file (POSIX mode 0600) and
+must remain outside the repository and published artifacts. The builder checks
+that the supplied private key matches the release-manifest signature and that
+the artifact matches the signed manifest. It writes the feed locally; it does
+not upload or publish it. Publish separate feeds for each supported platform
+and channel, and provision the matching public key and host allowlist through
+an independent trusted installation/configuration channel.
+
+**Not yet end-to-end:** the updater API and feed builder are implemented and
+unit-tested, but the service startup, GUI/admin approval screen, periodic
+update-check schedule, update endpoint configuration, real publisher key
+provisioning and OS-native restart/health callbacks are not yet wired together.
+The existing release lifecycle is not yet accepted as a native Windows/macOS
+updater. Do not enable unattended installation or claim automatic production
+updates until those integrations and per-OS upgrade/rollback acceptance pass.
