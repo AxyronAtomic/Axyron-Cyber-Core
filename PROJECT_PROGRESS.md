@@ -1378,3 +1378,13 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - La puerta sigue exigiendo `RECOVERY_PENDING`, secuencia exacta del journal, keyring firmado por raíz y snapshot idéntico antes/después. No ejecuta acciones.
 - Test nuevo de sustitución del digest del plan. CI `47518341431`, commit `25bbe72e0400d9f68a769766b035ec03ef608cbe`: SUCCESS, 4/4 jobs, **926 tests aprobados**, smoke installers Linux/Windows/macOS aprobados, SBOM generado y `pip-audit` sin vulnerabilidades conocidas.
 - Progreso global sin cambios. Sigue pendiente implementar y validar un executor transaccional con journal, atomicidad/rollback por archivo, restauración desde artefactos firmados y recuperación de interrupciones.
+
+
+### ARPS-5 — vinculación del plan con el flujo de autorización (2026-12-05)
+
+- Se corrigió un bloqueo del flujo: antes, el planificador solo aceptaba `CLEANUP_PENDING`, mientras Recovery Manager solo aceptaba `RECOVERY_PENDING`, y no existía transición entre ambos estados. Ahora `RECOVERY_CHALLENGE_ISSUED` puede llevar `CLEANUP_PENDING` a `RECOVERY_PENDING`; el planificador admite ambos estados y el plan debe generarse de nuevo después de esa transición para fijar el snapshot vigente.
+- Se añadió `RecoveryManager.authorize_plan()`: exige digest íntegro del plan, estado `RECOVERY_PENDING`, coincidencia exacta de secuencia/digest del snapshot y autorización firmada para todas las acciones del plan, sin acciones ajenas al plan (salvo `revalidate_installation`).
+- Tests de regresión para transición/planificación en `RECOVERY_PENDING`, autorización de plan exacto, alcance de acciones y rechazo de snapshot obsoleto.
+- CI final `47518799420`, commit `d0fd9fce46c4247947813f18d6bc332bc2aadb30`: SUCCESS, 4/4 jobs, **929 tests aprobados**, smoke installers Linux/Windows/macOS aprobados, SBOM generado y `pip-audit` sin vulnerabilidades conocidas.
+- Los CI documentales anteriores `47518494231` y `47518497830` finalizaron SUCCESS.
+- **Límite:** `authorize_plan()` es todavía una puerta de autorización; no mueve ni restaura archivos. No hay executor ni journal de ejecución. Tampoco hay anclaje anti-rollback externo o provisionamiento operacional del root trust anchor. El porcentaje global no cambia.
