@@ -430,10 +430,6 @@ class InstallationRecoveryLockProcessTests(unittest.TestCase):
             os.close(descriptor)
         self.assertEqual(process.exitcode, 0)
 
-    @staticmethod
-    def installation_path():
-        return str(Path(tempfile.gettempdir()) / f"axyron-lock-test-{os.getpid()}")
-
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
