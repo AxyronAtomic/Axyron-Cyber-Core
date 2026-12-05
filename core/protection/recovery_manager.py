@@ -296,8 +296,19 @@ class RecoveryManager:
                 raise RecoveryManagerError("resumed authority is not the latest journaled authorization")
             return authorization, snapshot
 
-        # A consumed or expired challenge cannot be renewed. Only a separate,
-        # pending nonce can reach authorize_plan and be atomically consumed.
+        # A consumed or expired challenge cannot be renewed. Check the
+        # existing journal before consuming a fresh nonce so legacy journals
+        # and premature renewals fail without burning another challenge.
+        try:
+            history = journal.authorization_history(plan.plan_id)
+            latest_expiry = datetime.fromisoformat(str(history[-1]["expires_at"]))
+        except Exception:
+            raise RecoveryManagerError("journal lacks a verifiable authorization history for renewal") from None
+        current = now or datetime.now(latest_expiry.tzinfo)
+        if current.tzinfo is None or current.utcoffset() is None:
+            raise RecoveryManagerError("renewal time must be timezone-aware")
+        if current.astimezone(latest_expiry.tzinfo) < latest_expiry:
+            raise RecoveryManagerError("previous recovery authority has not expired; renewal is premature")
         authorization = self.authorize_plan(
             plan, authorization_document,
             keyring_document=keyring_document,
