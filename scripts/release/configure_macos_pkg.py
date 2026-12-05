@@ -138,7 +138,8 @@ def configure(prefix: Path) -> None:
         trusted_public_key=integrity_key.read_bytes(),
     )
     if not report.clean:
-        raise ValueError("installed macOS application failed Integrity Guardian verification")
+        details = "; ".join(f"{finding.path}: {finding.reason}" for finding in report.findings)
+        raise ValueError(f"installed macOS application failed Integrity Guardian verification: {details}")
 
     if release_key.exists() or release_key.is_symlink():
         require_regular(release_key, "existing AXYRON release public key")
