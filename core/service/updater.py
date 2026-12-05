@@ -17,7 +17,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Callable
 
 from core.service.lifecycle import LifecyclePaths, upgrade_release_with_health_check
@@ -203,6 +203,7 @@ class UpdateFeed:
         if (
             not parts or any(part in {"", ".", ".."} for part in parts)
             or "\\" in artifact_path or PurePosixPath(artifact_path).is_absolute()
+            or PureWindowsPath(artifact_path).is_absolute() or bool(PureWindowsPath(artifact_path).drive)
         ):
             raise UpdateError("update artifact path is unsafe")
         if not isinstance(raw["artifact_sha256"], str) or not _SHA256_RE.fullmatch(raw["artifact_sha256"]):
@@ -242,12 +243,28 @@ class UpdateCandidate:
         self.close()
 
 
+class _SameHostHTTPSRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        original = urllib.parse.urlsplit(request.full_url)
+        target = urllib.parse.urlsplit(new_url)
+        if (
+            target.scheme != "https"
+            or not target.hostname
+            or target.hostname.lower() != (original.hostname or "").lower()
+            or target.username is not None
+            or target.password is not None
+        ):
+            raise UpdateError("update redirect attempted to leave its original trusted HTTPS host")
+        return super().redirect_request(request, response, code, message, headers, new_url)
+
+
 def _default_fetch(url: str, max_bytes: int, timeout: float) -> bytes:
     request = urllib.request.Request(
         url, headers={"User-Agent": "Axyron-Core-Updater/1", "Accept": "application/json, application/octet-stream"},
     )
+    opener = urllib.request.build_opener(_SameHostHTTPSRedirectHandler())
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with opener.open(request, timeout=timeout) as response:
             final = urllib.parse.urlsplit(response.geturl())
             original = urllib.parse.urlsplit(url)
             if final.scheme != "https" or final.hostname != original.hostname:
@@ -256,9 +273,9 @@ def _default_fetch(url: str, max_bytes: int, timeout: float) -> bytes:
             if content_length and int(content_length) > max_bytes:
                 raise UpdateError("update response exceeds the configured size limit")
             data = response.read(max_bytes + 1)
+    except UpdateError:
+        raise
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-        if isinstance(exc, UpdateError):
-            raise
         raise UpdateError("unable to retrieve update data over HTTPS") from exc
     if len(data) > max_bytes:
         raise UpdateError("update response exceeds the configured size limit")
@@ -271,6 +288,8 @@ def _installed_version(root: str | Path, trusted_public_key: bytes | str) -> str
         raise UpdateError("managed release root must not be a symlink")
     root_path = requested_root.resolve()
     paths = LifecyclePaths(root_path)
+    if paths.releases.is_symlink():
+        raise UpdateError("managed releases directory must not be a symlink")
     if not paths.current.is_symlink():
         raise UpdateError("no managed current release is installed")
     current = paths.current.resolve(strict=True)
