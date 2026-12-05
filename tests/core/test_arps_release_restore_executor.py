@@ -134,7 +134,7 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
 
     def _authorization_and_keyring(self):
         challenge = self.challenges.issue(
-            device_id=device_id,
+            device_id="device-restore",
             installation_id="install-restore",
             incident_id="incident-restore",
             recovery_sequence=self.state_snapshot[1],
@@ -332,6 +332,7 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
             "expires_at": (challenge.expires_at - timedelta(seconds=1)).isoformat(),
             "actions": ["rollback_restored_component"],
             "recovery_sequence": self.state_snapshot[1],
+            "target_release_digest": self.release.release_digest,
             "target_plan_digest": self.plan.digest,
         }
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
