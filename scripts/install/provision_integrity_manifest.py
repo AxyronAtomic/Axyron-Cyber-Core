@@ -30,7 +30,7 @@ def provision(source: Path, destination: Path) -> None:
     _reject_reparse_chain(source)
     info = source.stat()
     if not stat.S_ISREG(info.st_mode) or info.st_size <= 0 or info.st_size > _MAX_BYTES:
-        raise ValueError("manifest source must be a regular file no larger than 4 MiB")
+        raise ValueError("manifest source must be a regular file no larger than 32 MiB")
     raw = source.read_bytes()
     payload = json.loads(raw.decode("utf-8"))
     if (
