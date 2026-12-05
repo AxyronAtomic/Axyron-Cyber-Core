@@ -11,7 +11,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from core.protection.recovery_authority import RecoveryAuthorizationError, RecoveryAuthorizationVerifier
+from core.protection.recovery_authority import RecoveryAuthorizationVerifier
 from core.protection.recovery_store import RecoveryChallengeError, RecoveryChallengeStore
 from core.protection.recovery_keyring import RecoveryKeyringError, RecoveryKeyringVersionStore
 
@@ -205,7 +205,7 @@ class RecoveryChallengeStoreTests(unittest.TestCase):
         )
         version_store = RecoveryKeyringVersionStore(Path(self.temp.name) / "revoked-keyring.sqlite3")
         self.addCleanup(version_store.close)
-        with self.assertRaises(RecoveryAuthorizationError):
+        with self.assertRaises(RecoveryChallengeError):
             self.store.consume_with_keyring(
                 authorization,
                 verifier=RecoveryAuthorizationVerifier(),
