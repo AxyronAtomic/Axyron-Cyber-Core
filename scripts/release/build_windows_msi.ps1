@@ -175,9 +175,15 @@ report = verify_integrity(
 if not report.clean:
     raise SystemExit("manifest signature or payload file hashes failed verification")
 '@
-& $Python -c $VerifyCode $Manifest $IntegrityKey $SitePackages $Version
-if ($LASTEXITCODE -ne 0) {
-    throw "Integrity Guardian rejected the payload before MSI compilation."
+$PreviousPythonPath = $env:PYTHONPATH
+try {
+    $env:PYTHONPATH = $SitePackages
+    & $PayloadBaseExecutable -c $VerifyCode $Manifest $IntegrityKey $SitePackages $Version
+    if ($LASTEXITCODE -ne 0) {
+        throw "Integrity Guardian rejected the payload before MSI compilation."
+    }
+} finally {
+    $env:PYTHONPATH = $PreviousPythonPath
 }
 $WixExe = (Get-Command $Wix -ErrorAction Stop).Source
 $SignToolExe = (Get-Command $SignTool -ErrorAction Stop).Source
