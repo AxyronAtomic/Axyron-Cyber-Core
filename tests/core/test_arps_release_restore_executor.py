@@ -251,6 +251,23 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
                 trusted_keyring=trusted,
             )
 
+    def test_rejects_symlink_destination_parent_before_consuming_authorization(self):
+        real_parent = self.install / "bin-real"
+        (self.install / "bin").rename(real_parent)
+        (self.install / "bin").symlink_to(real_parent, target_is_directory=True)
+        with self.assertRaises(RecoveryRestoreError):
+            self._restore()
+        self.assertFalse((real_parent / "core.bin").exists())
+        trusted = self.manager._keyring_verifier.verify(
+            self.keyring, root_public_key=self.root_public,
+        )[2]
+        with self.assertRaises(RecoveryChallengeError):
+            self.challenges.verify_consumed(
+                self.authorization,
+                verifier=self.manager._authorization_verifier,
+                trusted_keyring=trusted,
+            )
+
     def test_resumes_after_atomic_rename_before_journal_completion(self):
         original = self.journal.transition_action
         def fail_on_completed(plan_id, index, target_status, **kwargs):
