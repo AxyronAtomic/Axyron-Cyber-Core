@@ -20,8 +20,8 @@ from pathlib import Path, PurePosixPath
 
 from core.integrity.guardian import IntegrityManifest
 from core.protection.cleanup_plan import ARPSCleanupAction, ARPSCleanupPlan
-from core.protection.recovery_journal import RecoveryExecutionJournal, RecoveryJournalError
-from core.protection.recovery_manager import RecoveryManager, RecoveryManagerError
+from core.protection.recovery_journal import RecoveryExecutionJournal
+from core.protection.recovery_manager import RecoveryManager
 from core.protection.sqlite_store import ARPSStateStore
 from core.protection.state_machine import ARPSState
 
