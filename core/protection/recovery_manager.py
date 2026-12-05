@@ -14,7 +14,7 @@ from core.protection.recovery_authority import (
     RecoveryAuthorizationVerifier,
     VerifiedRecoveryAuthorization,
 )
-from core.protection.recovery_keyring import RecoveryKeyringVersionStore
+from core.protection.recovery_keyring import RecoveryKeyringVersionStore, RecoveryKeyringVerifier
 from core.protection.recovery_journal import RecoveryExecutionJournal, RecoveryJournalSnapshot
 from core.protection.recovery_store import RecoveryChallengeStore
 from core.protection.sqlite_store import ARPSStateStore
@@ -52,6 +52,35 @@ class RecoveryManager:
         self._challenge_store = challenge_store
         self._keyring_version_store = keyring_version_store
         self._authorization_verifier = selected
+        self._keyring_verifier = RecoveryKeyringVerifier()
+
+    def resolve_release_key(
+        self,
+        keyring_document: str | bytes,
+        *,
+        root_public_key: bytes | str,
+        key_id: str,
+        now: datetime | None = None,
+    ) -> bytes:
+        """Resolve a dedicated release-signing key from the root-signed keyring."""
+        if not isinstance(key_id, str) or not key_id.strip():
+            raise RecoveryManagerError("release signing key ID is required")
+        try:
+            trusted = self._keyring_verifier.verify_and_accept(
+                keyring_document,
+                root_public_key=root_public_key,
+                version_store=self._keyring_version_store,
+                now=now,
+            )
+        except Exception:
+            raise RecoveryManagerError("root-signed recovery keyring is invalid") from None
+        selected = trusted.get(key_id)
+        if selected is None or getattr(selected, "purpose", "recovery_admin") != "release_signing":
+            raise RecoveryManagerError("keyring does not contain this dedicated release-signing key")
+        material = selected.public_key
+        if not isinstance(material, bytes) or len(material) != 32:
+            raise RecoveryManagerError("trusted release-signing key material is invalid")
+        return material
 
     def authorize_plan(
         self,
@@ -179,6 +208,7 @@ class RecoveryManager:
         keyring_document: str | bytes,
         root_public_key: bytes | str,
         journal: RecoveryExecutionJournal,
+        expected_release_digest: str | None = None,
         now: datetime | None = None,
     ) -> tuple[VerifiedRecoveryAuthorization, RecoveryJournalSnapshot]:
         """Authorize the exact plan and persist its journal before any executor exists.
@@ -194,6 +224,7 @@ class RecoveryManager:
             authorization_document,
             keyring_document=keyring_document,
             root_public_key=root_public_key,
+            expected_release_digest=expected_release_digest,
             now=now,
         )
         try:
