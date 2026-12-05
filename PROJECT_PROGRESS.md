@@ -1,3 +1,18 @@
+## Carrera 2 — primera validación CI y endurecimiento del workflow (2026-12-05)
+
+- GitHub Actions run **47465675471** sobre el commit de código `3d4fdf5d8f71dc9b74f21f3856e4b86362d58fd3`: conclusión **SUCCESS**.
+- Job Linux/Python 3.12: **814 tests ejecutados y aprobados**; compileall, análisis del grafo de dependencias, validación de herramientas con aprobación, smoke del catálogo, generación SBOM, `pip-audit` (sin vulnerabilidades conocidas reportadas) y build de paquete completados.
+- Artefactos de build publicados en el run: sdist y wheel; SHA-256 del ZIP de artefactos: `69022943f82a35775c410afa017a8a4c47d59a53be3073994cf37d774714e46d`.
+- Smoke de instalación completado con éxito en runners Linux, Windows y macOS. Esto valida los scripts de instalación en runners limpios, **no** la aceptación de servicios nativos, Keychain real, SCM ni el ciclo OAuth en equipos de clientes.
+- **Hallazgo de seguridad en el workflow anterior:** el log del runner mostró la clave Ed25519 efímera de prueba creada para generar el manifiesto de Integrity Guardian. Era una clave temporal de CI, no la clave privada de producción ni la clave de licencias, pero no debía aparecer en logs.
+- Corregido en `.github/workflows/ci.yml`: añadir máscara explícita antes de exportar la clave efímera; añadir smoke CRUD del Keychain nativo en macOS; reducir permiso de contenidos del job a lectura y eliminar el push automático de `uv.lock` desde CI.
+- Commits del endurecimiento: `dc77043cd5cedc9914afb85977a9beda6e377275` y `381ca60d65071791840658fb0e2d8137c7e8e947`.
+- **Pendiente de verificación:** no apareció un run de Actions asociado a esos dos commits de endurecimiento; por tanto, la máscara, el smoke nativo Keychain y el permiso reducido aún no están validados por una ejecución posterior.
+- No se realizó despliegue ni publicación de release. El artefacto CI no es un instalador firmado/notarizado listo para clientes.
+- **Progreso:** sin cambio porcentual. Carrera 2 permanece ABIERTA hasta completar Keychain real, OAuth/refresh en servicio, validación nativa y recuperación ante fallos.
+
+---
+
 ## Carrera 2 — integración estática de credenciales macOS Keychain (2026-12-04)
 
 - Confirmado en el código de `OSKeyringCredentialStore` que el allowlist admite el backend oficial `keyring.backends.macOS`, además de Windows Credential Manager y Linux Secret Service; los backends de archivo/chainer continúan rechazados.
