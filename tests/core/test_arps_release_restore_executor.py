@@ -134,7 +134,7 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
 
     def _authorization_and_keyring(self):
         challenge = self.challenges.issue(
-            device_id="device-restore",
+            device_id=device_id,
             installation_id="install-restore",
             incident_id="incident-restore",
             recovery_sequence=self.state_snapshot[1],
@@ -312,7 +312,7 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
         self.assertEqual(self.journal.snapshot(self.plan.plan_id).actions[0].status, "verified")
 
 
-    def _rollback_authorization(self, *, now=None):
+    def _rollback_authorization(self, *, now=None, device_id="device-restore"):
         current = now or self.now
         challenge = self.challenges.issue(
             device_id="device-restore",
@@ -429,6 +429,27 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), self.payload)
         self.assertFalse((self.install / ".axyron-rollback").exists())
 
+    def test_rollback_authority_must_match_original_recovery_identity_before_consumption(self):
+        self._restore()
+        authorization = self._rollback_authorization(device_id="different-device")
+
+        with self.assertRaises(RecoveryRollbackError):
+            self._rollback(authorization)
+
+        self.assertEqual(
+            self.journal.authorization_history(self.plan.plan_id, rollback=True),
+            (),
+        )
+        trusted = self.manager._keyring_verifier.verify(
+            self.keyring, root_public_key=self.root_public,
+        )[2]
+        with self.assertRaises(RecoveryChallengeError):
+            self.challenges.verify_consumed(
+                authorization,
+                verifier=self.manager._authorization_verifier,
+                trusted_keyring=trusted,
+            )
+        self.assertFalse((self.install / ".axyron-rollback" / self.plan.plan_id).exists())
     def test_invalid_authorization_does_not_create_rollback_plan_directory(self):
         self._restore()
         namespace = self.install / ".axyron-rollback"
