@@ -1,3 +1,15 @@
+## Carrera 2 — integración estática de credenciales macOS Keychain (2026-12-04)
+
+- Confirmado en el código de `OSKeyringCredentialStore` que el allowlist admite el backend oficial `keyring.backends.macOS`, además de Windows Credential Manager y Linux Secret Service; los backends de archivo/chainer continúan rechazados.
+- Añadida una prueba unitaria condicionada por mocks que cubre aceptación del backend macOS y ciclo get/put/delete. Esta prueba no invoca Keychain real ni demuestra permisos de usuario/servicio.
+- Actualizada la matriz de plataformas para distinguir integración estática del backend de aceptación nativa.
+- **Límite importante:** el backend Keychain opera en el contexto de seguridad de la identidad que ejecuta el proceso. Un LaunchDaemon como root no comparte automáticamente el login Keychain del usuario interactivo. No se copia el refresh token a archivos ni se debilita el almacén para sortearlo.
+- **Pendiente:** definir explícitamente LaunchAgent por usuario frente a daemon de sistema; verificar Keychain desbloqueado, ACL/consentimiento, persistencia tras reinicio, acceso desde el proceso real y rotación/revocación en macOS limpio.
+- **No ejecutado:** tests, Keychain real, macOS, launchd, builds, instaladores, CI/Actions ni despliegues. Revisión estática únicamente.
+- **Progreso:** sin cambios; Carrera 2 permanece ABIERTA.
+
+---
+
 ## Carrera 2 — bloqueo interproceso macOS para rotación OAuth (2026-12-04)
 
 - Añadido backend macOS con `fcntl.flock`, separado de Linux y Windows, usando un archivo estable por UUID de instalación bajo `~/Library/Caches/Axyron-Core/locks`.
