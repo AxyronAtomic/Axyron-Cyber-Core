@@ -255,6 +255,7 @@ class _SameHostHTTPSRedirectHandler(urllib.request.HTTPRedirectHandler):
             target.scheme != "https"
             or not target.hostname
             or target.hostname.lower() != (original.hostname or "").lower()
+            or target.port != original.port
             or target.username is not None
             or target.password is not None
         ):
@@ -405,22 +406,22 @@ class UpdateClient:
         """Apply a staged candidate after explicit caller/admin approval."""
         if not isinstance(candidate, UpdateCandidate) or candidate._consumed:
             raise UpdateError("update candidate is invalid or already consumed")
-        if candidate.channel != self.channel or candidate.platform != self.platform:
-            raise UpdateError("update candidate belongs to another channel/platform")
-        if not candidate.manifest_path.is_file() or not candidate.artifact_path.is_file():
-            raise UpdateError("staged update files are no longer available")
-        installed_version = _installed_version(root, self.trusted_public_key)
-        if not _version_is_newer(candidate.version, installed_version):
-            raise UpdateError("candidate is not newer than the installed release; downgrade refused")
-        candidate_manifest = read_manifest(candidate.manifest_path)
-        if (
-            candidate_manifest.version != candidate.version
-            or not candidate_manifest.verify_signature(self.trusted_public_key)
-            or not candidate_manifest.verify_sha256(candidate.artifact_path)
-        ):
-            raise UpdateError("staged candidate failed final publisher-signature or artifact verification")
         try:
-            result = upgrade_release_with_health_check(
+            if candidate.channel != self.channel or candidate.platform != self.platform:
+                raise UpdateError("update candidate belongs to another channel/platform")
+            if not candidate.manifest_path.is_file() or not candidate.artifact_path.is_file():
+                raise UpdateError("staged update files are no longer available")
+            installed_version = _installed_version(root, self.trusted_public_key)
+            if not _version_is_newer(candidate.version, installed_version):
+                raise UpdateError("candidate is not newer than the installed release; downgrade refused")
+            candidate_manifest = read_manifest(candidate.manifest_path)
+            if (
+                candidate_manifest.version != candidate.version
+                or not candidate_manifest.verify_signature(self.trusted_public_key)
+                or not candidate_manifest.verify_sha256(candidate.artifact_path)
+            ):
+                raise UpdateError("staged candidate failed final publisher-signature or artifact verification")
+            return upgrade_release_with_health_check(
                 candidate.manifest_path,
                 candidate.artifact_path,
                 root=root,
@@ -428,6 +429,5 @@ class UpdateClient:
                 restart_service=restart_service,
                 health_check=health_check,
             )
-            return result
         finally:
             candidate.close()
