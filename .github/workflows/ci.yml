@@ -357,7 +357,7 @@ jobs:
           test ! -e /opt/axyron-core
           test -f "$USER_DATA"
           test -s /etc/axyron-core/service.json
-          test "$(dpkg-query --show --showformat='\${db:Status-Status}' axyron-core)" = "config-files"
+          test "$(dpkg-query --show --showformat='${db:Status-Status}' axyron-core)" = "config-files"
           sudo dpkg --purge axyron-core
           test ! -e /etc/axyron-core/service.json
           grep -Fxq 'customer-state-survives-upgrade-and-removal' "$USER_DATA"
