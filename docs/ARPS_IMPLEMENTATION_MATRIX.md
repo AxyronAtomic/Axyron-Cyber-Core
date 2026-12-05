@@ -328,3 +328,12 @@ CI final `47523842145`: SUCCESS, 4/4 jobs; **943 tests aprobados**; smoke instal
 - CI run `47535407992` (commit `049b9ceeae278442d891cc6e8fed6a28f65463ee`): **SUCCESS, 4/4 jobs**. Python 3.12: **983 tests aprobados, 4 skipped**. Smoke installers Linux, Windows y macOS aprobados; comprobación de Keychain macOS aprobada; lint/compile, validación de catálogo, SBOM, auditoría de dependencias y build wheel/sdist completados. `pip-audit` informó `No known vulnerabilities found`.
 - Advertencias persistentes: el build informa que `project.license` usa una tabla TOML deprecada (migración SPDX antes del 18-02-2027); las Actions `v4` muestran aviso de runtime Node 20. No se cambia el metadato de licencia sin definir y añadir primero un archivo/licencia real.
 - **Pendiente:** prueba específica de concurrencia multi-proceso para el bloqueo; transacción global multiarchivo; reconciliación final ARPS y licencia; defensa frente a procesos del mismo UID; ejecución nativa Windows/macOS. No se aumenta el progreso global ni se declara producción.
+
+
+### ARPS-5 — preflight de alcance antes de consumir autorización (CI 1601)
+
+- Se corrigió `RecoveryManager.authorize_plan()`: primero valida la firma, secuencia, digest del plan, digest de release cuando corresponde y alcance exacto de acciones mediante `verify_pending_with_keyring()` (preflight de solo lectura); solo después consume el nonce y repite la verificación criptográfica en la ruta atómica de consumo.
+- Una autorización firmada pero con permisos insuficientes ya no inutiliza el desafío. Se añadió regresión `test_authorize_plan_rejects_wrong_scope_without_consuming_challenge` que verifica que el nonce sigue sin consumirse y ARPS permanece `RECOVERY_PENDING`.
+- CI run `47536109172` para commit `d933f0a8a20ee06df8a5ee6e229c9904096883e5`: **SUCCESS, 4/4 jobs**. Python 3.12: **984 tests aprobados, 4 skipped**. Smoke installers Linux/Windows/macOS aprobados; validación de catálogo, SBOM, auditoría de dependencias y build de paquetes completados. `pip-audit` informó `No known vulnerabilities found`.
+- El preflight no reserva el nonce: otra operación concurrente puede consumirlo entre preflight y consumo; la segunda validación atómica hará que la operación perdedora falle cerrada. No se ejecuta ninguna acción de filesystem en esta fase.
+- Pendiente: transacción multiarchivo coordinada, recuperación post-crash integral y validación final de integridad/licencia antes de transición terminal. Sin incremento de progreso global, release ni despliegue.
