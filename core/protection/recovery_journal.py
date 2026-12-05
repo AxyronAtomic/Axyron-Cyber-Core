@@ -202,6 +202,8 @@ class RecoveryExecutionJournal:
             if expected_action is None:
                 raise RecoveryJournalError("plan contains an unsupported recovery action")
             required.add(expected_action)
+        if any(item.action.value == "restore_missing_file" for item in plan.items):
+            required.add("restore_signed_release")
         if not required.issubset(set(authorization.actions)):
             raise RecoveryJournalError("authorization does not cover every plan action")
         if not set(authorization.actions).issubset(required | {"revalidate_installation"}):
