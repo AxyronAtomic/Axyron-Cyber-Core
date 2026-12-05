@@ -298,6 +298,71 @@ class RecoveryManager:
             raise RecoveryManagerError("signed authorization does not exclusively cover rollback")
         return authorization
 
+    def resume_rollback_authorization(
+        self,
+        plan: ARPSCleanupPlan,
+        authorization_document: str | bytes,
+        *,
+        keyring_document: str | bytes,
+        root_public_key: bytes | str,
+        journal: RecoveryExecutionJournal,
+        now: datetime | None = None,
+    ) -> VerifiedRecoveryAuthorization:
+        """Re-verify a consumed rollback authority for crash reconciliation."""
+        if not isinstance(plan, ARPSCleanupPlan) or not plan.verify_digest() or not plan.items:
+            raise RecoveryManagerError("rollback plan is malformed or empty")
+        if not isinstance(journal, RecoveryExecutionJournal):
+            raise TypeError("journal must be a RecoveryExecutionJournal")
+        if any(item.action is not ARPSCleanupAction.RESTORE_MISSING_FILE for item in plan.items):
+            raise RecoveryManagerError("rollback currently supports only signed-release restore plans")
+        try:
+            before = self._state_store.snapshot()
+            if before != (ARPSState.RECOVERY_PENDING, plan.state_sequence, plan.state_digest):
+                raise RecoveryManagerError("ARPS state no longer matches the rollback plan")
+            snapshot = journal.snapshot(plan.plan_id)
+            if (
+                snapshot.plan_digest != plan.digest
+                or snapshot.state_sequence != plan.state_sequence
+                or snapshot.state_digest != plan.state_digest
+                or len(snapshot.actions) != len(plan.items)
+            ):
+                raise RecoveryManagerError("rollback journal is not bound to the exact plan")
+            for index, action in enumerate(snapshot.actions):
+                if (
+                    action.index != index
+                    or action.relative_path != plan.items[index].relative_path
+                    or action.action != ARPSCleanupAction.RESTORE_MISSING_FILE.value
+                    or action.status != "verified"
+                    or action.expected_sha256 != plan.items[index].expected_sha256
+                    or journal.restored_identity(plan.plan_id, index) is None
+                ):
+                    raise RecoveryManagerError("rollback target is not a verified inode-journaled restore")
+            authorization = self._challenge_store.verify_consumed_with_keyring(
+                authorization_document,
+                verifier=self._authorization_verifier,
+                keyring_document=keyring_document,
+                root_public_key=root_public_key,
+                version_store=self._keyring_version_store,
+                now=now,
+            )
+            if (
+                authorization.recovery_sequence != plan.state_sequence
+                or authorization.target_plan_digest != plan.digest
+            ):
+                raise RecoveryManagerError("consumed rollback authority is not bound to this plan")
+            required = {"rollback_restored_component"}
+            allowed = required | {"revalidate_installation"}
+            if not required.issubset(set(authorization.actions)) or not set(authorization.actions).issubset(allowed):
+                raise RecoveryManagerError("consumed authority does not exclusively cover rollback")
+            after = self._state_store.snapshot()
+            if after != before:
+                raise RecoveryManagerError("ARPS state changed during rollback resume authorization")
+            return authorization
+        except RecoveryManagerError:
+            raise
+        except Exception:
+            raise RecoveryManagerError("previously consumed rollback authority cannot be resumed") from None
+
     def authorize(
         self,
         authorization_document: str | bytes,
