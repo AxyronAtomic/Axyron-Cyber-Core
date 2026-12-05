@@ -45,7 +45,12 @@ if [[ "$(id -u)" -eq 0 ]]; then
 else
   TARGET_USER="$(/usr/bin/id -un)"
   TARGET_UID="$(/usr/bin/id -u)"
-  HOME_REAL="$(cd "${HOME:?Installer did not provide the current user's home directory}" && pwd -P)"
+  HOME_INPUT="${HOME:-}"
+  [[ -n "$HOME_INPUT" && -d "$HOME_INPUT" ]] || {
+    echo "Installer did not provide an existing current-user home directory." >&2
+    exit 81
+  }
+  HOME_REAL="$(cd "$HOME_INPUT" && pwd -P)"
   run_as_target_user() { env HOME="$HOME_REAL" "$@"; }
 fi
 [[ "$HOME_REAL" != "/" && "$HOME_REAL" != "/var/root" ]] || {
