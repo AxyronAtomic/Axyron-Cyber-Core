@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 import re
 
+from core.protection.cleanup_plan import ARPSCleanupAction, ARPSCleanupPlan
 from core.protection.recovery_authority import (
     RecoveryAuthorizationVerifier,
     VerifiedRecoveryAuthorization,
@@ -50,6 +51,55 @@ class RecoveryManager:
         self._challenge_store = challenge_store
         self._keyring_version_store = keyring_version_store
         self._authorization_verifier = selected
+
+    def authorize_plan(
+        self,
+        plan: ARPSCleanupPlan,
+        authorization_document: str | bytes,
+        *,
+        keyring_document: str | bytes,
+        root_public_key: bytes | str,
+        now: datetime | None = None,
+    ) -> VerifiedRecoveryAuthorization:
+        """Authorize only the exact verified plan bound to the current ARPS snapshot.
+
+        This method is still a gate, not an executor. The caller must not
+        perform filesystem operations merely because this method returned.
+        """
+        if not isinstance(plan, ARPSCleanupPlan) or not plan.verify_digest():
+            raise RecoveryManagerError("cleanup plan is malformed or its digest is invalid")
+        if not plan.items:
+            raise RecoveryManagerError("empty cleanup plans cannot be authorized")
+        try:
+            snapshot = self._state_store.snapshot()
+        except Exception:
+            raise RecoveryManagerError("persisted ARPS state could not be verified") from None
+        state, sequence, digest = snapshot
+        if state is not ARPSState.RECOVERY_PENDING:
+            raise RecoveryManagerError("ARPS must be RECOVERY_PENDING before plan authorization")
+        if plan.state_sequence != sequence or plan.state_digest != digest:
+            raise RecoveryManagerError("cleanup plan is not bound to the current ARPS snapshot")
+        required_actions = set()
+        for item in plan.items:
+            if item.action is ARPSCleanupAction.QUARANTINE_MISMATCHED_FILE:
+                required_actions.add("quarantine_manifest_owned_component")
+            elif item.action is ARPSCleanupAction.RESTORE_MISSING_FILE:
+                required_actions.add("restore_manifest_owned_component")
+            else:
+                raise RecoveryManagerError("cleanup plan contains an unsupported action")
+        authorization = self.authorize(
+            authorization_document,
+            keyring_document=keyring_document,
+            root_public_key=root_public_key,
+            expected_plan_digest=plan.digest,
+            now=now,
+        )
+        allowed_actions = required_actions | {"revalidate_installation"}
+        if not required_actions.issubset(set(authorization.actions)):
+            raise RecoveryManagerError("authorization does not cover every cleanup plan action")
+        if not set(authorization.actions).issubset(allowed_actions):
+            raise RecoveryManagerError("authorization includes actions outside this cleanup plan")
+        return authorization
 
     def authorize(
         self,
