@@ -42,7 +42,8 @@ class RecoveryChallengeStoreTests(unittest.TestCase):
             "actions": ["revalidate_installation"],
             "recovery_sequence": challenge.recovery_sequence,
         }
-        payload.update(overrides)\n        canonical = json.dumps(
+        payload.update(overrides)
+        canonical = json.dumps(
             payload, sort_keys=True, separators=(",", ":"),
             ensure_ascii=True, allow_nan=False,
         ).encode("utf-8")
