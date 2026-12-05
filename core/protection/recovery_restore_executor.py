@@ -72,9 +72,9 @@ def _open_staged_file(root_fd: int, relative_path: str) -> int:
         for part in parts[:-1]:
             next_fd = os.open(part, flags, dir_fd=current)
             info = os.fstat(next_fd)
-            if not stat.S_ISDIR(info.st_mode):
+            if not stat.S_ISDIR(info.st_mode) or stat.S_IMODE(info.st_mode) & 0o022:
                 os.close(next_fd)
-                raise RecoveryRestoreError("staged release parent is not a directory")
+                raise RecoveryRestoreError("staged release parent must be a private non-writable directory")
             os.close(current)
             current = next_fd
         descriptor = os.open(
