@@ -246,6 +246,57 @@ class RecoveryManagerTests(unittest.TestCase):
             self.assertEqual(snapshot.actions[0].status, "planned")
             self.assertTrue(journal.verify())
 
+    def test_complete_recovery_actions_rejects_incomplete_journal(self):
+        sequence = self._enter_recovery_pending()
+        plan = self._cleanup_plan_bound_to_current_snapshot(sequence)
+        authorization, keyring = self._challenge_and_documents(
+            sequence,
+            plan_digest=plan.digest,
+            actions=("quarantine_manifest_owned_component", "revalidate_installation"),
+        )
+        manager = RecoveryManager(
+            state_store=self.state,
+            challenge_store=self.challenges,
+            keyring_version_store=self.versions,
+        )
+        with RecoveryExecutionJournal(self.root / "incomplete-completion.sqlite3") as journal:
+            manager.authorize_and_journal_plan(
+                plan, authorization, keyring_document=keyring,
+                root_public_key=self.root_public, journal=journal,
+                now=self.now + timedelta(seconds=2),
+            )
+            with self.assertRaises(RecoveryManagerError):
+                manager.complete_recovery_actions(plan, journal=journal)
+            self.assertIs(self.state.state, ARPSState.RECOVERY_PENDING)
+
+    def test_complete_recovery_actions_requires_all_verified_and_enters_license_gate(self):
+        sequence = self._enter_recovery_pending()
+        plan = self._cleanup_plan_bound_to_current_snapshot(sequence)
+        authorization, keyring = self._challenge_and_documents(
+            sequence,
+            plan_digest=plan.digest,
+            actions=("quarantine_manifest_owned_component", "revalidate_installation"),
+        )
+        manager = RecoveryManager(
+            state_store=self.state,
+            challenge_store=self.challenges,
+            keyring_version_store=self.versions,
+        )
+        with RecoveryExecutionJournal(self.root / "complete-recovery.sqlite3") as journal:
+            manager.authorize_and_journal_plan(
+                plan, authorization, keyring_document=keyring,
+                root_public_key=self.root_public, journal=journal,
+                now=self.now + timedelta(seconds=2),
+            )
+            journal.transition_action(plan.plan_id, 0, "started", now=self.now + timedelta(seconds=3))
+            journal.transition_action(plan.plan_id, 0, "completed", now=self.now + timedelta(seconds=4))
+            journal.transition_action(plan.plan_id, 0, "verified", now=self.now + timedelta(seconds=5))
+            self.assertIs(
+                manager.complete_recovery_actions(plan, journal=journal),
+                ARPSState.RECOVERED_LICENSE_REQUIRED,
+            )
+            self.assertIs(self.state.state, ARPSState.RECOVERED_LICENSE_REQUIRED)
+
     def test_authorize_plan_rejects_plan_from_previous_state_snapshot(self):
         sequence = self._enter_recovery_pending()
         plan = self._cleanup_plan_bound_to_current_snapshot(sequence)
