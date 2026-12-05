@@ -318,3 +318,13 @@ CI final `47523842145`: SUCCESS, 4/4 jobs; **943 tests aprobados**; smoke instal
 - Advertencias no bloqueantes observadas en build: metadato `project.license` usa tabla TOML deprecada y deberá migrarse a expresión SPDX antes del 18-02-2027; algunas GitHub Actions `v4` aún generan aviso de runtime Node 20.
 - **Límites abiertos:** el rollback y restore solo ejecutan en Linux; no existe una transacción global multiarchivo con rollback automático garantizado; no hay defensa completa frente a atacante con el mismo UID/privilegios del proceso; SQLite local no es un ancla externa; no hay coordinación ARPS que pase a `RECOVERED_LICENSE_REQUIRED` tras verificación integral ni revalidación de licencia; no se acepta producción.
 - No se aumenta el porcentaje global. Sin release ni despliegue.
+
+
+### ARPS-5 — verificación de bloqueo de rollback y compatibilidad de plataforma (CI 1597)
+
+- Se serializan los ejecutores cooperantes de rollback mediante `fcntl.flock` exclusivo sobre el descriptor del directorio de instalación. Tras esperar el bloqueo, se vuelve a comprobar el snapshot ARPS para no continuar con una autorización basada en un estado que haya cambiado.
+- El bloqueo es advisory: no protege frente a procesos hostiles del mismo UID que lo ignoren. No se presenta como defensa completa contra concurrencia maliciosa local.
+- `fcntl` se importa únicamente después de comprobar la plataforma Linux, evitando que la importación del módulo falle en Windows; la operación de rollback continúa siendo Linux-only.
+- CI run `47535407992` (commit `049b9ceeae278442d891cc6e8fed6a28f65463ee`): **SUCCESS, 4/4 jobs**. Python 3.12: **983 tests aprobados, 4 skipped**. Smoke installers Linux, Windows y macOS aprobados; comprobación de Keychain macOS aprobada; lint/compile, validación de catálogo, SBOM, auditoría de dependencias y build wheel/sdist completados. `pip-audit` informó `No known vulnerabilities found`.
+- Advertencias persistentes: el build informa que `project.license` usa una tabla TOML deprecada (migración SPDX antes del 18-02-2027); las Actions `v4` muestran aviso de runtime Node 20. No se cambia el metadato de licencia sin definir y añadir primero un archivo/licencia real.
+- **Pendiente:** prueba específica de concurrencia multi-proceso para el bloqueo; transacción global multiarchivo; reconciliación final ARPS y licencia; defensa frente a procesos del mismo UID; ejecución nativa Windows/macOS. No se aumenta el progreso global ni se declara producción.
