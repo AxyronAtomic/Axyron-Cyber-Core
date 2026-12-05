@@ -31,7 +31,7 @@ class RuntimeSymlinkNormalizationTests(unittest.TestCase):
             outside = base / "outside"
             outside.write_text("outside")
             link = root / "escape"
-            link.symlink_to(outside)
+            link.symlink_to(Path(os.path.relpath(outside, root)))
 
             with self.assertRaisesRegex(ValueError, "escapes bundle"):
                 normalize_runtime_symlinks(root)
@@ -43,7 +43,7 @@ class RuntimeSymlinkNormalizationTests(unittest.TestCase):
             target = root / "real-dir"
             target.mkdir()
             (target / "module.so").write_bytes(b"module")
-            (root / "lib").symlink_to(target, target_is_directory=True)
+            (root / "lib").symlink_to("real-dir", target_is_directory=True)
 
             with self.assertRaisesRegex(ValueError, "directory/special-file"):
                 normalize_runtime_symlinks(root)
