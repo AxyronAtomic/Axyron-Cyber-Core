@@ -106,7 +106,7 @@ for candidate in (stage / "venv" / "bin").rglob("*"):
     if not stat.S_ISREG(info.st_mode):
         continue
     content = candidate.read_bytes()
-    if b"\\x00" in content or source_bytes not in content:
+    if b"\x00" in content or source_bytes not in content:
         continue
     updated = content.replace(source_bytes, marker)
     fd, temporary = tempfile.mkstemp(prefix=".relocate.", dir=candidate.parent)
