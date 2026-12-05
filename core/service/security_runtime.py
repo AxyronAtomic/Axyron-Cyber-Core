@@ -129,7 +129,7 @@ class LocalSecurityRuntime:
         )
         self.authorizer = (
             _LicenseGuardedAuthorizer(kernel_authorizer, self)
-            if license_guard is not None or integrity_guard is not None else kernel_authorizer
+            if license_guard is not None or integrity_guard is not None or arps_state_store is not None else kernel_authorizer
         )
 
     def authenticate(self, bearer_token: str) -> AuthContext | None:
