@@ -241,6 +241,15 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
         with self.assertRaises(RecoveryRestoreError):
             self._restore()
         self.assertEqual(target.read_bytes(), b"preserve existing")
+        trusted = self.manager._keyring_verifier.verify(
+            self.keyring, root_public_key=self.root_public,
+        )[2]
+        with self.assertRaises(RecoveryChallengeError):
+            self.challenges.verify_consumed(
+                self.authorization,
+                verifier=self.manager._authorization_verifier,
+                trusted_keyring=trusted,
+            )
 
     def test_resumes_after_atomic_rename_before_journal_completion(self):
         original = self.journal.transition_action
