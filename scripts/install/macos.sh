@@ -21,19 +21,28 @@ INTEGRITY_MANIFEST="$TRUST_DIR/integrity-manifest.json"
 INTEGRITY_PUBLIC_KEY="$TRUST_DIR/integrity-public.pem"
 SITE_PACKAGES="$VENV/lib/python3.12/site-packages"
 
-# Validate all mandatory trust inputs before creating directories, downloading
-# uv/Python, or mutating an existing installation. A missing release trust
-# artifact must not leave a partially provisioned client runtime behind.
-: "${AXYRON_CORE_INTEGRITY_MANIFEST_SOURCE:?Set signed manifest source}"
-: "${AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE:?Set independently authenticated Guardian public key source}"
-[[ -f "$AXYRON_CORE_INTEGRITY_MANIFEST_SOURCE" && ! -L "$AXYRON_CORE_INTEGRITY_MANIFEST_SOURCE" ]] || {
-  echo "Guardian manifest must be an existing regular non-symlink file." >&2
+# Production installs require an independently signed manifest and
+# authenticated public key before any filesystem mutation. CI may explicitly
+# opt into ephemeral, test-only manifest generation after the exact wheel-based
+# runtime has been installed; that mode is never enabled by default.
+TEST_MANIFEST_MODE="${AXYRON_CORE_ALLOW_TEST_MANIFEST_GENERATION:-0}"
+if [[ "$TEST_MANIFEST_MODE" == "1" ]]; then
+  : "${AXYRON_RELEASE_MANIFEST_PRIVATE_KEY:?Test-only manifest generation requires an ephemeral signing key}"
+elif [[ "$TEST_MANIFEST_MODE" != "0" ]]; then
+  echo "AXYRON_CORE_ALLOW_TEST_MANIFEST_GENERATION must be 0 or 1." >&2
   exit 2
-}
-[[ -f "$AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE" && ! -L "$AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE" ]] || {
-  echo "Guardian public key must be an existing regular non-symlink file." >&2
-  exit 2
-}
+else
+  : "${AXYRON_CORE_INTEGRITY_MANIFEST_SOURCE:?Set signed manifest source}"
+  : "${AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE:?Set independently authenticated Guardian public key source}"
+  [[ -f "$AXYRON_CORE_INTEGRITY_MANIFEST_SOURCE" && ! -L "$AXYRON_CORE_INTEGRITY_MANIFEST_SOURCE" ]] || {
+    echo "Guardian manifest must be an existing regular non-symlink file." >&2
+    exit 2
+  }
+  [[ -f "$AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE" && ! -L "$AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE" ]] || {
+    echo "Guardian public key must be an existing regular non-symlink file." >&2
+    exit 2
+  }
+fi
 
 mkdir -p "$CONFIG_DIR" "$TRUST_DIR" "$UV_DIR" "$PYTHON_INSTALL_DIR"
 chmod 700 "$PREFIX" "$CONFIG_DIR" "$TRUST_DIR" "$UV_DIR" "$PYTHON_INSTALL_DIR"
@@ -49,9 +58,21 @@ bash "$ROOT_DIR/scripts/install/install_uv_verified.sh"
 "$UV_DIR/uv" venv --python 3.12.16 --managed-python "$VENV"
 "$UV_DIR/uv" sync --locked --project "$ROOT_DIR" --python "$VENV/bin/python" --no-dev --no-editable
 
-# Provision the prevalidated release trust inputs; never trust client keys.
-"$VENV/bin/python" "$ROOT_DIR/scripts/install/provision_integrity_manifest.py" "$AXYRON_CORE_INTEGRITY_MANIFEST_SOURCE" "$INTEGRITY_MANIFEST"
-"$VENV/bin/python" "$ROOT_DIR/scripts/install/provision_integrity_public_key.py" "$AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE" "$INTEGRITY_PUBLIC_KEY"
+# Provision the signed Guardian trust pair. Test mode signs the exact
+# installed site-packages tree; production mode consumes release-pipeline
+# artifacts authenticated before installation.
+if [[ "$TEST_MANIFEST_MODE" == "1" ]]; then
+  CORE_VERSION="$("$VENV/bin/python" -c 'import pathlib,sys,tomllib; print(tomllib.loads(pathlib.Path(sys.argv[1]).read_text())["project"]["version"])' "$ROOT_DIR/pyproject.toml")"
+  "$VENV/bin/python" "$ROOT_DIR/scripts/release/build_integrity_manifest.py" \
+    --root "$SITE_PACKAGES" \
+    --manifest "$INTEGRITY_MANIFEST" \
+    --public-key "$INTEGRITY_PUBLIC_KEY" \
+    --version "$CORE_VERSION" \
+    --include core --include security --include integrations
+else
+  "$VENV/bin/python" "$ROOT_DIR/scripts/install/provision_integrity_manifest.py" "$AXYRON_CORE_INTEGRITY_MANIFEST_SOURCE" "$INTEGRITY_MANIFEST"
+  "$VENV/bin/python" "$ROOT_DIR/scripts/install/provision_integrity_public_key.py" "$AXYRON_CORE_INTEGRITY_PUBLIC_KEY_SOURCE" "$INTEGRITY_PUBLIC_KEY"
+fi
 [[ -d "$SITE_PACKAGES" && ! -L "$SITE_PACKAGES" ]] || { echo "Managed Python site-packages missing or unsafe: $SITE_PACKAGES" >&2; exit 4; }
 
 # Optional first-client bootstrap from an independently authenticated source.
