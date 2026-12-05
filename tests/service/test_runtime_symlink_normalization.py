@@ -1,9 +1,7 @@
-import base64
-import hashlib
-import json
 import os
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from cryptography.hazmat.primitives import serialization
@@ -11,14 +9,6 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from core.integrity.guardian import IntegrityManifest, verify_integrity
 from scripts.release.build_integrity_manifest import build
-from pathlib import Path
-from unittest.mock import patch
-
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
-from scripts.release.build_integrity_manifest import build as build_integrity_manifest
-
 from scripts.release.normalize_runtime_symlinks import normalize_runtime_symlinks
 
 
@@ -65,6 +55,17 @@ class RuntimeSymlinkNormalizationTests(unittest.TestCase):
                 normalize_runtime_symlinks(root)
             self.assertTrue((root / "lib").is_symlink())
 
+    def test_absolute_symlink_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            target = root / "target"
+            target.write_text("target")
+            link = root / "absolute"
+            link.symlink_to(target)
+
+            with self.assertRaisesRegex(ValueError, "absolute"):
+                normalize_runtime_symlinks(root)
+            self.assertTrue(link.is_symlink())
 
     def test_normalized_runtime_is_accepted_by_signed_integrity_manifest(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -79,7 +80,7 @@ class RuntimeSymlinkNormalizationTests(unittest.TestCase):
             executable.chmod(0o755)
             alias.symlink_to("python3.12")
             (root / "pyproject.toml").write_text(
-                '[project]\\nname = "fixture"\\nversion = "1.2.3"\\n',
+                '[project]\nname = "fixture"\nversion = "1.2.3"\n',
                 encoding="utf-8",
             )
 
@@ -92,8 +93,8 @@ class RuntimeSymlinkNormalizationTests(unittest.TestCase):
                 format=serialization.PrivateFormat.PKCS8,
                 encryption_algorithm=serialization.NoEncryption(),
             ).decode("ascii")
-            manifest_path = base / "integrity.json"
-            public_key_path = base / "integrity.pub"
+            manifest_path = base / "integrity-manifest.json"
+            public_key_path = base / "integrity-public.pem"
             with patch.dict(os.environ, {"AXYRON_RELEASE_MANIFEST_PRIVATE_KEY": private_pem}):
                 build(
                     root,
@@ -112,67 +113,6 @@ class RuntimeSymlinkNormalizationTests(unittest.TestCase):
             self.assertTrue(report.clean, report.findings)
             self.assertIn("runtime/bin/python3", {entry.path for entry in manifest.entries})
             self.assertIn("runtime/bin/python3.12", {entry.path for entry in manifest.entries})
-
-    def test_normalized_runtime_is_accepted_by_signed_integrity_manifest(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            base = Path(temporary)
-            root = base / "install"
-            runtime = root / "runtime"
-            binary_dir = runtime / "bin"
-            binary_dir.mkdir(parents=True)
-            executable = binary_dir / "python3.12"
-            alias = binary_dir / "python3"
-            executable.write_bytes(b"embedded python runtime fixture")
-            executable.chmod(0o755)
-            alias.symlink_to("python3.12")
-
-            self.assertEqual(normalize_runtime_symlinks(runtime), 1)
-            self.assertFalse(alias.is_symlink())
-
-            key = Ed25519PrivateKey.generate()
-            private_pem = key.private_bytes(
-                encoding=serialization.Encoding.PEM,
-                format=serialization.PrivateFormat.PKCS8,
-                encryption_algorithm=serialization.NoEncryption(),
-            ).decode("ascii")
-            manifest_path = base / "output" / "integrity-manifest.json"
-            public_key_path = base / "trust" / "integrity-public.pem"
-            with patch.dict(os.environ, {"AXYRON_RELEASE_MANIFEST_PRIVATE_KEY": private_pem}):
-                build_integrity_manifest(
-                    root,
-                    manifest_path,
-                    public_key_path,
-                    version_override="0.1.0-test",
-                    include_paths=("runtime",),
-                )
-
-            manifest_bytes = manifest_path.read_bytes()
-            self.assertLessEqual(len(manifest_bytes), 32 * 1024 * 1024)
-            manifest = json.loads(manifest_bytes)
-            payload = json.dumps(
-                {"version": manifest["version"], "files": manifest["files"]},
-                sort_keys=True,
-                separators=(",", ":"),
-                ensure_ascii=False,
-            ).encode("utf-8")
-            public_key = serialization.load_pem_public_key(public_key_path.read_bytes())
-            public_key.verify(base64.b64decode(manifest["signature"]), payload)
-            expected = hashlib.sha256(executable.read_bytes()).hexdigest()
-            entries = {item["path"]: item["sha256"] for item in manifest["files"]}
-            self.assertEqual(entries["runtime/bin/python3.12"], expected)
-            self.assertEqual(entries["runtime/bin/python3"], expected)
-
-    def test_absolute_symlink_is_rejected(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            target = root / "target"
-            target.write_text("target")
-            link = root / "absolute"
-            link.symlink_to(target)
-
-            with self.assertRaisesRegex(ValueError, "absolute"):
-                normalize_runtime_symlinks(root)
-            self.assertTrue(link.is_symlink())
 
 
 if __name__ == "__main__":
