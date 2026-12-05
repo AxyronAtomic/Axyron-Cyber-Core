@@ -223,7 +223,7 @@ cat > "$WORK/distribution.dist" <<DIST
   <choice id="default" title="AXYRON Cyber Core">
     <pkg-ref id="com.axyron.atomic-core"/>
   </choice>
-  <pkg-ref id="com.axyron.atomic-core" version="$VERSION" install-location="~">axyron-core-component.pkg</pkg-ref>
+  <pkg-ref id="com.axyron.atomic-core" version="$VERSION">axyron-core-component.pkg</pkg-ref>
 </installer-gui-script>
 DIST
 
@@ -257,7 +257,7 @@ pkgutil --expand "$OUTPUT" "$EXPANDED"
 [[ -s "$EXPANDED/Distribution" ]] || { echo "Product PKG is missing its Distribution definition." >&2; exit 7; }
 grep -F 'enable_currentUserHome="true"' "$EXPANDED/Distribution" >/dev/null
 grep -F 'enable_localSystem="false"' "$EXPANDED/Distribution" >/dev/null
-grep -F 'install-location="~"' "$EXPANDED/Distribution" >/dev/null
+grep -F 'axyron-core-component.pkg' "$EXPANDED/Distribution" >/dev/null
 pkgutil --payload-files "$COMPONENT" > "$WORK/payload-files.txt"
 grep -F 'venv/bin/python' "$WORK/payload-files.txt" >/dev/null
 grep -F 'python/' "$WORK/payload-files.txt" >/dev/null
