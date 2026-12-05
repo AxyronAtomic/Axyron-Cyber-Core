@@ -201,6 +201,16 @@ class InstallationRefreshLock:
             raise InstallationRefreshLockError("Windows refresh-lock path is not a safe regular file or directory")
         return handle
 
+    @staticmethod
+    def _try_windows_lock(kernel32, handle, overlapped):
+        acquired = kernel32.LockFileEx(
+            handle,
+            InstallationRefreshLock._WINDOWS_LOCKFILE_EXCLUSIVE_LOCK
+            | InstallationRefreshLock._WINDOWS_LOCKFILE_FAIL_IMMEDIATELY,
+            0, 1, 0, ctypes.byref(overlapped),
+        )
+        return bool(acquired), 0 if acquired else ctypes.get_last_error()
+
     @classmethod
     def _open_lock_file_windows(cls, installation_id: str):
         kernel32 = cls._windows_kernel32()
@@ -213,11 +223,14 @@ class InstallationRefreshLock:
         root_handle = cls._open_windows_path(kernel32, root, directory=True)
         kernel32.CloseHandle(root_handle)
 
-        lock_dir = root / "Axyron-Core" / "locks"
+        app_dir = root / "Axyron-Core"
+        lock_dir = app_dir / "locks"
         try:
             os.makedirs(lock_dir, exist_ok=True)
         except OSError:
             raise InstallationRefreshLockError("could not create the per-user Windows refresh-lock directory") from None
+        app_handle = cls._open_windows_path(kernel32, app_dir, directory=True)
+        kernel32.CloseHandle(app_handle)
         directory_handle = cls._open_windows_path(kernel32, lock_dir, directory=True)
         kernel32.CloseHandle(directory_handle)
 
@@ -248,18 +261,14 @@ class InstallationRefreshLock:
             try:
                 while True:
                     overlapped = _Overlapped()
-                    result = await asyncio.to_thread(
-                        kernel32.LockFileEx,
-                        handle,
-                        self._WINDOWS_LOCKFILE_EXCLUSIVE_LOCK | self._WINDOWS_LOCKFILE_FAIL_IMMEDIATELY,
-                        0, 1, 0, ctypes.byref(overlapped),
+                    acquired, error = await asyncio.to_thread(
+                        self._try_windows_lock, kernel32, handle, overlapped
                     )
-                    if result:
+                    if acquired:
                         self._win_kernel32 = kernel32
                         self._win_handle = handle
                         self._win_overlapped = overlapped
                         return self
-                    error = ctypes.get_last_error()
                     if error != self._WINDOWS_ERROR_LOCK_VIOLATION:
                         raise InstallationRefreshLockError("Windows could not acquire the installation refresh lock")
                     if asyncio.get_running_loop().time() >= deadline:
