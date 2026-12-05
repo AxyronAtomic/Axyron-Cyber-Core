@@ -316,7 +316,6 @@ class RecoveryManagerTests(unittest.TestCase):
             plan.state_sequence,
             plan_digest=plan.digest,
             release_digest="f" * 64,
-            release_digest="f" * 64,
             actions=("restore_manifest_owned_component", "restore_signed_release"),
         )
         initial_authority = manager.authorize(
@@ -374,6 +373,7 @@ class RecoveryManagerTests(unittest.TestCase):
         initial_doc, keyring = self._challenge_and_documents(
             sequence,
             plan_digest=plan.digest,
+            release_digest="f" * 64,
             actions=("restore_manifest_owned_component", "restore_signed_release"),
         )
         initial_authority = manager.authorize(
@@ -392,10 +392,10 @@ class RecoveryManagerTests(unittest.TestCase):
             sha256="d" * 64, now=self.now + timedelta(seconds=3),
         )
         rollback_doc, keyring = self._challenge_and_documents(
-                sequence,
-                plan_digest=plan.digest,
-                actions=("rollback_restored_component",),
-            )
+            sequence,
+            plan_digest=plan.digest,
+            actions=("rollback_restored_component",),
+        )
         with self.assertRaises(RecoveryManagerError):
             manager.authorize_rollback(
                 plan,
