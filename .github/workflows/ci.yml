@@ -368,6 +368,40 @@ jobs:
           }
           Write-Output "Windows service removal and customer-state preservation: PASS"
 
+      - name: Verify custom-prefix uninstall boundaries and data preservation
+        shell: pwsh
+        run: |
+          $customPrefix = Join-Path $env:ProgramData "Axyron-Core-Custom"
+          if (Test-Path -LiteralPath $customPrefix) { Remove-Item -LiteralPath $customPrefix -Recurse -Force }
+          foreach ($directory in @("venv", "bin", "python", "state", "config", "trust")) {
+              New-Item -ItemType Directory -Force -Path (Join-Path $customPrefix $directory) | Out-Null
+          }
+          Set-Content -LiteralPath (Join-Path $customPrefix "venv\owned-runtime.txt") -Value "managed-runtime"
+          Set-Content -LiteralPath (Join-Path $customPrefix "state\customer.txt") -Value "preserve-state"
+          Set-Content -LiteralPath (Join-Path $customPrefix "config\service.json") -Value "{}"
+          Set-Content -LiteralPath (Join-Path $customPrefix "trust\license-keys.json") -Value "{}"
+          ./scripts/install/uninstall_windows.ps1 -Prefix $customPrefix
+          foreach ($directory in @("venv", "bin", "python")) {
+              if (Test-Path -LiteralPath (Join-Path $customPrefix $directory)) {
+                  throw "Custom-prefix uninstall left managed runtime content: $directory"
+              }
+          }
+          foreach ($file in @("state\customer.txt", "config\service.json", "trust\license-keys.json")) {
+              if (-not (Test-Path -LiteralPath (Join-Path $customPrefix $file) -PathType Leaf)) {
+                  throw "Custom-prefix uninstall removed customer data: $file"
+              }
+          }
+          $outsidePrefix = Join-Path $env:ProgramData "..\Windows\Axyron-Core"
+          $rejected = $false
+          try {
+              ./scripts/install/uninstall_windows.ps1 -Prefix $outsidePrefix
+          } catch {
+              $rejected = $true
+          }
+          if (-not $rejected) { throw "Windows uninstall accepted a path outside ProgramData." }
+          Remove-Item -LiteralPath $customPrefix -Recurse -Force
+          Write-Output "Custom-prefix uninstall boundary and customer-data preservation: PASS"
+
       - name: Build and Authenticode-sign test-only Windows MSI
         shell: pwsh
         run: |
