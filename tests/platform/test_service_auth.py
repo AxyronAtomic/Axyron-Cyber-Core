@@ -70,6 +70,7 @@ class CoreServiceAuthTests(unittest.IsolatedAsyncioTestCase):
         patcher = patch("core.platform.service_auth.InstallationRefreshLock", FakeRefreshLock)
         patcher.start()
         self.addCleanup(patcher.stop)
+
     async def test_rotation_replaces_refresh_token_and_hides_access_token_repr(self):
         store = MemoryCredentialStore(INITIAL_REFRESH)
         api = FakeAPI(response=valid_response())
@@ -110,8 +111,6 @@ class CoreServiceAuthTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(raised.exception.reauthentication_required)
         self.assertEqual(store.get("core-service-refresh:" + INSTALLATION_ID), INITIAL_REFRESH)
 
-
-
     async def test_transient_retry_reuses_the_same_idempotency_request_id(self):
         store = MemoryCredentialStore(INITIAL_REFRESH)
         api = FakeAPI(error=PlatformAPIError("unavailable", status_code=503))
@@ -130,7 +129,6 @@ class CoreServiceAuthTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_connection_reuses_one_service_auth_manager(self):
         import threading
-        from unittest.mock import patch
         from core.platform.connection import CorePlatformConnection
 
         class FakeServiceAuth:
@@ -157,6 +155,32 @@ class CoreServiceAuthTests(unittest.IsolatedAsyncioTestCase):
             await auth.refresh_access_token(installation_id=INSTALLATION_ID)
 
         self.assertTrue(raised.exception.reauthentication_required)
+
+    async def test_boolean_or_out_of_range_lifetime_metadata_is_rejected_before_persisting(self):
+        invalid_values = [
+            ("expiresIn", True),
+            ("expiresIn", 0),
+            ("expiresIn", 901),
+            ("refreshExpiresIn", True),
+            ("refreshExpiresIn", 59),
+            ("refreshExpiresIn", 2_592_001),
+            ("refreshExpiresIn", None),
+        ]
+        for field, value in invalid_values:
+            with self.subTest(field=field, value=value):
+                store = MemoryCredentialStore(INITIAL_REFRESH)
+                response = valid_response()
+                response[field] = value
+                auth = CoreServiceAuth(FakeAPI(response=response), credential_store=store)
+
+                with self.assertRaises(CoreServiceAuthError):
+                    await auth.refresh_access_token(installation_id=INSTALLATION_ID)
+
+                self.assertEqual(
+                    store.get("core-service-refresh:" + INSTALLATION_ID),
+                    INITIAL_REFRESH,
+                    "invalid response metadata must not replace the existing refresh token",
+                )
 
 
 if __name__ == "__main__":
