@@ -92,6 +92,7 @@ done
 /bin/cp -p "$ROOT_DIR/scripts/service/install_launchd_user.py" "$PKG_PREFIX/share/axyron-core/installer/install_launchd_user.py"
 /bin/cp -p "$ROOT_DIR/scripts/service/uninstall_launchd_user.py" "$PKG_PREFIX/share/axyron-core/installer/uninstall_launchd_user.py"
 /bin/cp -p "$ROOT_DIR/scripts/install/uninstall_macos.sh" "$PKG_PREFIX/share/axyron-core/installer/uninstall_macos.sh"
+/bin/cp -p "$ROOT_DIR/scripts/release/prepare_macos_pkg_upgrade.py" "$PKG_PREFIX/share/axyron-core/installer/prepare_macos_pkg_upgrade.py"
 /bin/cp -p "$ROOT_DIR/scripts/release/configure_macos_pkg.py" "$PKG_PREFIX/share/axyron-core/installer/configure_macos_pkg.py"
 
 # Convert only absolute links that point back into the source prefix to
@@ -193,8 +194,9 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 # at build time; this placeholder is never executed in a release artifact.
 exit 70
 POSTINSTALL
+/bin/cp "$ROOT_DIR/scripts/release/macos_pkg_preinstall" "$PKG_SCRIPTS/preinstall"
 /bin/cp "$ROOT_DIR/scripts/release/macos_pkg_postinstall" "$PKG_SCRIPTS/postinstall"
-/bin/chmod 755 "$PKG_SCRIPTS/postinstall"
+/bin/chmod 755 "$PKG_SCRIPTS/preinstall" "$PKG_SCRIPTS/postinstall"
 
 COMPONENT="$WORK/axyron-core-component.pkg"
 OUTPUT_DIR="${OUTPUT_DIR:-$ROOT_DIR/dist/macos}"
