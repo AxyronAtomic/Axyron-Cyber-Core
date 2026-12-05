@@ -18,7 +18,8 @@ from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
 from core.integrity.guardian import IntegrityManifest, IntegrityReport, _hash_beneath_root
-from core.protection.state_machine import ARPSState
+from core.protection.sqlite_store import ARPSStateStore
+from core.protection.state_machine import ARPSState, ARPSEvent
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _ALLOWED_FINDINGS = frozenset({"HASH_MISMATCH", "CRITICAL_FILE_MISSING"})
@@ -117,7 +118,7 @@ class ARPSCleanupPlanner:
         manifest: IntegrityManifest,
         trusted_public_key: bytes | str,
         installation_root: str | Path,
-        current_state: ARPSState,
+        state_store: ARPSStateStore,
     ) -> ARPSCleanupPlan:
         if not isinstance(report, IntegrityReport) or not report.verified:
             raise ARPSCleanupPlanError("authenticated integrity report is required")
@@ -135,6 +136,12 @@ class ARPSCleanupPlanner:
             raise ARPSCleanupPlanError("integrity manifest signature is not trusted")
         if not report.findings:
             raise ARPSCleanupPlanError("cleanup plan requires at least one verified integrity finding")
+        if not isinstance(state_store, ARPSStateStore):
+            raise TypeError("state_store must be an ARPSStateStore")
+        try:
+            current_state = state_store.state
+        except Exception:
+            raise ARPSCleanupPlanError("persistent ARPS state could not be verified") from None
         if current_state is not ARPSState.CLEANUP_PENDING:
             raise ARPSCleanupPlanError("ARPS must be in CLEANUP_PENDING before planning")
         if not isinstance(installation_root, (str, Path)) or not str(installation_root).strip():
