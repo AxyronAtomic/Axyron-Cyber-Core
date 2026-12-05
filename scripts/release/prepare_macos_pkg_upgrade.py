@@ -83,6 +83,28 @@ def prepare(prefix: Path) -> None:
             raise RuntimeError("trusted launchd uninstaller is missing; refusing to replace a potentially running runtime")
         subprocess.run([str(venv_python), str(uninstaller), "--prefix", str(prefix)], check=True)
 
+    domain = f"gui/{os.getuid()}"
+    loaded = subprocess.run(
+        ["launchctl", "print", f"{domain}/{LABEL}"],
+        check=False, capture_output=True, text=True,
+    )
+    if loaded.returncode == 0:
+        stopped = subprocess.run(
+            ["launchctl", "bootout", f"{domain}/{LABEL}"],
+            check=False, capture_output=True, text=True,
+        )
+        if stopped.returncode != 0:
+            raise RuntimeError("launchd refused to stop the previous service; refusing to replace its runtime")
+        loaded = subprocess.run(
+            ["launchctl", "print", f"{domain}/{LABEL}"],
+            check=False, capture_output=True, text=True,
+        )
+    if loaded.returncode == 0:
+        raise RuntimeError("previous LaunchAgent remains loaded; refusing to replace its runtime")
+    diagnostic = f"{loaded.stdout}\\n{loaded.stderr}".casefold()
+    if "could not find service" not in diagnostic and "service not found" not in diagnostic:
+        raise RuntimeError("could not verify that the previous LaunchAgent is stopped; refusing runtime replacement")
+
     _remove_managed(prefix)
     print("Stopped the previous LaunchAgent and removed only managed program directories.")
     print("Customer config, trust/keyring, state, and logs were preserved.")
