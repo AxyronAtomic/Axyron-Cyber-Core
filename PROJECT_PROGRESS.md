@@ -1,3 +1,14 @@
+## Carrera 2 — bloqueo interproceso de refresh OAuth en Windows (2026-12-04)
+
+- Ampliado `core/platform/refresh_lock.py`: Windows utiliza `LockFileEx` sobre un archivo por instalación bajo `%LOCALAPPDATA%\\Axyron-Core\\locks`; el handle se abre sin seguir reparse points y se validan los atributos del directorio raíz, directorios de la aplicación y archivo de lock.
+- Se mantiene Linux `flock` sin cambios funcionales. macOS sigue bloqueado de forma explícita hasta disponer de un mecanismo equivalente.
+- Añadida prueba de contención entre procesos independientes, condicionada a Windows; las pruebas Linux existentes quedan limitadas explícitamente a Linux.
+- **Riesgo por validar:** la seguridad ACL de los directorios Windows depende de la ACL heredada de `%LOCALAPPDATA%`; debe comprobarse en instalación limpia y bajo la identidad real del servicio. No se afirma validación operacional de Win32 ni de SCM.
+- **No ejecutado:** tests, Python en Windows, PowerShell, SCM, builds, instaladores, CI/Actions ni despliegues. Revisión estática únicamente.
+- **Progreso:** sin cambios; Carrera 2 permanece ABIERTA.
+
+---
+
 ## Carrera 2 — Windows SCM runtime configuration gate (2026-12-04)
 
 - Endurecido `core/service/windows_service.py`: antes de lanzar el proceso hijo, rechaza configuración no-JSON-object, archivos no regulares/reparse points o mayores de 64 KiB, binds distintos de `127.0.0.1`, licencia no obligatoria y rutas de keyring/Integrity Guardian ausentes o no absolutas.
