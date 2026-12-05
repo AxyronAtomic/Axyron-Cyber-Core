@@ -186,6 +186,13 @@ try {
     $env:PYTHONPATH = $PreviousPythonPath
 }
 $WixExe = (Get-Command $Wix -ErrorAction Stop).Source
+$WixVersionOutput = & $WixExe --version
+if ($LASTEXITCODE -ne 0 -or $WixVersionOutput -notmatch '^(?<major>\d+)\.') {
+    throw "Could not determine the installed WiX Toolset version."
+}
+if ([int]$Matches.major -lt 5) {
+    throw "WiX Toolset 5 or newer is required for the Files harvesting syntax in windows-product.wxs."
+}
 $SignToolExe = (Get-Command $SignTool -ErrorAction Stop).Source
 $Wxs = Join-Path $PSScriptRoot "windows-product.wxs"
 Require-File $Wxs "WiX product definition"
