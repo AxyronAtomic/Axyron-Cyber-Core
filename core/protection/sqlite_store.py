@@ -193,44 +193,53 @@ class ARPSStateStore:
 
     @property
     def state(self) -> ARPSState:
-        with self._lock:
-            self._ensure_open()
-            self._verify_locked()
-            row = self._connection.execute(
-                "SELECT state FROM arps_snapshot WHERE singleton=1"
-            ).fetchone()
-            try:
-                return ARPSState(row[0])
-            except (TypeError, ValueError) as exc:
-                raise ARPSStateIntegrityError("ARPS state snapshot is invalid") from exc
+        return self.snapshot()[0]
 
     def snapshot(self) -> tuple[ARPSState, int, str]:
-        """Return one verified state/sequence/digest snapshot under the store lock."""
+        """Return one verified state/sequence/digest snapshot in a read transaction."""
         with self._lock:
             self._ensure_open()
-            self._verify_locked()
-            row = self._connection.execute(
-                "SELECT state,sequence,digest FROM arps_snapshot WHERE singleton=1"
-            ).fetchone()
+            self._connection.execute("BEGIN")
             try:
-                return ARPSState(row[0]), row[1], row[2]
-            except (TypeError, ValueError) as exc:
-                raise ARPSStateIntegrityError("ARPS state snapshot is invalid") from exc
+                self._verify_locked()
+                row = self._connection.execute(
+                    "SELECT state,sequence,digest FROM arps_snapshot WHERE singleton=1"
+                ).fetchone()
+                result = (ARPSState(row[0]), row[1], row[2])
+                self._connection.execute("COMMIT")
+                return result
+            except Exception:
+                self._connection.execute("ROLLBACK")
+                raise
 
     def history(self) -> tuple[ARPSStateEvent, ...]:
         with self._lock:
             self._ensure_open()
-            self._verify_locked()
-            rows = self._connection.execute("""
-                SELECT sequence,event_id,from_state,event,to_state,occurred_at,previous_digest,digest
-                FROM arps_events ORDER BY sequence
-            """).fetchall()
-            return tuple(self._decode_event(row) for row in rows)
+            self._connection.execute("BEGIN")
+            try:
+                self._verify_locked()
+                rows = self._connection.execute("""
+                    SELECT sequence,event_id,from_state,event,to_state,occurred_at,previous_digest,digest
+                    FROM arps_events ORDER BY sequence
+                """).fetchall()
+                result = tuple(self._decode_event(row) for row in rows)
+                self._connection.execute("COMMIT")
+                return result
+            except Exception:
+                self._connection.execute("ROLLBACK")
+                raise
 
     def verify(self) -> bool:
         with self._lock:
             self._ensure_open()
-            return self._verify_locked()
+            self._connection.execute("BEGIN")
+            try:
+                result = self._verify_locked()
+                self._connection.execute("COMMIT")
+                return result
+            except Exception:
+                self._connection.execute("ROLLBACK")
+                raise
 
     def transition(
         self,
