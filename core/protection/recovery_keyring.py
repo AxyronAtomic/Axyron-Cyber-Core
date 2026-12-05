@@ -138,10 +138,16 @@ class RecoveryKeyringVerifier:
         trusted: dict[str, RecoveryTrustedKey] = {}
         seen_material: set[bytes] = set()
         for entry in entries:
-            if not isinstance(entry, dict) or set(entry) != {
+            required_key_fields = {
                 "key_id", "public_key", "not_before", "expires_at", "revoked_at",
-            }:
+            }
+            if not isinstance(entry, dict) or set(entry) not in (
+                required_key_fields, required_key_fields | {"purpose"},
+            ):
                 raise RecoveryKeyringError("key entry fields are incomplete or unknown")
+            purpose = entry.get("purpose", "recovery_admin")
+            if purpose not in {"recovery_admin", "release_signing"}:
+                raise RecoveryKeyringError("key purpose is unsupported")
             key_id = entry["key_id"]
             if not isinstance(key_id, str) or not key_id.strip() or len(key_id) > 128:
                 raise RecoveryKeyringError("key_id is invalid")
@@ -177,6 +183,7 @@ class RecoveryKeyringVerifier:
                 not_before=not_before,
                 expires_at=key_expires,
                 revoked_at=revoked,
+                purpose=purpose,
             )
 
         payload = _canonical(raw)
