@@ -75,15 +75,18 @@ class ARPSStartupBootstrapTests(unittest.TestCase):
                 self.assertEqual(store.state, ARPSState.RECOVERY_PENDING)
                 self.assertEqual(store.history(), before)
 
-    def test_recovered_installation_stays_blocked_until_clean_reassessment(self):
+    def test_recovery_completion_cannot_be_bypassed_by_startup_assessment(self):
         with tempfile.TemporaryDirectory() as directory:
             with self._store(directory) as store:
                 store.transition(ARPSEvent.INITIAL_TAMPER_CONFIRMED)
                 store.transition(ARPSEvent.LOCKDOWN_APPLIED)
                 store.transition(ARPSEvent.RECOVERY_CHALLENGE_ISSUED)
-                store.transition(ARPSEvent.RECOVERY_ACTIONS_COMPLETED)
+                with self.assertRaises(PermissionError):
+                    store.transition(ARPSEvent.RECOVERY_ACTIONS_COMPLETED)
+                before = store.history()
                 assess_and_record_startup(store, _Assessor(ARPSClassification.CLEAN))
-                self.assertEqual(store.state, ARPSState.RECOVERED)
+                self.assertEqual(store.state, ARPSState.RECOVERY_PENDING)
+                self.assertEqual(store.history(), before)
 
     def test_clean_assessment_does_not_turn_offline_grace_into_online_normal(self):
         with tempfile.TemporaryDirectory() as directory:
