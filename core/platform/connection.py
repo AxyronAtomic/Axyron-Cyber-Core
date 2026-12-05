@@ -836,8 +836,70 @@ class CorePlatformConnection:
         finally:
             self._end_operation()
 
+    async def logout(self) -> None:
+        """Revoke this installation's remote OAuth family, then clear local credentials.
+
+        Unlike disconnect(), logout contacts Platform and invalidates the complete
+        refresh-token family. A transport failure leaves the saved credential
+        intact so the caller can retry; an HTTP 401 means the remote bearer is
+        already unusable and local credentials should be discarded.
+        """
+        generation = self._begin_operation()
+        revoked = False
+        installation_id: str | None = None
+        try:
+            self._assert_operation_active(generation)
+            snapshot = self._state.snapshot()
+            installation_id = snapshot.installation_id
+            if not installation_id:
+                raise PlatformAPIError("Core installation is not registered for remote logout")
+            bearer = await self._platform_bearer()
+            self._assert_operation_active(generation)
+            try:
+                response = await self._api.post_json(
+                    "api/core/oauth/revoke",
+                    {},
+                    bearer_token=bearer,
+                    request_id="core-revoke-" + uuid.uuid4().hex,
+                )
+            except PlatformAPIError as exc:
+                if exc.status_code != 401:
+                    raise
+                # A previous revoke may have committed while its response was
+                # lost. A 401 proves this bearer is no longer usable.
+                revoked = True
+            else:
+                self._assert_operation_active(generation)
+                if not isinstance(response, dict) or response.get("ok") is not True or response.get("revoked") is not True:
+                    raise PlatformAPIError("Axyron Platform did not confirm Core session revocation")
+                revoked = True
+
+            try:
+                self._get_service_auth().clear(installation_id=installation_id)
+            except CoreServiceAuthError:
+                raise PlatformAPIError(
+                    "Remote Core session was revoked but its local credential could not be cleared"
+                ) from None
+        finally:
+            if revoked:
+                with self._lifecycle_lock:
+                    self._lifecycle_generation += 1
+                    self._session.clear()
+                    self._platform_unreachable = False
+                    self._account_email = None
+                    self._selected_model_id = None
+                    self._models = ()
+                    self._replace_capabilities(())
+                    self._replace_policy(())
+                    self._capability_installation_id = None
+            self._end_operation()
+
     def disconnect(self) -> None:
-        """Invalidate the in-memory session and cancel lifecycle-owned operations."""
+        """Invalidate the in-memory session and cancel lifecycle-owned operations.
+
+        This is a local-only operation. Use the asynchronous logout() method when
+        the remote Platform OAuth family must also be revoked.
+        """
         with self._lifecycle_lock:
             if self._close_requested:
                 return
