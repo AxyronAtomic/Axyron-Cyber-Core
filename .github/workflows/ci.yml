@@ -282,21 +282,26 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e .
-          {
-            echo 'AXYRON_RELEASE_MANIFEST_PRIVATE_KEY<<AXYRON_TEST_KEY_EOF'
-            python - <<'PY'
+          python - <<'PY'
+          import os
           from cryptography.hazmat.primitives import serialization
           from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
           key = Ed25519PrivateKey.generate()
-          print(key.private_bytes(
+          pem = key.private_bytes(
               encoding=serialization.Encoding.PEM,
               format=serialization.PrivateFormat.PKCS8,
               encryption_algorithm=serialization.NoEncryption(),
-          ).decode("utf-8"), end="")
+          ).decode("utf-8")
+          for line in pem.splitlines():
+              print(f"::add-mask::{line}")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              env_file.write("AXYRON_RELEASE_MANIFEST_PRIVATE_KEY<<AXYRON_TEST_KEY_EOF\\n")
+              env_file.write(pem)
+              if not pem.endswith("\\n"):
+                  env_file.write("\\n")
+              env_file.write("AXYRON_TEST_KEY_EOF\\n")
           PY
-            echo
-            echo 'AXYRON_TEST_KEY_EOF'
-          } >> "$GITHUB_ENV"
       - name: Acquire and verify pinned embedded CPython runtime
         run: bash scripts/release/fetch_python_runtime_linux_amd64.sh
       - name: Build unsigned test-only Debian package with ephemeral manifest key
