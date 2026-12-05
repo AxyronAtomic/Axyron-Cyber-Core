@@ -196,8 +196,9 @@ class ARPSRecoveryExecutorTests(unittest.TestCase):
         self.journal.transition_action(plan.plan_id, 0, "started")
 
         quarantine_root = self.install / ".axyron-quarantine"
+        quarantine_root.mkdir(mode=0o700)
         quarantine_plan = quarantine_root / plan.plan_id
-        quarantine_plan.mkdir(parents=True, mode=0o700)
+        quarantine_plan.mkdir(mode=0o700)
         target = quarantine_plan / "000000-core.bin"
         os.rename(source, target)  # Simulate a crash after the atomic move.
 
