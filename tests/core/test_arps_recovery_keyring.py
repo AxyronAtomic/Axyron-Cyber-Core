@@ -120,6 +120,27 @@ class RecoveryKeyringTests(unittest.TestCase):
             store.accept(3, "c" * 64)
             store.close()
 
+    def test_verify_and_accept_persists_version_before_returning_keys(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = RecoveryKeyringVersionStore(Path(directory) / "keyring.sqlite")
+            verifier = RecoveryKeyringVerifier()
+            keys = verifier.verify_and_accept(
+                self.document(),
+                root_public_key=self.root_public,
+                version_store=store,
+                now=self.now,
+            )
+            self.assertIn("admin-2026", keys)
+            rollback = dict(self.payload, keyring_version=0)
+            with self.assertRaises(RecoveryKeyringError):
+                verifier.verify_and_accept(
+                    self.document(rollback),
+                    root_public_key=self.root_public,
+                    version_store=store,
+                    now=self.now,
+                )
+            store.close()
+
     def test_version_store_persists_across_reopen(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "keyring.sqlite"
