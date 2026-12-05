@@ -1369,3 +1369,12 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 
 
 - Aceptación de CI de la integración: run `47518068428`, commit de código `dbe13d867cc6817136a4be65ca1da5be0899fd9b`; 925 tests aprobados y 4/4 jobs exitosos. Las actualizaciones posteriores de documentación tienen ejecuciones separadas.
+
+
+### ARPS-4 — autorización ligada al digest exacto del plan (2026-12-05)
+
+- Se amplió el esquema de autorización con `target_plan_digest` opcional, validado como SHA-256 hexadecimal canónico.
+- `RecoveryManager.authorize()` ahora exige `expected_plan_digest` y rechaza cualquier autorización cuyo digest firmado no coincida exactamente. Esto evita reutilizar una autorización válida para un plan distinto.
+- La puerta sigue exigiendo `RECOVERY_PENDING`, secuencia exacta del journal, keyring firmado por raíz y snapshot idéntico antes/después. No ejecuta acciones.
+- Test nuevo de sustitución del digest del plan. CI `47518341431`, commit `25bbe72e0400d9f68a769766b035ec03ef608cbe`: SUCCESS, 4/4 jobs, **926 tests aprobados**, smoke installers Linux/Windows/macOS aprobados, SBOM generado y `pip-audit` sin vulnerabilidades conocidas.
+- Progreso global sin cambios. Sigue pendiente implementar y validar un executor transaccional con journal, atomicidad/rollback por archivo, restauración desde artefactos firmados y recuperación de interrupciones.
