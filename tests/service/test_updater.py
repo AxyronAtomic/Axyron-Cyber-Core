@@ -236,6 +236,20 @@ class SignedUpdaterTests(unittest.TestCase):
                     output_path=root / "channel.json",
                 )
 
+    def test_downgrade_rejection_also_cleans_staged_candidate(self):
+        public, feed, manifest, artifact = self._build_channel()
+        client = self._client(public, feed, manifest, artifact)
+        candidate = client.check_for_update("1.1.0")
+        with patch("core.service.updater._installed_version", return_value="1.3.0"):
+            with self.assertRaisesRegex(UpdateError, "downgrade refused"):
+                client.apply_update(
+                    candidate,
+                    root="/tmp/axyron-test",
+                    restart_service=lambda: None,
+                    health_check=lambda: True,
+                )
+        self.assertTrue(candidate._consumed)
+
     def test_apply_requires_valid_candidate_and_uses_health_checked_lifecycle(self):
         public, feed, manifest, artifact = self._build_channel()
         client = self._client(public, feed, manifest, artifact)
