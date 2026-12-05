@@ -9,7 +9,8 @@ from unittest.mock import patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from core.service.update import ReleaseArtifact, ReleaseManifest
+from core.service.update import ReleaseArtifact, ReleaseManifest, write_manifest
+from scripts.release.build_update_feed import build_feed_document
 from core.service.updater import (
     UpdateClient,
     UpdateError,
@@ -138,6 +139,98 @@ class SignedUpdaterTests(unittest.TestCase):
         self.assertTrue(_version_is_newer("1.0.0-rc.2", "1.0.0-rc.1"))
         self.assertFalse(_version_is_newer("1.0.0-alpha", "1.0.0"))
         self.assertFalse(_version_is_newer("1.0.0-rc.1", "1.0.0-rc.2"))
+
+    def test_publisher_builds_feed_only_from_matching_signed_manifest(self):
+        public, feed, manifest_document, artifact = self._build_channel()
+        del feed
+        key = Ed25519PrivateKey.generate()
+        payload_digest = hashlib.sha256(artifact).hexdigest()
+        unsigned_manifest = ReleaseManifest(
+            version="1.2.0",
+            artifacts=(ReleaseArtifact(
+                artifact="packages/axyron-core.whl",
+                sha256=payload_digest,
+            ),),
+        )
+        signature = base64.b64encode(key.sign(unsigned_manifest.signing_payload())).decode("ascii")
+        signed_manifest = ReleaseManifest(
+            version=unsigned_manifest.version,
+            artifacts=unsigned_manifest.artifacts,
+            signature=signature,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            private_path = root / "publisher.pem"
+            private_path.write_bytes(key.private_bytes(
+                encoding=serialization.Encoding.PEM,
+                format=serialization.PrivateFormat.PKCS8,
+                encryption_algorithm=serialization.NoEncryption(),
+            ))
+            private_path.chmod(0o600)
+            artifact_path = root / "axyron-core.whl"
+            artifact_path.write_bytes(artifact)
+            manifest_path = write_manifest(root / "manifest.json", signed_manifest)
+            output = build_feed_document(
+                manifest_path=manifest_path,
+                artifact_path=artifact_path,
+                private_key_path=private_path,
+                channel="stable",
+                platform="linux-x86_64",
+                manifest_url="https://updates.example.test/releases/1.2.0/manifest.json",
+                artifact_url="https://updates.example.test/releases/1.2.0/packages/axyron-core.whl",
+                output_path=root / "channel.json",
+            )
+            self.assertTrue(output.is_file())
+            parsed = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(parsed["version"], "1.2.0")
+            self.assertEqual(parsed["artifact_sha256"], payload_digest)
+            self.assertEqual(parsed["artifact_size"], len(artifact))
+            from core.service.updater import UpdateFeed
+            UpdateFeed.parse(
+                output.read_bytes(),
+                trusted_public_key=key.public_key().public_bytes_raw(),
+                allowed_hosts=frozenset({self.HOST}),
+                expected_channel="stable",
+                expected_platform="linux-x86_64",
+            )
+
+    def test_publisher_refuses_group_or_world_readable_private_key(self):
+        key = Ed25519PrivateKey.generate()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            private_path = root / "publisher.pem"
+            private_path.write_bytes(key.private_bytes(
+                encoding=serialization.Encoding.PEM,
+                format=serialization.PrivateFormat.PKCS8,
+                encryption_algorithm=serialization.NoEncryption(),
+            ))
+            private_path.chmod(0o644)
+            artifact = b"payload"
+            manifest = ReleaseManifest(
+                version="1.2.0",
+                artifacts=(ReleaseArtifact(
+                    artifact="packages/core.whl",
+                    sha256=hashlib.sha256(artifact).hexdigest(),
+                ),),
+            )
+            signature = base64.b64encode(key.sign(manifest.signing_payload())).decode("ascii")
+            signed = ReleaseManifest(
+                version=manifest.version, artifacts=manifest.artifacts, signature=signature,
+            )
+            manifest_path = write_manifest(root / "manifest.json", signed)
+            artifact_path = root / "core.whl"
+            artifact_path.write_bytes(artifact)
+            with self.assertRaisesRegex(ValueError, "owner-only"):
+                build_feed_document(
+                    manifest_path=manifest_path,
+                    artifact_path=artifact_path,
+                    private_key_path=private_path,
+                    channel="stable",
+                    platform="linux-x86_64",
+                    manifest_url="https://updates.example.test/manifest.json",
+                    artifact_url="https://updates.example.test/core.whl",
+                    output_path=root / "channel.json",
+                )
 
     def test_apply_requires_valid_candidate_and_uses_health_checked_lifecycle(self):
         public, feed, manifest, artifact = self._build_channel()
