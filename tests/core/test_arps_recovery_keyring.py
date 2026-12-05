@@ -65,6 +65,25 @@ class RecoveryKeyringTests(unittest.TestCase):
         self.assertEqual(keys["admin-2026"].public_key, self.admin_public)
         self.assertEqual(keys["admin-2026"].expires_at, self.now + timedelta(days=10))
 
+    def test_key_purpose_is_explicit_and_malformed_purpose_is_rejected(self):
+        release_key = Ed25519PrivateKey.generate().public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        release_entry = {
+            "key_id": "release-2026",
+            "public_key": base64.b64encode(release_key).decode("ascii"),
+            "not_before": (self.now - timedelta(days=1)).isoformat(),
+            "expires_at": (self.now + timedelta(days=10)).isoformat(),
+            "revoked_at": None,
+            "purpose": "release_signing",
+        }
+        _, _, keys = self.verify(self.document(dict(self.payload, keys=[release_entry])))
+        self.assertEqual(keys["release-2026"].purpose, "release_signing")
+        malformed = dict(self.payload, keys=[dict(self.payload["keys"][0], purpose=[])])
+        with self.assertRaises(RecoveryKeyringError):
+            self.verify(self.document(malformed))
+
     def test_rejects_invalid_root_signature_and_unknown_fields(self):
         with self.assertRaises(RecoveryKeyringError):
             self.verify(self.document(signer=Ed25519PrivateKey.generate()))
