@@ -21,7 +21,7 @@ from core.protection.recovery_manager import RecoveryManager
 from core.protection.recovery_release import RecoveryReleaseFile, RecoveryReleaseManifest
 from core.protection.recovery_restore_executor import ARPSReleaseRestoreExecutor, RecoveryRestoreError
 from core.protection.recovery_keyring import RecoveryKeyringVersionStore
-from core.protection.recovery_store import RecoveryChallengeStore
+from core.protection.recovery_store import RecoveryChallengeStore, RecoveryChallengeError
 from core.protection.sqlite_store import ARPSStateStore
 from core.protection.state_machine import ARPSEvent, ARPSState
 
@@ -222,8 +222,16 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
         with self.assertRaises(Exception):
             self._restore()
         self.assertFalse((self.install / self.path).exists())
-        self.assertFalse(self.journal.verify() is False)
-        self.assertEqual(self.journal.snapshot(self.plan.plan_id) if False else "not-prepared", "not-prepared")
+        self.assertTrue(self.journal.verify())
+        trusted = self.manager._keyring_verifier.verify(
+            self.keyring, root_public_key=self.root_public,
+        )[2]
+        with self.assertRaises(RecoveryChallengeError):
+            self.challenges.verify_consumed(
+                self.authorization,
+                verifier=self.manager._authorization_verifier,
+                trusted_keyring=trusted,
+            )
 
     def test_refuses_existing_destination_without_overwriting(self):
         target = self.install / self.path
