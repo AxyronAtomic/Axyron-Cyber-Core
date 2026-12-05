@@ -69,8 +69,8 @@ def _rename_noreplace(libc: ctypes.CDLL, source_fd: int, source: str, target_fd:
 
 def _open_absolute_directory_no_follow(path: str) -> int:
     candidate = Path(path)
-    if not candidate.is_absolute():
-        raise RecoveryExecutorError("installation root must be an absolute path")
+    if not candidate.is_absolute() or ".." in candidate.parts or os.path.normpath(str(candidate)) != str(candidate):
+        raise RecoveryExecutorError("installation root must be an absolute normalized path without traversal")
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
     current = os.open("/", flags)
     try:
@@ -171,6 +171,12 @@ class ARPSRecoveryExecutor:
         libc = _require_linux_renameat2()
         if not isinstance(plan, ARPSCleanupPlan) or not plan.verify_digest() or not plan.items:
             raise RecoveryExecutorError("cleanup plan is invalid or empty")
+        try:
+            canonical_plan_id = str(uuid.UUID(plan.plan_id))
+        except (ValueError, TypeError, AttributeError):
+            raise RecoveryExecutorError("plan_id must be a canonical UUID") from None
+        if canonical_plan_id != plan.plan_id:
+            raise RecoveryExecutorError("plan_id must be a canonical UUID")
         if not isinstance(manifest, IntegrityManifest) or not manifest.verify_signature(manifest_public_key):
             raise RecoveryExecutorError("a valid signed integrity manifest is required")
         if hashlib.sha256(manifest.signing_payload()).hexdigest() != plan.manifest_payload_sha256:
@@ -315,18 +321,29 @@ class ARPSRecoveryExecutor:
             _rename_noreplace(libc, source_parent_fd, source_name, quarantine_plan_fd, target_name)
             os.fsync(source_parent_fd)
             os.fsync(quarantine_plan_fd)
-            moved_fd = os.open(
-                target_name, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
-                dir_fd=quarantine_plan_fd,
-            )
+            moved_fd = -1
             try:
+                moved_fd = os.open(
+                    target_name, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0),
+                    dir_fd=quarantine_plan_fd,
+                )
                 moved_info = os.fstat(moved_fd)
                 if (moved_info.st_dev, moved_info.st_ino) != (opened_info.st_dev, opened_info.st_ino):
                     raise RecoveryExecutorError("quarantined object identity differs from the validated source")
                 if _hash_fd(moved_fd) != item.actual_sha256:
                     raise RecoveryExecutorError("quarantined object digest differs from the validated source")
+            except Exception:
+                # Undo an unexpected path substitution if the original name is still free.
+                try:
+                    _rename_noreplace(libc, quarantine_plan_fd, target_name, source_parent_fd, source_name)
+                    os.fsync(quarantine_plan_fd)
+                    os.fsync(source_parent_fd)
+                except OSError:
+                    pass
+                raise
             finally:
-                os.close(moved_fd)
+                if moved_fd >= 0:
+                    os.close(moved_fd)
             self._journal.transition_action(plan.plan_id, index, "completed")
             self._journal.transition_action(plan.plan_id, index, "verified")
         except Exception:
