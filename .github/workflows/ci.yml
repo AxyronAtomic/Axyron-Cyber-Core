@@ -267,3 +267,52 @@ jobs:
       - name: Run Windows installer
         shell: pwsh
         run: ./scripts/install/windows.ps1
+
+  runtime-deb-linux:
+    name: Embedded runtime and Debian package build (Linux amd64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build dependencies and create ephemeral signing key
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+          TEST_KEY="$(python - <<'PY'
+          from cryptography.hazmat.primitives import serialization
+          from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+          key = Ed25519PrivateKey.generate()
+          pem = key.private_bytes(
+              encoding=serialization.Encoding.PEM,
+              format=serialization.PrivateFormat.PKCS8,
+              encryption_algorithm=serialization.NoEncryption(),
+          ).decode("utf-8")
+          print(pem.replace("\\n", "\\\\n"), end="")
+          PY
+          )"
+          echo "::add-mask::$TEST_KEY"
+          echo "AXYRON_RELEASE_MANIFEST_PRIVATE_KEY=$TEST_KEY" >> "$GITHUB_ENV"
+      - name: Acquire and verify pinned embedded CPython runtime
+        run: bash scripts/release/fetch_python_runtime_linux_amd64.sh
+      - name: Build unsigned test-only Debian package with ephemeral manifest key
+        shell: bash
+        run: |
+          AXYRON_PYTHON_RUNTIME_DIR="$PWD/dist/runtime/python-3.12.16-linux-x86_64" \\
+            bash scripts/release/build_deb.sh 0.1.0 amd64
+          PACKAGE="dist/pkg/axyron-core_0.1.0_amd64.deb"
+          test -s "$PACKAGE"
+          test "$(dpkg-deb --field "$PACKAGE" Package)" = "axyron-core"
+          test "$(dpkg-deb --field "$PACKAGE" Architecture)" = "amd64"
+          dpkg-deb --contents "$PACKAGE" | grep -F "opt/axyron-core/runtime/bin/python3.12"
+          echo "Test-only Debian package build passed; no publisher signature or release was produced."
+      - name: Upload test-only Debian package diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: debian-runtime-package-smoke
+          path: dist/pkg/axyron-core_0.1.0_amd64.deb
+          if-no-files-found: ignore
