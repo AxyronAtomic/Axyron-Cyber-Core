@@ -76,7 +76,6 @@ $ManifestSource = Resolve-PlainFile $IntegrityManifest "Signed Integrity Guardia
 $IntegrityKeySource = Resolve-PlainFile $IntegrityPublicKey "Integrity Guardian public key"
 $LicenseKeySource = Resolve-PlainFile $LicenseKeyring "CORE public license keyring"
 Assert-NoReparseTree $VenvSource
-Assert-NoReparseTree $ManagedPythonSource
 
 $PythonSource = Join-Path $VenvSource "Scripts\python.exe"
 $SitePackagesSource = Join-Path $VenvSource "Lib\site-packages"
@@ -89,10 +88,12 @@ $RuntimeMetadata = $RuntimeMetadataJson | ConvertFrom-Json -ErrorAction Stop
 $BaseHomeSource = Resolve-PlainDirectory $RuntimeMetadata.base_prefix "Staged venv base Python home"
 $BaseExecutableSource = Resolve-PlainFile $RuntimeMetadata.base_executable "Staged venv base Python executable"
 $ManagedRootPrefix = $ManagedPythonSource.TrimEnd([char]92, [char]47) + [IO.Path]::DirectorySeparatorChar
+$BaseHomePrefix = $BaseHomeSource.TrimEnd([char]92, [char]47) + [IO.Path]::DirectorySeparatorChar
 if (-not $BaseHomeSource.StartsWith($ManagedRootPrefix, [StringComparison]::OrdinalIgnoreCase) -or
-    -not $BaseExecutableSource.StartsWith($ManagedRootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-    throw "Staged venv depends on a base interpreter outside ManagedPythonRoot; the MSI would not be self-contained."
+    -not $BaseExecutableSource.StartsWith($BaseHomePrefix, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "Staged venv depends on a base interpreter outside its managed CPython installation; the MSI would not be self-contained."
 }
+Assert-NoReparseTree $BaseHomeSource
 $RelativeBaseHome = [IO.Path]::GetRelativePath($ManagedPythonSource, $BaseHomeSource)
 if ([IO.Path]::IsPathRooted($RelativeBaseHome) -or $RelativeBaseHome -eq ".." -or
     $RelativeBaseHome.StartsWith(".." + [IO.Path]::DirectorySeparatorChar)) {
@@ -185,8 +186,8 @@ $Temp = Join-Path $Parent (".axyron-payload-" + [Guid]::NewGuid().ToString("N"))
 try {
     New-Item -ItemType Directory -Path $Temp | Out-Null
     Copy-PlainTree $VenvSource (Join-Path $Temp "venv")
-    Copy-PlainTree $ManagedPythonSource (Join-Path $Temp "python")
     $TempBaseHome = Join-Path (Join-Path $Temp "python") $RelativeBaseHome
+    Copy-PlainTree $BaseHomeSource $TempBaseHome
     if (-not (Test-Path -LiteralPath $TempBaseHome -PathType Container)) {
         throw "Copied MSI payload is missing the managed CPython base runtime."
     }
