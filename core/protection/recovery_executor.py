@@ -44,6 +44,22 @@ _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _QUARANTINE_ROOT = ".axyron-quarantine"
 
 
+def _lock_installation(directory_fd: int) -> None:
+    """Acquire the cooperative exclusive lock for an open installation directory."""
+    import fcntl
+
+    if not stat.S_ISDIR(os.fstat(directory_fd).st_mode):
+        raise RecoveryExecutorError("installation lock descriptor must reference a directory")
+    fcntl.flock(directory_fd, fcntl.LOCK_EX)
+
+
+def _unlock_installation(directory_fd: int) -> None:
+    """Release a lock acquired by _lock_installation."""
+    import fcntl
+
+    fcntl.flock(directory_fd, fcntl.LOCK_UN)
+
+
 def _require_linux_renameat2() -> ctypes.CDLL:
     if not sys.platform.startswith("linux") or os.name != "posix":
         raise RecoveryExecutorError("file recovery executor is currently supported only on Linux")
@@ -228,7 +244,7 @@ class ARPSRecoveryExecutor:
         results: list[QuarantineResult] = []
         installation_locked = False
         try:
-            fcntl.flock(root_fd, fcntl.LOCK_EX)
+            _lock_installation(root_fd)
             installation_locked = True
             if self._state_store.snapshot() != (
                 ARPSState.RECOVERY_PENDING, plan.state_sequence, plan.state_digest,
@@ -275,7 +291,7 @@ class ARPSRecoveryExecutor:
         finally:
             if installation_locked:
                 try:
-                    fcntl.flock(root_fd, fcntl.LOCK_UN)
+                    _unlock_installation(root_fd)
                 except OSError:
                     pass
             os.close(root_fd)
