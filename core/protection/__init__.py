@@ -6,6 +6,7 @@ from core.protection.recovery_store import RecoveryChallenge, RecoveryChallengeE
 from core.protection.recovery_authority import (
     RecoveryAuthorizationError,
     RecoveryAuthorizationVerifier,
+    RecoveryTrustedKey,
     VerifiedRecoveryAuthorization,
 )
 from core.protection.state_machine import (
@@ -32,6 +33,7 @@ __all__ = [
     "RecoveryChallengeStore",
     "RecoveryAuthorizationError",
     "RecoveryAuthorizationVerifier",
+    "RecoveryTrustedKey",
     "VerifiedRecoveryAuthorization",
     "ARPSStateIntegrityError",
     "ARPSStateStore",
