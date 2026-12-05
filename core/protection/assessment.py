@@ -47,49 +47,61 @@ class ARPSAssessor:
     def __init__(
         self,
         *,
-        manifest_path: str | Path,
-        installation_root: str | Path,
-        integrity_public_key_path: str | Path,
-        license_guard: Any | None,
+        manifest_path: str | Path | None = None,
+        installation_root: str | Path | None = None,
+        integrity_public_key_path: str | Path | None = None,
+        integrity_guard: Any | None = None,
+        license_guard: Any | None = None,
     ) -> None:
-        for name, value in (
-            ("manifest_path", manifest_path),
-            ("installation_root", installation_root),
-            ("integrity_public_key_path", integrity_public_key_path),
-        ):
-            if not isinstance(value, (str, Path)) or not str(value).strip():
-                raise ValueError(f"{name} must be a non-empty path")
-        self._manifest_path = Path(manifest_path)
-        self._installation_root = Path(installation_root)
-        self._integrity_public_key_path = Path(integrity_public_key_path)
+        paths = (manifest_path, installation_root, integrity_public_key_path)
+        if integrity_guard is None:
+            for name, value in zip(
+                ("manifest_path", "installation_root", "integrity_public_key_path"), paths,
+            ):
+                if not isinstance(value, (str, Path)) or not str(value).strip():
+                    raise ValueError(f"{name} must be a non-empty path when integrity_guard is not supplied")
+        elif not callable(getattr(integrity_guard, "verify", None)):
+            raise TypeError("integrity_guard must provide verify()")
+        self._manifest_path = Path(manifest_path) if manifest_path is not None else None
+        self._installation_root = Path(installation_root) if installation_root is not None else None
+        self._integrity_public_key_path = Path(integrity_public_key_path) if integrity_public_key_path is not None else None
+        self._integrity_guard = integrity_guard
         self._license_guard = license_guard
 
     def assess(self) -> ARPSAssessment:
-        try:
-            public_key = read_trusted_public_key(self._integrity_public_key_path)
-        except (OSError, ValueError, TypeError):
-            return ARPSAssessment(
-                ARPSClassification.TRUST_REVIEW,
-                "integrity_trust_anchor_unavailable",
-            )
-
-        try:
-            guardian = IntegrityGuardian(
-                manifest_path=self._manifest_path,
-                installation_root=self._installation_root,
-                trusted_public_key=public_key,
-            )
-            report = guardian.verify()
-        except (OSError, ValueError, TypeError):
-            return ARPSAssessment(
-                ARPSClassification.TRUST_REVIEW,
-                "integrity_manifest_unavailable_or_invalid",
-            )
-        except Exception:
-            return ARPSAssessment(
-                ARPSClassification.OPERATIONAL_REVIEW,
-                "integrity_verification_error",
-            )
+        if self._integrity_guard is not None:
+            try:
+                report = self._integrity_guard.verify()
+            except Exception:
+                return ARPSAssessment(
+                    ARPSClassification.OPERATIONAL_REVIEW,
+                    "integrity_verification_error",
+                )
+        else:
+            try:
+                public_key = read_trusted_public_key(self._integrity_public_key_path)
+            except (OSError, ValueError, TypeError):
+                return ARPSAssessment(
+                    ARPSClassification.TRUST_REVIEW,
+                    "integrity_trust_anchor_unavailable",
+                )
+            try:
+                guardian = IntegrityGuardian(
+                    manifest_path=self._manifest_path,
+                    installation_root=self._installation_root,
+                    trusted_public_key=public_key,
+                )
+                report = guardian.verify()
+            except (OSError, ValueError, TypeError):
+                return ARPSAssessment(
+                    ARPSClassification.TRUST_REVIEW,
+                    "integrity_manifest_unavailable_or_invalid",
+                )
+            except Exception:
+                return ARPSAssessment(
+                    ARPSClassification.OPERATIONAL_REVIEW,
+                    "integrity_verification_error",
+                )
 
         findings = tuple(finding.reason for finding in report.findings)
         if not report.verified:
