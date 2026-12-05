@@ -156,7 +156,7 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
             ],
             "recovery_sequence": self.state_snapshot[1],
             "target_plan_digest": self.plan.digest,
-            "target_release_digest": release_digest or self.release.release_digest,
+            "target_release_digest": self.release.release_digest,
         }
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
         authorization = json.dumps({
@@ -332,7 +332,7 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
             "expires_at": (challenge.expires_at - timedelta(seconds=1)).isoformat(),
             "actions": ["rollback_restored_component"],
             "recovery_sequence": self.state_snapshot[1],
-            "target_release_digest": self.release.release_digest,
+            "target_release_digest": release_digest or self.release.release_digest,
             "target_plan_digest": self.plan.digest,
         }
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
