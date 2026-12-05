@@ -149,6 +149,8 @@ class ARPSReleaseRestoreExecutor:
         if not sys.platform.startswith("linux") or os.name != "posix":
             raise RecoveryRestoreError("atomic release restoration is currently Linux-only")
         libc = _require_linux_renameat2()
+        # Advisory lock coordinates cooperating restore, quarantine and rollback executors.
+        import fcntl
         if not isinstance(plan, ARPSCleanupPlan) or not plan.verify_digest() or not plan.items:
             raise RecoveryRestoreError("recovery plan is invalid or empty")
         if any(item.action is not ARPSCleanupAction.RESTORE_MISSING_FILE for item in plan.items):
@@ -238,10 +240,17 @@ class ARPSReleaseRestoreExecutor:
 
         staging_fd = -1
         install_fd = -1
+        installation_locked = False
         results: list[RestoredFileResult] = []
         try:
             staging_fd = _open_absolute_directory_no_follow(str(Path(staging_root).expanduser()))
             install_fd = _open_absolute_directory_no_follow(plan.installation_root)
+            fcntl.flock(install_fd, fcntl.LOCK_EX)
+            installation_locked = True
+            if self._state_store.snapshot() != (
+                ARPSState.RECOVERY_PENDING, plan.state_sequence, plan.state_digest,
+            ):
+                raise RecoveryRestoreError("ARPS state changed while waiting for the installation recovery lock")
             for index, item in enumerate(plan.items):
                 now = datetime.now(timezone.utc)
                 if now < authorization.issued_at or now >= authorization.expires_at:
@@ -284,6 +293,11 @@ class ARPSReleaseRestoreExecutor:
                     raise RecoveryRestoreError("ARPS state changed during atomic restoration")
         finally:
             if install_fd >= 0:
+                if installation_locked:
+                    try:
+                        fcntl.flock(install_fd, fcntl.LOCK_UN)
+                    except OSError:
+                        pass
                 os.close(install_fd)
             if staging_fd >= 0:
                 os.close(staging_fd)
