@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+from dataclasses import replace
 import hashlib
 import json
 import tempfile
@@ -59,6 +60,8 @@ class ARPSCleanupPlannerTests(unittest.TestCase):
             self.assertEqual(plan.items[0].action, ARPSCleanupAction.QUARANTINE_MISMATCHED_FILE)
             self.assertEqual(component.read_bytes(), b"modified")
             self.assertEqual(len(plan.digest), 64)
+            self.assertTrue(plan.verify_digest())
+            self.assertFalse(replace(plan, installation_root=str(root / "different")).verify_digest())
 
     def test_missing_owned_file_gets_restore_plan(self):
         with tempfile.TemporaryDirectory() as directory:
