@@ -84,6 +84,47 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)"
 exec "$SCRIPT_DIR/python" -m core.cli "$@"
 ENTRYPOINT
 /bin/chmod 755 "$ENTRYPOINT"
+
+# Rewrite absolute paths embedded in venv text launchers. The postinstall
+# helper restores the real current-user home after the package is installed.
+python3 - "$PREFIX" "$PKG_PREFIX" <<'PY'
+import os
+from pathlib import Path
+import stat
+import sys
+import tempfile
+
+source = Path(sys.argv[1]).resolve(strict=True)
+stage = Path(sys.argv[2]).resolve(strict=True)
+source_bytes = str(source).encode("utf-8")
+marker = b"@AXYRON_CORE_PREFIX@"
+for candidate in (stage / "venv" / "bin").rglob("*"):
+    try:
+        info = candidate.lstat()
+    except FileNotFoundError:
+        continue
+    if not stat.S_ISREG(info.st_mode):
+        continue
+    content = candidate.read_bytes()
+    if b"\\x00" in content or source_bytes not in content:
+        continue
+    updated = content.replace(source_bytes, marker)
+    fd, temporary = tempfile.mkstemp(prefix=".relocate.", dir=candidate.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(updated)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, stat.S_IMODE(info.st_mode))
+        os.replace(temporary, candidate)
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+print("macOS venv text launcher relocation markers prepared")
+PY
+
 mkdir -p "$PKG_PREFIX/trust" "$PKG_PREFIX/share/axyron-core/installer"
 for file in integrity-manifest.json integrity-public.pem; do
   /bin/cp -p "$PREFIX/trust/$file" "$PKG_PREFIX/trust/$file"
