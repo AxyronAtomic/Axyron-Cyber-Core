@@ -197,11 +197,11 @@ class RecoveryAuthorizationVerifier:
             not_before = key_material.not_before
             if not isinstance(not_before, datetime):
                 raise RecoveryAuthorizationError("trusted key not_before must be a UTC timestamp")
-            expires_at = key_material.expires_at
+            key_expires_at = key_material.expires_at
             revoked_at = key_material.revoked_at
             for field_name, timestamp in (
                 ("not_before", not_before),
-                ("expires_at", expires_at),
+                ("expires_at", key_expires_at),
                 ("revoked_at", revoked_at),
             ):
                 if timestamp is not None and (
@@ -212,7 +212,7 @@ class RecoveryAuthorizationVerifier:
                     raise RecoveryAuthorizationError(f"trusted key {field_name} must be timezone-aware UTC")
             if current < not_before:
                 raise RecoveryAuthorizationError("recovery signing key is not active yet")
-            if expires_at is not None and current >= expires_at:
+            if key_expires_at is not None and current >= key_expires_at:
                 raise RecoveryAuthorizationError("recovery signing key has expired")
             if revoked_at is not None and current >= revoked_at:
                 raise RecoveryAuthorizationError("recovery signing key has been revoked")
