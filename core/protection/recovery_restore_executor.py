@@ -8,6 +8,7 @@ deletes quarantine data, changes ARPS state, or re-enables a license.
 from __future__ import annotations
 
 import hashlib
+from datetime import datetime, timezone
 import os
 import stat
 import sys
@@ -141,7 +142,6 @@ class ARPSReleaseRestoreExecutor:
         integrity_manifest: IntegrityManifest,
         integrity_manifest_public_key: bytes | str,
         release_manifest: RecoveryReleaseManifest,
-        release_public_key: bytes | str,
         release_key_id: str,
         staging_root: str | Path,
         resume: bool = False,
@@ -161,6 +161,9 @@ class ARPSReleaseRestoreExecutor:
             raise RecoveryRestoreError("integrity manifest is not bound to the recovery plan")
         if not isinstance(release_manifest, RecoveryReleaseManifest):
             raise TypeError("release_manifest must be a RecoveryReleaseManifest")
+        release_public_key = self._recovery_manager.resolve_release_key(
+            keyring_document, root_public_key=root_public_key, key_id=release_key_id,
+        )
         if not release_manifest.verify_signature(release_public_key, expected_key_id=release_key_id):
             raise RecoveryRestoreError("signed release manifest signature, key ID or validity window is invalid")
         if not release_manifest.verify_integrity_binding(integrity_manifest):
@@ -199,6 +202,10 @@ class ARPSReleaseRestoreExecutor:
         ):
             raise RecoveryRestoreError("durable journal does not match the authorized restore plan")
 
+        from core.protection.recovery_release import verify_staged_release_file
+        for item in plan.items:
+            verify_staged_release_file(staging_root, release_files[item.relative_path])
+
         staging_fd = -1
         install_fd = -1
         results: list[RestoredFileResult] = []
@@ -206,7 +213,7 @@ class ARPSReleaseRestoreExecutor:
             staging_fd = _open_absolute_directory_no_follow(str(Path(staging_root).expanduser()))
             install_fd = _open_absolute_directory_no_follow(plan.installation_root)
             for index, item in enumerate(plan.items):
-                now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+                now = datetime.now(timezone.utc)
                 if now < authorization.issued_at or now >= authorization.expires_at:
                     raise RecoveryRestoreError("recovery authorization expired during restoration")
                 state_snapshot = self._state_store.snapshot()
