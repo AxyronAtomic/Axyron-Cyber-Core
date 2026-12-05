@@ -294,9 +294,11 @@ class CoreServiceAuthTests(unittest.IsolatedAsyncioTestCase):
         connection._models = (object(),)
         connection._capability_installation_id = INSTALLATION_ID
 
-        with patch.object(connection, "_platform_bearer", new=AsyncMock(return_value=ACCESS_TOKEN)), \\
-             patch.object(connection, "_replace_capabilities") as replace_capabilities, \\
-             patch.object(connection, "_replace_policy") as replace_policy:
+        with (
+            patch.object(connection, "_platform_bearer", new=AsyncMock(return_value=ACCESS_TOKEN)),
+            patch.object(connection, "_replace_capabilities") as replace_capabilities,
+            patch.object(connection, "_replace_policy") as replace_policy,
+        ):
             await connection.logout()
 
         self.assertEqual(connection._api.calls[0][0], "api/core/oauth/revoke")
