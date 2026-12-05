@@ -165,11 +165,14 @@ class ARPSRecoveryExecutor:
         root_public_key: bytes | str,
         manifest: IntegrityManifest,
         manifest_public_key: bytes | str,
+        resume: bool = False,
     ) -> tuple[QuarantineResult, ...]:
         """Consume signed authority, journal intent, then atomically quarantine files.
 
-        This operation is intentionally Linux-only. It does not restore missing
-        files, delete quarantine contents, or re-enable a license.
+        This operation is intentionally Linux-only. Set resume=True after a
+        process interruption to re-verify the already-consumed signed authority.
+        It does not restore missing files, delete quarantine contents, or
+        re-enable a license.
         """
         libc = _require_linux_renameat2()
         if not isinstance(plan, ARPSCleanupPlan) or not plan.verify_digest() or not plan.items:
@@ -198,13 +201,24 @@ class ARPSRecoveryExecutor:
             if item.actual_sha256 == item.expected_sha256:
                 raise RecoveryExecutorError("plan item does not represent a hash mismatch")
 
-        authorization, journal_snapshot = self._recovery_manager.authorize_and_journal_plan(
-            plan,
-            authorization_document,
-            keyring_document=keyring_document,
-            root_public_key=root_public_key,
-            journal=self._journal,
-        )
+        if type(resume) is not bool:
+            raise TypeError("resume must be a boolean")
+        if resume:
+            authorization = self._recovery_manager.resume_authorization(
+                plan,
+                authorization_document,
+                keyring_document=keyring_document,
+                root_public_key=root_public_key,
+            )
+            journal_snapshot = self._journal.prepare(plan, authorization)
+        else:
+            authorization, journal_snapshot = self._recovery_manager.authorize_and_journal_plan(
+                plan,
+                authorization_document,
+                keyring_document=keyring_document,
+                root_public_key=root_public_key,
+                journal=self._journal,
+            )
         if journal_snapshot.plan_digest != plan.digest or journal_snapshot.state_sequence != plan.state_sequence:
             raise RecoveryExecutorError("durable journal does not match the authorized plan")
 
