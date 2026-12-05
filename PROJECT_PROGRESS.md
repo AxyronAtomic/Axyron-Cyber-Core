@@ -1,3 +1,11 @@
+## ARPS — auditoría estática y matriz de implementación — 2026-12-05
+
+- Se inspeccionaron Integrity Guardian, LicenseGuard/lease local, Security Runtime, audit trail SQLite, lifecycle de releases, configuración e instaladores.
+- Confirmado: Guardian verifica firma/hash y el Security Runtime deniega tareas ante integridad no limpia; Guardian no repara ni elimina archivos. El lifecycle de releases no equivale a recuperación ARPS.
+- No se ha verificado un coordinador ARPS completo, lockdown persistente, limpieza selectiva con inventario de propiedad ni Recovery Authority/Manager Ed25519 independiente con nonce anti-replay.
+- Creado `docs/ARPS_IMPLEMENTATION_MATRIX.md` con clasificación de eventos, estados, reglas de preservación, contrato de autorización, allowlist de limpieza y carreras ARPS-0 a ARPS-8.
+- Este bloque fue revisión estática y diseño: no se modificó el comportamiento de ARPS ni se ejecutaron pruebas específicas de ARPS. No se aumentó el porcentaje del proyecto.
+
 ## Endurecimiento del verificador de releases — 2026-12-05
 
 - Se endureció `core/service/update.py`: rechaza rutas de artefacto absolutas, traversal, segmentos normalizables ambiguos, rutas Windows y caracteres de control; exige hashes SHA-256 hexadecimales válidos y entradas tipadas.
