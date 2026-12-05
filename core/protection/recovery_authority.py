@@ -115,9 +115,6 @@ class RecoveryAuthorizationVerifier:
             raise RecoveryAuthorizationError("authorization document is not valid UTF-8 JSON") from None
         if not isinstance(raw, dict):
             raise RecoveryAuthorizationError("authorization document must be a JSON object")
-        if set(raw) != self.REQUIRED_FIELDS | self.OPTIONAL_FIELDS & set(raw):
-            # The explicit checks below produce a stable error for missing/unknown fields.
-            pass
         fields = set(raw)
         missing = self.REQUIRED_FIELDS - fields
         unknown = fields - self.REQUIRED_FIELDS - self.OPTIONAL_FIELDS - {"signature"}
