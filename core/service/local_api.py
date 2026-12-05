@@ -30,6 +30,8 @@ from core.state.paths import (
 )
 from core.state.sqlite_store import SQLiteStateStore
 from core.protection.sqlite_store import ARPSStateStore
+from core.protection.assessment import ARPSAssessor
+from core.protection.bootstrap import assess_and_record_startup
 
 _LOG = logging.getLogger(__name__)
 
@@ -396,6 +398,13 @@ def initialize_local_security_runtime(
         try:
             arps_state_store = ARPSStateStore(prepare_state_directory(arps_db))
             arps_state_store.verify()
+            assess_and_record_startup(
+                arps_state_store,
+                ARPSAssessor(
+                    integrity_guard=integrity_guard,
+                    license_guard=license_guard,
+                ),
+            )
         except Exception:
             if arps_state_store is not None:
                 arps_state_store.close()
