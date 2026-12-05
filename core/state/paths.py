@@ -75,3 +75,8 @@ def default_secrets_db_path() -> Path:
 def default_secret_key_path() -> Path:
     """Return the separate OS-native per-user secret master key path."""
     return _state_root() / "secrets.key"
+
+
+def default_arps_db_path() -> Path:
+    """Return the separate OS-native per-user ARPS state database path."""
+    return _state_root() / "arps.sqlite3"
