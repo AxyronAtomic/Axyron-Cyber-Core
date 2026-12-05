@@ -192,7 +192,6 @@ class ARPSRecoveryExecutor:
         """
         libc = _require_linux_renameat2()
         # Advisory lock coordinates cooperating recovery executors.
-        import fcntl
         if not isinstance(plan, ARPSCleanupPlan) or not plan.verify_digest() or not plan.items:
             raise RecoveryExecutorError("cleanup plan is invalid or empty")
         try:
