@@ -71,8 +71,7 @@ Require-File $VenvConfig "Managed Python venv configuration"
 if (-not (Test-Path -LiteralPath $ManagedPython -PathType Container)) {
     throw "MSI payload is missing its bundled managed CPython runtime directory."
 }
-$ManagedPython = Assert-NoReparsePath $ManagedPython "Bundled managed CPython runtime"
-Assert-NoReparsePath $VenvConfig "Managed Python venv configuration" | Out-Null
+Assert-NoReparsePath $ManagedPython "Bundled managed CPython runtime" | Out-Null
 Require-File $Config "Service configuration"
 Require-File $Manifest "Signed Integrity Guardian manifest"
 Require-File $IntegrityKey "Integrity Guardian public key"
@@ -120,69 +119,7 @@ $ExpectedPrefix = Join-Path $CommonAppData "Axyron-Core"
 $ExpectedRoot = Join-Path $ExpectedPrefix "venv\Lib\site-packages"
 $ExpectedManagedPython = Join-Path $ExpectedPrefix "python"
 $VenvConfigText = [IO.File]::ReadAllText($VenvConfig)
-$HomeMatch = [regex]::Match($VenvConfigText, '(?m)^home\s*=\s*(.+)$ExpectedManifest = Join-Path $ExpectedPrefix "share\axyron-core\integrity-manifest.json"
-$ExpectedIntegrityKey = Join-Path $ExpectedPrefix "trust\integrity-public.pem"
-$ExpectedLicenseKeyring = Join-Path $ExpectedPrefix "trust\core-license-keys.json"
-if ([IO.Path]::GetFullPath($ConfigData.integrity_installation_root) -ne [IO.Path]::GetFullPath($ExpectedRoot) -or
-    [IO.Path]::GetFullPath($ConfigData.integrity_manifest_path) -ne [IO.Path]::GetFullPath($ExpectedManifest) -or
-    [IO.Path]::GetFullPath($ConfigData.integrity_public_key_path) -ne [IO.Path]::GetFullPath($ExpectedIntegrityKey) -or
-    [IO.Path]::GetFullPath($ConfigData.license_public_keys_path) -ne [IO.Path]::GetFullPath($ExpectedLicenseKeyring)) {
-    throw "Payload config paths must resolve to the fixed per-machine MSI installation layout."
-}
-$SitePackages = Join-Path $Payload "venv\Lib\site-packages"
-foreach ($Package in @("core", "security", "integrations")) {
-    if (-not (Test-Path -LiteralPath (Join-Path $SitePackages $Package) -PathType Container)) {
-        throw "Payload is missing application package covered by Integrity Guardian: $Package"
-    }
-}
-$VerifyCode = @'
-import sys
-from pathlib import Path
-from core.integrity.guardian import IntegrityManifest, verify_integrity
-manifest_path, public_key_path, site_packages, expected_version = sys.argv[1:]
-manifest = IntegrityManifest.read(manifest_path)
-if manifest.version != expected_version:
-    raise SystemExit("manifest version mismatch")
-report = verify_integrity(
-    manifest,
-    installation_root=site_packages,
-    trusted_public_key=Path(public_key_path).read_bytes(),
-)
-if not report.clean:
-    raise SystemExit("manifest signature or payload file hashes failed verification")
-'@
-& $Python -c $VerifyCode $Manifest $IntegrityKey $SitePackages $Version
-if ($LASTEXITCODE -ne 0) {
-    throw "Integrity Guardian rejected the payload before MSI compilation."
-}
-$WixExe = (Get-Command $Wix -ErrorAction Stop).Source
-$SignToolExe = (Get-Command $SignTool -ErrorAction Stop).Source
-$Wxs = Join-Path $PSScriptRoot "windows-product.wxs"
-Require-File $Wxs "WiX product definition"
-$Output = [IO.Path]::GetFullPath($OutputDirectory)
-New-Item -ItemType Directory -Force -Path $Output | Out-Null
-$Msi = Join-Path $Output "axyron-core-$Version-x64.msi"
-if (Test-Path -LiteralPath $Msi) { Remove-Item -LiteralPath $Msi -Force }
-
-& $WixExe build $Wxs -ext WixToolset.Util.wixext -arch x64 "-dPayloadDir=$Payload" "-dProductVersion=$Version" -o $Msi
-if ($LASTEXITCODE -ne 0) { throw "WiX MSI compilation failed." }
-Require-File $Msi "Unsigned MSI output"
-
-& $SignToolExe sign /fd SHA256 /td SHA256 /tr $TimestampUrl /sha1 $env:AXYRON_WINDOWS_SIGN_CERT_THUMBPRINT /s My /sm $Msi
-if ($LASTEXITCODE -ne 0) { throw "Authenticode signing of the MSI failed." }
-& $SignToolExe verify /pa /all /v $Msi
-if ($LASTEXITCODE -ne 0) { throw "Authenticode verification of the MSI failed." }
-$Signature = Get-AuthenticodeSignature -LiteralPath $Msi
-$ExpectedThumbprint = ($env:AXYRON_WINDOWS_SIGN_CERT_THUMBPRINT -replace '\s', '').ToUpperInvariant()
-if ($Signature.Status -ne [System.Management.Automation.SignatureStatus]::Valid -or
-    -not $Signature.SignerCertificate -or
-    $Signature.SignerCertificate.Thumbprint.ToUpperInvariant() -ne $ExpectedThumbprint) {
-    throw "The MSI Authenticode signature is invalid or does not match the configured publisher certificate."
-}
-
-Write-Output "Built and Authenticode-verified Windows MSI: $Msi"
-Write-Output "The release pipeline must still generate SHA256SUMS and a detached Cosign signature for this exact MSI."
-)
+$HomeMatch = [regex]::Match($VenvConfigText, '(?m)^home\s*=\s*(.+)$')
 if (-not $HomeMatch.Success) {
     throw "MSI venv configuration has no managed base Python home."
 }
