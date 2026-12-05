@@ -161,7 +161,6 @@ class ARPSRecoveryExecutor:
         root_public_key: bytes | str,
         manifest: IntegrityManifest,
         manifest_public_key: bytes | str,
-        now: datetime | None = None,
     ) -> tuple[QuarantineResult, ...]:
         """Consume signed authority, journal intent, then atomically quarantine files.
 
@@ -197,7 +196,6 @@ class ARPSRecoveryExecutor:
             keyring_document=keyring_document,
             root_public_key=root_public_key,
             journal=self._journal,
-            now=now,
         )
         if journal_snapshot.plan_digest != plan.digest or journal_snapshot.state_sequence != plan.state_sequence:
             raise RecoveryExecutorError("durable journal does not match the authorized plan")
@@ -210,7 +208,7 @@ class ARPSRecoveryExecutor:
                 quarantine_plan_fd = _open_private_directory(quarantine_root_fd, str(uuid.UUID(plan.plan_id)))
                 try:
                     for index, item in enumerate(plan.items):
-                        current = now or datetime.now(timezone.utc)
+                        current = datetime.now(timezone.utc)
                         if current.tzinfo is None or current.utcoffset() is None:
                             raise RecoveryExecutorError("execution time must be timezone-aware")
                         current = current.astimezone(timezone.utc)
