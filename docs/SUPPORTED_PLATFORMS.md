@@ -14,7 +14,7 @@ This file describes targets and minimum hardware only. A target is **not product
 | Platform | Version target | Architecture | Minimum hardware | Current evidence |
 |---|---|---|---|---|
 | Debian | Current stable at validation time | x86_64 | 4 CPU cores, 8 GB RAM, 20 GB free disk | Planned |
-| macOS | Current supported major release at validation time | Apple silicon / x86_64 where dependencies permit | 4 CPU cores, 8 GB RAM, 20 GB free disk | Planned; Keychain and launchd acceptance open |
+| macOS | Current supported major release at validation time | Apple silicon / x86_64 where dependencies permit | 4 CPU cores, 8 GB RAM, 20 GB free disk | Keyring's approved `keyring.backends.macOS` Keychain backend is wired in the credential-store allowlist; launchd identity/accessibility and native acceptance remain open |
 
 ## Wave 3 — planned validation targets
 
