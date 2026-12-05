@@ -95,7 +95,7 @@ class ARPSAssessorTests(unittest.TestCase):
             public_key.write_bytes(other_key)
             result = self._assessor(root, manifest, public_key, _LicenseGuard()).assess()
             self.assertEqual(result.classification, ARPSClassification.TRUST_REVIEW)
-            self.assertFalse(result.integrity_findings)
+            self.assertEqual(result.integrity_findings, ("SIGNATURE_INVALID",))
 
     def test_missing_trust_anchor_requires_review_not_cleanup(self):
         with tempfile.TemporaryDirectory() as directory:
