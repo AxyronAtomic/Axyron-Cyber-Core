@@ -757,8 +757,19 @@ class RecoveryExecutionJournal:
                         or any(not isinstance(record.get(name), str) or not record[name] for name in
                                ("key_id", "device_id", "installation_id", "incident_id", "nonce", "issued_at", "expires_at", "payload_sha256"))
                         or not isinstance(record.get("actions"), list) or not record["actions"]
+                        or any(not isinstance(action, str) or not action for action in record["actions"])
+                        or len(set(record["actions"])) != len(record["actions"])
                         or type(record.get("recovery_sequence")) is not int or record["recovery_sequence"] < 1
                         or not re.fullmatch(r"[0-9a-f]{64}", record["payload_sha256"])
+                        or not isinstance(record.get("target_plan_digest"), str)
+                        or not re.fullmatch(r"[0-9a-f]{64}", record["target_plan_digest"])
+                        or (
+                            record.get("target_release_digest") is not None
+                            and (
+                                not isinstance(record.get("target_release_digest"), str)
+                                or not re.fullmatch(r"[0-9a-f]{64}", record["target_release_digest"])
+                            )
+                        )
                     ):
                         raise RecoveryJournalError("authorization history claims are invalid")
                     try:
@@ -769,6 +780,34 @@ class RecoveryExecutionJournal:
                     if issued.tzinfo is None or expires.tzinfo is None or expires <= issued:
                         raise RecoveryJournalError("authorization history validity window is invalid")
                     is_rollback_authority = event.startswith("rollback_authorization_")
+                    plan_items = expected_items[plan_id]
+                    required_scope = set()
+                    for plan_item in plan_items:
+                        if plan_item.get("action") == "quarantine_mismatched_file":
+                            required_scope.add("quarantine_manifest_owned_component")
+                        elif plan_item.get("action") == "restore_missing_file":
+                            required_scope.add("restore_manifest_owned_component")
+                            required_scope.add("restore_signed_release")
+                        else:
+                            raise RecoveryJournalError("authorization history is attached to an unsupported plan action")
+                    if is_rollback_authority:
+                        if (
+                            any(item.get("action") != "restore_missing_file" for item in plan_items)
+                            or not {"rollback_restored_component"}.issubset(set(record["actions"]))
+                            or not set(record["actions"]).issubset(
+                                {"rollback_restored_component", "revalidate_installation"}
+                            )
+                        ):
+                            raise RecoveryJournalError("rollback authorization history has an invalid action scope")
+                    elif (
+                        not required_scope.issubset(set(record["actions"]))
+                        or not set(record["actions"]).issubset(required_scope | {"revalidate_installation"})
+                        or (
+                            "restore_signed_release" in required_scope
+                            and record["target_release_digest"] is None
+                        )
+                    ):
+                        raise RecoveryJournalError("recovery authorization history has an invalid action scope")
                     records = expected_authorizations.setdefault(
                         (plan_id, "rollback" if is_rollback_authority else "recovery"), []
                     )
