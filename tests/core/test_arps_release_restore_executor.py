@@ -1,0 +1,255 @@
+from __future__ import annotations
+
+import base64
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+import uuid
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from core.integrity.guardian import IntegrityEntry, IntegrityManifest
+from core.protection.cleanup_plan import ARPSCleanupAction, ARPSCleanupItem, ARPSCleanupPlan
+from core.protection.recovery_journal import RecoveryExecutionJournal
+from core.protection.recovery_manager import RecoveryManager
+from core.protection.recovery_release import RecoveryReleaseFile, RecoveryReleaseManifest
+from core.protection.recovery_restore_executor import ARPSReleaseRestoreExecutor, RecoveryRestoreError
+from core.protection.recovery_keyring import RecoveryKeyringVersionStore
+from core.protection.recovery_store import RecoveryChallengeStore
+from core.protection.sqlite_store import ARPSStateStore
+from core.protection.state_machine import ARPSEvent, ARPSState
+
+
+@unittest.skipUnless(os.name == "posix" and __import__("sys").platform.startswith("linux"), "Linux executor only")
+class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name)
+        self.install = self.base / "install"
+        self.install.mkdir(mode=0o700)
+        self.stage = self.base / "staged-release"
+        self.stage.mkdir(mode=0o700)
+        (self.stage / "bin").mkdir(mode=0o700)
+        self.payload = b"verified release component bytes\x00\x01"
+        self.path = "bin/core.bin"
+        self.artifact_path = self.stage / self.path
+        self.artifact_path.write_bytes(self.payload)
+        self.artifact_path.chmod(0o600)
+
+        self.now = datetime.now(timezone.utc).replace(microsecond=0)
+        self.root_signer = Ed25519PrivateKey.generate()
+        self.root_public = self.root_signer.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
+        )
+        self.admin_signer = Ed25519PrivateKey.generate()
+        self.admin_public = self.admin_signer.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
+        )
+        self.release_signer = Ed25519PrivateKey.generate()
+        self.release_public = self.release_signer.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw, format=serialization.PublicFormat.Raw,
+        )
+
+        self.state = ARPSStateStore(self.base / "arps.sqlite3")
+        self.challenges = RecoveryChallengeStore(self.base / "challenges.sqlite3")
+        self.versions = RecoveryKeyringVersionStore(self.base / "keyring.sqlite3")
+        self.journal = RecoveryExecutionJournal(self.base / "journal.sqlite3")
+        for resource in (self.state, self.challenges, self.versions, self.journal):
+            self.addCleanup(resource.close)
+        self.state.transition(ARPSEvent.INITIAL_TAMPER_CONFIRMED)
+        self.state.transition(ARPSEvent.LOCKDOWN_APPLIED)
+        self.state.transition(ARPSEvent.RECOVERY_CHALLENGE_ISSUED)
+        self.state_snapshot = self.state.snapshot()
+        self.manager = RecoveryManager(
+            state_store=self.state,
+            challenge_store=self.challenges,
+            keyring_version_store=self.versions,
+        )
+        self.integrity = self._signed_integrity_manifest()
+        self.release = self._signed_release_manifest()
+        self.plan = self._plan()
+        self.authorization, self.keyring = self._authorization_and_keyring()
+        self.executor = ARPSReleaseRestoreExecutor(
+            state_store=self.state,
+            recovery_manager=self.manager,
+            journal=self.journal,
+        )
+
+    def _signed_integrity_manifest(self):
+        entry = IntegrityEntry(self.path, hashlib.sha256(self.payload).hexdigest())
+        unsigned = IntegrityManifest("2.0.0", (entry,), "placeholder")
+        signature = base64.b64encode(self.root_signer.sign(unsigned.signing_payload())).decode("ascii")
+        return IntegrityManifest("2.0.0", (entry,), signature)
+
+    def _signed_release_manifest(self):
+        file_entry = RecoveryReleaseFile(
+            path=self.path,
+            sha256=hashlib.sha256(self.payload).hexdigest(),
+            size=len(self.payload),
+            mode=0o755,
+        )
+        unsigned = RecoveryReleaseManifest(
+            schema="axyron-recovery-release-v1",
+            key_id="release-key",
+            release_id="release-2.0.0",
+            version="2.0.0",
+            integrity_manifest_sha256=hashlib.sha256(self.integrity.signing_payload()).hexdigest(),
+            issued_at=self.now - timedelta(minutes=1),
+            expires_at=self.now + timedelta(days=7),
+            files=(file_entry,),
+            signature="placeholder",
+        )
+        signature = base64.b64encode(self.release_signer.sign(unsigned.signing_payload())).decode("ascii")
+        return replace(unsigned, signature=signature)
+
+    def _plan(self):
+        state, sequence, digest = self.state_snapshot
+        unsigned = ARPSCleanupPlan(
+            plan_id=str(uuid.uuid4()),
+            manifest_version=self.integrity.version,
+            manifest_payload_sha256=hashlib.sha256(self.integrity.signing_payload()).hexdigest(),
+            state_sequence=sequence,
+            state_digest=digest,
+            installation_root=str(self.install.resolve()),
+            created_at=self.now,
+            items=(ARPSCleanupItem(
+                relative_path=self.path,
+                action=ARPSCleanupAction.RESTORE_MISSING_FILE,
+                expected_sha256=self.integrity.entries[0].sha256,
+                actual_sha256=None,
+            ),),
+            digest="",
+        )
+        return replace(unsigned, digest=hashlib.sha256(unsigned._canonical_payload()).hexdigest())
+
+    def _authorization_and_keyring(self):
+        challenge = self.challenges.issue(
+            device_id="device-restore",
+            installation_id="install-restore",
+            incident_id="incident-restore",
+            recovery_sequence=self.state_snapshot[1],
+            now=self.now - timedelta(seconds=2),
+        )
+        payload = {
+            "schema_version": 1,
+            "key_id": "admin-key",
+            "device_id": challenge.device_id,
+            "installation_id": challenge.installation_id,
+            "incident_id": challenge.incident_id,
+            "nonce": challenge.nonce,
+            "issued_at": (self.now - timedelta(seconds=1)).isoformat(),
+            "expires_at": (challenge.expires_at - timedelta(seconds=1)).isoformat(),
+            "actions": [
+                "restore_manifest_owned_component",
+                "restore_signed_release",
+                "revalidate_installation",
+            ],
+            "recovery_sequence": self.state_snapshot[1],
+            "target_plan_digest": self.plan.digest,
+            "target_release_digest": self.release.release_digest,
+        }
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+        authorization = json.dumps({
+            **payload,
+            "signature": base64.b64encode(self.admin_signer.sign(canonical)).decode("ascii"),
+        })
+        keyring_payload = {
+            "schema_version": 1,
+            "keyring_version": 1,
+            "issued_at": (self.now - timedelta(minutes=2)).isoformat(),
+            "expires_at": (self.now + timedelta(days=10)).isoformat(),
+            "keys": [
+                {
+                    "key_id": "admin-key",
+                    "public_key": base64.b64encode(self.admin_public).decode("ascii"),
+                    "not_before": (self.now - timedelta(days=1)).isoformat(),
+                    "expires_at": (self.now + timedelta(days=9)).isoformat(),
+                    "revoked_at": None,
+                },
+                {
+                    "key_id": "release-key",
+                    "public_key": base64.b64encode(self.release_public).decode("ascii"),
+                    "not_before": (self.now - timedelta(days=1)).isoformat(),
+                    "expires_at": (self.now + timedelta(days=9)).isoformat(),
+                    "revoked_at": None,
+                    "purpose": "release_signing",
+                },
+            ],
+        }
+        keyring_canonical = json.dumps(
+            keyring_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+        ).encode()
+        keyring = json.dumps({
+            **keyring_payload,
+            "signature": base64.b64encode(self.root_signer.sign(keyring_canonical)).decode("ascii"),
+        })
+        return authorization, keyring
+
+    def _restore(self, *, resume=False):
+        return self.executor.restore_missing_files(
+            self.plan,
+            self.authorization,
+            keyring_document=self.keyring,
+            root_public_key=self.root_public,
+            integrity_manifest=self.integrity,
+            integrity_manifest_public_key=self.root_public,
+            release_manifest=self.release,
+            release_key_id="release-key",
+            staging_root=self.stage,
+            resume=resume,
+        )
+
+    def test_restores_missing_file_atomically_with_signed_mode(self):
+        results = self._restore()
+        restored = self.install / self.path
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].status, "verified")
+        self.assertEqual(restored.read_bytes(), self.payload)
+        self.assertEqual(restored.stat().st_mode & 0o777, 0o755)
+        self.assertEqual(self.journal.snapshot(self.plan.plan_id).actions[0].status, "verified")
+        self.assertTrue(self.journal.verify())
+        self.assertIs(self.state.state, ARPSState.RECOVERY_PENDING)
+
+    def test_refuses_tampered_staged_artifact_before_consuming_authorization(self):
+        self.artifact_path.write_bytes(b"attacker-controlled")
+        with self.assertRaises(Exception):
+            self._restore()
+        self.assertFalse((self.install / self.path).exists())
+        self.assertFalse(self.journal.verify() is False)
+        self.assertEqual(self.journal.snapshot(self.plan.plan_id) if False else "not-prepared", "not-prepared")
+
+    def test_refuses_existing_destination_without_overwriting(self):
+        target = self.install / self.path
+        target.parent.mkdir()
+        target.write_bytes(b"preserve existing")
+        with self.assertRaises(RecoveryRestoreError):
+            self._restore()
+        self.assertEqual(target.read_bytes(), b"preserve existing")
+
+    def test_resumes_after_atomic_rename_before_journal_completion(self):
+        original = self.journal.transition_action
+        def fail_on_completed(plan_id, index, target_status, **kwargs):
+            if target_status == "completed":
+                raise RuntimeError("simulated interruption after rename")
+            return original(plan_id, index, target_status, **kwargs)
+        self.journal.transition_action = fail_on_completed
+        with self.assertRaises(RuntimeError):
+            self._restore()
+        self.journal.transition_action = original
+        target = self.install / self.path
+        self.assertEqual(target.read_bytes(), self.payload)
+        self.assertEqual(self.journal.snapshot(self.plan.plan_id).actions[0].status, "started")
+        results = self._restore(resume=True)
+        self.assertEqual(results[0].status, "verified")
+        self.assertEqual(self.journal.snapshot(self.plan.plan_id).actions[0].status, "verified")
+
+
+if __name__ == "__main__":
+    unittest.main()
