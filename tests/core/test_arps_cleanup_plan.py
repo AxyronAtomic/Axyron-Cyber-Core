@@ -73,6 +73,19 @@ class ARPSCleanupPlannerTests(unittest.TestCase):
             )
             self.assertEqual(plan.items[0].action, ARPSCleanupAction.RESTORE_MISSING_FILE)
 
+    def test_report_hash_is_rechecked_against_disk_before_planning(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, component, manifest, public, entry = self._fixture(Path(directory))
+            forged_actual = hashlib.sha256(b"forged report value").hexdigest()
+            report = IntegrityReport("1.0.0", True, (
+                IntegrityFinding("core.bin", "HASH_MISMATCH", entry.sha256, forged_actual),
+            ))
+            with self.assertRaises(ARPSCleanupPlanError):
+                ARPSCleanupPlanner().build(
+                    report=report, manifest=manifest, trusted_public_key=public,
+                    installation_root=root, current_state=ARPSState.CLEANUP_PENDING,
+                )
+
     def test_cleanup_plan_requires_cleanup_pending_state(self):
         with tempfile.TemporaryDirectory() as directory:
             root, component, manifest, public, entry = self._fixture(Path(directory))
