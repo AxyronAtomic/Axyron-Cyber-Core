@@ -15,8 +15,15 @@ def assign_owner(prefix: Path, username: str) -> None:
     expected = home / "Library" / "Application Support" / "Axyron-Core"
     if prefix != expected or not prefix.is_absolute():
         raise ValueError("PKG ownership target must be the named user's managed Application Support directory")
-    if prefix.is_symlink() or not prefix.is_dir():
-        raise ValueError("PKG ownership target must be a real directory")
+    cursor = home
+    for component in ("Library", "Application Support", "Axyron-Core"):
+        cursor = cursor / component
+        if cursor.exists() or cursor.is_symlink():
+            info = cursor.lstat()
+            if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+                raise ValueError(f"PKG ownership path contains an unsafe component: {cursor}")
+    if prefix.is_symlink() or not prefix.is_dir() or prefix.resolve(strict=True) != expected:
+        raise ValueError("PKG ownership target must be a real directory beneath the named user's home")
     device = prefix.lstat().st_dev
     system_roots = (Path("/System/Library"), Path("/usr/lib"), Path("/Library/Apple/System/Library"))
     paths = [prefix]
