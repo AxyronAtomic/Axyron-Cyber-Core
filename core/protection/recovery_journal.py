@@ -931,6 +931,17 @@ class RecoveryExecutionJournal:
                 if rollback_records:
                     if not recovery_records:
                         raise RecoveryJournalError("rollback authorization has no original recovery authority")
+                    if (
+                        any(item.get("action") != "restore_missing_file" for item in expected_items[plan_id])
+                        or any(status != "verified" for status in expected_actions[plan_id])
+                        or any(
+                            (plan_id, index) not in expected_identities
+                            for index in range(len(expected_items[plan_id]))
+                        )
+                    ):
+                        raise RecoveryJournalError(
+                            "rollback authorization requires every signed restore to be verified and inode-journaled"
+                        )
                     stable = (
                         "device_id", "installation_id", "incident_id",
                         "recovery_sequence", "target_plan_digest", "target_release_digest",
