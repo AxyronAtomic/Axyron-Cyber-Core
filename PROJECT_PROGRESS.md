@@ -1,3 +1,16 @@
+## Carrera 2 — bloqueo interproceso macOS para rotación OAuth (2026-12-04)
+
+- Añadido backend macOS con `fcntl.flock`, separado de Linux y Windows, usando un archivo estable por UUID de instalación bajo `~/Library/Caches/Axyron-Core/locks`.
+- La ruta se abre por descriptores de directorio, rechaza symlinks en los componentes abiertos, comprueba propiedad del usuario y permisos; los directorios propios de Axyron exigen modo privado y el archivo de lock exige archivo regular, propietario actual, modo privado y un único hard link.
+- La adquisición comparte el bucle no bloqueante con timeout y el cierre del descriptor libera el lock incluso ante cancelación del contexto.
+- Añadida prueba macOS condicionada a Darwin que comprueba permisos y contención entre dos clientes independientes. No ejecutada.
+- **Hallazgo adicional corregido:** el backend Windows consultaba `ctypes.get_last_error()` dentro de su hilo de espera sin importar `ctypes` en el módulo. Ahora `ctypes` se importa a nivel de módulo; la ruta Win32 sigue pendiente de validación real.
+- **Pendiente:** probar macOS en versión mínima soportada, instalación real, ejecución como LaunchDaemon/LaunchAgent y concurrencia multiproceso. Confirmar que el directorio home del servicio coincide con el usuario de la instalación y que el servicio conserva el mismo entorno.
+- **No ejecutado:** tests, macOS, Windows, Linux runtime, builds, instaladores, servicios, CI/Actions ni despliegues. Revisión estática únicamente.
+- **Progreso:** sin cambios; Carrera 2 permanece ABIERTA.
+
+---
+
 ## Carrera 2 — bloqueo interproceso Windows para rotación OAuth (2026-12-04)
 
 - Extendido `core/platform/refresh_lock.py` con mutex Win32 nombrado `Global\\AxyronCoreRefresh-<installation UUID>`; usa el DACL predeterminado del token creador y coordina procesos del mismo principal de servicio entre sesiones.
