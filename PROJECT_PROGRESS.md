@@ -1468,3 +1468,12 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - CI run `47534915423`: **SUCCESS, 4/4 jobs**; Python 3.12: **982 tests aprobados, 4 skipped**; smoke installers Linux/Windows/macOS y macOS Keychain aprobados; catálogo, SBOM, auditoría de dependencias y sdist/wheel completados.
 - `pip-audit` no reportó vulnerabilidades conocidas, pero omitió el paquete local `axyron-core` porque no está disponible en PyPI. El build también advirtió que `project.license` usa una tabla TOML deprecada y debe migrarse a SPDX antes del 18-02-2027.
 - **Límites:** implementación de restore/rollback Linux-only; falta transacción global multiarchivo, validación post-recuperación completa, transición ARPS y revalidación de licencia, adaptadores nativos Windows/macOS, ancla anti-rollback externa y aceptación adversarial en equipos reales. No se declara producción ni se aumenta el porcentaje global.
+
+
+### Verificación CI — serialización cooperativa del rollback ARPS-5 — 2026-12-05
+
+- Se registró la serialización de rollback cooperativo con `flock` exclusivo sobre el directorio de instalación y revalidación del snapshot ARPS después de adquirir el bloqueo.
+- El import de `fcntl` quedó dentro de la ruta Linux, para mantener importable el módulo en Windows. El executor continúa limitado a Linux.
+- CI run `47535407992` para commit `049b9ceeae278442d891cc6e8fed6a28f65463ee`: **SUCCESS, 4/4 jobs**; Python 3.12: **983 tests aprobados, 4 skipped**; instaladores smoke Linux/Windows/macOS aprobados; Keychain macOS aprobado; validación de catálogo, SBOM, auditoría de dependencias y build sdist/wheel completados. `pip-audit` informó que no encontró vulnerabilidades conocidas.
+- Riesgo restante: no hay aún prueba dedicada que fuerce dos procesos reales a competir por el bloqueo. `flock` es advisory y no impide que procesos maliciosos del mismo UID ignoren el lock. Se debe probar esa condición en Linux CI antes de considerar cerrada la concurrencia.
+- No se incrementa el porcentaje global: la prueba de carrera, la transacción global multiarchivo, la validación integral post-recuperación y la revalidación de licencia siguen pendientes. No release ni despliegue.
