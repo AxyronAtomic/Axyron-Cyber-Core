@@ -102,6 +102,66 @@ class RecoveryManager:
             raise RecoveryManagerError("authorization includes actions outside this cleanup plan")
         return authorization
 
+    def resume_authorization(
+        self,
+        plan: ARPSCleanupPlan,
+        authorization_document: str | bytes,
+        *,
+        keyring_document: str | bytes,
+        root_public_key: bytes | str,
+        now: datetime | None = None,
+    ) -> VerifiedRecoveryAuthorization:
+        """Re-verify the exact already-consumed authority for crash resumption.
+
+        This does not consume a second nonce. The original authorization must
+        still be within its signed validity window and its persisted challenge
+        digest must match the supplied signed document.
+        """
+        if not isinstance(plan, ARPSCleanupPlan) or not plan.verify_digest() or not plan.items:
+            raise RecoveryManagerError("cleanup plan is malformed or its digest is invalid")
+        try:
+            before = self._state_store.snapshot()
+        except Exception:
+            raise RecoveryManagerError("persisted ARPS state could not be verified") from None
+        state, sequence, digest = before
+        if state is not ARPSState.RECOVERY_PENDING:
+            raise RecoveryManagerError("ARPS must remain RECOVERY_PENDING to resume recovery")
+        if plan.state_sequence != sequence or plan.state_digest != digest:
+            raise RecoveryManagerError("recovery plan is no longer bound to the current ARPS snapshot")
+        try:
+            authorization = self._challenge_store.verify_consumed_with_keyring(
+                authorization_document,
+                verifier=self._authorization_verifier,
+                keyring_document=keyring_document,
+                root_public_key=root_public_key,
+                version_store=self._keyring_version_store,
+                now=now,
+            )
+        except Exception:
+            raise RecoveryManagerError("previously consumed recovery authorization cannot be resumed") from None
+        if authorization.recovery_sequence != sequence or authorization.target_plan_digest != plan.digest:
+            raise RecoveryManagerError("consumed authorization is not bound to this exact recovery plan")
+        required_actions = set()
+        for item in plan.items:
+            if item.action is ARPSCleanupAction.QUARANTINE_MISMATCHED_FILE:
+                required_actions.add("quarantine_manifest_owned_component")
+            elif item.action is ARPSCleanupAction.RESTORE_MISSING_FILE:
+                required_actions.add("restore_manifest_owned_component")
+            else:
+                raise RecoveryManagerError("cleanup plan contains an unsupported action")
+        allowed_actions = required_actions | {"revalidate_installation"}
+        if not required_actions.issubset(set(authorization.actions)):
+            raise RecoveryManagerError("consumed authorization does not cover every plan action")
+        if not set(authorization.actions).issubset(allowed_actions):
+            raise RecoveryManagerError("consumed authorization includes actions outside this plan")
+        try:
+            after = self._state_store.snapshot()
+        except Exception:
+            raise RecoveryManagerError("ARPS state became unverifiable during resume authorization") from None
+        if after != before:
+            raise RecoveryManagerError("ARPS state changed during resume authorization")
+        return authorization
+
     def authorize_and_journal_plan(
         self,
         plan: ARPSCleanupPlan,
