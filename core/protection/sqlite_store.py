@@ -21,6 +21,12 @@ _MAX_EVENTS = 1_000_000
 # Internal API capability: prevents accidental direct completion transitions.
 # This is not a security boundary against code executing in the same process.
 _RECOVERY_COMPLETION_CAPABILITY = object()
+_POST_RECOVERY_ASSESSMENT_CAPABILITY = object()
+_POST_RECOVERY_ASSESSMENT_EVENTS = frozenset({
+    ARPSEvent.POST_RECOVERY_VERIFICATION_PASSED,
+    ARPSEvent.POST_RECOVERY_LICENSE_INVALID,
+    ARPSEvent.POST_RECOVERY_INTEGRITY_FAILED,
+})
 
 
 class ARPSStateIntegrityError(RuntimeError):
@@ -252,6 +258,7 @@ class ARPSStateStore:
         expected_state: ARPSState | None = None,
         event_id: str | None = None,
         _recovery_completion_capability: object | None = None,
+        _post_recovery_assessment_capability: object | None = None,
     ) -> ARPSState:
         if not isinstance(event, ARPSEvent):
             raise TypeError("event must be ARPSEvent")
@@ -265,6 +272,10 @@ class ARPSStateStore:
             _recovery_completion_capability is not _RECOVERY_COMPLETION_CAPABILITY
         ):
             raise PermissionError("RECOVERY_ACTIONS_COMPLETED requires the RecoveryManager completion gate")
+        if event in _POST_RECOVERY_ASSESSMENT_EVENTS and (
+            _post_recovery_assessment_capability is not _POST_RECOVERY_ASSESSMENT_CAPABILITY
+        ):
+            raise PermissionError("post-recovery state transitions require the ARPS assessment gate")
         stable_event_id = event_id or str(uuid4())
         occurred_at = datetime.now(timezone.utc).isoformat()
         with self._lock:
