@@ -314,7 +314,7 @@ jobs:
           ARCH="$(uname -m)"
           PKG="$RUNNER_TEMP/axyron-core-$VERSION-$ARCH.pkg"
           test -s "$PKG"
-          sudo -n installer -allowUntrusted -pkg "$PKG" -target CurrentUserHomeDirectory -verbose
+          sudo -n env HOME="$HOME" installer -allowUntrusted -pkg "$PKG" -target CurrentUserHomeDirectory -verbose
           PYTHON="$PREFIX/venv/bin/python"
           SITE_PACKAGES="$PREFIX/venv/lib/python3.12/site-packages"
           test -x "$PYTHON"
@@ -342,7 +342,7 @@ jobs:
           test -s "$PREFIX/share/axyron-core/installer/uninstall_macos.sh"
           test -s "$HOME/Library/LaunchAgents/com.axyron.atomic-core.plist"
           plutil -lint "$HOME/Library/LaunchAgents/com.axyron.atomic-core.plist"
-          sudo -n installer -allowUntrusted -pkg "$RUNNER_TEMP/axyron-core-0.1.1-$(uname -m).pkg" -target CurrentUserHomeDirectory -verbose
+          sudo -n env HOME="$HOME" installer -allowUntrusted -pkg "$RUNNER_TEMP/axyron-core-0.1.1-$(uname -m).pkg" -target CurrentUserHomeDirectory -verbose
           PYTHON="$PREFIX/venv/bin/python"
           SITE_PACKAGES="$PREFIX/venv/lib/python3.12/site-packages"
           PYTHONPATH="$SITE_PACKAGES" "$PYTHON" - "$PREFIX/trust/integrity-manifest.json" <<'PY'
