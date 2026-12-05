@@ -1,0 +1,170 @@
+# AXYRON Recovery & Protection System (ARPS)
+
+**Estado:** diseño de implementación y auditoría estática; ARPS todavía no está implementado como sistema completo.  
+**Fecha:** 2026-12-05  
+**Ámbito:** Axyron-Cyber-Core instalado y ejecutado localmente. No convierte Core en un servicio alojado en Railway.
+
+## 1. Objetivo y límites obligatorios
+
+ARPS debe proteger la instalación de Axyron-Core frente a manipulación confirmada y permitir que un administrador autorizado recupere esa instalación mediante una autorización administrativa Ed25519 independiente de la licencia.
+
+Reglas que no se pueden debilitar:
+
+1. **Manipulación confirmada:** bloquear la ejecución protegida y permitir limpieza selectiva de componentes cuya propiedad de Axyron-Core esté demostrada.
+2. **Licencia desconocida, inválida, expirada, revocada o no verificable:** bloquear las funciones protegidas y exigir revisión/renovación administrativa. No iniciar limpieza.
+3. **Red caída, Platform no disponible o error temporal:** aplicar únicamente la política de lease offline ya verificada. Si no se puede demostrar autorización vigente, bloquear y revisar; nunca interpretar el fallo temporal como prueba de manipulación.
+4. **Recuperación:** requiere una autorización administrativa firmada con una clave Ed25519 específica de recuperación. No puede reutilizar la clave de licencia ni la clave de firma de releases.
+5. **Separación de autoridad:** el modelo, los agentes, las skills, el contenido de documentos y las herramientas no pueden iniciar, aprobar ni ampliar una recuperación.
+6. **Preservación:** no borrar datos del usuario, datasets, backups, evidencias, auditorías, registros de incidentes, configuración ajena ni credenciales que no estén identificadas como comprometidas.
+7. **Licencia después de recuperar:** la autorización de recuperación restaura componentes y estado de instalación; no crea, renueva ni sustituye una licencia comercial.
+
+## 2. Auditoría estática del estado actual
+
+| Componente | Evidencia inspeccionada | Estado real |
+|---|---|---|
+| Verificación de integridad | `core/integrity/guardian.py` | Existe verificación de manifiesto Ed25519 y hashes; no repara ni elimina archivos |
+| Integración con autorización | `core/service/security_runtime.py` | El runtime vuelve a verificar integridad y deniega tareas cuando el informe no está limpio |
+| Verificación de licencia | `core/licensing/state.py`, `core/platform/connection.py` | Existe lease firmado y guard local; la denegación de tareas está integrada |
+| Auditoría local | `core/audit/sqlite_trail.py`, `core/service/local_api.py` | Existe trail SQLite hash-chained y composición local |
+| Activación/rollback de release | `core/service/lifecycle.py` | Cambia punteros de releases gestionadas; no constituye recuperación ARPS ni limpieza selectiva |
+| Configuración del servicio | `core/service/config.py` y `serve()` | Acepta configuración de Guardian y licencia; el servicio local compone el runtime |
+| Lockdown persistente | Búsqueda estática de las rutas inspeccionadas | No se ha verificado un coordinador ARPS con estados persistentes y recuperación |
+| Limpieza selectiva | Guardian declara expresamente que no modifica ni elimina | No implementada como respuesta a incidentes |
+| Recovery Authority/Manager | Revisión de los componentes de integridad/licencia/servicio | No se ha verificado un validador de autorizaciones de recuperación con nonce anti-replay |
+| Adaptadores de recuperación nativos | scripts Linux/macOS/Windows y servicio local | Instalación/servicio existen parcialmente; no existe aceptación ARPS nativa completa |
+
+Esta auditoría no equivale a una prueba de ejecución ni a una certificación de seguridad. Los estados de producción de cada sistema operativo siguen sujetos a aceptación nativa.
+
+## 3. Clasificación de eventos y decisiones
+
+La clasificación debe ser explícita y no inferirse de un único booleano genérico.
+
+| Evento observado | Clasificación | Acción permitida | Limpieza |
+|---|---|---|---|
+| Manifiesto firmado con clave de confianza válida; todos los hashes coinciden | Integridad limpia | Operación normal, sujeta a licencia | No |
+| Manifiesto válido; un archivo crítico inventariado falta o no coincide | Manipulación confirmada | Bloqueo inmediato, incidente y ARPS | Solo tras completar el journal y validar propiedad |
+| Firma del manifiesto inválida | Raíz de confianza/manifest no confiable | Bloqueo y revisión administrativa | No automática |
+| Clave pública ausente, ilegible, no confiable o sustituida | Raíz de confianza desconocida | Bloqueo y revisión administrativa | No |
+| Licencia inválida, desconocida, expirada o revocada | Incidente de licencia | Bloqueo de funciones protegidas y revisión/renovación | Nunca |
+| Platform/red no disponible | Fallo de conectividad | Respetar lease offline; si no es verificable, bloquear | Nunca |
+| Error del almacén de credenciales, base de datos o auditoría | Fallo operativo/seguridad | Fallar cerrado y requerir recuperación operativa | Nunca |
+| Recuperación firmada válida y vinculada al incidente | Recuperación autorizada | Ejecutar solo las acciones incluidas | Solo acciones autorizadas |
+
+**Distinción crítica:** un hash incorrecto bajo un manifiesto auténtico puede confirmar manipulación. Una firma inválida o una clave ausente no demuestra por sí sola qué archivo fue manipulado; por ello no autoriza borrar archivos.
+
+## 4. Máquina de estados requerida
+
+Estados propuestos:
+
+- `NORMAL`: integridad verificada y licencia vigente.
+- `OFFLINE_LEASE`: Platform no disponible, pero el lease local firmado sigue dentro de su periodo offline permitido.
+- `LICENSE_REVIEW`: licencia desconocida, inválida, expirada, revocada o no verificable.
+- `TRUST_REVIEW`: manifiesto o trust anchor no verificable.
+- `TAMPER_CONFIRMED`: trust anchor y manifiesto válidos, con evidencia de discrepancia de un componente crítico inventariado.
+- `LOCKDOWN`: operaciones protegidas detenidas; solo diagnóstico y recuperación autorizada.
+- `CLEANUP_PENDING`: journal de limpieza creado y validado; acciones limitadas a componentes propios.
+- `RECOVERY_PENDING`: desafío de recuperación emitido; aún no se ha consumido autorización.
+- `RECOVERED_LICENSE_REQUIRED`: componentes recuperados, pero Core continúa bloqueado hasta comprobar una licencia válida.
+- `RECOVERED`: integridad y licencia verificadas después de la recuperación.
+
+Transiciones esenciales:
+
+1. `NORMAL → OFFLINE_LEASE` solo cuando la comprobación remota falla y el lease cacheado sigue siendo válido.
+2. `NORMAL/OFFLINE_LEASE → LICENSE_REVIEW` cuando la licencia no se puede validar. Nunca transicionar a `CLEANUP_PENDING` desde este estado.
+3. `NORMAL/OFFLINE_LEASE → TRUST_REVIEW` cuando no se puede verificar la raíz de confianza o el manifiesto.
+4. `NORMAL/OFFLINE_LEASE → TAMPER_CONFIRMED` solo con trust anchor y manifiesto autenticados y un finding de archivo crítico.
+5. `TAMPER_CONFIRMED → LOCKDOWN → CLEANUP_PENDING` requiere auditoría disponible, inventario firmado y propiedad inequívoca de cada componente.
+6. `LOCKDOWN/REVIEW → RECOVERY_PENDING` requiere una solicitud de recuperación autenticada y un desafío de un solo uso.
+7. `RECOVERY_PENDING → RECOVERED_LICENSE_REQUIRED` solo después de validar y consumir la autorización, y completar las acciones firmadas.
+8. `RECOVERED_LICENSE_REQUIRED → RECOVERED` requiere verificar de nuevo integridad, servicio y licencia.
+9. Reinicios o interrupciones nunca reanudan automáticamente una limpieza ni una recuperación incompleta. Se reabre el incidente para revisión humana.
+
+## 5. Contrato de autorización administrativa Ed25519
+
+La autorización debe usar una clave de recuperación independiente de:
+
+- claves Ed25519 de licencias;
+- claves Ed25519 de firma de manifiestos de release;
+- claves de integridad del paquete.
+
+Campos obligatorios del payload canónico:
+
+| Campo | Propósito |
+|---|---|
+| `schema_version` | Versión del contrato, con rechazo de versiones desconocidas |
+| `key_id` | Identificador de la clave administrativa usada para firmar |
+| `device_id` | Vincula la autorización al dispositivo |
+| `installation_id` | Vincula la autorización a la instalación concreta |
+| `incident_id` | Vincula la autorización al incidente abierto |
+| `nonce` | Desafío aleatorio emitido por esa instalación y consumible una sola vez |
+| `issued_at`, `expires_at` | Ventana temporal corta y validada |
+| `actions` | Lista cerrada de acciones permitidas, nunca comodines |
+| `recovery_sequence` | Número monotónico para impedir regresiones/replays |
+| `target_release_digest` | Hash del artefacto o manifiesto de recuperación, cuando aplique |
+
+Reglas del verificador:
+
+- Firma Ed25519 sobre JSON canónico; rechazar claves duplicadas, campos desconocidos, tipos incorrectos y codificaciones no canónicas.
+- Verificar `key_id` contra un keyring de recuperación localmente provisionado por canal independiente.
+- Rechazar claves retiradas/revocadas, autorización expirada, nonce desconocido/consumido, IDs distintos, secuencia antigua y acciones fuera de allowlist.
+- Consumir nonce y actualizar secuencia en una transacción durable atómica **antes** de ejecutar la primera acción.
+- Repetir una solicitud ya consumida no debe repetir efectos; devolver estado del incidente o exigir un nuevo desafío.
+- La clave privada administrativa permanece en el entorno protegido de AXYRON. Nunca se copia al cliente, instalador, repositorio, variables locales ni GitHub Actions.
+- La autorización no cambia el estado de la licencia ni amplía permisos de agentes.
+
+## 6. Limpieza selectiva: allowlist de propiedad
+
+La limpieza no puede aceptar rutas arbitrarias procedentes de una solicitud, modelo o manifiesto descargado sin autenticar. Requiere un inventario de propiedad firmado y versionado.
+
+**Candidatos a limpieza, solo cuando el inventario demuestre propiedad y la autorización/estado lo permitan:**
+
+- ejecutables y bibliotecas instalados por Axyron-Core;
+- servicios y tareas de inicio creados por el instalador de Core;
+- temporales y staging de releases propios;
+- secretos o credenciales de servicio identificados individualmente como comprometidos.
+
+**Elementos que deben preservarse:**
+
+- archivos y directorios del usuario;
+- datasets, informes, casos, evidencias y logs de auditoría;
+- backups y datos necesarios para recuperación;
+- identidad y credenciales no comprometidas;
+- estado de licencia, trust anchors y claves públicas de recuperación;
+- configuraciones o servicios que no estén demostrablemente bajo propiedad de Core.
+
+Requisitos de ejecución:
+
+1. Generar un plan determinista con rutas, hashes, propietario, tipo de componente y acción.
+2. Verificar que cada ruta está bajo el root de instalación esperado, sin symlinks/reparse points ni traversal.
+3. Registrar incidente y plan en auditoría antes de tocar archivos.
+4. Aplicar solo operaciones firmadas/allowlisted; no usar globbing amplio ni comandos destructivos genéricos.
+5. Registrar resultado por componente; operaciones idempotentes y recuperables.
+6. Si la auditoría, el inventario o la comprobación de propiedad falla, detener la limpieza y permanecer en `LOCKDOWN`.
+7. No borrar la evidencia que explica por qué se activó ARPS.
+
+## 7. Carreras de implementación y aceptación
+
+| Carrera | Entregable | Criterios de aceptación |
+|---|---|---|
+| ARPS-0 — contrato y amenazas | Tipos, eventos, estados y matriz de propiedad | Todas las causas se clasifican sin confundir licencia/red con manipulación; transiciones inválidas rechazadas |
+| ARPS-1 — clasificador de integridad/licencia | Adaptador sobre Guardian y LicenseGuard | Solo finding firmado de archivo crítico produce `TAMPER_CONFIRMED`; licencia/red producen revisión/bloqueo sin limpieza |
+| ARPS-2 — lockdown persistente | Store transaccional de incidente/estado | Bloquea autorización y dispatch incluso tras reinicio; no replay automático |
+| ARPS-3 — cleanup planner/executor | Inventario firmado y ejecución selectiva | Dry-run, path containment, ownership, journal, idempotencia, interrupción y preservación demostrados |
+| ARPS-4 — Recovery Authority | Keyring independiente, desafío nonce y verificador Ed25519 | Vinculación dispositivo/instalación/incidente, expiración, key rotation/revocation, acciones limitadas y anti-replay |
+| ARPS-5 — Recovery Manager | Restauración controlada y revalidación | No se ejecuta sin autorización; licencia sigue siendo obligatoria después de recuperar |
+| ARPS-6 — servicios nativos | Adaptadores systemd, LaunchAgent y Windows SCM | Bloqueo/recuperación probados en SO real; sin simular aceptación nativa |
+| ARPS-7 — validación adversarial | Suite de seguridad y pruebas de recuperación | Cobertura de ataques, carreras, fallos de disco, reinicios, replay, claves rotadas y preservación |
+| ARPS-8 — release acceptance | Instalación limpia, upgrade, recuperación y rollback | Artefactos firmados, trust anchors independientes y evidencia por cada SO soportado |
+
+## 8. Bloqueos que deben resolverse antes de producción
+
+- No existe todavía el coordinador ARPS completo ni la persistencia transaccional de su máquina de estados.
+- No existe el executor de limpieza selectiva basado en inventario de propiedad firmado.
+- No se ha verificado un Recovery Authority/Manager con autorización Ed25519 independiente, nonce anti-replay y rotación de claves.
+- La integración de Integrity Guardian no tiene aceptación nativa completa en Linux, Windows y macOS.
+- El comportamiento de los servicios nativos ante lockdown, reinicio e interrupción no está aceptado en equipos reales.
+- La firma de producción, la provisión independiente de claves y las pruebas E2E requieren el entorno protegido de publicación/administración; no se deben simular con claves de producción en CI.
+
+## 9. Regla de progreso
+
+Esta matriz documenta el diseño y la auditoría estática; no implementa ARPS ni cierra ninguna carrera. No se aumenta el porcentaje del proyecto por este documento. Cada carrera se marca completada solo cuando su código, pruebas, evidencia de aceptación y documentación correspondiente estén presentes.
