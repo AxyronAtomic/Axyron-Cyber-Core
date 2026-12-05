@@ -6,6 +6,7 @@ from core.protection.recovery_store import RecoveryChallenge, RecoveryChallengeE
 from core.protection.recovery_keyring import RecoveryKeyringError, RecoveryKeyringVerifier, RecoveryKeyringVersionStore
 from core.protection.recovery_manager import RecoveryManager, RecoveryManagerError
 from core.protection.recovery_journal import RecoveryExecutionJournal, RecoveryJournalAction, RecoveryJournalError, RecoveryJournalSnapshot
+from core.protection.recovery_executor import ARPSRecoveryExecutor, QuarantineResult, RecoveryExecutorError
 from core.protection.recovery_authority import (
     RecoveryAuthorizationError,
     RecoveryAuthorizationVerifier,
@@ -43,6 +44,9 @@ __all__ = [
     "RecoveryJournalAction",
     "RecoveryJournalError",
     "RecoveryJournalSnapshot",
+    "ARPSRecoveryExecutor",
+    "QuarantineResult",
+    "RecoveryExecutorError",
     "RecoveryAuthorizationError",
     "RecoveryAuthorizationVerifier",
     "RecoveryTrustedKey",
