@@ -19,6 +19,8 @@ import re
 from core.protection.cleanup_plan import ARPSCleanupAction, ARPSCleanupPlan
 from core.protection.recovery_executor import (
     _open_absolute_directory_no_follow,
+    _lock_installation,
+    _unlock_installation,
     _open_parent_directory,
     _open_private_directory,
     _rename_noreplace,
@@ -114,7 +116,6 @@ class ARPSReleaseRollbackExecutor:
             raise RecoveryRollbackError("atomic release rollback is currently Linux-only")
         # Import only after the platform gate: fcntl is unavailable on Windows,
         # but importing this module must remain safe on every supported platform.
-        import fcntl
 
         libc = _require_linux_renameat2()
         if not isinstance(plan, ARPSCleanupPlan) or not plan.verify_digest() or not plan.items:
@@ -140,7 +141,7 @@ class ARPSReleaseRollbackExecutor:
             # Serialize cooperating rollback executors across processes. The
             # lock is advisory and does not defend against hostile same-UID
             # processes that deliberately ignore it.
-            fcntl.flock(install_fd, fcntl.LOCK_EX)
+            _lock_installation(install_fd)
             installation_locked = True
             if self._state_store.snapshot() != before:
                 raise RecoveryRollbackError("ARPS state changed while waiting for the installation rollback lock")
@@ -332,7 +333,7 @@ class ARPSReleaseRollbackExecutor:
             if install_fd >= 0:
                 if installation_locked:
                     try:
-                        fcntl.flock(install_fd, fcntl.LOCK_UN)
+                        _unlock_installation(install_fd)
                     except OSError:
                         pass
                 os.close(install_fd)
