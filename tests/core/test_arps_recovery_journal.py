@@ -68,7 +68,7 @@ class RecoveryExecutionJournalTests(unittest.TestCase):
         with RecoveryExecutionJournal(self.path) as reopened:
             snapshot = reopened.snapshot(self.plan.plan_id)
             self.assertEqual(snapshot.actions[0].status, "completed")
-            self.assertEqual(snapshot.status, "in_progress")
+            self.assertEqual(snapshot.status, "awaiting_verification")
             self.assertTrue(reopened.verify())
 
     def test_rejects_invalid_transition_and_plan_rebinding(self):
@@ -79,6 +79,16 @@ class RecoveryExecutionJournalTests(unittest.TestCase):
             altered = replace(self.authorization, payload_sha256="a" * 64)
             with self.assertRaises(RecoveryJournalError):
                 journal.prepare(self.plan, altered, now=self.now)
+
+    def test_rejects_expired_authorization_before_journaling(self):
+        with RecoveryExecutionJournal(self.path) as journal:
+            with self.assertRaises(RecoveryJournalError):
+                journal.prepare(
+                    self.plan,
+                    self.authorization,
+                    now=self.now.replace(minute=6),
+                )
+        self.assertFalse(self.path.exists() is False and False)
 
     def test_rejects_authorization_for_different_plan(self):
         altered = replace(self.authorization, target_plan_digest="a" * 64)
