@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
 import re
 import stat
@@ -44,10 +45,38 @@ class ARPSCleanupItem:
 class ARPSCleanupPlan:
     plan_id: str
     manifest_version: str
+    manifest_payload_sha256: str
     installation_root: str
     created_at: datetime
     items: tuple[ARPSCleanupItem, ...]
     digest: str
+
+    def _canonical_payload(self) -> bytes:
+        payload = {
+            "domain": "axyron-arps-cleanup-plan-v1",
+            "plan_id": self.plan_id,
+            "manifest_version": self.manifest_version,
+            "manifest_payload_sha256": self.manifest_payload_sha256,
+            "installation_root": self.installation_root,
+            "created_at": self.created_at.isoformat(),
+            "items": [
+                {
+                    "relative_path": item.relative_path,
+                    "action": item.action.value,
+                    "expected_sha256": item.expected_sha256,
+                    "actual_sha256": item.actual_sha256,
+                }
+                for item in self.items
+            ],
+        }
+        return json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False,
+        ).encode("utf-8")
+
+    def verify_digest(self) -> bool:
+        """Detect accidental or unsophisticated plan alteration before approval."""
+        expected = hashlib.sha256(self._canonical_payload()).hexdigest()
+        return hmac.compare_digest(expected, self.digest)
 
 
 def _has_reparse_attribute(info) -> bool:
@@ -166,31 +195,22 @@ class ARPSCleanupPlanner:
         items = tuple(findings_by_path[path] for path in sorted(findings_by_path))
         created_at = datetime.now(timezone.utc)
         plan_id = str(uuid4())
-        payload = {
-            "domain": "axyron-arps-cleanup-plan-v1",
-            "plan_id": plan_id,
-            "manifest_version": manifest.version,
-            "manifest_payload_sha256": hashlib.sha256(manifest.signing_payload()).hexdigest(),
-            "installation_root": str(root),
-            "created_at": created_at.isoformat(),
-            "items": [
-                {
-                    "relative_path": item.relative_path,
-                    "action": item.action.value,
-                    "expected_sha256": item.expected_sha256,
-                    "actual_sha256": item.actual_sha256,
-                }
-                for item in items
-            ],
-        }
-        canonical = json.dumps(
-            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False,
-        ).encode("utf-8")
-        return ARPSCleanupPlan(
+        manifest_payload_sha256 = hashlib.sha256(manifest.signing_payload()).hexdigest()
+        unsigned_plan = ARPSCleanupPlan(
             plan_id=plan_id,
             manifest_version=manifest.version,
+            manifest_payload_sha256=manifest_payload_sha256,
             installation_root=str(root),
             created_at=created_at,
             items=items,
-            digest=hashlib.sha256(canonical).hexdigest(),
+            digest="",
+        )
+        return ARPSCleanupPlan(
+            plan_id=unsigned_plan.plan_id,
+            manifest_version=unsigned_plan.manifest_version,
+            manifest_payload_sha256=unsigned_plan.manifest_payload_sha256,
+            installation_root=unsigned_plan.installation_root,
+            created_at=unsigned_plan.created_at,
+            items=unsigned_plan.items,
+            digest=hashlib.sha256(unsigned_plan._canonical_payload()).hexdigest(),
         )
