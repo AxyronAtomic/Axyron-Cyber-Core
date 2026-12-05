@@ -118,7 +118,37 @@ class RecoveryManager:
                 required_actions.update({"restore_manifest_owned_component", "restore_signed_release"})
             else:
                 raise RecoveryManagerError("cleanup plan contains an unsupported action")
-        authorization = self.authorize(
+        requires_release = any(
+            item.action is ARPSCleanupAction.RESTORE_MISSING_FILE for item in plan.items
+        )
+        if requires_release and expected_release_digest is None:
+            raise RecoveryManagerError("signed release digest is required for missing-file restoration")
+        allowed_actions = required_actions | {"revalidate_installation"}
+
+        # Verify scope before consuming the one-time challenge. The preflight
+        # is read-only (including the keyring anti-rollback cache); consume()
+        # repeats cryptographic validation atomically after all scope checks.
+        try:
+            preverified = self._challenge_store.verify_pending_with_keyring(
+                authorization_document,
+                verifier=self._authorization_verifier,
+                keyring_document=keyring_document,
+                root_public_key=root_public_key,
+                version_store=self._keyring_version_store,
+                now=now,
+            )
+        except Exception:
+            raise RecoveryManagerError("signed recovery authorization failed preflight verification") from None
+        if preverified.recovery_sequence != sequence or preverified.target_plan_digest != plan.digest:
+            raise RecoveryManagerError("authorization is not bound to the exact recovery plan snapshot")
+        if expected_release_digest is not None and preverified.target_release_digest != expected_release_digest:
+            raise RecoveryManagerError("authorization is not bound to the exact signed release")
+        if not required_actions.issubset(set(preverified.actions)):
+            raise RecoveryManagerError("authorization does not cover every cleanup plan action")
+        if not set(preverified.actions).issubset(allowed_actions):
+            raise RecoveryManagerError("authorization includes actions outside this cleanup plan")
+
+        return self.authorize(
             authorization_document,
             keyring_document=keyring_document,
             root_public_key=root_public_key,
@@ -126,18 +156,6 @@ class RecoveryManager:
             expected_release_digest=expected_release_digest,
             now=now,
         )
-        if expected_release_digest is not None and authorization.target_release_digest != expected_release_digest:
-            raise RecoveryManagerError("authorization is not bound to the exact signed release")
-        if expected_release_digest is None and any(
-            item.action is ARPSCleanupAction.RESTORE_MISSING_FILE for item in plan.items
-        ):
-            raise RecoveryManagerError("signed release digest is required for missing-file restoration")
-        allowed_actions = required_actions | {"revalidate_installation"}
-        if not required_actions.issubset(set(authorization.actions)):
-            raise RecoveryManagerError("authorization does not cover every cleanup plan action")
-        if not set(authorization.actions).issubset(allowed_actions):
-            raise RecoveryManagerError("authorization includes actions outside this cleanup plan")
-        return authorization
 
     def resume_authorization(
         self,
