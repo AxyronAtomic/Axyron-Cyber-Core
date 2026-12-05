@@ -262,3 +262,22 @@ Esta matriz documenta el diseño y la auditoría estática; no implementa ARPS n
 
 - `RecoveryManager.authorize_and_journal_plan()` integra la validación firmada del plan con el journal durable. El nonce se consume antes de registrar el plan; ante fallo de persistencia se deniega el flujo y el nonce no se reutiliza. No se ejecuta ninguna acción de filesystem.
 - CI `47519571911`: SUCCESS, 4/4 jobs, 937 tests aprobados; smoke installers Linux/Windows/macOS aprobados; SBOM generado y auditoría `pip-audit` sin vulnerabilidades conocidas.
+
+
+### ARPS-5 — ejecución inicial de cuarentena — 2026-12-05
+
+**Implementado para Linux**
+- `ARPSRecoveryExecutor.execute_quarantine_plan()` acepta solo planes compuestos enteramente por acciones de cuarentena de archivos con hash discrepante. Vuelve a validar el manifiesto firmado, el digest del plan, el snapshot ARPS y la autorización administrativa firmada.
+- Usa `openat`-style descriptor-relative operations con `O_NOFOLLOW`, rechaza symlinks y hard links, y requiere que los directorios de instalación no sean modificables por grupo/otros.
+- Mueve mediante `renameat2(RENAME_NOREPLACE)` a un directorio de cuarentena privado, hace `fsync` y verifica hash e identidad del inode. No borra contenido.
+- `RecoveryChallengeStore.verify_consumed_with_keyring()` y `RecoveryManager.resume_authorization()` permiten verificar de nuevo la autorización ya consumida para reanudar una interrupción mientras siga vigente, sin reutilizar el nonce como una autorización nueva.
+- Pruebas: cuarentena real, reanudación después del rename y antes del evento de finalización, symlink, hard link, firma inválida y rechazo explícito de restauración no implementada.
+
+**No implementado / límites**
+- Windows y macOS: falta executor nativo seguro; los smoke tests del instalador no equivalen a validar operaciones de archivos.
+- La autorización de recuperación expira como máximo a los 5 minutos; fuera de esa ventana no hay reanudación automática del mismo plan.
+- Falta restauración desde artefactos de release firmados, rollback transaccional, recuperación automática de todos los estados de interrupción, validación completa posterior y transición a licencia pendiente de revalidación.
+- SQLite local no es un ancla externa anti-tamper; procesos privilegiados o del mismo usuario siguen dentro del límite de confianza local.
+- No se afirma resistencia completa a TOCTOU frente a un atacante con el mismo UID/privilegios del proceso. Se requiere endurecimiento nativo adicional y validación por plataforma antes de producción.
+
+CI `47523513570`: SUCCESS, 4/4 jobs; **943 tests aprobados**; smoke installers Linux/Windows/macOS; SBOM y `pip-audit` sin vulnerabilidades conocidas.
