@@ -20,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable
 
-from core.service.lifecycle import upgrade_release_with_health_check
+from core.service.lifecycle import LifecyclePaths, upgrade_release_with_health_check
 from core.service.update import ReleaseManifest, read_manifest
 
 _FEED_DOMAIN = "axyron-core-update-feed-v1"
@@ -265,6 +265,27 @@ def _default_fetch(url: str, max_bytes: int, timeout: float) -> bytes:
     return data
 
 
+def _installed_version(root: str | Path, trusted_public_key: bytes | str) -> str:
+    requested_root = Path(root).expanduser()
+    if requested_root.is_symlink():
+        raise UpdateError("managed release root must not be a symlink")
+    root_path = requested_root.resolve()
+    paths = LifecyclePaths(root_path)
+    if not paths.current.is_symlink():
+        raise UpdateError("no managed current release is installed")
+    current = paths.current.resolve(strict=True)
+    if current.parent != paths.releases.resolve() or not current.is_dir():
+        raise UpdateError("current release pointer is outside managed releases")
+    manifest_path = current / "manifest.json"
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        raise UpdateError("installed release manifest is missing or unsafe")
+    manifest = read_manifest(manifest_path)
+    if not manifest.verify_signature(trusted_public_key):
+        raise UpdateError("installed release manifest signature is invalid")
+    _parse_version(manifest.version)
+    return manifest.version
+
+
 class UpdateClient:
     """Checks signed release channels and stages platform-specific updates."""
 
@@ -365,6 +386,16 @@ class UpdateClient:
             raise UpdateError("update candidate belongs to another channel/platform")
         if not candidate.manifest_path.is_file() or not candidate.artifact_path.is_file():
             raise UpdateError("staged update files are no longer available")
+        installed_version = _installed_version(root, self.trusted_public_key)
+        if not _version_is_newer(candidate.version, installed_version):
+            raise UpdateError("candidate is not newer than the installed release; downgrade refused")
+        candidate_manifest = read_manifest(candidate.manifest_path)
+        if (
+            candidate_manifest.version != candidate.version
+            or not candidate_manifest.verify_signature(self.trusted_public_key)
+            or not candidate_manifest.verify_sha256(candidate.artifact_path)
+        ):
+            raise UpdateError("staged candidate failed final publisher-signature or artifact verification")
         try:
             result = upgrade_release_with_health_check(
                 candidate.manifest_path,
