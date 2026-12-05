@@ -415,6 +415,69 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
         self.assertEqual(destination.read_bytes(), b"pre-existing data")
         self.assertEqual((self.install / self.path).read_bytes(), self.payload)
 
+    def test_resumes_after_moved_event_before_completed_event(self):
+        self._restore()
+        authorization = self._rollback_authorization()
+        original = self.journal.record_rollback_completed
+
+        def interrupt(*args, **kwargs):
+            raise RuntimeError("simulated crash after durable moved event")
+
+        self.journal.record_rollback_completed = interrupt
+        with self.assertRaises(RecoveryRollbackError):
+            self._rollback(authorization)
+        self.journal.record_rollback_completed = original
+
+        saved = self.install / ".axyron-rollback" / self.plan.plan_id / "action-000000.rollback"
+        self.assertEqual(saved.read_bytes(), self.payload)
+        self.assertEqual(self.journal.rollback_state(self.plan.plan_id, 0), "moved")
+        results = self._rollback(
+            authorization, resume=True, now=self.now + timedelta(seconds=3),
+        )
+        self.assertEqual(results[0].status, "completed")
+        self.assertEqual(self.journal.rollback_state(self.plan.plan_id, 0), "completed")
+        self.assertTrue(self.journal.verify())
+
+    def test_refuses_symlink_substituted_for_verified_restore(self):
+        self._restore()
+        target = self.install / self.path
+        target.unlink()
+        outside = self.base / "outside.bin"
+        outside.write_bytes(self.payload)
+        target.symlink_to(outside)
+        authorization = self._rollback_authorization()
+
+        with self.assertRaises(RecoveryRollbackError):
+            self._rollback(authorization)
+
+        self.assertTrue(target.is_symlink())
+        self.assertEqual(outside.read_bytes(), self.payload)
+        self.assertFalse((self.install / ".axyron-rollback").exists())
+
+    def test_refuses_hardlinked_verified_restore(self):
+        self._restore()
+        target = self.install / self.path
+        second_link = self.base / "external-hardlink.bin"
+        os.link(target, second_link)
+        authorization = self._rollback_authorization()
+
+        with self.assertRaises(RecoveryRollbackError):
+            self._rollback(authorization)
+
+        self.assertEqual(target.read_bytes(), self.payload)
+        self.assertEqual(second_link.read_bytes(), self.payload)
+        self.assertEqual(target.stat().st_ino, second_link.stat().st_ino)
+        self.assertFalse((self.install / ".axyron-rollback").exists())
+
+    def test_journal_rejects_rollback_completion_without_intent(self):
+        self._restore()
+        with self.assertRaises(Exception):
+            self.journal.record_rollback_moved(self.plan.plan_id, 0)
+        with self.assertRaises(Exception):
+            self.journal.record_rollback_completed(self.plan.plan_id, 0)
+        self.assertEqual(self.journal.rollback_state(self.plan.plan_id, 0), "none")
+        self.assertTrue(self.journal.verify())
+
 
 if __name__ == "__main__":
     unittest.main()
