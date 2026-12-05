@@ -29,6 +29,7 @@ _ALLOWED_ACTIONS = frozenset({
     "restore_manifest_owned_component",
     "restore_signed_release",
     "revalidate_installation",
+    "rollback_restored_component",
 })
 
 
