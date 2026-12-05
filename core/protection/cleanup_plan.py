@@ -1,0 +1,175 @@
+"""Dry-run ARPS cleanup planning from an authenticated integrity manifest.
+
+No method in this module mutates the installation. Execution requires a
+separate, later-reviewed executor with its own journal and authorization gate.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import stat
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from enum import Enum
+from pathlib import Path, PurePosixPath
+from uuid import uuid4
+
+from core.integrity.guardian import IntegrityManifest, IntegrityReport
+from core.protection.state_machine import ARPSState
+
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_ALLOWED_FINDINGS = frozenset({"HASH_MISMATCH", "CRITICAL_FILE_MISSING"})
+
+
+class ARPSCleanupPlanError(ValueError):
+    """Raised when cleanup ownership or integrity evidence is not sufficient."""
+
+
+class ARPSCleanupAction(str, Enum):
+    QUARANTINE_MISMATCHED_FILE = "quarantine_mismatched_file"
+    RESTORE_MISSING_FILE = "restore_missing_file"
+
+
+@dataclass(frozen=True, slots=True)
+class ARPSCleanupItem:
+    relative_path: str
+    action: ARPSCleanupAction
+    expected_sha256: str
+    actual_sha256: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ARPSCleanupPlan:
+    plan_id: str
+    manifest_version: str
+    installation_root: str
+    created_at: datetime
+    items: tuple[ARPSCleanupItem, ...]
+    digest: str
+
+
+def _has_reparse_attribute(info) -> bool:
+    return bool(getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
+
+
+def _validate_owned_path(root: Path, relative_path: str, *, expect_missing: bool) -> None:
+    """Check each existing component without following symlinks/reparse points."""
+    current = root
+    parts = PurePosixPath(relative_path).parts
+    for index, part in enumerate(parts):
+        current = current / part
+        final = index == len(parts) - 1
+        try:
+            info = current.lstat()
+        except FileNotFoundError:
+            if final and expect_missing:
+                return
+            raise ARPSCleanupPlanError("manifest-owned path is missing or has a missing parent")
+        if stat.S_ISLNK(info.st_mode) or _has_reparse_attribute(info):
+            raise ARPSCleanupPlanError("manifest-owned path contains a symlink/reparse point")
+        if final:
+            if expect_missing:
+                raise ARPSCleanupPlanError("missing-file finding no longer matches the installation")
+            if not stat.S_ISREG(info.st_mode):
+                raise ARPSCleanupPlanError("mismatched component is not a regular file")
+        elif not stat.S_ISDIR(info.st_mode):
+            raise ARPSCleanupPlanError("manifest-owned parent component is not a directory")
+
+
+class ARPSCleanupPlanner:
+    """Build a signed-manifest-bound cleanup plan; never execute it."""
+
+    def build(
+        self,
+        *,
+        report: IntegrityReport,
+        manifest: IntegrityManifest,
+        trusted_public_key: bytes | str,
+        installation_root: str | Path,
+        current_state: ARPSState,
+    ) -> ARPSCleanupPlan:
+        if not isinstance(report, IntegrityReport) or not report.verified:
+            raise ARPSCleanupPlanError("authenticated integrity report is required")
+        if not isinstance(manifest, IntegrityManifest):
+            raise TypeError("manifest must be an IntegrityManifest")
+        if not manifest.verify_signature(trusted_public_key):
+            raise ARPSCleanupPlanError("integrity manifest signature is not trusted")
+        if current_state is not ARPSState.CLEANUP_PENDING:
+            raise ARPSCleanupPlanError("ARPS must be in CLEANUP_PENDING before planning")
+        if not isinstance(installation_root, (str, Path)) or not str(installation_root).strip():
+            raise ValueError("installation_root is required")
+
+        root_input = Path(installation_root).expanduser()
+        if root_input.is_symlink():
+            raise ARPSCleanupPlanError("installation root must not be a symlink")
+        try:
+            root = root_input.resolve(strict=True)
+        except OSError as exc:
+            raise ARPSCleanupPlanError("installation root is unavailable") from exc
+        if not root.is_dir():
+            raise ARPSCleanupPlanError("installation root must be a directory")
+
+        entries = {entry.path: entry for entry in manifest.entries}
+        findings_by_path = {}
+        for finding in report.findings:
+            if finding.reason not in _ALLOWED_FINDINGS:
+                raise ARPSCleanupPlanError("integrity report contains a finding that is not safe to plan")
+            if finding.path not in entries or finding.path in findings_by_path:
+                raise ARPSCleanupPlanError("finding is not uniquely owned by the signed manifest")
+            entry = entries[finding.path]
+            if finding.expected_sha256 != entry.sha256:
+                raise ARPSCleanupPlanError("finding expected hash does not match signed manifest")
+            if finding.reason == "HASH_MISMATCH":
+                if not isinstance(finding.actual_sha256, str) or not _SHA256.fullmatch(finding.actual_sha256):
+                    raise ARPSCleanupPlanError("mismatch finding has no valid actual hash")
+                if finding.actual_sha256 == entry.sha256:
+                    raise ARPSCleanupPlanError("mismatch finding contradicts the signed manifest hash")
+                action = ARPSCleanupAction.QUARANTINE_MISMATCHED_FILE
+            else:
+                if finding.actual_sha256 is not None:
+                    raise ARPSCleanupPlanError("missing-file finding must not contain an actual hash")
+                action = ARPSCleanupAction.RESTORE_MISSING_FILE
+            _validate_owned_path(
+                root, finding.path,
+                expect_missing=action is ARPSCleanupAction.RESTORE_MISSING_FILE,
+            )
+            findings_by_path[finding.path] = ARPSCleanupItem(
+                relative_path=finding.path,
+                action=action,
+                expected_sha256=entry.sha256,
+                actual_sha256=finding.actual_sha256,
+            )
+
+        items = tuple(findings_by_path[path] for path in sorted(findings_by_path))
+        created_at = datetime.now(timezone.utc)
+        plan_id = str(uuid4())
+        payload = {
+            "domain": "axyron-arps-cleanup-plan-v1",
+            "plan_id": plan_id,
+            "manifest_version": manifest.version,
+            "manifest_payload_sha256": hashlib.sha256(manifest.signing_payload()).hexdigest(),
+            "installation_root": str(root),
+            "created_at": created_at.isoformat(),
+            "items": [
+                {
+                    "relative_path": item.relative_path,
+                    "action": item.action.value,
+                    "expected_sha256": item.expected_sha256,
+                    "actual_sha256": item.actual_sha256,
+                }
+                for item in items
+            ],
+        }
+        canonical = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False,
+        ).encode("utf-8")
+        return ARPSCleanupPlan(
+            plan_id=plan_id,
+            manifest_version=manifest.version,
+            installation_root=str(root),
+            created_at=created_at,
+            items=items,
+            digest=hashlib.sha256(canonical).hexdigest(),
+        )
