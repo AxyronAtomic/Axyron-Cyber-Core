@@ -96,12 +96,12 @@ class ARPSRecoveryExecutorTests(unittest.TestCase):
             digest=hashlib.sha256(unsigned._canonical_payload()).hexdigest(),
         )
 
-    def _authorization(self, plan: ARPSCleanupPlan, *, now=None):
+    def _authorization(self, plan: ARPSCleanupPlan, *, now=None, device_id="device-1", installation_id="install-1", incident_id="incident-1"):
         current = now or self.now
         challenge = self.challenges.issue(
-            device_id="device-1",
-            installation_id="install-1",
-            incident_id="incident-1",
+            device_id=device_id,
+            installation_id=installation_id,
+            incident_id=incident_id,
             recovery_sequence=self.sequence,
             now=current - timedelta(seconds=2),
         )
@@ -168,6 +168,33 @@ class ARPSRecoveryExecutorTests(unittest.TestCase):
         self.assertEqual(snapshot.authorization_digest, history[0]["payload_sha256"])
         self.assertTrue(self.journal.verify())
 
+    def test_recovery_renewal_identity_mismatch_does_not_consume_fresh_challenge(self):
+        expected_bytes = b"known-good release bytes"
+        actual_bytes = b"tampered bytes"
+        manifest = self._signed_manifest(expected_bytes)
+        plan = self._plan(manifest, actual_bytes)
+        first_document, keyring = self._authorization(plan)
+        self.manager.authorize_and_journal_plan(
+            plan, first_document, keyring_document=keyring,
+            root_public_key=self.root_public, journal=self.journal, now=self.now,
+        )
+        renewed_at = self.now + timedelta(minutes=6)
+        mismatched, _ = self._authorization(
+            plan, now=renewed_at, device_id="different-device",
+        )
+        with self.assertRaises(Exception):
+            self.manager.resume_or_renew_authorization(
+                plan, mismatched, keyring_document=keyring,
+                root_public_key=self.root_public, journal=self.journal, now=renewed_at,
+            )
+        history = self.journal.authorization_history(plan.plan_id)
+        self.assertEqual(len(history), 1)
+        pending = self.challenges.verify_pending_with_keyring(
+            mismatched, verifier=self.manager._authorization_verifier,
+            keyring_document=keyring, root_public_key=self.root_public,
+            version_store=self.versions, now=renewed_at,
+        )
+        self.assertEqual(pending.device_id, "different-device")
     @unittest.skipUnless(sys.platform.startswith("linux"), "quarantine execution is Linux-only in this phase")
     def test_quarantines_only_the_manifest_owned_mismatched_file(self):
         expected_bytes = b"known-good release bytes"
