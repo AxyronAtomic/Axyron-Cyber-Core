@@ -78,8 +78,11 @@ def configure(prefix: Path) -> None:
     ):
         require_directory_chain(directory, label)
 
-    if not venv_python.is_file() or venv_python.is_symlink():
-        raise ValueError("managed Python executable is missing or unsafe")
+    if not venv_python.is_file() or not os.access(venv_python, os.X_OK):
+        raise ValueError("managed Python executable is missing or not executable")
+    resolved_python = venv_python.resolve(strict=True)
+    if not resolved_python.is_relative_to(prefix.resolve(strict=True)) or not resolved_python.is_file():
+        raise ValueError("managed Python executable resolves outside the protected installation prefix")
     if not site_packages.is_dir() or site_packages.is_symlink():
         raise ValueError("managed Python site-packages directory is missing or unsafe")
 
@@ -93,6 +96,17 @@ def configure(prefix: Path) -> None:
         (release_key_template, "packaged AXYRON release public key"),
     ):
         require_regular(path, label)
+
+    from core.integrity.guardian import IntegrityManifest, verify_integrity
+
+    signed_manifest = IntegrityManifest.read(manifest)
+    report = verify_integrity(
+        signed_manifest,
+        installation_root=site_packages,
+        trusted_public_key=integrity_key.read_bytes(),
+    )
+    if not report.clean:
+        raise ValueError("installed macOS application failed Integrity Guardian verification")
 
     if release_key.exists() or release_key.is_symlink():
         require_regular(release_key, "existing AXYRON release public key")
