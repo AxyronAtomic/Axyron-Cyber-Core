@@ -1416,3 +1416,13 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - CI final `47523842145`, commit `84220aa86a9290bf1785ae1c68a4ddf56806f0d8`: SUCCESS, 4/4 jobs, **943 tests aprobados**, smoke installers Linux/Windows/macOS aprobados, SBOM generado y `pip-audit` sin vulnerabilidades conocidas.
 - **Limitaciones de plataforma y seguridad:** la ejecución de archivos solo está implementada para Linux; Windows/macOS tienen smoke de instalador, no executor nativo. La reanudación exige que la autorización original siga vigente (ventana máxima del challenge: 5 minutos); después de expirar, no hay reanudación automática. El journal SQLite local y procesos del mismo usuario/administrador no constituyen una frontera anti-tamper externa; aún se requiere backend nativo por plataforma, anclaje externo anti-rollback, restauración desde release firmado, rollback transaccional, reconciliación posterior completa y revalidación de licencia.
 - No se incrementa el porcentaje global: ARPS-5 continúa parcial hasta completar esos controles y aceptación de extremo a extremo.
+
+
+### ARPS-5 — contrato de release firmado para restauración (en validación) — 2026-12-05
+
+- Se añadió `core/protection/recovery_release.py` para definir un manifiesto de release separado del manifiesto de integridad: identifica esquema, key ID dedicado, release/version, digest del manifiesto de integridad, ventana de validez y metadatos por archivo (ruta POSIX, SHA-256, tamaño y modo permitido).
+- La firma Ed25519 cubre el payload canónico completo. El parser limita tamaño y número de archivos, rechaza claves JSON duplicadas/campos desconocidos, rutas con traversal, namespace de cuarentena, hashes mal formados, tamaños fuera de rango y modos distintos de `0644`/`0755`.
+- La vinculación exige correspondencia exacta de rutas y hashes con el manifiesto de integridad firmado. La verificación del artefacto staged usa descriptores relativos, `O_NOFOLLOW`, rechaza hard links y compara tamaño y SHA-256.
+- Se añadieron pruebas unitarias para firma, key ID, caducidad, manipulación, vínculo al manifiesto, parser estricto, rutas/modos inseguros, hash/tamaño y symlink.
+- **Estado real:** contrato y verificador de artefactos implementados; restauración atómica en instalación todavía NO implementada. No se ejecutó una suite en este turno y GitHub no devolvió runs ni checks asociados a los commits nuevos; por tanto, estas pruebas están pendientes de ejecución y no se declaran aprobadas.
+- El progreso global no cambia. No se autoriza todavía restaurar archivos ni pasar la instalación a estado recuperado.
