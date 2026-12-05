@@ -280,4 +280,6 @@ Esta matriz documenta el diseño y la auditoría estática; no implementa ARPS n
 - SQLite local no es un ancla externa anti-tamper; procesos privilegiados o del mismo usuario siguen dentro del límite de confianza local.
 - No se afirma resistencia completa a TOCTOU frente a un atacante con el mismo UID/privilegios del proceso. Se requiere endurecimiento nativo adicional y validación por plataforma antes de producción.
 
-CI `47523513570`: SUCCESS, 4/4 jobs; **943 tests aprobados**; smoke installers Linux/Windows/macOS; SBOM y `pip-audit` sin vulnerabilidades conocidas.
+El executor vuelve a comprobar el snapshot ARPS después del movimiento; si ha cambiado, intenta revertir el rename sin sobrescribir el nombre original y no marca la acción como completada si no puede validar el estado.
+
+CI final `47523842145`: SUCCESS, 4/4 jobs; **943 tests aprobados**; smoke installers Linux/Windows/macOS; SBOM y `pip-audit` sin vulnerabilidades conocidas.
