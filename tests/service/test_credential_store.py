@@ -47,6 +47,42 @@ class CredentialStoreTests(unittest.TestCase):
             self.assertIsNone(store.get("core-service-refresh:test"))
             store.delete("core-service-refresh:missing")
 
+
+    def test_os_keyring_store_accepts_macos_keychain_backend(self):
+        """The approved keyring macOS backend is the Keychain adapter."""
+        from unittest.mock import patch
+        from core.service.credential_store import OSKeyringCredentialStore
+
+        class MacOSKeychainBackend:
+            __module__ = "keyring.backends.macOS"
+            priority = 1
+
+            def __init__(self):
+                self.values = {}
+
+            def get_password(self, service, username):
+                return self.values.get((service, username))
+
+            def set_password(self, service, username, password):
+                self.values[(service, username)] = password
+
+            def delete_password(self, service, username):
+                import keyring.errors
+                if (service, username) not in self.values:
+                    raise keyring.errors.PasswordDeleteError("missing")
+                del self.values[(service, username)]
+
+        backend = MacOSKeychainBackend()
+        with patch("keyring.get_keyring", return_value=backend):
+            store = OSKeyringCredentialStore()
+            store.put("core-service-refresh:macos-test", "r" * 64)
+            self.assertEqual(
+                store.get("core-service-refresh:macos-test"), "r" * 64
+            )
+            store.delete("core-service-refresh:macos-test")
+            self.assertIsNone(store.get("core-service-refresh:macos-test"))
+
+
     def test_os_keyring_store_rejects_file_backend(self):
         from unittest.mock import patch
         from core.service.credential_store import OSKeyringCredentialStore
