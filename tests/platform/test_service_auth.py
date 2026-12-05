@@ -156,6 +156,45 @@ class CoreServiceAuthTests(unittest.IsolatedAsyncioTestCase):
             INITIAL_REFRESH,
         )
 
+    async def test_lost_refresh_response_replays_same_server_rotation(self):
+        class CommitThenLoseResponseAPI:
+            def __init__(self):
+                self.calls = []
+                self.committed_response = None
+                self.rotation_count = 0
+
+            async def post_json_public(self, endpoint, payload):
+                self.calls.append((endpoint, dict(payload)))
+                if self.committed_response is None:
+                    self.rotation_count += 1
+                    self.committed_response = valid_response()
+                    raise PlatformAPIError("connection lost after server commit")
+                previous = self.calls[-2][1]
+                if (
+                    payload["refreshToken"] != previous["refreshToken"]
+                    or payload["requestId"] != previous["requestId"]
+                    or payload["installationId"] != previous["installationId"]
+                ):
+                    raise PlatformAPIError("replay contract mismatch", status_code=401)
+                return dict(self.committed_response)
+
+        store = MemoryCredentialStore(INITIAL_REFRESH)
+        api = CommitThenLoseResponseAPI()
+        auth = CoreServiceAuth(api, credential_store=store)
+
+        with self.assertRaises(CoreServiceAuthError):
+            await auth.refresh_access_token(installation_id=INSTALLATION_ID)
+        first_request_id = api.calls[0][1]["requestId"]
+        self.assertEqual(store.get("core-service-refresh:" + INSTALLATION_ID), INITIAL_REFRESH)
+
+        result = await auth.refresh_access_token(installation_id=INSTALLATION_ID)
+
+        self.assertEqual(result.access_token, ACCESS_TOKEN)
+        self.assertEqual(api.rotation_count, 1)
+        self.assertEqual(api.calls[1][1]["requestId"], first_request_id)
+        self.assertEqual(api.calls[1][1]["refreshToken"], INITIAL_REFRESH)
+        self.assertEqual(store.get("core-service-refresh:" + INSTALLATION_ID), ROTATED_REFRESH)
+
     async def test_connection_reuses_one_service_auth_manager(self):
         import threading
         from core.platform.connection import CorePlatformConnection
