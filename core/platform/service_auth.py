@@ -1,4 +1,4 @@
-"""Rotating Platform service credentials stored only in the OS credential vault."""
+""""Rotating Platform service credentials stored only in the OS credential vault."""
 from __future__ import annotations
 
 import asyncio
@@ -117,12 +117,16 @@ class CoreServiceAuth:
         access = response.get("token")
         refresh = response.get("refreshToken")
         expires = response.get("expiresIn")
+        refresh_expires = response.get("refreshExpiresIn")
         if (response.get("ok") is not True or response.get("tokenType") != "Bearer"
                 or response.get("tokenScope") != "core_service"
                 or not isinstance(access, str) or not 32 <= len(access) <= 256
                 or any(ord(ch) < 33 or ord(ch) > 126 for ch in access)
-                or not isinstance(expires, int) or not 1 <= expires <= 900):
-            raise CoreServiceAuthError("Platform returned invalid service access-token metadata; the same rotation request can be retried safely")
+                or not isinstance(expires, int) or isinstance(expires, bool)
+                or not 1 <= expires <= 900
+                or not isinstance(refresh_expires, int) or isinstance(refresh_expires, bool)
+                or not 60 <= refresh_expires <= 2_592_000):
+            raise CoreServiceAuthError("Platform returned invalid service token metadata; the same rotation request can be retried safely")
         try:
             refresh = self._validate_token(refresh, "refresh_token")
             self._store.put(ref, refresh)
