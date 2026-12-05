@@ -112,8 +112,12 @@ class ARPSCleanupPlanner:
             raise ValueError("installation_root is required")
 
         root_input = Path(installation_root).expanduser()
-        if root_input.is_symlink():
-            raise ARPSCleanupPlanError("installation root must not be a symlink")
+        try:
+            root_info = root_input.lstat()
+        except OSError as exc:
+            raise ARPSCleanupPlanError("installation root is unavailable") from exc
+        if stat.S_ISLNK(root_info.st_mode) or _has_reparse_attribute(root_info):
+            raise ARPSCleanupPlanError("installation root must not be a symlink/reparse point")
         try:
             root = root_input.resolve(strict=True)
         except OSError as exc:
