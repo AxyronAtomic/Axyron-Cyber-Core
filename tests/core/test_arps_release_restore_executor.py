@@ -156,7 +156,7 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
             ],
             "recovery_sequence": self.state_snapshot[1],
             "target_plan_digest": self.plan.digest,
-            "target_release_digest": self.release.release_digest,
+            "target_release_digest": release_digest or self.release.release_digest,
         }
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
         authorization = json.dumps({
@@ -312,12 +312,12 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
         self.assertEqual(self.journal.snapshot(self.plan.plan_id).actions[0].status, "verified")
 
 
-    def _rollback_authorization(self, *, now=None, device_id="device-restore"):
+    def _rollback_authorization(self, *, now=None, device_id="device-restore", installation_id="install-restore", incident_id="incident-restore", release_digest=None):
         current = now or self.now
         challenge = self.challenges.issue(
             device_id=device_id,
-            installation_id="install-restore",
-            incident_id="incident-restore",
+            installation_id=installation_id,
+            incident_id=incident_id,
             recovery_sequence=self.state_snapshot[1],
             now=current,
         )
@@ -432,25 +432,31 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
 
     def test_rollback_authority_must_match_original_recovery_identity_before_consumption(self):
         self._restore()
-        authorization = self._rollback_authorization(device_id="different-device")
-
-        with self.assertRaises(RecoveryRollbackError):
-            self._rollback(authorization)
-
-        self.assertEqual(
-            self.journal.authorization_history(self.plan.plan_id, rollback=True),
-            (),
+        mismatches = (
+            {"device_id": "different-device"},
+            {"installation_id": "different-installation"},
+            {"incident_id": "different-incident"},
+            {"release_digest": "e" * 64},
         )
         trusted = self.manager._keyring_verifier.verify(
             self.keyring, root_public_key=self.root_public,
         )[2]
-        with self.assertRaises(RecoveryChallengeError):
-            self.challenges.verify_consumed(
-                authorization,
-                verifier=self.manager._authorization_verifier,
-                trusted_keyring=trusted,
-            )
-        self.assertFalse((self.install / ".axyron-rollback" / self.plan.plan_id).exists())
+        for mismatch in mismatches:
+            with self.subTest(mismatch=mismatch):
+                authorization = self._rollback_authorization(**mismatch)
+                with self.assertRaises(RecoveryRollbackError):
+                    self._rollback(authorization)
+                self.assertEqual(
+                    self.journal.authorization_history(self.plan.plan_id, rollback=True),
+                    (),
+                )
+                with self.assertRaises(RecoveryChallengeError):
+                    self.challenges.verify_consumed(
+                        authorization,
+                        verifier=self.manager._authorization_verifier,
+                        trusted_keyring=trusted,
+                    )
+                self.assertFalse((self.install / ".axyron-rollback" / self.plan.plan_id).exists())
     def test_invalid_authorization_does_not_create_rollback_plan_directory(self):
         self._restore()
         namespace = self.install / ".axyron-rollback"
