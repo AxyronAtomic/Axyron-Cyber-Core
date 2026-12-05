@@ -324,12 +324,30 @@ if "Authority=Developer ID Application:" not in authority:
 print(f"Developer ID Application signatures verified for {len(candidates)} Mach-O files and {len(frameworks)} frameworks")
 PY
 
+  # Re-sign post-codesign bytes with the already provisioned Guardian key.
+  # Never replace the trust anchor shipped through the independent channel.
   PYTHONPATH="$PKG_PREFIX/venv/lib/python3.12/site-packages" "$PYTHON" "$ROOT_DIR/scripts/release/build_integrity_manifest.py" \
     --root "$PKG_PREFIX/venv/lib/python3.12/site-packages" \
-    --manifest "$PKG_PREFIX/trust/integrity-manifest.json" \
-    --public-key "$PKG_PREFIX/trust/integrity-public.pem" \
+    --manifest "$WORK/post-signing-integrity-manifest.json" \
+    --public-key "$WORK/post-signing-integrity-public.pem" \
     --version "$VERSION" \
     --include core --include security --include integrations
+  python3 - "$PKG_PREFIX/trust/integrity-public.pem" "$WORK/post-signing-integrity-public.pem" <<'PY'
+import sys
+from pathlib import Path
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+def raw_key(path: str) -> bytes:
+    key = serialization.load_pem_public_key(Path(path).read_bytes())
+    if not isinstance(key, Ed25519PublicKey):
+        raise SystemExit(f"Guardian public key is not Ed25519: {path}")
+    return key.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+
+if raw_key(sys.argv[1]) != raw_key(sys.argv[2]):
+    raise SystemExit("Post-signing manifest key does not match the independently provisioned Guardian trust anchor")
+PY
+  /bin/cp "$WORK/post-signing-integrity-manifest.json" "$PKG_PREFIX/trust/integrity-manifest.json"
 
 else
   [[ "$ALLOW_UNSIGNED" == "1" ]] || {
