@@ -65,7 +65,7 @@ if not report.clean:
     for finding in report.findings:
         print(f"Guardian finding: {finding.path}: {finding.reason}; expected={finding.expected_sha256}; actual={finding.actual_sha256}")
     raise SystemExit("Guardian signature or staged application hashes failed verification")
-print(f"Verified macOS Guardian manifest {manifest.version} ({len(manifest.files)} files)")
+print(f"Verified macOS Guardian manifest {manifest.version} ({len(manifest.entries)} files)")
 PY
 
 WORK="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/axyron-macos-pkg.XXXXXX")"
