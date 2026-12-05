@@ -145,6 +145,13 @@ class RecoveryReleaseManifest:
         except Exception:
             return False
 
+    @property
+    def release_digest(self) -> str:
+        """Digest of the canonical signed release, including its signature."""
+        return hashlib.sha256(
+            self.signing_payload() + b"." + self.signature.encode("ascii")
+        ).hexdigest()
+
     def verify_integrity_binding(self, manifest: IntegrityManifest) -> bool:
         if not isinstance(manifest, IntegrityManifest):
             return False
