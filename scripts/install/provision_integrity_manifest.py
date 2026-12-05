@@ -8,7 +8,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-_MAX_BYTES = 4 * 1024 * 1024
+# Keep provisioning aligned with IntegrityManifest.read(): Debian manifests
+# may include the complete embedded CPython runtime as well as app files.
+_MAX_BYTES = 32 * 1024 * 1024
 
 
 def _reject_reparse_chain(path: Path) -> None:
