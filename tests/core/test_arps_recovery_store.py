@@ -56,7 +56,7 @@ class RecoveryChallengeStoreTests(unittest.TestCase):
             expected_incident_id=challenge.incident_id,
             expected_nonce=challenge.nonce,
             minimum_recovery_sequence=challenge.recovery_sequence,
-            now=self.now + timedelta(seconds=2),
+            now=challenge.issued_at + timedelta(seconds=2),
         )
 
     def _issue(self, **kwargs):
