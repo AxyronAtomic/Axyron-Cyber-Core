@@ -10,22 +10,77 @@ from core.protection.sqlite_store import ARPSStateStore
 from core.protection.state_machine import ARPSClassification, ARPSState, ARPSEvent
 
 
-class _Assessor:
-    def __init__(self, classification):
-        self.classification = classification
+class _IntegrityGuard:
+    def __init__(self, *, verified=True, findings=()):
+        self.verified = verified
+        self.findings = findings
 
-    def assess(self):
-        return ARPSAssessment(self.classification, "fixture")
+    def verify(self):
+        from types import SimpleNamespace
+        return SimpleNamespace(
+            verified=self.verified,
+            findings=tuple(SimpleNamespace(reason=reason) for reason in self.findings),
+        )
+
+
+class _LicenseGuard:
+    def __init__(self, status="active", *, error=False):
+        self.status = status
+        self.error = error
+
+    def verify(self):
+        from types import SimpleNamespace
+        if self.error:
+            raise RuntimeError("fixture license verification failure")
+        return SimpleNamespace(status=self.status)
+
+
+def _assessor(classification):
+    from core.protection.assessment import ARPSAssessor
+    from core.protection.state_machine import ARPSClassification
+
+    if classification is ARPSClassification.TAMPER_CONFIRMED:
+        integrity = _IntegrityGuard(findings=("HASH_MISMATCH",))
+        license_guard = _LicenseGuard()
+    elif classification is ARPSClassification.TRUST_REVIEW:
+        integrity = _IntegrityGuard(verified=False, findings=("SIGNATURE_INVALID",))
+        license_guard = _LicenseGuard()
+    elif classification is ARPSClassification.OPERATIONAL_REVIEW:
+        integrity = _IntegrityGuard(findings=("CRITICAL_FILE_UNREADABLE_OR_UNSAFE",))
+        license_guard = _LicenseGuard()
+    elif classification is ARPSClassification.LICENSE_REVIEW:
+        integrity = _IntegrityGuard()
+        license_guard = _LicenseGuard(error=True)
+    elif classification is ARPSClassification.OFFLINE_ALLOWED:
+        integrity = _IntegrityGuard()
+        license_guard = _LicenseGuard("offline_grace")
+    else:
+        integrity = _IntegrityGuard()
+        license_guard = _LicenseGuard("active")
+    return ARPSAssessor(integrity_guard=integrity, license_guard=license_guard)
 
 
 class ARPSStartupBootstrapTests(unittest.TestCase):
     def _store(self, directory):
         return ARPSStateStore(Path(directory) / "arps.sqlite3")
 
+    def test_bootstrap_rejects_untrusted_duck_typed_assessor(self):
+        class FakeAssessor:
+            def assess(self):
+                from core.protection.assessment import ARPSAssessment
+                return ARPSAssessment(ARPSClassification.CLEAN, "fake")
+
+        with tempfile.TemporaryDirectory() as directory:
+            with self._store(directory) as store:
+                with self.assertRaisesRegex(TypeError, "trusted ARPSAssessor"):
+                    assess_and_record_startup(store, FakeAssessor())
+                self.assertEqual(store.state, ARPSState.UNVERIFIED)
+                self.assertEqual(store.history(), ())
+
     def test_initial_clean_assessment_enables_normal_state(self):
         with tempfile.TemporaryDirectory() as directory:
             with self._store(directory) as store:
-                result = assess_and_record_startup(store, _Assessor(ARPSClassification.CLEAN))
+                result = assess_and_record_startup(store, _assessor(ARPSClassification.CLEAN))
                 self.assertEqual(result.classification, ARPSClassification.CLEAN)
                 self.assertEqual(store.state, ARPSState.NORMAL)
                 self.assertEqual(store.history()[0].event, ARPSEvent.INITIAL_VERIFICATION_PASSED)
@@ -33,14 +88,14 @@ class ARPSStartupBootstrapTests(unittest.TestCase):
     def test_initial_license_failure_enters_review_not_cleanup(self):
         with tempfile.TemporaryDirectory() as directory:
             with self._store(directory) as store:
-                assess_and_record_startup(store, _Assessor(ARPSClassification.LICENSE_REVIEW))
+                assess_and_record_startup(store, _assessor(ARPSClassification.LICENSE_REVIEW))
                 self.assertEqual(store.state, ARPSState.LICENSE_REVIEW)
                 self.assertFalse(any(e.to_state is ARPSState.CLEANUP_PENDING for e in store.history()))
 
     def test_initial_signed_tamper_enters_lockdown(self):
         with tempfile.TemporaryDirectory() as directory:
             with self._store(directory) as store:
-                assess_and_record_startup(store, _Assessor(ARPSClassification.TAMPER_CONFIRMED))
+                assess_and_record_startup(store, _assessor(ARPSClassification.TAMPER_CONFIRMED))
                 self.assertEqual(store.state, ARPSState.LOCKDOWN)
                 self.assertEqual(
                     [event.to_state for event in store.history()],
@@ -51,7 +106,7 @@ class ARPSStartupBootstrapTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with self._store(directory) as store:
                 store.transition(ARPSEvent.INITIAL_LICENSE_REVIEW)
-                assess_and_record_startup(store, _Assessor(ARPSClassification.CLEAN))
+                assess_and_record_startup(store, _assessor(ARPSClassification.CLEAN))
                 self.assertEqual(store.state, ARPSState.NORMAL)
 
     def test_lockdown_is_never_cleared_by_clean_startup_assessment(self):
@@ -60,7 +115,7 @@ class ARPSStartupBootstrapTests(unittest.TestCase):
                 store.transition(ARPSEvent.INITIAL_TAMPER_CONFIRMED)
                 store.transition(ARPSEvent.LOCKDOWN_APPLIED)
                 before = store.history()
-                assess_and_record_startup(store, _Assessor(ARPSClassification.CLEAN))
+                assess_and_record_startup(store, _assessor(ARPSClassification.CLEAN))
                 self.assertEqual(store.state, ARPSState.LOCKDOWN)
                 self.assertEqual(store.history(), before)
 
@@ -71,7 +126,7 @@ class ARPSStartupBootstrapTests(unittest.TestCase):
                 store.transition(ARPSEvent.LOCKDOWN_APPLIED)
                 store.transition(ARPSEvent.RECOVERY_CHALLENGE_ISSUED)
                 before = store.history()
-                assess_and_record_startup(store, _Assessor(ARPSClassification.CLEAN))
+                assess_and_record_startup(store, _assessor(ARPSClassification.CLEAN))
                 self.assertEqual(store.state, ARPSState.RECOVERY_PENDING)
                 self.assertEqual(store.history(), before)
 
@@ -84,7 +139,7 @@ class ARPSStartupBootstrapTests(unittest.TestCase):
                 with self.assertRaises(PermissionError):
                     store.transition(ARPSEvent.RECOVERY_ACTIONS_COMPLETED)
                 before = store.history()
-                assess_and_record_startup(store, _Assessor(ARPSClassification.CLEAN))
+                assess_and_record_startup(store, _assessor(ARPSClassification.CLEAN))
                 self.assertEqual(store.state, ARPSState.RECOVERY_PENDING)
                 self.assertEqual(store.history(), before)
 
@@ -110,7 +165,7 @@ class ARPSStartupBootstrapTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with self._store(directory) as store:
                 store.transition(ARPSEvent.INITIAL_OFFLINE_LEASE_VALID)
-                assess_and_record_startup(store, _Assessor(ARPSClassification.OFFLINE_ALLOWED))
+                assess_and_record_startup(store, _assessor(ARPSClassification.OFFLINE_ALLOWED))
                 self.assertEqual(store.state, ARPSState.OFFLINE_LEASE)
 
 
