@@ -1,0 +1,238 @@
+from __future__ import annotations
+
+import base64
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import os
+import sys
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from core.integrity.guardian import IntegrityEntry, IntegrityManifest
+from core.protection.cleanup_plan import ARPSCleanupAction, ARPSCleanupItem, ARPSCleanupPlan
+from core.protection.recovery_executor import ARPSRecoveryExecutor, RecoveryExecutorError
+from core.protection.recovery_journal import RecoveryExecutionJournal
+from core.protection.recovery_manager import RecoveryManager
+from core.protection.recovery_store import RecoveryChallengeStore
+from core.protection.recovery_keyring import RecoveryKeyringVersionStore
+from core.protection.sqlite_store import ARPSStateStore
+from core.protection.state_machine import ARPSEvent, ARPSState
+
+
+class ARPSRecoveryExecutorTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name)
+        self.install = self.base / "install"
+        self.install.mkdir()
+        self.now = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
+        self.admin = Ed25519PrivateKey.generate()
+        self.admin_public = self.admin.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        self.root_signer = Ed25519PrivateKey.generate()
+        self.root_public = self.root_signer.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        self.state = ARPSStateStore(self.base / "arps.sqlite3")
+        self.challenges = RecoveryChallengeStore(self.base / "challenges.sqlite3")
+        self.versions = RecoveryKeyringVersionStore(self.base / "keyring.sqlite3")
+        self.journal = RecoveryExecutionJournal(self.base / "journal.sqlite3")
+        for resource in (self.state, self.challenges, self.versions, self.journal):
+            self.addCleanup(resource.close)
+        self.state.transition(ARPSEvent.INITIAL_TAMPER_CONFIRMED)
+        self.state.transition(ARPSEvent.LOCKDOWN_APPLIED)
+        self.state.transition(ARPSEvent.RECOVERY_CHALLENGE_ISSUED)
+        self.sequence = self.state.snapshot()[1]
+        self.manager = RecoveryManager(
+            state_store=self.state,
+            challenge_store=self.challenges,
+            keyring_version_store=self.versions,
+        )
+
+    def _signed_manifest(self, expected_bytes: bytes):
+        entry = IntegrityEntry("core.bin", hashlib.sha256(expected_bytes).hexdigest())
+        unsigned = IntegrityManifest("1.0.0", (entry,), "placeholder")
+        signature = base64.b64encode(self.root_signer.sign(unsigned.signing_payload())).decode("ascii")
+        return IntegrityManifest("1.0.0", (entry,), signature)
+
+    def _plan(self, manifest: IntegrityManifest, actual_bytes: bytes):
+        state, sequence, state_digest = self.state.snapshot()
+        self.assertIs(state, ARPSState.RECOVERY_PENDING)
+        unsigned = ARPSCleanupPlan(
+            plan_id=str(uuid.uuid4()),
+            manifest_version=manifest.version,
+            manifest_payload_sha256=hashlib.sha256(manifest.signing_payload()).hexdigest(),
+            state_sequence=sequence,
+            state_digest=state_digest,
+            installation_root=str(self.install.resolve()),
+            created_at=self.now,
+            items=(ARPSCleanupItem(
+                relative_path="core.bin",
+                action=ARPSCleanupAction.QUARANTINE_MISMATCHED_FILE,
+                expected_sha256=manifest.entries[0].sha256,
+                actual_sha256=hashlib.sha256(actual_bytes).hexdigest(),
+            ),),
+            digest="",
+        )
+        return ARPSCleanupPlan(
+            plan_id=unsigned.plan_id,
+            manifest_version=unsigned.manifest_version,
+            manifest_payload_sha256=unsigned.manifest_payload_sha256,
+            state_sequence=unsigned.state_sequence,
+            state_digest=unsigned.state_digest,
+            installation_root=unsigned.installation_root,
+            created_at=unsigned.created_at,
+            items=unsigned.items,
+            digest=hashlib.sha256(unsigned._canonical_payload()).hexdigest(),
+        )
+
+    def _authorization(self, plan: ARPSCleanupPlan):
+        challenge = self.challenges.issue(
+            device_id="device-1",
+            installation_id="install-1",
+            incident_id="incident-1",
+            recovery_sequence=self.sequence,
+            now=self.now,
+        )
+        payload = {
+            "schema_version": 1,
+            "key_id": "admin-key",
+            "device_id": challenge.device_id,
+            "installation_id": challenge.installation_id,
+            "incident_id": challenge.incident_id,
+            "nonce": challenge.nonce,
+            "issued_at": (self.now + timedelta(seconds=1)).isoformat(),
+            "expires_at": (challenge.expires_at - timedelta(seconds=1)).isoformat(),
+            "actions": ["quarantine_manifest_owned_component", "revalidate_installation"],
+            "recovery_sequence": self.sequence,
+            "target_plan_digest": plan.digest,
+        }
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+        authorization = json.dumps({
+            **payload,
+            "signature": base64.b64encode(self.admin.sign(canonical)).decode("ascii"),
+        })
+        keyring_payload = {
+            "schema_version": 1,
+            "keyring_version": 1,
+            "issued_at": (self.now - timedelta(minutes=1)).isoformat(),
+            "expires_at": (self.now + timedelta(days=10)).isoformat(),
+            "keys": [{
+                "key_id": "admin-key",
+                "public_key": base64.b64encode(self.admin_public).decode("ascii"),
+                "not_before": (self.now - timedelta(days=1)).isoformat(),
+                "expires_at": (self.now + timedelta(days=9)).isoformat(),
+                "revoked_at": None,
+            }],
+        }
+        keyring_canonical = json.dumps(
+            keyring_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+        ).encode()
+        keyring = json.dumps({
+            **keyring_payload,
+            "signature": base64.b64encode(self.root_signer.sign(keyring_canonical)).decode("ascii"),
+        })
+        return authorization, keyring
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "quarantine execution is Linux-only in this phase")
+    def test_quarantines_only_the_manifest_owned_mismatched_file(self):
+        expected_bytes = b"known-good release bytes"
+        actual_bytes = b"tampered bytes"
+        (self.install / "core.bin").write_bytes(actual_bytes)
+        manifest = self._signed_manifest(expected_bytes)
+        plan = self._plan(manifest, actual_bytes)
+        authorization, keyring = self._authorization(plan)
+        executor = ARPSRecoveryExecutor(
+            state_store=self.state,
+            recovery_manager=self.manager,
+            journal=self.journal,
+        )
+
+        results = executor.execute_quarantine_plan(
+            plan,
+            authorization,
+            keyring_document=keyring,
+            root_public_key=self.root_public,
+            manifest=manifest,
+            manifest_public_key=self.root_public,
+            now=self.now + timedelta(seconds=2),
+        )
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].status, "verified")
+        self.assertFalse((self.install / "core.bin").exists())
+        quarantined = self.install / results[0].quarantine_relative_path
+        self.assertEqual(quarantined.read_bytes(), actual_bytes)
+        self.assertEqual(self.journal.snapshot(plan.plan_id).actions[0].status, "verified")
+        self.assertTrue(self.journal.verify())
+        self.assertIs(self.state.state, ARPSState.RECOVERY_PENDING)
+
+    def test_rejects_invalid_manifest_before_consuming_authorization(self):
+        actual_bytes = b"tampered"
+        expected_bytes = b"known-good"
+        (self.install / "core.bin").write_bytes(actual_bytes)
+        manifest = self._signed_manifest(expected_bytes)
+        plan = self._plan(manifest, actual_bytes)
+        authorization, keyring = self._authorization(plan)
+        invalid = IntegrityManifest(manifest.version, manifest.entries, base64.b64encode(b"x" * 64).decode())
+        executor = ARPSRecoveryExecutor(
+            state_store=self.state,
+            recovery_manager=self.manager,
+            journal=self.journal,
+        )
+        with self.assertRaises(RecoveryExecutorError):
+            executor.execute_quarantine_plan(
+                plan,
+                authorization,
+                keyring_document=keyring,
+                root_public_key=self.root_public,
+                manifest=invalid,
+                manifest_public_key=self.root_public,
+                now=self.now + timedelta(seconds=2),
+            )
+        self.assertTrue((self.install / "core.bin").exists())
+        self.assertFalse((self.install / ".axyron-quarantine").exists())
+
+    def test_rejects_missing_file_restoration_without_consuming_authority(self):
+        expected_bytes = b"known-good"
+        manifest = self._signed_manifest(expected_bytes)
+        plan = self._plan(manifest, b"placeholder")
+        from dataclasses import replace
+        from core.protection.cleanup_plan import ARPSCleanupAction
+        unsigned = replace(
+            plan,
+            items=(replace(plan.items[0], action=ARPSCleanupAction.RESTORE_MISSING_FILE),),
+            digest="",
+        )
+        plan = replace(unsigned, digest=hashlib.sha256(unsigned._canonical_payload()).hexdigest())
+        authorization, keyring = self._authorization(plan)
+        executor = ARPSRecoveryExecutor(
+            state_store=self.state,
+            recovery_manager=self.manager,
+            journal=self.journal,
+        )
+        with self.assertRaises(RecoveryExecutorError):
+            executor.execute_quarantine_plan(
+                plan,
+                authorization,
+                keyring_document=keyring,
+                root_public_key=self.root_public,
+                manifest=manifest,
+                manifest_public_key=self.root_public,
+                now=self.now + timedelta(seconds=2),
+            )
+        self.assertFalse((self.install / ".axyron-quarantine").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
