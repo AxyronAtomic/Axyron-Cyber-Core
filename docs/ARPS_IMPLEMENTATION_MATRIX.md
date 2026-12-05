@@ -150,7 +150,7 @@ Requisitos de ejecución:
 | ARPS-1 — clasificador de integridad/licencia | Adaptador sobre Guardian y LicenseGuard | Solo finding firmado de archivo crítico produce `TAMPER_CONFIRMED`; licencia/red producen revisión/bloqueo sin limpieza |
 | ARPS-2 — lockdown persistente | Store transaccional de incidente/estado | Bloquea autorización y dispatch incluso tras reinicio; no replay automático |
 | ARPS-3 — cleanup planner/executor | Planificador dry-run ligado a manifiesto firmado y snapshot ARPS persistente; executor pendiente | Planificación: ownership, path containment, rehash, rechazo de symlinks/reparse points y digest verificable. Pendiente executor con journal, idempotencia, interrupción y preservación |
-| ARPS-4 — Recovery Authority | Verificador de autorización, desafíos anti-replay y keyring raíz firmado | Verificación Ed25519 y anti-replay local implementados; keyring firmado por raíz provisionada fuera de banda y cache de versión local implementados; provisión operacional, ancla anti-rollback externa e integración end-to-end pendientes |
+| ARPS-4 — Recovery Authority | Verificador Ed25519, desafíos anti-replay, keyring raíz firmado y Recovery Manager (puerta) | Integración keyring/nonce y gate de estado/secuencia implementados; provisión operacional del root trust anchor y ancla anti-rollback externa pendientes; no ejecuta acciones |
 | ARPS-5 — Recovery Manager | Restauración controlada y revalidación | No se ejecuta sin autorización; licencia sigue siendo obligatoria después de recuperar |
 | ARPS-6 — servicios nativos | Adaptadores systemd, LaunchAgent y Windows SCM | Bloqueo/recuperación probados en SO real; sin simular aceptación nativa |
 | ARPS-7 — validación adversarial | Suite de seguridad y pruebas de recuperación | Cobertura de ataques, carreras, fallos de disco, reinicios, replay, claves rotadas y preservación |
@@ -220,3 +220,14 @@ Esta matriz documenta el diseño y la auditoría estática; no implementa ARPS n
 - Commits: `18fe58e736736d5b08f2b7d6f134b0268cec517b`, `66a89f655b141114366f243f349a9855a138e97b`, `0a1ed80269cff84c63eb7c99dd690b9356aaee10`, `dc3d5d2351a0860d7d19649f3c4b34f09dccc6a0`.
 - **No equivale a un ancla fuerte:** el SQLite local puede ser reemplazado por un atacante con privilegios suficientes. No hay aún TPM/Secure Enclave, contador monotónico remoto ni provisión automatizada del trust anchor. Tampoco se ha conectado todavía el keyring verificado al flujo de consumo del nonce ni al Recovery Manager.
 - El CI específico de estos cambios está pendiente; no se declara aceptado ni se aumenta progreso.
+
+
+### Integración de ARPS-4 — Recovery Manager como puerta de autorización — 2026-12-05
+
+- `RecoveryChallengeStore.consume_with_keyring()` valida la firma del keyring con la raíz independiente, acepta su versión/digest en el almacén anti-rollback local y después verifica/consume el nonce firmado. La ruta anterior que recibe un mapping de claves sigue disponible por compatibilidad, pero el nuevo camino con keyring debe usarse en producción.
+- `RecoveryManager.authorize()` exige que el snapshot verificado esté en `RECOVERY_PENDING`. Después consume la autorización firmada con el keyring autenticado y exige que el `recovery_sequence` coincida con la secuencia exacta del journal ARPS. Vuelve a leer el snapshot y exige igualdad de estado, secuencia y digest.
+- Un cambio concurrente de estado después de consumir el nonce causa rechazo y obliga a reconciliar/reemitir un desafío; la autorización no se recicla.
+- Tests añadidos para el flujo integrado, claves revocadas, estado incorrecto y secuencia obsoleta.
+- **Límite funcional:** este Recovery Manager es únicamente una puerta de autorización. No ejecuta operaciones, no cambia `RECOVERY_PENDING`, no mueve/restaura archivos ni reinicia servicios. No debe confundirse con ARPS-5 terminado.
+- **Límite de confianza:** la clave raíz debe provisionarse por canal independiente. El version store SQLite local no es una defensa contra un atacante con privilegios suficientes; sigue pendiente un contador monotónico o ancla externa protegida.
+- CI previo del keyring `47517712098`: SUCCESS, 4/4 jobs. CI de esta integración está pendiente de resultado.
