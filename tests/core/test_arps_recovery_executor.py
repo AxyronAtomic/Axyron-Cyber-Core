@@ -18,7 +18,7 @@ from core.integrity.guardian import IntegrityEntry, IntegrityManifest
 from core.protection.cleanup_plan import ARPSCleanupAction, ARPSCleanupItem, ARPSCleanupPlan
 from core.protection.recovery_executor import ARPSRecoveryExecutor, RecoveryExecutorError
 from core.protection.recovery_journal import RecoveryExecutionJournal
-from core.protection.recovery_manager import RecoveryManager
+from core.protection.recovery_manager import RecoveryManager, RecoveryManagerError
 from core.protection.recovery_store import RecoveryChallengeStore
 from core.protection.recovery_keyring import RecoveryKeyringVersionStore
 from core.protection.sqlite_store import ARPSStateStore
@@ -182,7 +182,7 @@ class ARPSRecoveryExecutorTests(unittest.TestCase):
         mismatched, _ = self._authorization(
             plan, now=renewed_at, device_id="different-device",
         )
-        with self.assertRaises(Exception):
+        with self.assertRaises(RecoveryManagerError):
             self.manager.resume_or_renew_authorization(
                 plan, mismatched, keyring_document=keyring,
                 root_public_key=self.root_public, journal=self.journal, now=renewed_at,
