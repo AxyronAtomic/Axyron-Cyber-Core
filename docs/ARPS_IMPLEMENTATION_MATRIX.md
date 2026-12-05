@@ -249,3 +249,12 @@ Esta matriz documenta el diseño y la auditoría estática; no implementa ARPS n
 - Se agregaron pruebas para el flujo válido, snapshot obsoleto y planificación ligada a `RECOVERY_PENDING`.
 - CI `47518799420`: SUCCESS, 4/4 jobs, 929 tests aprobados, smoke installers Linux/Windows/macOS aprobados, SBOM y auditoría de dependencias sin vulnerabilidades conocidas.
 - **No hay ejecución todavía:** el método solo autoriza; no modifica archivos, no realiza cuarentena/restauración y no cambia a `RECOVERED_LICENSE_REQUIRED`. El executor con journal transaccional, rollback y recuperación de interrupciones sigue pendiente. También sigue pendiente la raíz de confianza provisionada por canal independiente y el anti-rollback externo.
+
+
+### ARPS-5 — journal durable de recuperación (sin ejecución de archivos) — 2026-12-05
+
+- `RecoveryExecutionJournal` persiste la identidad/digest del plan y de la autorización, el snapshot ARPS y los items del plan. Las transiciones por item están restringidas y se guardan junto a eventos encadenados con SHA-256.
+- La verificación reconstruye estados a partir del historial, compara el payload canónico del plan con las filas de acciones y rechaza alteraciones de cualquiera de esas capas. Los accesos/mutaciones fallan cerrados si la verificación del journal falla.
+- Se exige autorización todavía vigente y ligada al digest y secuencia exactos del plan. Las pruebas incluyen persistencia tras reabrir, transiciones, rollback de estado de journal, expiración y manipulación de eventos/filas.
+- CI `47519329236`: SUCCESS, 4/4 jobs; 936 tests aprobados; smoke installers Linux/Windows/macOS; SBOM generado y `pip-audit` sin vulnerabilidades conocidas.
+- **Alcance actual:** el journal registra estados, pero no ejecuta acciones. No se puede declarar limpieza/restauración funcional. El executor aún necesita validación fresca de autorización, estado y rutas en cada operación, operaciones seguras contra symlink/reparse/TOCTOU, staging atómico, rollback y recuperación de interrupciones. La base SQLite local sigue sin ser ancla anti-tamper externa.
