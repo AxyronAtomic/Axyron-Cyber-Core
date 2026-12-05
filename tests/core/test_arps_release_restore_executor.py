@@ -20,6 +20,7 @@ from core.protection.recovery_journal import RecoveryExecutionJournal
 from core.protection.recovery_manager import RecoveryManager
 from core.protection.recovery_release import RecoveryReleaseFile, RecoveryReleaseManifest
 from core.protection.recovery_restore_executor import ARPSReleaseRestoreExecutor, RecoveryRestoreError
+from core.protection.recovery_rollback_executor import ARPSReleaseRollbackExecutor, RecoveryRollbackError
 from core.protection.recovery_keyring import RecoveryKeyringVersionStore
 from core.protection.recovery_store import RecoveryChallengeStore, RecoveryChallengeError
 from core.protection.sqlite_store import ARPSStateStore
@@ -309,6 +310,110 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
         results = self._restore(resume=True)
         self.assertEqual(results[0].status, "verified")
         self.assertEqual(self.journal.snapshot(self.plan.plan_id).actions[0].status, "verified")
+
+
+    def _rollback_authorization(self):
+        challenge = self.challenges.issue(
+            device_id="device-restore",
+            installation_id="install-restore",
+            incident_id="incident-restore",
+            recovery_sequence=self.state_snapshot[1],
+            now=self.now,
+        )
+        payload = {
+            "schema_version": 1,
+            "key_id": "admin-key",
+            "device_id": challenge.device_id,
+            "installation_id": challenge.installation_id,
+            "incident_id": challenge.incident_id,
+            "nonce": challenge.nonce,
+            "issued_at": (self.now + timedelta(seconds=1)).isoformat(),
+            "expires_at": (challenge.expires_at - timedelta(seconds=1)).isoformat(),
+            "actions": ["rollback_restored_component"],
+            "recovery_sequence": self.state_snapshot[1],
+            "target_plan_digest": self.plan.digest,
+        }
+        canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+        document = json.dumps({
+            **payload,
+            "signature": base64.b64encode(self.admin_signer.sign(canonical)).decode("ascii"),
+        })
+        return document
+
+    def _rollback(self, authorization, *, resume=False, now=None):
+        executor = ARPSReleaseRollbackExecutor(
+            state_store=self.state,
+            recovery_manager=self.manager,
+            journal=self.journal,
+        )
+        return executor.rollback_verified_files(
+            self.plan,
+            authorization,
+            keyring_document=self.keyring,
+            root_public_key=self.root_public,
+            resume=resume,
+            now=now or self.now + timedelta(seconds=2),
+        )
+
+    def test_rolls_back_verified_restore_by_atomic_move_without_deleting(self):
+        self._restore()
+        authorization = self._rollback_authorization()
+        results = self._rollback(authorization)
+        target = self.install / self.path
+        saved = self.install / ".axyron-rollback" / self.plan.plan_id / "action-000000.rollback"
+        self.assertFalse(target.exists())
+        self.assertEqual(saved.read_bytes(), self.payload)
+        self.assertEqual(results[0].status, "completed")
+        self.assertEqual(self.journal.rollback_state(self.plan.plan_id, 0), "completed")
+        self.assertEqual(self.journal.snapshot(self.plan.plan_id).actions[0].status, "verified")
+        self.assertIs(self.state.state, ARPSState.RECOVERY_PENDING)
+
+    def test_resumes_after_atomic_move_before_rollback_journal_update(self):
+        self._restore()
+        authorization = self._rollback_authorization()
+        original = self.journal.record_rollback_moved
+        def interrupt(*args, **kwargs):
+            raise RuntimeError("simulated crash after atomic move")
+        self.journal.record_rollback_moved = interrupt
+        with self.assertRaises(RecoveryRollbackError):
+            self._rollback(authorization)
+        self.journal.record_rollback_moved = original
+        target = self.install / self.path
+        saved = self.install / ".axyron-rollback" / self.plan.plan_id / "action-000000.rollback"
+        self.assertFalse(target.exists())
+        self.assertEqual(saved.read_bytes(), self.payload)
+        results = self._rollback(authorization, resume=True, now=self.now + timedelta(seconds=3))
+        self.assertEqual(results[0].status, "completed")
+        self.assertEqual(self.journal.rollback_state(self.plan.plan_id, 0), "completed")
+
+    def test_refuses_same_content_replacement_with_different_inode(self):
+        self._restore()
+        target = self.install / self.path
+        replacement = target.with_name("replacement.bin")
+        replacement.write_bytes(self.payload)
+        replacement.chmod(0o755)
+        target.unlink()
+        replacement.rename(target)
+        authorization = self._rollback_authorization()
+        with self.assertRaises(RecoveryRollbackError):
+            self._rollback(authorization)
+        self.assertEqual(target.read_bytes(), self.payload)
+        self.assertFalse((self.install / ".axyron-rollback").exists())
+
+    def test_refuses_occupied_rollback_destination_without_overwriting(self):
+        self._restore()
+        namespace = self.install / ".axyron-rollback"
+        namespace.mkdir(mode=0o700)
+        plan_dir = namespace / self.plan.plan_id
+        plan_dir.mkdir(mode=0o700)
+        destination = plan_dir / "action-000000.rollback"
+        destination.write_bytes(b"pre-existing data")
+        destination.chmod(0o600)
+        authorization = self._rollback_authorization()
+        with self.assertRaises(RecoveryRollbackError):
+            self._rollback(authorization)
+        self.assertEqual(destination.read_bytes(), b"pre-existing data")
+        self.assertEqual((self.install / self.path).read_bytes(), self.payload)
 
 
 if __name__ == "__main__":
