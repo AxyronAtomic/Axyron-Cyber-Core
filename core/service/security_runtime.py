@@ -14,6 +14,7 @@ from core.policy_engine.decision import PolicyDecision
 from core.policy_engine.kernel import SecurityKernelAuthorizer
 from core.policy_engine.risk import RiskClassifier
 from core.platform.capabilities import PlatformCapabilitySet
+from core.protection.state_machine import ARPSState
 
 
 class _LicenseGuardedAuthorizer:
@@ -27,6 +28,8 @@ class _LicenseGuardedAuthorizer:
         return getattr(self._delegate, name)
 
     async def authorize(self, task, agent_id, **kwargs) -> PolicyDecision:
+        if not self._runtime._arps_valid():
+            return self._runtime._deny_arps(task, "task.execute")
         if not self._runtime._integrity_valid():
             return self._runtime._deny_integrity(task, "task.execute")
         if not self._runtime._license_valid():
@@ -34,6 +37,8 @@ class _LicenseGuardedAuthorizer:
         return await self._delegate.authorize(task, agent_id, **kwargs)
 
     async def revalidate(self, task, agent_id, **kwargs) -> PolicyDecision:
+        if not self._runtime._arps_valid():
+            return self._runtime._deny_arps(task, "task.execute")
         if not self._runtime._integrity_valid():
             return self._runtime._deny_integrity(task, "task.execute")
         if not self._runtime._license_valid():
@@ -63,6 +68,7 @@ class LocalSecurityRuntime:
         cloud_manager_handler=None,
         platform_capabilities: PlatformCapabilitySet | None = None,
         state_db_path: str | Path | None = None,
+        arps_state_store=None,
     ) -> None:
         if identities is None or capabilities is None or audit is None:
             raise TypeError("identity store, capabilities and audit trail are required")
@@ -78,6 +84,9 @@ class LocalSecurityRuntime:
         if state_db_path is not None and not isinstance(state_db_path, (str, Path)):
             raise TypeError("state_db_path must be a string or Path")
         self.state_db_path = Path(state_db_path).expanduser() if state_db_path is not None else None
+        if arps_state_store is not None and not hasattr(arps_state_store, "state"):
+            raise TypeError("arps_state_store must expose a readable state property")
+        self.arps_state_store = arps_state_store
         self.inference_provider = inference_provider
         self.cloud_manager_handler = cloud_manager_handler
         self.platform_capabilities = platform_capabilities
@@ -137,6 +146,25 @@ class LocalSecurityRuntime:
     def _deny_identity(self, task: TaskRequest, action: str, reason: str) -> PolicyDecision:
         self.audit.append(AuditEvent(
             "", "authorization.identity", task.requested_by, action,
+            f"task:{task.task_type}:{task.target}", False, reason,
+        ))
+        return PolicyDecision(False, reason)
+
+    def _arps_valid(self) -> bool:
+        """Fail closed unless durable ARPS state explicitly permits protected work."""
+        if self.arps_state_store is None:
+            return True
+        try:
+            return self.arps_state_store.state in {
+                ARPSState.NORMAL, ARPSState.OFFLINE_LEASE, ARPSState.RECOVERED,
+            }
+        except Exception:
+            return False
+
+    def _deny_arps(self, task: TaskRequest, action: str) -> PolicyDecision:
+        reason = "arps-protection-state-blocks-operation"
+        self.audit.append(AuditEvent(
+            "", "authorization.arps", task.requested_by, action,
             f"task:{task.task_type}:{task.target}", False, reason,
         ))
         return PolicyDecision(False, reason)
@@ -206,6 +234,9 @@ class LocalSecurityRuntime:
         )
 
     async def submit_catalog_task(self, *, principal_id: str, auth_context: AuthContext, task: TaskRequest, approval_id: str | None = None) -> dict:
+        if not self._arps_valid():
+            self._deny_arps(task, "task.execute")
+            return {"task_id": task.task_id, "status": "failed", "error": "arps-protection-state-blocks-operation"}
         if not self._integrity_valid():
             self._deny_integrity(task, "task.execute")
             return {"task_id": task.task_id, "status": "failed", "error": "core-integrity-verification-failed"}
