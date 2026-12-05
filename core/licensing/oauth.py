@@ -168,19 +168,28 @@ async def authorize_in_browser(
     except (PlatformAPIError, ValueError, TypeError):
         raise CoreOAuthError("Platform token exchange failed") from None
 
+    return parse_service_token_response(response)
+
+
+def parse_service_token_response(response: object) -> CoreOAuthResult:
+    """Validate the complete initial OAuth service-token contract."""
+    if not isinstance(response, dict) or response.get("ok") is not True:
+        raise CoreOAuthError("Platform returned an invalid service-token response")
     token = response.get("token")
     token_type = response.get("tokenType")
     expires_in = response.get("expiresIn")
     refresh_token = response.get("refreshToken")
     refresh_expires_in = response.get("refreshExpiresIn")
-    if (response.get("ok") is not True or not isinstance(token, str)
-            or not 32 <= len(token) <= 256
+    if (not isinstance(token, str) or not 32 <= len(token) <= 256
             or any(ord(ch) < 33 or ord(ch) > 126 for ch in token)):
         raise CoreOAuthError("Platform returned an invalid access token")
-    if token_type != "Bearer" or not isinstance(expires_in, int) or not 1 <= expires_in <= 900:
+    if (token_type != "Bearer" or not isinstance(expires_in, int)
+            or isinstance(expires_in, bool) or not 1 <= expires_in <= 900):
         raise CoreOAuthError("Platform returned invalid access-token metadata")
     if (not isinstance(refresh_token, str) or not 32 <= len(refresh_token) <= 256
+            or any(ord(ch) < 33 or ord(ch) > 126 for ch in refresh_token)
             or not isinstance(refresh_expires_in, int)
+            or isinstance(refresh_expires_in, bool)
             or not 60 <= refresh_expires_in <= 2_592_000
             or response.get("tokenScope") != "core_service"):
         raise CoreOAuthError("Platform returned invalid service refresh-token metadata")
