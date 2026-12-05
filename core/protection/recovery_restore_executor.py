@@ -191,7 +191,12 @@ class ARPSReleaseRestoreExecutor:
         try:
             preflight_fd = _open_absolute_directory_no_follow(plan.installation_root)
             for index, item in enumerate(plan.items):
-                parent_fd, target_name = _open_parent_directory(preflight_fd, item.relative_path)
+                try:
+                    parent_fd, target_name = _open_parent_directory(preflight_fd, item.relative_path)
+                except OSError as exc:
+                    raise RecoveryRestoreError(
+                        "restore destination parent cannot be opened without following links; authorization was not consumed"
+                    ) from exc
                 try:
                     temporary_name = f".axyron-restore-{plan.plan_id}-{index:06d}.tmp"
                     if not resume:
