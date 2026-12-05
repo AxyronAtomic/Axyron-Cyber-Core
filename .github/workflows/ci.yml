@@ -269,6 +269,42 @@ jobs:
       - name: Run Windows installer
         shell: pwsh
         run: ./scripts/install/windows.ps1
+      - name: Verify Windows service registration, ACLs, and uninstall preservation
+        shell: pwsh
+        run: |
+          $prefix = Join-Path $env:ProgramData "Axyron-Core"
+          $state = Join-Path $prefix "state"
+          $marker = Join-Path $state "acceptance-state.txt"
+          if (-not (Test-Path -LiteralPath (Join-Path $prefix "venv\Scripts\python.exe") -PathType Leaf)) {
+              throw "Managed Python runtime was not installed."
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $prefix "config\service.json") -PathType Leaf)) {
+              throw "Service configuration was not installed."
+          }
+          $service = Get-CimInstance Win32_Service -Filter "Name='AxyronCore'"
+          if (-not $service -or $service.StartMode -ne "Manual" -or $service.StartName -ne "NT AUTHORITY\LocalService") {
+              throw "AxyronCore SCM registration does not match the expected demand-start LocalService policy."
+          }
+          $acl = Get-Acl -LiteralPath $prefix
+          if (-not $acl.AreAccessRulesProtected) {
+              throw "Installation root ACL inheritance was not disabled."
+          }
+          New-Item -ItemType Directory -Force -Path $state | Out-Null
+          Set-Content -LiteralPath $marker -Value "customer-state-survives-uninstall" -NoNewline
+          ./scripts/install/uninstall_windows.ps1 -Confirm:$false
+          if (Get-CimInstance Win32_Service -Filter "Name='AxyronCore'" -ErrorAction SilentlyContinue) {
+              throw "AxyronCore service remains registered after uninstall."
+          }
+          if (Test-Path -LiteralPath (Join-Path $prefix "venv")) {
+              throw "Managed Python runtime remains after uninstall."
+          }
+          if ((Get-Content -Raw -LiteralPath $marker) -ne "customer-state-survives-uninstall") {
+              throw "Customer state was not preserved by uninstall."
+          }
+          if (-not (Test-Path -LiteralPath (Join-Path $prefix "config\service.json") -PathType Leaf)) {
+              throw "Service configuration was unexpectedly removed."
+          }
+          Write-Output "Windows service removal and customer-state preservation: PASS"
 
   runtime-deb-linux:
     name: Embedded runtime and Debian package build (Linux amd64)
