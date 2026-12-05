@@ -1364,5 +1364,8 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - La autorización aprobada **no ejecuta acciones**, no modifica archivos, no sale de `RECOVERY_PENDING` y no restaura licencia. El executor y la transición `RECOVERY_ACTIONS_COMPLETED` solo podrán ocurrir después de acciones reales verificadas.
 - Tests nuevos: integración de keyring raíz + anti-rollback + consumo único; rechazo de clave revocada sin consumir el desafío; Recovery Manager exige estado, verifica secuencia y mantiene `RECOVERY_PENDING` después de autorizar.
 - Commits: `8eb5a9ea93fac22e777567b031ecc62ad5292a53`, `0a07af3c6af0ebace1a26a7e90a3326550abcc05`, `e798e1e35b2ccd883275e264d8e6bcd269b6bcfa`, `713dbd9a0052a7601a9225b0804303c87fe604ba`, `dbe13d867cc6817136a4be65ca1da5be0899fd9b`, `23c0434fc8bdeed3fae02f7582d9851e1177bdff`.
-- CI de keyring anterior `47517712098`: SUCCESS, 4/4 jobs (suite Python y smoke installers Linux/Windows/macOS). La integración nueva de Recovery Manager aún debe pasar CI.
+- CI del keyring `47517712098`: SUCCESS, 4/4 jobs. CI de la integración Recovery Manager `47518068428`: SUCCESS, 4/4 jobs; suite Python **925 tests aprobados**, smoke installers Linux/Windows/macOS aprobados, SBOM generado, `pip-audit` sin vulnerabilidades conocidas y build de paquete completado.
 - Progreso global sin cambios; ARPS-4 continúa parcial porque la provisión independiente del root trust anchor y el anclaje anti-rollback externo no están implementados, y ARPS-5 no tiene executor.
+
+
+- Aceptación de CI de la integración: run `47518068428`, commit de código `dbe13d867cc6817136a4be65ca1da5be0899fd9b`; 925 tests aprobados y 4/4 jobs exitosos. Las actualizaciones posteriores de documentación tienen ejecuciones separadas.
