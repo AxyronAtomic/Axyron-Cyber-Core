@@ -184,6 +184,31 @@ class ARPSReleaseRestoreExecutor:
         for item in plan.items:
             verify_staged_release_file(staging_root, release_files[item.relative_path])
 
+        # Validate every destination parent before consuming the one-time
+        # authorization nonce. A normal (non-resume) attempt must not burn
+        # authorization merely because a target or deterministic temp exists.
+        preflight_fd = -1
+        try:
+            preflight_fd = _open_absolute_directory_no_follow(plan.installation_root)
+            for index, item in enumerate(plan.items):
+                parent_fd, target_name = _open_parent_directory(preflight_fd, item.relative_path)
+                try:
+                    temporary_name = f".axyron-restore-{plan.plan_id}-{index:06d}.tmp"
+                    if not resume:
+                        for candidate in (target_name, temporary_name):
+                            try:
+                                os.stat(candidate, dir_fd=parent_fd, follow_symlinks=False)
+                            except FileNotFoundError:
+                                continue
+                            raise RecoveryRestoreError(
+                                "restore destination or temporary path already exists; authorization was not consumed"
+                            )
+                finally:
+                    os.close(parent_fd)
+        finally:
+            if preflight_fd >= 0:
+                os.close(preflight_fd)
+
         release_digest = release_manifest.release_digest
         if resume:
             authorization = self._recovery_manager.resume_authorization(
