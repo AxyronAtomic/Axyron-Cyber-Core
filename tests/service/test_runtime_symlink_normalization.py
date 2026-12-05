@@ -80,7 +80,10 @@ class RuntimeSymlinkNormalizationTests(unittest.TestCase):
             executable.chmod(0o755)
             alias.symlink_to("python3.12")
             (root / "pyproject.toml").write_text(
-                '[project]\nname = "fixture"\nversion = "1.2.3"\n',
+                """[project]
+name = "fixture"
+version = "1.2.3"
+""",
                 encoding="utf-8",
             )
 
