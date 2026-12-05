@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$StagedVenv,
+    [Parameter(Mandatory = $true)][string]$ManagedPythonRoot,
     [Parameter(Mandatory = $true)][string]$ServiceConfigTemplate,
     [Parameter(Mandatory = $true)][string]$IntegrityManifest,
     [Parameter(Mandatory = $true)][string]$IntegrityPublicKey,
@@ -69,16 +70,33 @@ if ($Version -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
     throw "Version must be major.minor.build for Windows Installer."
 }
 $VenvSource = Resolve-PlainDirectory $StagedVenv "Staged virtual environment"
+$ManagedPythonSource = Resolve-PlainDirectory $ManagedPythonRoot "Managed CPython runtime root"
 $ConfigSource = Resolve-PlainFile $ServiceConfigTemplate "Service configuration template"
 $ManifestSource = Resolve-PlainFile $IntegrityManifest "Signed Integrity Guardian manifest"
 $IntegrityKeySource = Resolve-PlainFile $IntegrityPublicKey "Integrity Guardian public key"
 $LicenseKeySource = Resolve-PlainFile $LicenseKeyring "CORE public license keyring"
 Assert-NoReparseTree $VenvSource
+Assert-NoReparseTree $ManagedPythonSource
 
 $PythonSource = Join-Path $VenvSource "Scripts\python.exe"
 $SitePackagesSource = Join-Path $VenvSource "Lib\site-packages"
 if (-not (Test-Path -LiteralPath $PythonSource -PathType Leaf)) {
     throw "Staged venv does not contain Scripts\python.exe."
+}
+$RuntimeMetadataJson = & $PythonSource -c "import json, sys; print(json.dumps({'base_prefix': sys.base_prefix, 'base_executable': getattr(sys, '_base_executable', '')}))"
+if ($LASTEXITCODE -ne 0) { throw "Could not inspect the staged venv's base interpreter metadata." }
+$RuntimeMetadata = $RuntimeMetadataJson | ConvertFrom-Json -ErrorAction Stop
+$BaseHomeSource = Resolve-PlainDirectory $RuntimeMetadata.base_prefix "Staged venv base Python home"
+$BaseExecutableSource = Resolve-PlainFile $RuntimeMetadata.base_executable "Staged venv base Python executable"
+$ManagedRootPrefix = $ManagedPythonSource.TrimEnd([char]92, [char]47) + [IO.Path]::DirectorySeparatorChar
+if (-not $BaseHomeSource.StartsWith($ManagedRootPrefix, [StringComparison]::OrdinalIgnoreCase) -or
+    -not $BaseExecutableSource.StartsWith($ManagedRootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "Staged venv depends on a base interpreter outside ManagedPythonRoot; the MSI would not be self-contained."
+}
+$RelativeBaseHome = [IO.Path]::GetRelativePath($ManagedPythonSource, $BaseHomeSource)
+if ([IO.Path]::IsPathRooted($RelativeBaseHome) -or $RelativeBaseHome -eq ".." -or
+    $RelativeBaseHome.StartsWith(".." + [IO.Path]::DirectorySeparatorChar)) {
+    throw "Staged venv base Python home escapes ManagedPythonRoot."
 }
 foreach ($package in @("core", "security", "integrations")) {
     if (-not (Test-Path -LiteralPath (Join-Path $SitePackagesSource $package) -PathType Container)) {
@@ -167,6 +185,107 @@ $Temp = Join-Path $Parent (".axyron-payload-" + [Guid]::NewGuid().ToString("N"))
 try {
     New-Item -ItemType Directory -Path $Temp | Out-Null
     Copy-PlainTree $VenvSource (Join-Path $Temp "venv")
+    Copy-PlainTree $ManagedPythonSource (Join-Path $Temp "python")
+    $TempBaseHome = Join-Path (Join-Path $Temp "python") $RelativeBaseHome
+    if (-not (Test-Path -LiteralPath $TempBaseHome -PathType Container)) {
+        throw "Copied MSI payload is missing the managed CPython base runtime."
+    }
+    $TempVenvConfig = Join-Path (Join-Path $Temp "venv") "pyvenv.cfg"
+    if (-not (Test-Path -LiteralPath $TempVenvConfig -PathType Leaf)) {
+        throw "Staged venv is missing pyvenv.cfg; refusing a non-relocatable MSI runtime."
+    }
+    $VenvConfigText = [IO.File]::ReadAllText($TempVenvConfig)
+    if ($VenvConfigText -notmatch '(?m)^home\s*=') {
+        throw "Staged pyvenv.cfg has no home entry for its base runtime."
+    }
+    $TempHomeLine = "home = " + $TempBaseHome
+    $VenvConfigText = [regex]::Replace($VenvConfigText, '(?m)^home\s*=.*        New-Item -ItemType Directory -Force -Path (Join-Path $Temp $directory) | Out-Null
+    }
+    $Utf8 = New-Object System.Text.UTF8Encoding($false)
+    $ConfigJson = ConvertTo-Json -InputObject $ConfigData -Depth 20
+    [IO.File]::WriteAllText((Join-Path $Temp "config\service.json"), $ConfigJson + [Environment]::NewLine, $Utf8)
+    [IO.File]::Copy($ManifestSource, (Join-Path $Temp "share\axyron-core\integrity-manifest.json"), $false)
+    [IO.File]::Copy($IntegrityKeySource, (Join-Path $Temp "trust\integrity-public.pem"), $false)
+    [IO.File]::Copy($LicenseKeySource, (Join-Path $Temp "trust\core-license-keys.json"), $false)
+    $ManifestHash = (Get-FileHash -LiteralPath (Join-Path $Temp "share\axyron-core\integrity-manifest.json") -Algorithm SHA256).Hash.ToLowerInvariant()
+    $IntegrityKeyHash = (Get-FileHash -LiteralPath (Join-Path $Temp "trust\integrity-public.pem") -Algorithm SHA256).Hash.ToLowerInvariant()
+    $LicenseKeyHash = (Get-FileHash -LiteralPath (Join-Path $Temp "trust\core-license-keys.json") -Algorithm SHA256).Hash.ToLowerInvariant()
+    $PayloadRecord = [ordered]@{
+        schema = 1
+        version = $Version
+        architecture = "x64"
+        manifest_sha256 = $ManifestHash
+        integrity_public_key_sha256 = $IntegrityKeyHash
+        license_keyring_sha256 = $LicenseKeyHash
+    }
+    $PayloadRecordJson = ConvertTo-Json -InputObject $PayloadRecord -Depth 4
+    [IO.File]::WriteAllText((Join-Path $Temp "release-payload.json"), $PayloadRecordJson + [Environment]::NewLine, $Utf8)
+    if (-not (Test-Path -LiteralPath (Join-Path $Temp "venv\Lib\site-packages\core\service\windows_service.py") -PathType Leaf)) {
+        throw "Payload does not include the native Windows SCM host module."
+    }
+    [IO.Directory]::Move($Temp, $Output)
+} catch {
+    if (Test-Path -LiteralPath $Temp) { Remove-Item -LiteralPath $Temp -Recurse -Force }
+    throw
+}
+Write-Output "Prepared protected Windows payload for $Version at $Output"
+Write-Output "No private signing keys, customer license state, or mutable runtime databases were copied."
+, [System.Text.RegularExpressions.MatchEvaluator]{ param($match) $TempHomeLine }, 1)
+    [IO.File]::WriteAllText($TempVenvConfig, $VenvConfigText, (New-Object System.Text.UTF8Encoding($false)))
+    $TempPython = Join-Path (Join-Path $Temp "venv") "Scripts\python.exe"
+    $RuntimeSmoke = @'
+import sys
+from pathlib import Path
+import cryptography
+import core
+import security
+import integrations
+expected = Path(sys.argv[1]).resolve()
+actual = Path(sys.base_prefix).resolve()
+if actual != expected:
+    raise SystemExit(f"relocated venv base prefix mismatch: {actual} != {expected}")
+print(f"relocated embedded CPython: {sys.version.split()[0]} ({actual})")
+print(f"cryptography: {cryptography.__version__}")
+'@
+    & $TempPython -c $RuntimeSmoke $TempBaseHome
+    if ($LASTEXITCODE -ne 0) {
+        throw "Copied MSI payload cannot run from its relocated managed CPython runtime."
+    }
+    $FinalBaseHome = Join-Path (Join-Path $InstallRoot "python") $RelativeBaseHome
+    $FinalHomeLine = "home = " + $FinalBaseHome
+    $FinalConfigText = [regex]::Replace($VenvConfigText, '(?m)^home\s*=.*        New-Item -ItemType Directory -Force -Path (Join-Path $Temp $directory) | Out-Null
+    }
+    $Utf8 = New-Object System.Text.UTF8Encoding($false)
+    $ConfigJson = ConvertTo-Json -InputObject $ConfigData -Depth 20
+    [IO.File]::WriteAllText((Join-Path $Temp "config\service.json"), $ConfigJson + [Environment]::NewLine, $Utf8)
+    [IO.File]::Copy($ManifestSource, (Join-Path $Temp "share\axyron-core\integrity-manifest.json"), $false)
+    [IO.File]::Copy($IntegrityKeySource, (Join-Path $Temp "trust\integrity-public.pem"), $false)
+    [IO.File]::Copy($LicenseKeySource, (Join-Path $Temp "trust\core-license-keys.json"), $false)
+    $ManifestHash = (Get-FileHash -LiteralPath (Join-Path $Temp "share\axyron-core\integrity-manifest.json") -Algorithm SHA256).Hash.ToLowerInvariant()
+    $IntegrityKeyHash = (Get-FileHash -LiteralPath (Join-Path $Temp "trust\integrity-public.pem") -Algorithm SHA256).Hash.ToLowerInvariant()
+    $LicenseKeyHash = (Get-FileHash -LiteralPath (Join-Path $Temp "trust\core-license-keys.json") -Algorithm SHA256).Hash.ToLowerInvariant()
+    $PayloadRecord = [ordered]@{
+        schema = 1
+        version = $Version
+        architecture = "x64"
+        manifest_sha256 = $ManifestHash
+        integrity_public_key_sha256 = $IntegrityKeyHash
+        license_keyring_sha256 = $LicenseKeyHash
+    }
+    $PayloadRecordJson = ConvertTo-Json -InputObject $PayloadRecord -Depth 4
+    [IO.File]::WriteAllText((Join-Path $Temp "release-payload.json"), $PayloadRecordJson + [Environment]::NewLine, $Utf8)
+    if (-not (Test-Path -LiteralPath (Join-Path $Temp "venv\Lib\site-packages\core\service\windows_service.py") -PathType Leaf)) {
+        throw "Payload does not include the native Windows SCM host module."
+    }
+    [IO.Directory]::Move($Temp, $Output)
+} catch {
+    if (Test-Path -LiteralPath $Temp) { Remove-Item -LiteralPath $Temp -Recurse -Force }
+    throw
+}
+Write-Output "Prepared protected Windows payload for $Version at $Output"
+Write-Output "No private signing keys, customer license state, or mutable runtime databases were copied."
+, [System.Text.RegularExpressions.MatchEvaluator]{ param($match) $FinalHomeLine }, 1)
+    [IO.File]::WriteAllText($TempVenvConfig, $FinalConfigText, (New-Object System.Text.UTF8Encoding($false)))
     foreach ($directory in @("config", "share\axyron-core", "trust", "state")) {
         New-Item -ItemType Directory -Force -Path (Join-Path $Temp $directory) | Out-Null
     }
