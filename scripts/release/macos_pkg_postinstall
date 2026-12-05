@@ -36,6 +36,14 @@ fi
 }
 
 PREFIX="$HOME_REAL/Library/Application Support/Axyron-Core"
+if [[ "$(id -u)" -eq 0 ]]; then
+  OWNER_HELPER="$PREFIX/share/axyron-core/installer/set_macos_pkg_owner.py"
+  [[ -f "$OWNER_HELPER" && ! -L "$OWNER_HELPER" ]] || {
+    echo "Trusted macOS package ownership finalizer is missing or unsafe." >&2
+    exit 72
+  }
+  /usr/bin/python3 "$OWNER_HELPER" --prefix "$PREFIX" --username "$TARGET_USER"
+fi
 CFG="$PREFIX/venv/pyvenv.cfg"
 [[ -f "$CFG" && ! -L "$CFG" ]] || {
   echo "Installed venv configuration is missing or unsafe: $CFG" >&2
