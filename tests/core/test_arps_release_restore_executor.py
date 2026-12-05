@@ -35,6 +35,7 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
         self.install = self.base / "install"
         self.install.mkdir(mode=0o700)
         (self.install / "bin").mkdir(mode=0o700)
+        self.assertTrue((self.install / "bin").is_dir())
         self.stage = self.base / "staged-release"
         self.stage.mkdir(mode=0o700)
         (self.stage / "bin").mkdir(mode=0o700)
