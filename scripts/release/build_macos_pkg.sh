@@ -61,6 +61,9 @@ report = verify_integrity(
     trusted_public_key=key_path.read_bytes(),
 )
 if not report.clean:
+    print(f"Guardian signature verification: {report.verified}")
+    for finding in report.findings:
+        print(f"Guardian finding: {finding.path}: {finding.reason}; expected={finding.expected_sha256}; actual={finding.actual_sha256}")
     raise SystemExit("Guardian signature or staged application hashes failed verification")
 print(f"Verified macOS Guardian manifest {manifest.version} ({len(manifest.files)} files)")
 PY
