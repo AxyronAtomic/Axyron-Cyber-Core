@@ -92,9 +92,11 @@
     </Component>
 
     <ComponentGroup Id="PayloadComponents" Directory="INSTALLFOLDER">
-      <Files
-        Include="$(var.PayloadDir)\**"
-        Exclude="$(var.PayloadDir)\venv\Scripts\python.exe;$(var.PayloadDir)\config\service.json;$(var.PayloadDir)\trust\core-license-keys.json" />
+      <Files Include="$(var.PayloadDir)\\**">
+        <Exclude Files="$(var.PayloadDir)\\venv\\Scripts\\python.exe" />
+        <Exclude Files="$(var.PayloadDir)\\config\\service.json" />
+        <Exclude Files="$(var.PayloadDir)\\trust\\core-license-keys.json" />
+      </Files>
     </ComponentGroup>
   </Package>
 </Wix>
