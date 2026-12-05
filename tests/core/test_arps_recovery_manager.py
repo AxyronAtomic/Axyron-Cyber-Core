@@ -51,7 +51,7 @@ class RecoveryManagerTests(unittest.TestCase):
         self.assertIs(state, ARPSState.RECOVERY_PENDING)
         return sequence
 
-    def _challenge_and_documents(self, sequence, *, plan_digest="a" * 64, actions=("revalidate_installation",)):
+    def _challenge_and_documents(self, sequence, *, plan_digest="a" * 64, release_digest=None, actions=("revalidate_installation",)):
         challenge = self.challenges.issue(
             device_id="device-1",
             installation_id="install-1",
@@ -72,6 +72,8 @@ class RecoveryManagerTests(unittest.TestCase):
             "recovery_sequence": sequence,
             "target_plan_digest": plan_digest,
         }
+        if release_digest is not None:
+            authorization_payload["target_release_digest"] = release_digest
         canonical_auth = json.dumps(
             authorization_payload, sort_keys=True, separators=(",", ":"),
             ensure_ascii=True, allow_nan=False,
@@ -313,6 +315,8 @@ class RecoveryManagerTests(unittest.TestCase):
         initial_doc, keyring = self._challenge_and_documents(
             plan.state_sequence,
             plan_digest=plan.digest,
+            release_digest="f" * 64,
+            release_digest="f" * 64,
             actions=("restore_manifest_owned_component", "restore_signed_release"),
         )
         initial_authority = manager.authorize(
@@ -379,27 +383,28 @@ class RecoveryManagerTests(unittest.TestCase):
             expected_plan_digest=plan.digest,
             now=self.now + timedelta(seconds=2),
         )
-        with RecoveryExecutionJournal(self.root / "unverified-rollback.sqlite3") as journal:
-            journal.prepare(plan, initial_authority, now=self.now + timedelta(seconds=2))
-            journal.transition_action(plan.plan_id, 0, "started", now=self.now + timedelta(seconds=3))
-            journal.record_restored_identity(
-                plan.plan_id, 0, device=1, inode=42, size=12, mode=0o644,
-                sha256="d" * 64, now=self.now + timedelta(seconds=3),
-            )
-            rollback_doc, keyring = self._challenge_and_documents(
+        journal = RecoveryExecutionJournal(self.root / "unverified-rollback.sqlite3")
+        self.addCleanup(journal.close)
+        journal.prepare(plan, initial_authority, now=self.now + timedelta(seconds=2))
+        journal.transition_action(plan.plan_id, 0, "started", now=self.now + timedelta(seconds=3))
+        journal.record_restored_identity(
+            plan.plan_id, 0, device=1, inode=42, size=12, mode=0o644,
+            sha256="d" * 64, now=self.now + timedelta(seconds=3),
+        )
+        rollback_doc, keyring = self._challenge_and_documents(
                 sequence,
                 plan_digest=plan.digest,
                 actions=("rollback_restored_component",),
             )
-            with self.assertRaises(RecoveryManagerError):
-                manager.authorize_rollback(
-                    plan,
-                    rollback_doc,
-                    keyring_document=keyring,
-                    root_public_key=self.root_public,
-                    journal=journal,
-                    now=self.now + timedelta(seconds=4),
-                )
+        with self.assertRaises(RecoveryManagerError):
+            manager.authorize_rollback(
+                plan,
+                rollback_doc,
+                keyring_document=keyring,
+                root_public_key=self.root_public,
+                journal=journal,
+                now=self.now + timedelta(seconds=4),
+            )
 
 
 if __name__ == "__main__":
