@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from core.protection.assessment import ARPSAssessment
-from core.protection.sqlite_store import ARPSStateStore
+from core.protection.sqlite_store import ARPSStateStore, _POST_RECOVERY_ASSESSMENT_CAPABILITY
 from core.protection.state_machine import ARPSEvent, ARPSClassification, ARPSState
 
 
@@ -55,11 +55,20 @@ def assess_and_record_startup(
 
     if state is ARPSState.RECOVERED_LICENSE_REQUIRED:
         if classification is ARPSClassification.CLEAN:
-            store.transition(ARPSEvent.POST_RECOVERY_VERIFICATION_PASSED, expected_state=state)
+            store.transition(
+                ARPSEvent.POST_RECOVERY_VERIFICATION_PASSED, expected_state=state,
+                _post_recovery_assessment_capability=_POST_RECOVERY_ASSESSMENT_CAPABILITY,
+            )
         elif classification is ARPSClassification.LICENSE_REVIEW:
-            store.transition(ARPSEvent.POST_RECOVERY_LICENSE_INVALID, expected_state=state)
+            store.transition(
+                ARPSEvent.POST_RECOVERY_LICENSE_INVALID, expected_state=state,
+                _post_recovery_assessment_capability=_POST_RECOVERY_ASSESSMENT_CAPABILITY,
+            )
         else:
-            store.transition(ARPSEvent.POST_RECOVERY_INTEGRITY_FAILED, expected_state=state)
+            store.transition(
+                ARPSEvent.POST_RECOVERY_INTEGRITY_FAILED, expected_state=state,
+                _post_recovery_assessment_capability=_POST_RECOVERY_ASSESSMENT_CAPABILITY,
+            )
         return assessment
 
     if classification is ARPSClassification.TAMPER_CONFIRMED:
