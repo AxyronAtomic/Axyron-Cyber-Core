@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 
 EXPECTED_ARCH="@AXYRON_PACKAGE_ARCH@"
 # Installer may launch package scripts under Rosetta even on Apple Silicon.
@@ -59,7 +60,8 @@ fi
 }
 PREFIX="$HOME_REAL/Library/Application Support/Axyron-Core"
 if [[ ! -e "$PREFIX" && ! -L "$PREFIX" ]]; then
-  echo "No previous AXYRON installation; continuing with first install."
+  echo "No previous AXYRON installation; preparing a first-install transaction."
+  run_as_target_user /usr/bin/python3 "$SCRIPT_DIR/macos_pkg_transaction.py" prepare --prefix "$PREFIX"
   exit 0
 fi
 [[ -d "$PREFIX" && ! -L "$PREFIX" ]] || {
@@ -73,13 +75,8 @@ for name in venv bin python share; do
 done
 if [[ "$HAS_MANAGED" -eq 0 ]]; then
   echo "No previous managed runtime exists; customer data will be preserved."
-  exit 0
 fi
 
-PYTHON="$PREFIX/venv/bin/python"
-HELPER="$PREFIX/share/axyron-core/installer/prepare_macos_pkg_upgrade.py"
-[[ -x "$PYTHON" && -f "$HELPER" && ! -L "$HELPER" ]] || {
-  echo "Existing runtime lacks its trusted PKG upgrade helper; use the supported uninstaller before retrying." >&2
-  exit 83
-}
-run_as_target_user "$PYTHON" "$HELPER" --prefix "$PREFIX"
+# This helper is shipped in the package Scripts directory, so preinstall does
+# not depend on a possibly old or partially damaged runtime in the target home.
+run_as_target_user /usr/bin/python3 "$SCRIPT_DIR/macos_pkg_transaction.py" prepare --prefix "$PREFIX"

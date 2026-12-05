@@ -337,6 +337,8 @@ jobs:
             exit 1
           }
           test -s "$PREFIX/share/axyron-core/installer/set_macos_pkg_owner.py"
+          test ! -e "$HOME/Library/Application Support/.Axyron-Core.upgrade-transaction.json"
+          test ! -e "$HOME/Library/Application Support/.Axyron-Core.upgrade-backup"
           PYTHONPATH="$SITE_PACKAGES" "$PYTHON" -c "import sys, cryptography, core, security, integrations; assert sys.version_info[:3] == (3, 12, 16); print('PKG relocated runtime and imports: PASS', cryptography.__version__)"
           "$PREFIX/venv/bin/axyron-core" --help >/dev/null
           python3 - "$PREFIX/config/service.json" <<'PY'

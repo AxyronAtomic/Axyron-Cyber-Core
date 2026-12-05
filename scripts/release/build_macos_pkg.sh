@@ -145,6 +145,8 @@ done
 /bin/cp -p "$ROOT_DIR/scripts/release/prepare_macos_pkg_upgrade.py" "$PKG_PREFIX/share/axyron-core/installer/prepare_macos_pkg_upgrade.py"
 /bin/cp -p "$ROOT_DIR/scripts/release/configure_macos_pkg.py" "$PKG_PREFIX/share/axyron-core/installer/configure_macos_pkg.py"
 /bin/cp -p "$ROOT_DIR/scripts/release/set_macos_pkg_owner.py" "$PKG_PREFIX/share/axyron-core/installer/set_macos_pkg_owner.py"
+# Transaction helper lives in the package Scripts directory: preinstall must run it before payload replacement.
+/bin/cp -p "$ROOT_DIR/scripts/release/macos_pkg_transaction.py" "$PKG_SCRIPTS/macos_pkg_transaction.py"
 
 # Convert only absolute links that point back into the source prefix to
 # relative links. External links are accepted only for Apple-managed system
