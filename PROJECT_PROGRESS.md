@@ -1,3 +1,14 @@
+## Carrera 2 — bloqueo interproceso Windows para rotación OAuth (2026-12-04)
+
+- Extendido `core/platform/refresh_lock.py` con mutex Win32 nombrado `Global\\AxyronCoreRefresh-<installation UUID>`; usa el DACL predeterminado del token creador y coordina procesos del mismo principal de servicio entre sesiones.
+- La adquisición y liberación se ejecutan en el mismo hilo dedicado, requisito de propiedad de los mutex Windows. Se reconocen `WAIT_OBJECT_0`, `WAIT_ABANDONED`, timeout y error; la ruta Linux `flock` permanece separada.
+- Añadida prueba de integración multiproceso condicionada a Windows; las pruebas Linux existentes se aíslan explícitamente a Linux.
+- **Límite de seguridad:** el DACL predeterminado depende de la configuración del token de servicio. La prueba Windows real debe confirmar que el servicio y todos sus procesos usan el mismo SID y que el objeto global no queda accesible a identidades no autorizadas.
+- **Validación:** revisión estática únicamente. No se ejecutaron tests, Windows, SCM, PowerShell, builds, instaladores ni Actions. No se afirma aceptación operacional.
+- **Progreso:** sin cambios; Carrera 2 permanece ABIERTA.
+
+---
+
 ## Carrera 2 — bloqueo interproceso de refresh OAuth en Windows (2026-12-04)
 
 - Ampliado `core/platform/refresh_lock.py`: Windows utiliza `LockFileEx` sobre un archivo por instalación bajo `%LOCALAPPDATA%\\Axyron-Core\\locks`; el handle se abre sin seguir reparse points y se validan los atributos del directorio raíz, directorios de la aplicación y archivo de lock.
