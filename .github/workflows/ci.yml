@@ -291,12 +291,12 @@ jobs:
         run: |
           $prefix = Join-Path $env:ProgramData "Axyron-Core"
           $state = Join-Path $prefix "state"
-          $venvPython = Join-Path $prefix "venv\\Scripts\\python.exe"
-          $venvConfig = Join-Path $prefix "venv\\pyvenv.cfg"
+          $venvPython = Join-Path (Join-Path $prefix "venv") "Scripts\python.exe"
+          $venvConfig = Join-Path (Join-Path $prefix "venv") "pyvenv.cfg"
           if (-not (Test-Path -LiteralPath $venvConfig -PathType Leaf)) {
               throw "Managed virtual environment metadata is missing."
           }
-          $homeLine = Get-Content -LiteralPath $venvConfig | Where-Object { $_ -match '^home\\s*=' } | Select-Object -First 1
+          $homeLine = Get-Content -LiteralPath $venvConfig | Where-Object { $_ -match '^home\s*=' } | Select-Object -First 1
           if (-not $homeLine) { throw "pyvenv.cfg has no base interpreter home." }
           $baseHome = ($homeLine -split '=', 2)[1].Trim()
           $basePython = Join-Path $baseHome "python.exe"
@@ -306,7 +306,7 @@ jobs:
           if (-not (Test-Path -LiteralPath $basePython -PathType Leaf)) {
               throw "The venv base interpreter is missing from its configured home: $baseHome"
           }
-          $managedRoot = [IO.Path]::GetFullPath((Join-Path $prefix "python")).TrimEnd('\\') + '\\'
+          $managedRoot = [IO.Path]::GetFullPath((Join-Path $prefix "python")).TrimEnd([char]92) + [char]92
           if (-not [IO.Path]::GetFullPath($basePython).StartsWith($managedRoot, [StringComparison]::OrdinalIgnoreCase)) {
               throw "The venv depends on a Python base runtime outside the installer-owned managed runtime directory: $basePython"
           }
