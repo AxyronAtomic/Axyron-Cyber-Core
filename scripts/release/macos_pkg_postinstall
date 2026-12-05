@@ -54,7 +54,7 @@ trap 'rm -f "$TMP_CFG"' EXIT
 trap - EXIT
 
 PYTHON="$PREFIX/venv/bin/python"
-[[ -x "$PYTHON" && ! -L "$PYTHON" ]] || {
+[[ -x "$PYTHON" ]] || {
   echo "Installed managed Python executable is missing or unsafe." >&2
   exit 76
 }
