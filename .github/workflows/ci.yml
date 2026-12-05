@@ -190,7 +190,7 @@ jobs:
   installer-macos:
     name: Installer smoke (macOS)
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -230,6 +230,14 @@ jobs:
             --include core --include security --include integrations
       - name: Run macOS installer
         run: bash scripts/install/macos.sh
+      - name: Build unsigned test-only macOS PKG
+        shell: bash
+        env:
+          AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE: "1"
+          OUTPUT_DIR: ${{ runner.temp }}
+        run: |
+          VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          bash scripts/release/build_macos_pkg.sh "$VERSION"
       - name: Verify native macOS Keychain credential storage
         shell: bash
         run: |
@@ -262,12 +270,22 @@ jobs:
           PREFIX="$HOME/Library/Application Support/Axyron-Core"
           mkdir -p "$PREFIX/state"
           printf '%s\n' 'customer-state-survives-uninstall' > "$PREFIX/state/acceptance-state.txt"
+          python3 - "$PREFIX/config/service.json" <<'PY'
+          import json
+          import pathlib
+          import sys
+          path = pathlib.Path(sys.argv[1])
+          config = json.loads(path.read_text(encoding="utf-8"))
+          config["port"] = 8766
+          path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+          PY
           test -s "$PREFIX/config/service.json"
           test -s "$PREFIX/trust/axyron-release-ed25519.pub"
           printf '%s\n' '{"schema":1,"keys":[]}' > "$PREFIX/trust/core-license-keys.json"
+          shasum -a 256 "$PREFIX/trust/core-license-keys.json" | awk '{print $1}' > "$RUNNER_TEMP/axyron-keyring.sha256"
           test -s "$PREFIX/trust/core-license-keys.json"
           PREFIX="$PREFIX" bash scripts/install/uninstall_macos.sh --yes
-          for managed in venv bin python; do
+          for managed in venv bin python share; do
             if [[ -e "$PREFIX/$managed" || -L "$PREFIX/$managed" ]]; then
               echo "Managed runtime path remains after uninstall: $PREFIX/$managed"
               find "$PREFIX/$managed" -maxdepth 2 -print 2>/dev/null || true
@@ -279,6 +297,45 @@ jobs:
           if ! grep -Fxq 'customer-state-survives-uninstall' "$PREFIX/state/acceptance-state.txt"; then echo "Customer state marker changed or disappeared"; cat "$PREFIX/state/acceptance-state.txt"; exit 1; fi
           if [[ -e "$HOME/Library/LaunchAgents/com.axyron.atomic-core.plist" ]]; then echo "LaunchAgent plist remains after uninstall"; exit 1; fi
           echo "macOS runtime/launchd removal and customer-data preservation: PASS"
+      - name: Install and uninstall native macOS PKG while preserving customer data
+        shell: bash
+        run: |
+          PREFIX="$HOME/Library/Application Support/Axyron-Core"
+          VERSION="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          PKG="$RUNNER_TEMP/axyron-core-$VERSION.pkg"
+          test -s "$PKG"
+          installer -pkg "$PKG" -target CurrentUserHomeDirectory -verbose
+          PYTHON="$PREFIX/venv/bin/python"
+          SITE_PACKAGES="$PREFIX/venv/lib/python3.12/site-packages"
+          test -x "$PYTHON"
+          PYTHONPATH="$SITE_PACKAGES" "$PYTHON" -c "import sys, cryptography, core, security, integrations; assert sys.version_info[:3] == (3, 12, 16); print('PKG relocated runtime and imports: PASS', cryptography.__version__)"
+          python3 - "$PREFIX/config/service.json" <<'PY'
+          import json
+          import pathlib
+          import sys
+          config = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          assert config.get("port") == 8766, config
+          print("PKG preserved customized service configuration: PASS")
+          PY
+          shasum -a 256 "$PREFIX/trust/core-license-keys.json" | awk '{print $1}' > "$RUNNER_TEMP/axyron-keyring-after.sha256"
+          cmp "$RUNNER_TEMP/axyron-keyring.sha256" "$RUNNER_TEMP/axyron-keyring-after.sha256"
+          grep -Fxq 'customer-state-survives-uninstall' "$PREFIX/state/acceptance-state.txt"
+          test -s "$PREFIX/trust/axyron-release-ed25519.pub"
+          test -s "$PREFIX/share/axyron-core/installer/uninstall_macos.sh"
+          test -s "$HOME/Library/LaunchAgents/com.axyron.atomic-core.plist"
+          plutil -lint "$HOME/Library/LaunchAgents/com.axyron.atomic-core.plist"
+          PREFIX="$PREFIX" bash "$PREFIX/share/axyron-core/installer/uninstall_macos.sh" --yes
+          for managed in venv bin python share; do
+            if [[ -e "$PREFIX/$managed" || -L "$PREFIX/$managed" ]]; then
+              echo "PKG uninstaller left managed program content: $managed"
+              exit 1
+            fi
+          done
+          test -s "$PREFIX/config/service.json"
+          test -s "$PREFIX/trust/core-license-keys.json"
+          grep -Fxq 'customer-state-survives-uninstall' "$PREFIX/state/acceptance-state.txt"
+          [[ ! -e "$HOME/Library/LaunchAgents/com.axyron.atomic-core.plist" ]]
+          echo "Native macOS PKG install, relocation, LaunchAgent, and data-preserving uninstall: PASS"
 
   installer-windows:
     name: Installer smoke (Windows)
