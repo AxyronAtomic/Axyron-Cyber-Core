@@ -99,3 +99,57 @@ class RecoveryChallengeStoreTests(unittest.TestCase):
                     now=self.now + timedelta(seconds=2),
                 )
 
+
+    def test_rejects_expired_and_not_yet_issued_challenges(self):
+        expired = self._issue(ttl_seconds=10)
+        expired_document = self._authorization(expired)
+        with self.assertRaises(RecoveryChallengeError):
+            self.store.consume(
+                expired_document,
+                verifier=RecoveryAuthorizationVerifier(),
+                trusted_keyring={"admin-key": self.public_key},
+                now=self.now + timedelta(seconds=11),
+            )
+        future = self._issue(
+            device_id="device-2", installation_id="install-2",
+            incident_id="incident-2", now=self.now + timedelta(minutes=1),
+        )
+        future_document = self._authorization(future)
+        with self.assertRaises(RecoveryChallengeError):
+            self.store.consume(
+                future_document,
+                verifier=RecoveryAuthorizationVerifier(),
+                trusted_keyring={"admin-key": self.public_key},
+                now=self.now + timedelta(seconds=2),
+            )
+
+    def test_two_connections_cannot_consume_the_same_nonce_twice(self):
+        challenge = self._issue()
+        document = self._authorization(challenge)
+        other_store = RecoveryChallengeStore(self.db)
+        self.addCleanup(other_store.close)
+
+        def attempt(store):
+            try:
+                store.consume(
+                    document,
+                    verifier=RecoveryAuthorizationVerifier(),
+                    trusted_keyring={"admin-key": self.public_key},
+                    now=self.now + timedelta(seconds=2),
+                )
+                return "consumed"
+            except RecoveryChallengeError:
+                return "rejected"
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(attempt, (self.store, other_store)))
+        self.assertCountEqual(results, ["consumed", "rejected"])
+
+    def test_rejects_invalid_ttl_and_naive_clock(self):
+        with self.assertRaises(ValueError):
+            self._issue(ttl_seconds=301)
+        with self.assertRaises(ValueError):
+            self._issue(now=datetime(2026, 12, 5, 12, 0))
+
+if __name__ == "__main__":
+    unittest.main()
