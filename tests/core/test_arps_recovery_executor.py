@@ -96,13 +96,14 @@ class ARPSRecoveryExecutorTests(unittest.TestCase):
             digest=hashlib.sha256(unsigned._canonical_payload()).hexdigest(),
         )
 
-    def _authorization(self, plan: ARPSCleanupPlan):
+    def _authorization(self, plan: ARPSCleanupPlan, *, now=None):
+        current = now or self.now
         challenge = self.challenges.issue(
             device_id="device-1",
             installation_id="install-1",
             incident_id="incident-1",
             recovery_sequence=self.sequence,
-            now=self.now - timedelta(seconds=2),
+            now=current - timedelta(seconds=2),
         )
         payload = {
             "schema_version": 1,
@@ -111,7 +112,7 @@ class ARPSRecoveryExecutorTests(unittest.TestCase):
             "installation_id": challenge.installation_id,
             "incident_id": challenge.incident_id,
             "nonce": challenge.nonce,
-            "issued_at": (self.now - timedelta(seconds=1)).isoformat(),
+            "issued_at": (current - timedelta(seconds=1)).isoformat(),
             "expires_at": (challenge.expires_at - timedelta(seconds=1)).isoformat(),
             "actions": ["quarantine_manifest_owned_component", "revalidate_installation"],
             "recovery_sequence": self.sequence,
@@ -143,6 +144,29 @@ class ARPSRecoveryExecutorTests(unittest.TestCase):
             "signature": base64.b64encode(self.root_signer.sign(keyring_canonical)).decode("ascii"),
         })
         return authorization, keyring
+
+    def test_renews_expired_authority_with_new_challenge_and_append_only_history(self):
+        expected_bytes = b"known-good release bytes"
+        actual_bytes = b"tampered bytes"
+        manifest = self._signed_manifest(expected_bytes)
+        plan = self._plan(manifest, actual_bytes)
+        first_document, keyring = self._authorization(plan)
+        self.manager.authorize_and_journal_plan(
+            plan, first_document, keyring_document=keyring,
+            root_public_key=self.root_public, journal=self.journal, now=self.now,
+        )
+        renewed_at = self.now + timedelta(minutes=6)
+        renewed_document, _ = self._authorization(plan, now=renewed_at)
+        renewed, snapshot = self.manager.resume_or_renew_authorization(
+            plan, renewed_document, keyring_document=keyring,
+            root_public_key=self.root_public, journal=self.journal, now=renewed_at,
+        )
+        history = self.journal.authorization_history(plan.plan_id)
+        self.assertEqual(len(history), 2)
+        self.assertEqual(history[-1]["payload_sha256"], renewed.payload_sha256)
+        self.assertNotEqual(history[0]["nonce"], history[-1]["nonce"])
+        self.assertEqual(snapshot.authorization_digest, history[0]["payload_sha256"])
+        self.assertTrue(self.journal.verify())
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "quarantine execution is Linux-only in this phase")
     def test_quarantines_only_the_manifest_owned_mismatched_file(self):
