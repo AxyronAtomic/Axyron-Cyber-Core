@@ -318,6 +318,13 @@ jobs:
           PYTHON="$PREFIX/venv/bin/python"
           SITE_PACKAGES="$PREFIX/venv/lib/python3.12/site-packages"
           test -x "$PYTHON"
+          EXPECTED_OWNER="$(id -un)"
+          ACTUAL_OWNER="$(stat -f '%Su' "$PYTHON")"
+          [[ "$ACTUAL_OWNER" == "$EXPECTED_OWNER" ]] || {
+            echo "PKG runtime owner mismatch: expected $EXPECTED_OWNER, got $ACTUAL_OWNER"
+            exit 1
+          }
+          test -s "$PREFIX/share/axyron-core/installer/set_macos_pkg_owner.py"
           PYTHONPATH="$SITE_PACKAGES" "$PYTHON" -c "import sys, cryptography, core, security, integrations; assert sys.version_info[:3] == (3, 12, 16); print('PKG relocated runtime and imports: PASS', cryptography.__version__)"
           "$PREFIX/venv/bin/axyron-core" --help >/dev/null
           python3 - "$PREFIX/config/service.json" <<'PY'
