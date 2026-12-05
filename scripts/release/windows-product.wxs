@@ -19,6 +19,7 @@
         </Directory>
         <Directory Id="CONFIG_DIR" Name="config" />
         <Directory Id="STATE_DIR" Name="state" />
+        <Directory Id="TRUST_DIR" Name="trust" />
       </Directory>
     </StandardDirectory>
 
@@ -26,6 +27,7 @@
       <ComponentGroupRef Id="PayloadComponents" />
       <ComponentRef Id="ServiceHostComponent" />
       <ComponentRef Id="ServiceConfigComponent" />
+      <ComponentRef Id="LicenseKeyringComponent" />
       <ComponentRef Id="ConfigDirectoryPermissions" />
       <ComponentRef Id="InstallRootPermissions" />
       <ComponentRef Id="StateDirectoryPermissions" />
@@ -53,8 +55,13 @@
         Wait="yes" />
     </Component>
 
-    <Component Id="ServiceConfigComponent" Directory="CONFIG_DIR" Guid="*">
+    <Component Id="ServiceConfigComponent" Directory="CONFIG_DIR" Guid="*" Permanent="yes">
       <File Id="ServiceConfig" Source="$(var.PayloadDir)\config\service.json" KeyPath="yes" />
+    </Component>
+
+    <!-- Preserve the customer's service configuration across upgrade and uninstall. -->
+    <Component Id="LicenseKeyringComponent" Directory="TRUST_DIR" Guid="*" Permanent="yes">
+      <File Id="LicenseKeyring" Source="$(var.PayloadDir)\\trust\\core-license-keys.json" KeyPath="yes" NeverOverwrite="yes" />
     </Component>
 
     <!-- The service configuration is immutable to the LocalService runtime identity. -->
