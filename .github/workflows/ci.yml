@@ -416,7 +416,7 @@ jobs:
           Remove-Item -LiteralPath $customPrefix -Recurse -Force
           Write-Output "Custom-prefix uninstall boundary and customer-data preservation: PASS"
 
-      - name: Build and Authenticode-sign test-only Windows MSI
+      - name: Build and Authenticode-sign test-only Windows MSI and upgrade package
         shell: pwsh
         run: |
           dotnet tool install --global wix --version 5.0.2
@@ -432,11 +432,35 @@ jobs:
           if (-not $signTool) { throw "Windows SDK SignTool x64 was not found." }
           $env:AXYRON_WINDOWS_SIGN_CERT_THUMBPRINT = $cert.Thumbprint
           $output = Join-Path $env:RUNNER_TEMP "windows-msi"
+          $prefix = Join-Path $env:ProgramData "Axyron-Core"
+          $venv = Join-Path $prefix "venv"
+          $venvPython = Join-Path $venv "Scripts\python.exe"
+          $sitePackages = Join-Path $venv "Lib\site-packages"
+          $licenseKeyring = Join-Path $env:RUNNER_TEMP "windows-test-license-keyring.json"
+
           & ./scripts/release/build_windows_msi.ps1 -PayloadRoot (Join-Path $env:RUNNER_TEMP "axyron-windows-payload") -Version "0.1.0" -OutputDirectory $output -Wix (Get-Command wix).Source -SignTool $signTool.FullName
           if ($LASTEXITCODE -ne 0) { throw "Test-only MSI build or Authenticode verification failed." }
           $msi = Join-Path $output "axyron-core-0.1.0-x64.msi"
           if (-not (Test-Path -LiteralPath $msi -PathType Leaf)) { throw "Signed test MSI was not produced." }
+
+          # Build a second independently signed payload to exercise MajorUpgrade.
+          $privateKey = & $venvPython -c "from cryptography.hazmat.primitives import serialization; from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey; k=Ed25519PrivateKey.generate(); print(k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode(), end='')"
+          if ($LASTEXITCODE -ne 0 -or -not $privateKey) { throw "Could not create the second ephemeral manifest signing key." }
+          $env:AXYRON_RELEASE_MANIFEST_PRIVATE_KEY = $privateKey
+          $manifestV11 = Join-Path $env:RUNNER_TEMP "windows-integrity-manifest-0.1.1.json"
+          $publicKeyV11 = Join-Path $env:RUNNER_TEMP "windows-integrity-public-0.1.1.pem"
+          & $venvPython scripts/release/build_integrity_manifest.py --root $sitePackages --manifest $manifestV11 --public-key $publicKeyV11 --version 0.1.1 --include core --include security --include integrations
+          if ($LASTEXITCODE -ne 0) { throw "Could not build the 0.1.1 Integrity Guardian manifest." }
+          $payloadV11 = Join-Path $env:RUNNER_TEMP "axyron-windows-payload-0.1.1"
+          & ./scripts/release/build_windows_payload.ps1 -StagedVenv $venv -ManagedPythonRoot (Join-Path $prefix "python") -ServiceConfigTemplate (Join-Path $prefix "config\service.json") -IntegrityManifest $manifestV11 -IntegrityPublicKey $publicKeyV11 -LicenseKeyring $licenseKeyring -Version "0.1.1" -OutputPayload $payloadV11
+          if ($LASTEXITCODE -ne 0) { throw "Windows 0.1.1 upgrade payload build failed." }
+          & ./scripts/release/build_windows_msi.ps1 -PayloadRoot $payloadV11 -Version "0.1.1" -OutputDirectory $output -Wix (Get-Command wix).Source -SignTool $signTool.FullName
+          if ($LASTEXITCODE -ne 0) { throw "Test-only Windows upgrade MSI build or Authenticode verification failed." }
+          $upgradeMsi = Join-Path $output "axyron-core-0.1.1-x64.msi"
+          if (-not (Test-Path -LiteralPath $upgradeMsi -PathType Leaf)) { throw "Signed 0.1.1 upgrade MSI was not produced." }
+
           "AXYRON_TEST_MSI_PATH=$msi" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "AXYRON_TEST_UPGRADE_MSI_PATH=$upgradeMsi" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "AXYRON_TEST_SIGN_CERT_THUMBPRINT=$($cert.Thumbprint)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "AXYRON_TEST_SIGN_CERT_FILE=$certFile" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "AXYRON_TEST_SIGNTOOL=$($signTool.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
@@ -490,6 +514,35 @@ jobs:
           [IO.File]::WriteAllText($configPath, (ConvertTo-Json -InputObject $config -Depth 20) + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding($false)))
           $keyringPath = Join-Path $prefix "trust\core-license-keys.json"
           [IO.File]::WriteAllText($keyringPath, '{"acceptance_marker":"msi-license-trust-survives-uninstall"}', (New-Object System.Text.UTF8Encoding($false)))
+
+          $upgradeMsiPath = [IO.Path]::GetFullPath($env:AXYRON_TEST_UPGRADE_MSI_PATH)
+          if (-not (Test-Path -LiteralPath $upgradeMsiPath -PathType Leaf)) {
+              throw "The signed Windows upgrade MSI is missing: $upgradeMsiPath"
+          }
+          $upgradeLog = Join-Path $env:RUNNER_TEMP "axyron-msi-upgrade.log"
+          $upgradeArgs = "/i " + '"' + $upgradeMsiPath + '"' + " /qn /norestart /l*v " + '"' + $upgradeLog + '"'
+          $upgradeProcess = Start-Process -FilePath "msiexec.exe" -ArgumentList $upgradeArgs -Wait -PassThru
+          if ($upgradeProcess.ExitCode -notin @(0, 3010)) {
+              if (Test-Path -LiteralPath $upgradeLog -PathType Leaf) {
+                  Get-Content -LiteralPath $upgradeLog -Tail 180
+              } else {
+                  Write-Error "Windows Installer produced no verbose upgrade log at: $upgradeLog"
+              }
+              throw "Windows MSI major upgrade failed with exit code $($upgradeProcess.ExitCode)."
+          }
+          $service = Get-CimInstance Win32_Service -Filter "Name='AxyronCore'"
+          if (-not $service -or $service.StartMode -ne "Manual" -or $service.StartName -ne "NT AUTHORITY\LocalService") {
+              throw "MSI major upgrade did not preserve the expected SCM service registration."
+          }
+          $manifestPath = Join-Path $prefix "share\axyron-core\integrity-manifest.json"
+          & $venvPython -c "import sys; from core.integrity.guardian import IntegrityManifest; m=IntegrityManifest.read(sys.argv[1]); assert m.version == '0.1.1', m.version; print('Upgraded Integrity Guardian manifest:', m.version)" $manifestPath
+          if ($LASTEXITCODE -ne 0) { throw "MSI major upgrade did not install the 0.1.1 integrity manifest." }
+          $upgradedConfig = Get-Content -Raw -LiteralPath $configPath | ConvertFrom-Json
+          if ($upgradedConfig.acceptance_marker -ne "msi-config-survives-uninstall") { throw "MSI major upgrade overwrote customer service configuration." }
+          $upgradedKeyring = Get-Content -Raw -LiteralPath $keyringPath | ConvertFrom-Json
+          if ($upgradedKeyring.acceptance_marker -ne "msi-license-trust-survives-uninstall") { throw "MSI major upgrade overwrote the customer license keyring." }
+          if ((Get-Content -Raw -LiteralPath (Join-Path $state "acceptance-state.txt")) -ne "msi-customer-state-survives-uninstall") { throw "MSI major upgrade did not preserve customer state." }
+          Write-Output "Windows MSI major upgrade and customer-data preservation: PASS"
 
           $uninstallLog = Join-Path $env:RUNNER_TEMP "axyron-msi-uninstall.log"
           $uninstallArgs = "/x `"$msiPath`" /qn /norestart /l*v `"$uninstallLog`""
