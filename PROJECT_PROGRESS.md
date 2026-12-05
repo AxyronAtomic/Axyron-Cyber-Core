@@ -3,8 +3,8 @@
 - Confirmado en el código de `OSKeyringCredentialStore` que el allowlist admite el backend oficial `keyring.backends.macOS`, además de Windows Credential Manager y Linux Secret Service; los backends de archivo/chainer continúan rechazados.
 - Añadida una prueba unitaria condicionada por mocks que cubre aceptación del backend macOS y ciclo get/put/delete. Esta prueba no invoca Keychain real ni demuestra permisos de usuario/servicio.
 - Actualizada la matriz de plataformas para distinguir integración estática del backend de aceptación nativa.
-- **Límite importante:** el backend Keychain opera en el contexto de seguridad de la identidad que ejecuta el proceso. Un LaunchDaemon como root no comparte automáticamente el login Keychain del usuario interactivo. No se copia el refresh token a archivos ni se debilita el almacén para sortearlo.
-- **Pendiente:** definir explícitamente LaunchAgent por usuario frente a daemon de sistema; verificar Keychain desbloqueado, ACL/consentimiento, persistencia tras reinicio, acceso desde el proceso real y rotación/revocación en macOS limpio.
+- **Contexto del servicio confirmado:** `scripts/install/macos.sh` instala un LaunchAgent por usuario (`gui/<uid>`), por lo que el servicio actual se ejecuta bajo la identidad de la sesión interactiva y puede acceder al Keychain de ese usuario según su estado/ACL. Un futuro LaunchDaemon como root no compartiría automáticamente ese login Keychain y requeriría un diseño separado. No se copia el refresh token a archivos ni se debilita el almacén para sortearlo.
+- **Pendiente:** verificar Keychain desbloqueado, ACL/consentimiento, persistencia tras reinicio, acceso desde el LaunchAgent real y rotación/revocación en macOS limpio; mantener bloqueado cualquier cambio futuro a LaunchDaemon hasta diseñar el acceso seguro a credenciales.
 - **No ejecutado:** tests, Keychain real, macOS, launchd, builds, instaladores, CI/Actions ni despliegues. Revisión estática únicamente.
 - **Progreso:** sin cambios; Carrera 2 permanece ABIERTA.
 
