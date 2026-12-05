@@ -291,7 +291,7 @@ jobs:
               format=serialization.PrivateFormat.PKCS8,
               encryption_algorithm=serialization.NoEncryption(),
           ).decode("utf-8")
-          print(pem.replace("\\n", "\\\\n"), end="")
+          print(pem.replace("\n", "\\n"), end="")
           PY
           )"
           echo "::add-mask::$TEST_KEY"
