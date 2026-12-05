@@ -312,13 +312,14 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
         self.assertEqual(self.journal.snapshot(self.plan.plan_id).actions[0].status, "verified")
 
 
-    def _rollback_authorization(self):
+    def _rollback_authorization(self, *, now=None):
+        current = now or self.now
         challenge = self.challenges.issue(
             device_id="device-restore",
             installation_id="install-restore",
             incident_id="incident-restore",
             recovery_sequence=self.state_snapshot[1],
-            now=self.now,
+            now=current,
         )
         payload = {
             "schema_version": 1,
@@ -327,7 +328,7 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
             "installation_id": challenge.installation_id,
             "incident_id": challenge.incident_id,
             "nonce": challenge.nonce,
-            "issued_at": (self.now + timedelta(seconds=1)).isoformat(),
+            "issued_at": (current + timedelta(seconds=1)).isoformat(),
             "expires_at": (challenge.expires_at - timedelta(seconds=1)).isoformat(),
             "actions": ["rollback_restored_component"],
             "recovery_sequence": self.state_snapshot[1],
@@ -385,6 +386,34 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
         results = self._rollback(authorization, resume=True, now=self.now + timedelta(seconds=3))
         self.assertEqual(results[0].status, "completed")
         self.assertEqual(self.journal.rollback_state(self.plan.plan_id, 0), "completed")
+
+    def test_renews_expired_rollback_authority_after_interrupted_move(self):
+        self._restore()
+        original = self.journal.record_rollback_moved
+
+        def interrupt(*args, **kwargs):
+            raise RuntimeError("simulated crash after rollback rename")
+
+        self.journal.record_rollback_moved = interrupt
+        first_authorization = self._rollback_authorization()
+        with self.assertRaises(RecoveryRollbackError):
+            self._rollback(first_authorization)
+        self.journal.record_rollback_moved = original
+
+        renewed_at = self.now + timedelta(minutes=6)
+        renewed_authorization = self._rollback_authorization(now=renewed_at)
+        results = self._rollback(
+            renewed_authorization, resume=True, now=renewed_at + timedelta(seconds=2),
+        )
+        self.assertEqual(results[0].status, "completed")
+        history = self.journal.authorization_history(self.plan.plan_id, rollback=True)
+        self.assertEqual(len(history), 2)
+        self.assertNotEqual(history[0]["nonce"], history[1]["nonce"])
+        self.assertEqual(
+            self.journal.rollback_state(self.plan.plan_id, 0),
+            "completed",
+        )
+        self.assertTrue(self.journal.verify())
 
     def test_refuses_same_content_replacement_with_different_inode(self):
         self._restore()
