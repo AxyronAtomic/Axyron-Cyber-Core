@@ -10,15 +10,27 @@ ACTUAL_ARCH="$(uname -m)"
 # Installer package scripts execute as root. Provision LaunchAgent and
 # user-owned state only after switching to the active console user's context.
 if [[ "$(id -u)" -eq 0 ]]; then
-  TARGET_USER="$(/usr/bin/stat -f '%Su' /dev/console)"
+  # Command-line installs run through sudo; Installer's GUI console-user
+  # lookup is not reliable on headless CI runners. Trust SUDO_USER only when
+  # sudo also supplies a matching numeric identity, otherwise use /dev/console.
+  TARGET_USER=""
+  if [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" && "${SUDO_USER}" != "loginwindow" ]]; then
+    SUDO_TARGET_UID="$(/usr/bin/id -u "$SUDO_USER" 2>/dev/null || true)"
+    if [[ -n "$SUDO_TARGET_UID" && "$SUDO_TARGET_UID" == "${SUDO_UID:-}" ]]; then
+      TARGET_USER="$SUDO_USER"
+    fi
+  fi
+  if [[ -z "$TARGET_USER" ]]; then
+    TARGET_USER="$(/usr/bin/stat -f '%Su' /dev/console)"
+  fi
   [[ -n "$TARGET_USER" && "$TARGET_USER" != "root" && "$TARGET_USER" != "loginwindow" ]] || {
-    echo "No active non-root console user is available for this per-user package." >&2
+    echo "No active non-root console or verified sudo user is available for this per-user package." >&2
     exit 70
   }
   TARGET_UID="$(/usr/bin/id -u "$TARGET_USER")"
   HOME_REAL="$(/usr/bin/dscl . -read "/Users/$TARGET_USER" NFSHomeDirectory | /usr/bin/awk '{print $2}')"
   [[ -n "$HOME_REAL" && -d "$HOME_REAL" && ! -L "$HOME_REAL" ]] || {
-    echo "Active console user's home directory is missing or unsafe." >&2
+    echo "Selected user's home directory is missing or unsafe." >&2
     exit 71
   }
   run_as_target_user() {
