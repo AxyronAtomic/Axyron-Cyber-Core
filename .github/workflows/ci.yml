@@ -296,11 +296,11 @@ jobs:
           for line in pem.splitlines():
               print(f"::add-mask::{line}")
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
-              env_file.write("AXYRON_RELEASE_MANIFEST_PRIVATE_KEY<<AXYRON_TEST_KEY_EOF\\n")
+              env_file.write("AXYRON_RELEASE_MANIFEST_PRIVATE_KEY<<AXYRON_TEST_KEY_EOF\n")
               env_file.write(pem)
-              if not pem.endswith("\\n"):
-                  env_file.write("\\n")
-              env_file.write("AXYRON_TEST_KEY_EOF\\n")
+              if not pem.endswith("\n"):
+                  env_file.write("\n")
+              env_file.write("AXYRON_TEST_KEY_EOF\n")
           PY
       - name: Acquire and verify pinned embedded CPython runtime
         run: bash scripts/release/fetch_python_runtime_linux_amd64.sh
