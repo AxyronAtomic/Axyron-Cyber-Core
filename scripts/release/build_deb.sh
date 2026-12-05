@@ -129,7 +129,8 @@ chmod 0755 "$ROOT/etc/axyron-core" "$ROOT/etc/axyron-core/trust"
 "$PYTHON" scripts/release/build_integrity_manifest.py \
   --root "$ROOT/opt/axyron-core" \
   --manifest "$ROOT/opt/axyron-core/share/axyron-core/integrity-manifest.json" \
-  --public-key "$ROOT/etc/axyron-core/trust/integrity-public.pem"
+  --public-key "$ROOT/etc/axyron-core/trust/integrity-public.pem" \
+  --include core --include security --include integrations --include pyproject.toml --include runtime
 cat > "$ROOT/etc/axyron-core/service.json" <<EOF_CONFIG
 {
   "license_required": true,
