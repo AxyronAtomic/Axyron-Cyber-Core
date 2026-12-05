@@ -294,8 +294,11 @@ jobs:
           print(pem.replace("\n", "\\n"), end="")
           PY
           )"
-          echo "::add-mask::$TEST_KEY"
-          echo "AXYRON_RELEASE_MANIFEST_PRIVATE_KEY=$TEST_KEY" >> "$GITHUB_ENV"
+          {
+            echo 'AXYRON_RELEASE_MANIFEST_PRIVATE_KEY<<AXYRON_TEST_KEY_EOF'
+            printf '%s\n' "$TEST_KEY"
+            echo 'AXYRON_TEST_KEY_EOF'
+          } >> "$GITHUB_ENV"
       - name: Acquire and verify pinned embedded CPython runtime
         run: bash scripts/release/fetch_python_runtime_linux_amd64.sh
       - name: Build unsigned test-only Debian package with ephemeral manifest key
