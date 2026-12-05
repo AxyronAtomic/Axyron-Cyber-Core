@@ -1,26 +1,46 @@
-[CmdletBinding(SupportsShouldProcess = $true, ConfirmImpact = "High")]
+[CmdletBinding()]
 param(
     [string]$Prefix = $(if ($env:PREFIX) { $env:PREFIX } else { "$env:ProgramData\Axyron-Core" })
 )
 $ErrorActionPreference = "Stop"
 
-function Assert-PlainTree([string]$Root) {
+function Assert-PlainDirectory([string]$Root) {
     $item = Get-Item -LiteralPath $Root -Force -ErrorAction Stop
     if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-        throw "Refusing unsafe installation root: $Root"
+        throw "Refusing unsafe installation directory: $Root"
     }
+}
+
+# Delete only entries inside an explicitly owned program directory. Reparse
+# points are unlinked as entries and are never traversed or followed.
+function Remove-ManagedTreeNoFollow([string]$Root) {
+    Assert-PlainDirectory $Root
     $pending = New-Object 'System.Collections.Generic.Stack[string]'
     $pending.Push($Root)
     while ($pending.Count -gt 0) {
-        $current = $pending.Pop()
-        foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($current)) {
-            $child = Get-Item -LiteralPath $entry -Force
-            if (($child.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-                throw "Refusing to remove a tree containing a reparse point: $entry"
+        $current = $pending.Peek()
+        $entries = @([IO.Directory]::EnumerateFileSystemEntries($current))
+        if ($entries.Count -eq 0) {
+            $pending.Pop() | Out-Null
+            if ($current -ne $Root) { [IO.Directory]::Delete($current, $false) }
+            continue
+        }
+        foreach ($entry in $entries) {
+            $item = Get-Item -LiteralPath $entry -Force
+            if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                if ($item.PSIsContainer) {
+                    Remove-Item -LiteralPath $entry -Force
+                } else {
+                    [IO.File]::Delete($entry)
+                }
+            } elseif ($item.PSIsContainer) {
+                $pending.Push($entry)
+            } else {
+                [IO.File]::Delete($entry)
             }
-            if ($child.PSIsContainer) { $pending.Push($entry) }
         }
     }
+    [IO.Directory]::Delete($Root, $false)
 }
 
 $InstallRoot = [IO.Path]::GetFullPath($Prefix).TrimEnd('\')
@@ -32,7 +52,7 @@ if (-not (Test-Path -LiteralPath $InstallRoot -PathType Container)) {
     Write-Output "AXYRON Cyber Core program files are already absent; no data was changed."
     return
 }
-Assert-PlainTree $InstallRoot
+Assert-PlainDirectory $InstallRoot
 
 $Service = Get-CimInstance Win32_Service -Filter "Name='AxyronCore'" -ErrorAction SilentlyContinue
 if ($Service) {
@@ -72,8 +92,7 @@ if ($Service) {
 foreach ($Directory in @("venv", "bin", "python")) {
     $Target = Join-Path $InstallRoot $Directory
     if (Test-Path -LiteralPath $Target) {
-        Assert-PlainTree $Target
-        Remove-Item -LiteralPath $Target -Recurse -Force
+        Remove-ManagedTreeNoFollow $Target
     }
 }
 Write-Output "AXYRON Cyber Core service and managed program runtimes removed."
