@@ -29,6 +29,7 @@ from core.state.paths import (
     default_audit_db_path, default_capability_db_path, default_identity_db_path, default_state_db_path, default_tool_permission_db_path, prepare_state_directory,
 )
 from core.state.sqlite_store import SQLiteStateStore
+from core.protection.sqlite_store import ARPSStateStore
 
 _LOG = logging.getLogger(__name__)
 
@@ -276,11 +277,13 @@ class LocalSecurityRuntimeHandle:
         owns_capabilities: bool = False,
         tool_permissions: ToolPermissionSet | SQLiteToolPermissionStore | None = None,
         owns_tool_permissions: bool = False,
+        arps_state_store: ARPSStateStore | None = None,
     ) -> None:
         self.identities = identities
         self.audit = audit
         self.capabilities = capabilities
         self.tool_permissions = tool_permissions
+        self.arps_state_store = arps_state_store
         self.runtime = runtime
         # Trusted in-process composition only; deliberately not attached to HTTP/CLI handlers.
         self.identity_admin = IdentityAdministrationService(
@@ -306,6 +309,8 @@ class LocalSecurityRuntimeHandle:
                 finally:
                     if self._owns_tool_permissions and self.tool_permissions is not None:
                         self.tool_permissions.close()
+                    if self.arps_state_store is not None:
+                        self.arps_state_store.close()
 
     def __enter__(self) -> "LocalSecurityRuntimeHandle":
         if self._closed:
@@ -324,6 +329,7 @@ def initialize_local_security_runtime(
     audit_db: str | Path | None = None,
     capability_db: str | Path | None = None,
     tool_permission_db: str | Path | None = None,
+    arps_db: str | Path | None = None,
     state_db: str | Path | None = None,
     use_default_capability_db: bool = False,
     use_default_tool_permission_db: bool = False,
@@ -385,6 +391,19 @@ def initialize_local_security_runtime(
         if owns_tool_permissions: active_tool_permissions.close()
         if durable_capabilities: active_capabilities.close()
         raise
+    arps_state_store = None
+    if arps_db is not None:
+        try:
+            arps_state_store = ARPSStateStore(prepare_state_directory(arps_db))
+            arps_state_store.verify()
+        except Exception:
+            if arps_state_store is not None:
+                arps_state_store.close()
+            audit.close()
+            identities.close()
+            if owns_tool_permissions: active_tool_permissions.close()
+            if durable_capabilities: active_capabilities.close()
+            raise
     try:
         runtime = LocalSecurityRuntime(
             identities=identities,
@@ -397,18 +416,21 @@ def initialize_local_security_runtime(
             cloud_manager_handler=cloud_manager_handler,
             platform_capabilities=platform_capabilities,
             state_db_path=state_db,
+            arps_state_store=arps_state_store,
         )
         return LocalSecurityRuntimeHandle(
             identities, audit, runtime, active_capabilities,
             owns_capabilities=durable_capabilities,
             tool_permissions=active_tool_permissions,
             owns_tool_permissions=owns_tool_permissions,
+            arps_state_store=arps_state_store,
         )
     except Exception:
         audit.close()
         identities.close()
         if owns_tool_permissions: active_tool_permissions.close()
         if durable_capabilities: active_capabilities.close()
+        if arps_state_store is not None: arps_state_store.close()
         raise
 
 
@@ -586,6 +608,7 @@ def serve(
     audit_db: str | Path | None = None,
     capability_db: str | Path | None = None,
     tool_permission_db: str | Path | None = None,
+    arps_db: str | Path | None = None,
     security_runtime: LocalSecurityRuntimeHandle | None = None,
     assessment_outbox_service: AssessmentOutboxService | None = None,
     assessment_outbox_alert_path: str | Path | None = None,
@@ -614,8 +637,8 @@ def serve(
         raise ValueError("The control service may bind only to loopback by default.")
     if assessment_outbox_service is not None and not isinstance(assessment_outbox_service, AssessmentOutboxService):
         raise TypeError("assessment_outbox_service must be an AssessmentOutboxService")
-    if security_runtime is not None and any(v is not None for v in (identity_db, audit_db, capability_db, tool_permission_db)):
-        raise ValueError("security_runtime is mutually exclusive with identity_db/audit_db/capability_db/tool_permission_db")
+    if security_runtime is not None and any(v is not None for v in (identity_db, audit_db, capability_db, tool_permission_db, arps_db)):
+        raise ValueError("security_runtime is mutually exclusive with identity_db/audit_db/capability_db/tool_permission_db/arps_db")
     if assessment_outbox_alert_path is not None and assessment_outbox_service is None:
         raise ValueError("assessment_outbox_alert_path requires an explicit assessment_outbox_service")
     if assessment_outbox_alert_path is not None:
@@ -651,6 +674,7 @@ def serve(
             audit_db=audit_db,
             capability_db=capability_db,
             tool_permission_db=tool_permission_db,
+            arps_db=arps_db,
             state_db=state_db,
             use_default_capability_db=capability_db is None,
             use_default_tool_permission_db=tool_permission_db is None,
