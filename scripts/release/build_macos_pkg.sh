@@ -246,7 +246,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 exit 70
 POSTINSTALL
 /usr/bin/sed "s/@AXYRON_PACKAGE_ARCH@/$ARCH/g" "$ROOT_DIR/scripts/release/macos_pkg_preinstall" > "$PKG_SCRIPTS/preinstall"
-/usr/bin/sed "s/@AXYRON_PACKAGE_ARCH@/$ARCH/g" "$ROOT_DIR/scripts/release/macos_pkg_postinstall" > "$PKG_SCRIPTS/postinstall"
+/usr/bin/sed -e "s/@AXYRON_PACKAGE_ARCH@/$ARCH/g" -e "s/@AXYRON_PACKAGE_VERSION@/$VERSION/g" "$ROOT_DIR/scripts/release/macos_pkg_postinstall" > "$PKG_SCRIPTS/postinstall"
 /bin/chmod 755 "$PKG_SCRIPTS/preinstall" "$PKG_SCRIPTS/postinstall"
 
 CODE_IDENTITY="$(printenv AXYRON_MACOS_CODE_SIGN_IDENTITY || true)"
