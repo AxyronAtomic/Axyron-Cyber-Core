@@ -337,17 +337,23 @@ class RecoveryExecutionJournal:
         with self._lock:
             self._ensure_open()
             plans = self._connection.execute("""
-                SELECT plan_id,plan_digest,plan_payload
+                SELECT plan_id,plan_digest,plan_payload,state_sequence,state_digest,status
                 FROM recovery_plans ORDER BY plan_id
             """).fetchall()
             expected_actions = {}
-            for plan_id, plan_digest, plan_payload in plans:
+            for plan_id, plan_digest, plan_payload, state_sequence, state_digest, stored_plan_status in plans:
                 if hashlib.sha256(plan_payload.encode("utf-8")).hexdigest() != plan_digest:
                     raise RecoveryJournalError("stored recovery plan payload digest is invalid")
                 try:
                     payload = json.loads(plan_payload)
                     items = payload["items"]
-                    if payload["plan_id"] != plan_id or not isinstance(items, list) or not items:
+                    if (
+                        payload["plan_id"] != plan_id
+                        or payload["state_sequence"] != state_sequence
+                        or payload["state_digest"] != state_digest
+                        or not isinstance(items, list)
+                        or not items
+                    ):
                         raise ValueError("invalid plan payload")
                 except (ValueError, TypeError, KeyError):
                     raise RecoveryJournalError("stored recovery plan payload is malformed") from None
@@ -412,6 +418,22 @@ class RecoveryExecutionJournal:
                 ]
                 if stored_statuses != expected_statuses:
                     raise RecoveryJournalError("recovery action state differs from the verified event history")
+                if all(status == "verified" for status in expected_statuses):
+                    expected_plan_status = "verified"
+                elif all(status == "rolled_back" for status in expected_statuses):
+                    expected_plan_status = "rolled_back"
+                elif "rollback_required" in expected_statuses:
+                    expected_plan_status = "rollback_required"
+                elif "failed" in expected_statuses:
+                    expected_plan_status = "failed"
+                elif all(status in {"completed", "verified"} for status in expected_statuses):
+                    expected_plan_status = "awaiting_verification"
+                elif all(status == "planned" for status in expected_statuses):
+                    expected_plan_status = "prepared"
+                else:
+                    expected_plan_status = "in_progress"
+                if stored_plan_status != expected_plan_status:
+                    raise RecoveryJournalError("recovery plan status differs from verified action history")
             return True
 
     def close(self) -> None:
