@@ -59,7 +59,13 @@ Pinned CPython source artifact:
 
 The acquisition tool validates the archive digest before extraction, rejects
 unexpected archive roots and unsafe paths, and uses Python 3.12's tar data
-filter. It then fetches fixed versions of the runtime wheels:
+filter. Before assembling the bundle, it materializes safe relative file
+symlinks as independent regular-file copies so the current signed integrity
+manifest can inventory every runtime pathname without following links at
+installation time. Absolute, escaping, unresolved, directory and special-file
+symlinks are rejected; if the upstream runtime contains one, acquisition stops
+and the bundle format must be extended deliberately rather than silently
+omitting that path. It then fetches fixed versions of the runtime wheels:
 - `cryptography==51.0.0`
 - `cffi==2.0.0`
 - `pycparser==2.23`
