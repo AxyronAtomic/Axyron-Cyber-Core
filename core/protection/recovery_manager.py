@@ -17,7 +17,7 @@ from core.protection.recovery_authority import (
 from core.protection.recovery_keyring import RecoveryKeyringVersionStore, RecoveryKeyringVerifier
 from core.protection.recovery_journal import RecoveryExecutionJournal, RecoveryJournalSnapshot
 from core.protection.recovery_store import RecoveryChallengeStore
-from core.protection.sqlite_store import ARPSStateStore
+from core.protection.sqlite_store import ARPSStateStore, _RECOVERY_COMPLETION_CAPABILITY
 from core.protection.state_machine import ARPSEvent, ARPSState
 
 
@@ -317,6 +317,7 @@ class RecoveryManager:
                 ARPSEvent.RECOVERY_ACTIONS_COMPLETED,
                 expected_state=ARPSState.RECOVERY_PENDING,
                 event_id=f"recovery-complete:{plan.plan_id}",
+                _recovery_completion_capability=_RECOVERY_COMPLETION_CAPABILITY,
             )
         except RecoveryManagerError:
             raise
