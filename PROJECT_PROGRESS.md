@@ -1,3 +1,13 @@
+## ARPS-0 — clasificador y máquina de estados inicial — 2026-12-05
+
+- Añadido `core/protection/state_machine.py` con clasificación separada de integridad y licencia y transiciones explícitas para revisión, tamper confirmado, lockdown, limpieza pendiente y recuperación.
+- La clasificación solo confirma manipulación cuando la trust anchor y la firma del manifiesto son válidas y existe un finding conocido de hash mismatch/archivo crítico ausente. Firma/clave desconocida, error operativo, licencia inválida y caída de red no autorizan limpieza.
+- La máquina inicia en `UNVERIFIED`; bloquea operaciones hasta verificación inicial. Después de recuperación exige volver a verificar integridad y licencia antes de permitir operaciones.
+- Añadidos `tests/core/test_arps_state_machine.py` con pruebas de clasificación, transición inválida, aislamiento de fallo de licencia/red y gates de recuperación.
+- **Límite actual:** contrato puro en memoria; todavía no persiste estados, no ejecuta lockdown, no limpia archivos y no valida autorizaciones Ed25519 de recuperación. No es aún una frontera de seguridad integrada.
+- CI asociados a los commits de esta unidad: #1363 (`47473774344`), #1364 (`47473778036`) y #1365 (`47473780797`). En la última comprobación, los smoke installers Linux/macOS/Windows estaban aprobados y el job de tests seguía en curso; ARPS-0 no se marca validado hasta obtener el resultado final.
+- No se desplegó ni publicó una release. **Progreso porcentual sin cambio.**
+
 ## ARPS — auditoría estática y matriz de implementación — 2026-12-05
 
 - Se inspeccionaron Integrity Guardian, LicenseGuard/lease local, Security Runtime, audit trail SQLite, lifecycle de releases, configuración e instaladores.
