@@ -250,6 +250,117 @@ class CoreServiceAuthTests(unittest.IsolatedAsyncioTestCase):
                     "invalid response metadata must not replace the existing refresh token",
                 )
 
+    async def test_connection_logout_revokes_remote_family_and_clears_local_credentials(self):
+        import threading
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+        from core.platform.connection import CorePlatformConnection
+
+        class FakeState:
+            def snapshot(self):
+                return SimpleNamespace(installation_id=INSTALLATION_ID)
+
+        class FakeSession:
+            active = True
+            def clear(self):
+                self.active = False
+
+        class FakeServiceAuth:
+            def __init__(self):
+                self.cleared = []
+            def clear(self, *, installation_id):
+                self.cleared.append(installation_id)
+
+        class FakeAPI:
+            def __init__(self):
+                self.calls = []
+            async def post_json(self, endpoint, payload, *, bearer_token, request_id):
+                self.calls.append((endpoint, payload, bearer_token, request_id))
+                return {"ok": True, "revoked": True}
+
+        connection = CorePlatformConnection.__new__(CorePlatformConnection)
+        connection._lifecycle_lock = threading.RLock()
+        connection._active_operations = 0
+        connection._lifecycle_generation = 0
+        connection._close_requested = False
+        connection._owns_state = False
+        connection._state = FakeState()
+        connection._session = FakeSession()
+        connection._service_auth = FakeServiceAuth()
+        connection._api = FakeAPI()
+        connection._platform_unreachable = False
+        connection._account_email = "core@test.local"
+        connection._selected_model_id = "model-a"
+        connection._models = (object(),)
+        connection._capability_installation_id = INSTALLATION_ID
+
+        with patch.object(connection, "_platform_bearer", new=AsyncMock(return_value=ACCESS_TOKEN)), \\
+             patch.object(connection, "_replace_capabilities") as replace_capabilities, \\
+             patch.object(connection, "_replace_policy") as replace_policy:
+            await connection.logout()
+
+        self.assertEqual(connection._api.calls[0][0], "api/core/oauth/revoke")
+        self.assertEqual(connection._api.calls[0][1], {})
+        self.assertEqual(connection._api.calls[0][2], ACCESS_TOKEN)
+        self.assertTrue(connection._api.calls[0][3].startswith("core-revoke-"))
+        self.assertEqual(connection._service_auth.cleared, [INSTALLATION_ID])
+        self.assertFalse(connection._session.active)
+        self.assertIsNone(connection._account_email)
+        self.assertIsNone(connection._selected_model_id)
+        self.assertEqual(connection._models, ())
+        self.assertIsNone(connection._capability_installation_id)
+        replace_capabilities.assert_called_once_with(())
+        replace_policy.assert_called_once_with(())
+
+    async def test_connection_logout_keeps_credentials_on_transient_platform_failure(self):
+        import threading
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+        from core.platform.connection import CorePlatformConnection
+
+        class FakeState:
+            def snapshot(self):
+                return SimpleNamespace(installation_id=INSTALLATION_ID)
+
+        class FakeSession:
+            active = True
+            def clear(self):
+                self.active = False
+
+        class FakeServiceAuth:
+            def __init__(self):
+                self.cleared = False
+            def clear(self, *, installation_id):
+                self.cleared = True
+
+        class FakeAPI:
+            async def post_json(self, endpoint, payload, *, bearer_token, request_id):
+                raise PlatformAPIError("temporary network failure", status_code=503)
+
+        connection = CorePlatformConnection.__new__(CorePlatformConnection)
+        connection._lifecycle_lock = threading.RLock()
+        connection._active_operations = 0
+        connection._lifecycle_generation = 0
+        connection._close_requested = False
+        connection._owns_state = False
+        connection._state = FakeState()
+        connection._session = FakeSession()
+        connection._service_auth = FakeServiceAuth()
+        connection._api = FakeAPI()
+        connection._platform_unreachable = False
+        connection._account_email = "core@test.local"
+        connection._selected_model_id = "model-a"
+        connection._models = (object(),)
+        connection._capability_installation_id = INSTALLATION_ID
+
+        with patch.object(connection, "_platform_bearer", new=AsyncMock(return_value=ACCESS_TOKEN)):
+            with self.assertRaises(PlatformAPIError):
+                await connection.logout()
+
+        self.assertFalse(connection._service_auth.cleared)
+        self.assertTrue(connection._session.active)
+        self.assertEqual(connection._account_email, "core@test.local")
+        self.assertEqual(connection._active_operations, 0)
 
 if __name__ == "__main__":
     unittest.main()
