@@ -302,8 +302,6 @@ class RecoveryExecutionJournal:
             except (ValueError, TypeError):
                 raise RecoveryJournalError("authorization history record is malformed") from None
             records.append(value)
-        if not records:
-            raise RecoveryJournalError("journal has no verifiable authorization history")
         return tuple(records)
 
     def record_authorization_initial(
