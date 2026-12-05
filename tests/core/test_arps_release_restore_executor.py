@@ -315,7 +315,7 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
     def _rollback_authorization(self, *, now=None, device_id="device-restore"):
         current = now or self.now
         challenge = self.challenges.issue(
-            device_id="device-restore",
+            device_id=device_id,
             installation_id="install-restore",
             incident_id="incident-restore",
             recovery_sequence=self.state_snapshot[1],
