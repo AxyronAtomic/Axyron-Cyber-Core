@@ -1,3 +1,13 @@
+## Cierre de sesión remoto desde la GUI — 2026-12-05
+
+- La pestaña AXYRON ATOMIC ahora ofrece **Cerrar sesión y revocar**; el botón permanece deshabilitado hasta que existe una sesión autenticada.
+- La acción ejecuta `CorePlatformConnection.logout()` fuera del hilo de Tk, que solicita la revocación remota antes de limpiar el estado local.
+- Si Platform devuelve un error transitorio, la GUI conserva la sesión y las credenciales locales y permite reintentar. Si la revocación remota ocurrió pero falla la limpieza del almacén local, la GUI deshabilita la inferencia y muestra el fallo de limpieza.
+- La desconexión local por expiración sigue separada y no se presenta como revocación remota. La licencia local se conserva tras cerrar sesión.
+- Añadido `tests/service/test_gui_remote_logout.py` para cubrir el despacho de la revocación y el fallo transitorio.
+- **No ejecutado en este bloque:** tests, builds, instaladores ni CI. La prueba nueva está escrita, pero aún no verificada en ejecución.
+- No se desplegó ni publicó una release. Carrera 2 permanece ABIERTA; progreso porcentual sin cambio.
+
 ## Revocación remota OAuth y cierre seguro de sesión Core — 2026-12-05
 
 - `CorePlatformConnection.logout()` llama a `POST /api/core/oauth/revoke` con el bearer efímero vigente. Tras confirmación remota (o HTTP 401, que indica que ese bearer ya no es válido), elimina la credencial de refresh del almacén del sistema y limpia sesión/capacidades en memoria.
