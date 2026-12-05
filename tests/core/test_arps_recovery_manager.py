@@ -1,0 +1,155 @@
+from __future__ import annotations
+
+import base64
+from datetime import datetime, timedelta, timezone
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from core.protection.recovery_manager import RecoveryManager, RecoveryManagerError
+from core.protection.recovery_store import RecoveryChallengeStore
+from core.protection.recovery_keyring import RecoveryKeyringVersionStore
+from core.protection.sqlite_store import ARPSStateStore
+from core.protection.state_machine import ARPSEvent, ARPSState
+
+
+class RecoveryManagerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.now = datetime(2026, 12, 5, 12, 0, tzinfo=timezone.utc)
+        self.admin = Ed25519PrivateKey.generate()
+        self.admin_public = self.admin.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        self.root_signer = Ed25519PrivateKey.generate()
+        self.root_public = self.root_signer.public_key().public_bytes(
+            encoding=serialization.Encoding.Raw,
+            format=serialization.PublicFormat.Raw,
+        )
+        self.state = ARPSStateStore(self.root / "arps.sqlite3")
+        self.challenges = RecoveryChallengeStore(self.root / "challenges.sqlite3")
+        self.versions = RecoveryKeyringVersionStore(self.root / "keyring.sqlite3")
+        self.addCleanup(self.state.close)
+        self.addCleanup(self.challenges.close)
+        self.addCleanup(self.versions.close)
+
+    def _enter_recovery_pending(self):
+        self.state.transition(ARPSEvent.INITIAL_TAMPER_CONFIRMED)
+        self.state.transition(ARPSEvent.LOCKDOWN_APPLIED)
+        self.state.transition(ARPSEvent.RECOVERY_CHALLENGE_ISSUED)
+        state, sequence, _ = self.state.snapshot()
+        self.assertIs(state, ARPSState.RECOVERY_PENDING)
+        return sequence
+
+    def _challenge_and_documents(self, sequence):
+        challenge = self.challenges.issue(
+            device_id="device-1",
+            installation_id="install-1",
+            incident_id="incident-1",
+            recovery_sequence=sequence,
+            now=self.now,
+        )
+        authorization_payload = {
+            "schema_version": 1,
+            "key_id": "admin-key",
+            "device_id": challenge.device_id,
+            "installation_id": challenge.installation_id,
+            "incident_id": challenge.incident_id,
+            "nonce": challenge.nonce,
+            "issued_at": (self.now + timedelta(seconds=1)).isoformat(),
+            "expires_at": (challenge.expires_at - timedelta(seconds=1)).isoformat(),
+            "actions": ["revalidate_installation"],
+            "recovery_sequence": sequence,
+        }
+        canonical_auth = json.dumps(
+            authorization_payload, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=True, allow_nan=False,
+        ).encode("utf-8")
+        authorization = json.dumps({
+            **authorization_payload,
+            "signature": base64.b64encode(self.admin.sign(canonical_auth)).decode("ascii"),
+        })
+
+        keyring_payload = {
+            "schema_version": 1,
+            "keyring_version": 1,
+            "issued_at": (self.now - timedelta(minutes=1)).isoformat(),
+            "expires_at": (self.now + timedelta(days=10)).isoformat(),
+            "keys": [{
+                "key_id": "admin-key",
+                "public_key": base64.b64encode(self.admin_public).decode("ascii"),
+                "not_before": (self.now - timedelta(days=1)).isoformat(),
+                "expires_at": (self.now + timedelta(days=9)).isoformat(),
+                "revoked_at": None,
+            }],
+        }
+        canonical_keyring = json.dumps(
+            keyring_payload, sort_keys=True, separators=(",", ":"),
+            ensure_ascii=True, allow_nan=False,
+        ).encode("utf-8")
+        keyring = json.dumps({
+            **keyring_payload,
+            "signature": base64.b64encode(self.root_signer.sign(canonical_keyring)).decode("ascii"),
+        })
+        return authorization, keyring
+
+    def test_authorize_requires_pending_state_and_returns_signed_authority(self):
+        sequence = self._enter_recovery_pending()
+        authorization, keyring = self._challenge_and_documents(sequence)
+        manager = RecoveryManager(
+            state_store=self.state,
+            challenge_store=self.challenges,
+            keyring_version_store=self.versions,
+        )
+        verified = manager.authorize(
+            authorization,
+            keyring_document=keyring,
+            root_public_key=self.root_public,
+            now=self.now + timedelta(seconds=2),
+        )
+        self.assertEqual(verified.key_id, "admin-key")
+        self.assertEqual(verified.recovery_sequence, sequence)
+        self.assertIs(self.state.state, ARPSState.RECOVERY_PENDING)
+
+    def test_rejects_authorization_when_state_is_not_recovery_pending(self):
+        self.state.transition(ARPSEvent.INITIAL_VERIFICATION_PASSED)
+        manager = RecoveryManager(
+            state_store=self.state,
+            challenge_store=self.challenges,
+            keyring_version_store=self.versions,
+        )
+        with self.assertRaises(RecoveryManagerError):
+            manager.authorize(
+                "{}",
+                keyring_document="{}",
+                root_public_key=self.root_public,
+                now=self.now,
+            )
+
+    def test_rejects_authorization_bound_to_different_arps_sequence(self):
+        sequence = self._enter_recovery_pending()
+        authorization, keyring = self._challenge_and_documents(sequence + 1)
+        manager = RecoveryManager(
+            state_store=self.state,
+            challenge_store=self.challenges,
+            keyring_version_store=self.versions,
+        )
+        with self.assertRaises(RecoveryManagerError):
+            manager.authorize(
+                authorization,
+                keyring_document=keyring,
+                root_public_key=self.root_public,
+                now=self.now + timedelta(seconds=2),
+            )
+        self.assertIs(self.state.state, ARPSState.RECOVERY_PENDING)
+
+
+if __name__ == "__main__":
+    unittest.main()
