@@ -28,6 +28,20 @@ function Require-File([string]$Path, [string]$Description) {
     $item = Get-Item -LiteralPath $full -Force -ErrorAction Stop
     if ($item.PSIsContainer) { throw "$Description must be a regular file: $full" }
 }
+function Assert-NoReparseTree([string]$Root) {
+    $pending = New-Object 'System.Collections.Generic.Stack[string]'
+    $pending.Push($Root)
+    while ($pending.Count -gt 0) {
+        $current = $pending.Pop()
+        foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($current)) {
+            $item = Get-Item -LiteralPath $entry -Force
+            if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                throw "MSI payload contains a symlink/junction/reparse point: $entry"
+            }
+            if ($item.PSIsContainer) { $pending.Push($entry) }
+        }
+    }
+}
 
 if ($Version -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
     throw "MSI version must contain exactly three numeric Windows Installer fields: major.minor.build."
@@ -42,6 +56,7 @@ if (-not $env:AXYRON_WINDOWS_SIGN_CERT_THUMBPRINT) {
 
 $Payload = Assert-NoReparsePath $PayloadRoot "Payload root"
 if (-not (Get-Item -LiteralPath $Payload -Force).PSIsContainer) { throw "Payload root must be a directory." }
+Assert-NoReparseTree $Payload
 $Python = Join-Path $Payload "venv\Scripts\python.exe"
 $ManagedPython = Join-Path $Payload "python"
 $VenvConfig = Join-Path $Payload "venv\pyvenv.cfg"
