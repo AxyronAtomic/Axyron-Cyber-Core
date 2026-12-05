@@ -228,6 +228,45 @@ class RecoveryChallengeStore:
                 self._connection.execute("ROLLBACK")
                 raise
 
+    def consume_with_keyring(
+        self,
+        document: str | bytes,
+        *,
+        verifier: RecoveryAuthorizationVerifier,
+        keyring_document: str | bytes,
+        root_public_key: bytes | str,
+        version_store,
+        keyring_verifier=None,
+        now: datetime | None = None,
+    ):
+        """Consume authorization only after authenticating and anti-rollback-checking its keyring.
+
+        This is the preferred path for production callers. The root public key
+        must be provisioned independently of the local database and document.
+        """
+        from core.protection.recovery_keyring import (
+            RecoveryKeyringVerifier,
+            RecoveryKeyringVersionStore,
+        )
+
+        if not isinstance(version_store, RecoveryKeyringVersionStore):
+            raise TypeError("version_store must be a RecoveryKeyringVersionStore")
+        selected_verifier = keyring_verifier or RecoveryKeyringVerifier()
+        if not isinstance(selected_verifier, RecoveryKeyringVerifier):
+            raise TypeError("keyring_verifier must be a RecoveryKeyringVerifier")
+        trusted_keys = selected_verifier.verify_and_accept(
+            keyring_document,
+            root_public_key=root_public_key,
+            version_store=version_store,
+            now=now,
+        )
+        return self.consume(
+            document,
+            verifier=verifier,
+            trusted_keyring=trusted_keys,
+            now=now,
+        )
+
     def close(self) -> None:
         with self._lock:
             if self._closed:
