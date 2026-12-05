@@ -59,6 +59,10 @@ PY
   echo "Verified archive does not contain python/bin/python3.12." >&2
   exit 5
 }
+# The Integrity Guardian currently inventories regular files only. Convert
+# safe relative file symlinks into independent copies before hashing; reject
+# absolute, escaping, unresolved, directory and special-file links.
+python3.12 scripts/release/normalize_runtime_symlinks.py "$WORK_DIR/unpacked/python"
 mkdir -p "$RUNTIME_DIR"
 cp -a "$WORK_DIR/unpacked/python/." "$RUNTIME_DIR/"
 
