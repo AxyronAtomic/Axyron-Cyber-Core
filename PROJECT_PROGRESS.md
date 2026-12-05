@@ -1,3 +1,13 @@
+## ARPS-3 — planificador de limpieza selectiva (dry-run) — 2026-12-05
+
+- Añadido `core/protection/cleanup_plan.py` y exportado `ARPSCleanupPlanner`.
+- El planificador exige un `ARPSStateStore` cuyo journal y snapshot se verifican en una lectura transaccional; solo acepta `CLEANUP_PENDING`. El plan queda vinculado al número de secuencia y digest exacto del estado persistente.
+- Requiere un informe de integridad verificado y manifiesto Ed25519 firmado; comprueba versión del informe, firma base64 canónica de 64 bytes, ownership por entrada del manifiesto, rutas bajo el root, ausencia de symlinks/reparse points y hash real del archivo antes de proponer cuarentena. Los archivos ausentes solo generan una acción de restauración desde release firmada.
+- El plan contiene rutas relativas, acción, hash esperado/observado, versión/digest del manifiesto, snapshot ARPS y digest SHA-256 propio verificable. Alterar el plan invalida su digest.
+- **Solo genera un plan; no modifica ni elimina archivos.** No existe todavía executor, journal de ejecución, fuente de artefactos de restauración ni aceptación de recuperación.
+- GitHub Actions CI #1414 (`47475747068`), commit `fb326590b38842a12142208530ba48c40a4dc6c5`: **SUCCESS**, 4/4 jobs; **895 tests aprobados** en 41.745 s; smoke installers Linux, Windows y macOS aprobados; SBOM generado; `pip-audit` no encontró vulnerabilidades conocidas; sdist y wheel construidos.
+- ARPS-3 permanece **parcial** hasta implementar y validar un executor idempotente, seguro ante interrupciones, autorizado y probado en cada SO. No se ejecutó limpieza real. Sin despliegue ni release; **progreso porcentual sin cambio**.
+
 ## ARPS-2 — persistencia y gate de autorización — 2026-12-05
 
 - Añadido `core/protection/sqlite_store.py`: snapshot de estado y journal append-only con transacciones `BEGIN IMMEDIATE`, secuencia, IDs únicos, digest SHA-256 encadenado, verificación antes de leer/transicionar, detección de alteración del journal/snapshot y permisos POSIX del fichero `0600`. Rechaza rutas de base de datos que sean symlinks o no sean archivos regulares.
