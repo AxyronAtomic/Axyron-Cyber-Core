@@ -25,6 +25,15 @@ class RecoveryJournalError(RuntimeError):
     """Raised when a recovery journal operation is invalid or unverifiable."""
 
 
+def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate identity field")
+        result[key] = value
+    return result
+
+
 @dataclass(frozen=True, slots=True)
 class RecoveryJournalAction:
     index: int
@@ -310,6 +319,92 @@ class RecoveryExecutionJournal:
                 raise
         return self.snapshot(plan_id)
 
+    def record_restored_identity(
+        self,
+        plan_id: str,
+        action_index: int,
+        *,
+        device: int,
+        inode: int,
+        size: int,
+        mode: int,
+        sha256: str,
+        now: datetime | None = None,
+    ) -> dict[str, int | str]:
+        """Persist the staged inode identity before its atomic rename.
+
+        Recording identity before rename makes a crash after rename
+        distinguishable from an unrelated same-content file at the destination.
+        """
+        if not isinstance(plan_id, str) or not plan_id.strip():
+            raise ValueError("plan_id is required")
+        if type(action_index) is not int or action_index < 0:
+            raise ValueError("action_index must be a non-negative integer")
+        if any(type(value) is not int for value in (device, inode, size, mode)):
+            raise ValueError("restored file identity fields must be integers")
+        if device < 0 or inode <= 0 or size < 0 or mode not in {0o644, 0o755}:
+            raise ValueError("restored file identity values are outside the allowed range")
+        if not isinstance(sha256, str) or len(sha256) != 64 or any(c not in "0123456789abcdef" for c in sha256):
+            raise ValueError("restored file identity SHA-256 is invalid")
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None or current.utcoffset() is None:
+            raise ValueError("now must be timezone-aware")
+        current = current.astimezone(timezone.utc)
+        identity: dict[str, int | str] = {
+            "device": device, "inode": inode, "size": size, "mode": mode, "sha256": sha256,
+        }
+        encoded = json.dumps(identity, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+        with self._lock:
+            self._ensure_open()
+            self.verify()
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._connection.execute(
+                    "SELECT action,status,expected_sha256 FROM recovery_actions WHERE plan_id=? AND action_index=?",
+                    (plan_id, action_index),
+                ).fetchone()
+                if row is None or row[0] != "restore_missing_file" or row[1] != "started" or row[2] != sha256:
+                    raise RecoveryJournalError("file identity can only be recorded for a started restore action with the expected hash")
+                existing = self._connection.execute(
+                    "SELECT event FROM recovery_journal_events WHERE plan_id=? AND action_index=? AND event LIKE 'artifact_identity:%'",
+                    (plan_id, action_index),
+                ).fetchall()
+                event = "artifact_identity:" + encoded
+                if existing:
+                    if len(existing) != 1 or existing[0][0] != event:
+                        raise RecoveryJournalError("restore action already has a different recorded file identity")
+                    self._connection.execute("COMMIT")
+                    return identity
+                self._append_event_locked(plan_id, action_index, event, current)
+                self._connection.execute("COMMIT")
+            except Exception:
+                self._connection.execute("ROLLBACK")
+                raise
+        return identity
+
+    def restored_identity(self, plan_id: str, action_index: int) -> dict[str, int | str] | None:
+        """Return the hash-chain-verified inode identity for a restored action."""
+        if not isinstance(plan_id, str) or not plan_id.strip():
+            raise ValueError("plan_id is required")
+        if type(action_index) is not int or action_index < 0:
+            raise ValueError("action_index must be a non-negative integer")
+        with self._lock:
+            self._ensure_open()
+            self.verify()
+            rows = self._connection.execute(
+                "SELECT event FROM recovery_journal_events WHERE plan_id=? AND action_index=? AND event LIKE 'artifact_identity:%'",
+                (plan_id, action_index),
+            ).fetchall()
+            if not rows:
+                return None
+            if len(rows) != 1:
+                raise RecoveryJournalError("restore action has duplicate file identity records")
+            try:
+                value = json.loads(rows[0][0].removeprefix("artifact_identity:"), object_pairs_hook=_unique_json_object)
+            except (ValueError, TypeError):
+                raise RecoveryJournalError("restore action file identity is malformed") from None
+            return value
+
     def snapshot(self, plan_id: str) -> RecoveryJournalSnapshot:
         with self._lock:
             self._ensure_open()
@@ -343,6 +438,8 @@ class RecoveryExecutionJournal:
                 FROM recovery_plans ORDER BY plan_id
             """).fetchall()
             expected_actions = {}
+            expected_items = {}
+            expected_identities: dict[tuple[str, int], dict[str, int | str]] = {}
             for plan_id, plan_digest, plan_payload, state_sequence, state_digest, stored_plan_status in plans:
                 if hashlib.sha256(plan_payload.encode("utf-8")).hexdigest() != plan_digest:
                     raise RecoveryJournalError("stored recovery plan payload digest is invalid")
@@ -360,6 +457,7 @@ class RecoveryExecutionJournal:
                 except (ValueError, TypeError, KeyError):
                     raise RecoveryJournalError("stored recovery plan payload is malformed") from None
                 expected_actions[plan_id] = ["planned"] * len(items)
+                expected_items[plan_id] = items
                 stored = self._connection.execute("""
                     SELECT action_index,relative_path,action,expected_sha256,actual_sha256
                     FROM recovery_actions WHERE plan_id=? ORDER BY action_index
@@ -393,6 +491,33 @@ class RecoveryExecutionJournal:
                     if action_index is not None or plan_id in prepared_plans:
                         raise RecoveryJournalError("recovery plan preparation event is duplicated or malformed")
                     prepared_plans.add(plan_id)
+                elif event.startswith("artifact_identity:"):
+                    if plan_id not in prepared_plans or type(action_index) is not int:
+                        raise RecoveryJournalError("file identity event has no prepared plan or valid action index")
+                    statuses = expected_actions[plan_id]
+                    items = expected_items[plan_id]
+                    if not 0 <= action_index < len(statuses):
+                        raise RecoveryJournalError("file identity event references an unknown action")
+                    if statuses[action_index] != "started" or items[action_index].get("action") != "restore_missing_file":
+                        raise RecoveryJournalError("file identity can only follow a started restore action")
+                    try:
+                        identity = json.loads(event.removeprefix("artifact_identity:"), object_pairs_hook=_unique_json_object)
+                    except (ValueError, TypeError):
+                        raise RecoveryJournalError("file identity event payload is malformed") from None
+                    if (
+                        not isinstance(identity, dict)
+                        or set(identity) != {"device", "inode", "size", "mode", "sha256"}
+                        or type(identity.get("device")) is not int or identity["device"] < 0
+                        or type(identity.get("inode")) is not int or identity["inode"] <= 0
+                        or type(identity.get("size")) is not int or identity["size"] < 0
+                        or type(identity.get("mode")) is not int or identity["mode"] not in {0o644, 0o755}
+                        or identity.get("sha256") != items[action_index].get("expected_sha256")
+                    ):
+                        raise RecoveryJournalError("file identity event values do not match the signed restore action")
+                    key = (plan_id, action_index)
+                    if key in expected_identities:
+                        raise RecoveryJournalError("restore action has duplicate file identity events")
+                    expected_identities[key] = identity
                 elif event.startswith("action_"):
                     if plan_id not in prepared_plans or type(action_index) is not int:
                         raise RecoveryJournalError("action event has no prepared plan or valid index")
