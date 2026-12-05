@@ -211,8 +211,10 @@ jobs:
           ).decode("utf-8"), end="")
           PY
           )"
-          # Mask the one-run test key before exporting it to later steps.
-          echo "::add-mask::$AXYRON_RELEASE_MANIFEST_PRIVATE_KEY"
+          # Mask every PEM line before exporting it to later steps.
+          while IFS= read -r key_line; do
+            echo "::add-mask::$key_line"
+          done <<< "$AXYRON_RELEASE_MANIFEST_PRIVATE_KEY"
           {
             echo 'AXYRON_RELEASE_MANIFEST_PRIVATE_KEY<<AXYRON_TEST_KEY_EOF'
             printf '%s\n' "$AXYRON_RELEASE_MANIFEST_PRIVATE_KEY"
