@@ -401,6 +401,27 @@ class ARPSReleaseRestoreExecutorTests(unittest.TestCase):
             self._rollback(first_authorization)
         self.journal.record_rollback_moved = original
 
+        premature_at = self.now + timedelta(seconds=10)
+        premature_authorization = self._rollback_authorization(now=premature_at)
+        with self.assertRaises(RecoveryRollbackError):
+            self._rollback(
+                premature_authorization, resume=True,
+                now=premature_at + timedelta(seconds=2),
+            )
+        self.assertEqual(
+            len(self.journal.authorization_history(self.plan.plan_id, rollback=True)),
+            1,
+        )
+        trusted = self.manager._keyring_verifier.verify(
+            self.keyring, root_public_key=self.root_public,
+        )[2]
+        with self.assertRaises(RecoveryChallengeError):
+            self.challenges.verify_consumed(
+                premature_authorization,
+                verifier=self.manager._authorization_verifier,
+                trusted_keyring=trusted,
+            )
+
         renewed_at = self.now + timedelta(minutes=6)
         renewed_authorization = self._rollback_authorization(now=renewed_at)
         results = self._rollback(
