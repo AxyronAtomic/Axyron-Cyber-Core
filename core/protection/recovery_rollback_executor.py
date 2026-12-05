@@ -10,8 +10,9 @@ import hashlib
 import os
 import stat
 import sys
+import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import re
 
@@ -214,8 +215,14 @@ class ARPSReleaseRollbackExecutor:
                 try:
                     os.fsync(namespace_fd)
                     results = []
+                    execution_started = time.monotonic()
                     for index, item, identity, parent_fd, target_name in preflight:
-                        now_check = datetime.now(timezone.utc)
+                        # Honor the injected UTC clock used by deterministic
+                        # recovery tests while still accounting for elapsed
+                        # wall time during a potentially long multi-file move.
+                        now_check = current + timedelta(
+                            seconds=max(0.0, time.monotonic() - execution_started),
+                        )
                         if now_check < authorization.issued_at or now_check >= authorization.expires_at:
                             raise RecoveryRollbackError("rollback authorization expired during execution")
                         state_snapshot = self._state_store.snapshot()
