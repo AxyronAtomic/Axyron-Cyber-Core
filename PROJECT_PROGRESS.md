@@ -1457,3 +1457,14 @@ Referencia técnica: [docs/RELEASE.md](docs/RELEASE.md).
 - La reanudación tras un crash solo acepta el destino final o el temporal si coinciden tanto el contenido firmado como la identidad de inode persistida. Si un tercero sustituye el destino por otro archivo con exactamente los mismos bytes y permisos, el executor rechaza la reanudación en lugar de asumir que ese archivo fue creado por la recuperación.
 - Pruebas nuevas verifican persistencia de identidad y rechazo de sustitución por inode diferente. CI 47529257903: SUCCESS, 4/4 jobs; 969 tests aprobados (4 skipped), instaladores smoke Linux/Windows/macOS, SBOM, pip-audit sin vulnerabilidades conocidas y wheel/sdist construidos.
 - Esto prepara la base para rollback selectivo seguro, pero todavía no implementa la eliminación transaccional de los archivos restaurados. El rollback debe mover/verificar el inode exacto y preservar cualquier archivo que haya sido sustituido. Progreso global sin cambios.
+
+
+## ARPS-5 — rollback reversible de archivos restaurados — 2026-12-05
+
+- Añadido `core/protection/recovery_rollback_executor.py` (`ARPSReleaseRollbackExecutor`): solo permite rollback de acciones `RESTORE_MISSING_FILE` previamente verificadas y registradas con identidad exacta de inode en `RecoveryExecutionJournal`.
+- La operación mueve el inode restaurado a `.axyron-rollback/<plan_id>/` mediante `renameat2(RENAME_NOREPLACE)`; usa operaciones descriptor-relative, `O_NOFOLLOW`, verificación de hash/tamaño/modo/device/inode, directorios privados y `fsync`. No elimina ni sobrescribe archivos y no cambia ARPS ni licencia.
+- El journal registra `rollback_intent → rollback_moved → rollback_completed` en una cadena hash. La reanudación de una interrupción vuelve a verificar la autorización consumida, el estado ARPS, el inode exacto y el estado del journal.
+- Se corrigió un efecto lateral de preflight: un directorio por plan no se crea antes de aceptar y consumir una autorización válida. Regresión: `test_invalid_authorization_does_not_create_rollback_plan_directory`.
+- CI run `47534915423`: **SUCCESS, 4/4 jobs**; Python 3.12: **982 tests aprobados, 4 skipped**; smoke installers Linux/Windows/macOS y macOS Keychain aprobados; catálogo, SBOM, auditoría de dependencias y sdist/wheel completados.
+- `pip-audit` no reportó vulnerabilidades conocidas, pero omitió el paquete local `axyron-core` porque no está disponible en PyPI. El build también advirtió que `project.license` usa una tabla TOML deprecada y debe migrarse a SPDX antes del 18-02-2027.
+- **Límites:** implementación de restore/rollback Linux-only; falta transacción global multiarchivo, validación post-recuperación completa, transición ARPS y revalidación de licencia, adaptadores nativos Windows/macOS, ancla anti-rollback externa y aceptación adversarial en equipos reales. No se declara producción ni se aumenta el porcentaje global.
