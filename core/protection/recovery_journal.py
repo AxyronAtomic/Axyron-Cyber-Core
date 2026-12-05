@@ -405,6 +405,94 @@ class RecoveryExecutionJournal:
                 raise RecoveryJournalError("restore action file identity is malformed") from None
             return value
 
+    def rollback_state(self, plan_id: str, action_index: int) -> str:
+        """Return the hash-chain-verified rollback state for a restored action."""
+        if not isinstance(plan_id, str) or not plan_id.strip():
+            raise ValueError("plan_id is required")
+        if type(action_index) is not int or action_index < 0:
+            raise ValueError("action_index must be a non-negative integer")
+        with self._lock:
+            self._ensure_open()
+            self.verify()
+            rows = self._connection.execute(
+                "SELECT event FROM recovery_journal_events WHERE plan_id=? AND action_index=? ORDER BY sequence",
+                (plan_id, action_index),
+            ).fetchall()
+        state = "none"
+        for (event,) in rows:
+            if event == "rollback_intent":
+                state = "intent"
+            elif event == "rollback_moved":
+                state = "moved"
+            elif event == "rollback_completed":
+                state = "completed"
+        return state
+
+    def _record_rollback_event(
+        self, plan_id: str, action_index: int, event: str, *, now: datetime | None = None,
+    ) -> RecoveryJournalSnapshot:
+        if not isinstance(plan_id, str) or not plan_id.strip():
+            raise ValueError("plan_id is required")
+        if type(action_index) is not int or action_index < 0:
+            raise ValueError("action_index must be a non-negative integer")
+        if event not in {"rollback_intent", "rollback_moved", "rollback_completed"}:
+            raise ValueError("unsupported rollback journal event")
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None or current.utcoffset() is None:
+            raise ValueError("now must be timezone-aware")
+        current = current.astimezone(timezone.utc)
+        with self._lock:
+            self._ensure_open()
+            self.verify()
+            self._connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = self._connection.execute(
+                    "SELECT action,status FROM recovery_actions WHERE plan_id=? AND action_index=?",
+                    (plan_id, action_index),
+                ).fetchone()
+                if row is None or row[0] != "restore_missing_file" or row[1] != "verified":
+                    raise RecoveryJournalError("rollback journal events require a verified restored file")
+                events = [
+                    value[0] for value in self._connection.execute(
+                        "SELECT event FROM recovery_journal_events WHERE plan_id=? AND action_index=? ORDER BY sequence",
+                        (plan_id, action_index),
+                    ).fetchall()
+                ]
+                prior = [value for value in events if value in {
+                    "rollback_intent", "rollback_moved", "rollback_completed",
+                }]
+                expected = {
+                    0: "rollback_intent",
+                    1: "rollback_moved",
+                    2: "rollback_completed",
+                }.get(len(prior))
+                if event != expected:
+                    raise RecoveryJournalError("rollback journal event is out of order or duplicated")
+                self._append_event_locked(plan_id, action_index, event, current)
+                self._connection.execute("COMMIT")
+            except Exception:
+                self._connection.execute("ROLLBACK")
+                raise
+        return self.snapshot(plan_id)
+
+    def record_rollback_intent(
+        self, plan_id: str, action_index: int, *, now: datetime | None = None,
+    ) -> RecoveryJournalSnapshot:
+        """Durably record rollback intent before moving the restored inode."""
+        return self._record_rollback_event(plan_id, action_index, "rollback_intent", now=now)
+
+    def record_rollback_moved(
+        self, plan_id: str, action_index: int, *, now: datetime | None = None,
+    ) -> RecoveryJournalSnapshot:
+        """Record that the exact journaled inode reached private rollback storage."""
+        return self._record_rollback_event(plan_id, action_index, "rollback_moved", now=now)
+
+    def record_rollback_completed(
+        self, plan_id: str, action_index: int, *, now: datetime | None = None,
+    ) -> RecoveryJournalSnapshot:
+        """Record completion after the executor verifies the moved inode and fsyncs."""
+        return self._record_rollback_event(plan_id, action_index, "rollback_completed", now=now)
+
     def snapshot(self, plan_id: str) -> RecoveryJournalSnapshot:
         with self._lock:
             self._ensure_open()
@@ -440,6 +528,7 @@ class RecoveryExecutionJournal:
             expected_actions = {}
             expected_items = {}
             expected_identities: dict[tuple[str, int], dict[str, int | str]] = {}
+            expected_rollback: dict[tuple[str, int], str] = {}
             for plan_id, plan_digest, plan_payload, state_sequence, state_digest, stored_plan_status in plans:
                 if hashlib.sha256(plan_payload.encode("utf-8")).hexdigest() != plan_digest:
                     raise RecoveryJournalError("stored recovery plan payload digest is invalid")
@@ -518,6 +607,28 @@ class RecoveryExecutionJournal:
                     if key in expected_identities:
                         raise RecoveryJournalError("restore action has duplicate file identity events")
                     expected_identities[key] = identity
+                elif event in {"rollback_intent", "rollback_moved", "rollback_completed"}:
+                    if plan_id not in prepared_plans or type(action_index) is not int:
+                        raise RecoveryJournalError("rollback event has no prepared plan or valid action index")
+                    key = (plan_id, action_index)
+                    if not 0 <= action_index < len(expected_actions[plan_id]):
+                        raise RecoveryJournalError("rollback event references an unknown action")
+                    if (
+                        expected_items[plan_id][action_index].get("action") != "restore_missing_file"
+                        or expected_actions[plan_id][action_index] != "verified"
+                        or key not in expected_identities
+                    ):
+                        raise RecoveryJournalError("rollback events require a verified restore and recorded inode identity")
+                    previous_rollback = expected_rollback.get(key, "none")
+                    allowed = {
+                        "none": ("rollback_intent", "intent"),
+                        "intent": ("rollback_moved", "moved"),
+                        "moved": ("rollback_completed", "completed"),
+                    }
+                    expected_event = allowed.get(previous_rollback)
+                    if expected_event is None or event != expected_event[0]:
+                        raise RecoveryJournalError("rollback journal event sequence is invalid or duplicated")
+                    expected_rollback[key] = expected_event[1]
                 elif event.startswith("action_"):
                     if plan_id not in prepared_plans or type(action_index) is not int:
                         raise RecoveryJournalError("action event has no prepared plan or valid index")
