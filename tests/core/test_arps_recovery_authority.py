@@ -134,6 +134,7 @@ class RecoveryAuthorizationVerifierTests(unittest.TestCase):
             trusted_keyring={"recovery-admin-2026": active},
         )
         self.assertEqual(verified.key_id, "recovery-admin-2026")
+        self.assertEqual(verified.expires_at, self.now + timedelta(minutes=5))
 
         revoked = RecoveryTrustedKey(
             public_key=self.public_key,
