@@ -190,6 +190,12 @@ class RecoveryExecutionJournal:
             raise TypeError("authorization must be a verified recovery authorization")
         if authorization.target_plan_digest != plan.digest or authorization.recovery_sequence != plan.state_sequence:
             raise RecoveryJournalError("authorization is not bound to this plan and state sequence")
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None or current.utcoffset() is None:
+            raise ValueError("now must be timezone-aware")
+        current = current.astimezone(timezone.utc)
+        if current < authorization.issued_at or current >= authorization.expires_at:
+            raise RecoveryJournalError("recovery authorization is not currently valid")
         required = set()
         for item in plan.items:
             expected_action = _ALLOWED_ACTIONS.get(item.action.value)
@@ -200,10 +206,6 @@ class RecoveryExecutionJournal:
             raise RecoveryJournalError("authorization does not cover every plan action")
         if not set(authorization.actions).issubset(required | {"revalidate_installation"}):
             raise RecoveryJournalError("authorization contains actions outside this plan")
-        current = now or datetime.now(timezone.utc)
-        if current.tzinfo is None or current.utcoffset() is None:
-            raise ValueError("now must be timezone-aware")
-        current = current.astimezone(timezone.utc)
         with self._lock:
             self._ensure_open()
             self.verify()
@@ -277,9 +279,27 @@ class RecoveryExecutionJournal:
                 """, (target_status, plan_id, action_index, previous))
                 if updated.rowcount != 1:
                     raise RecoveryJournalError("recovery action state changed concurrently")
+                statuses = [
+                    item[0] for item in self._connection.execute(
+                        "SELECT status FROM recovery_actions WHERE plan_id=? ORDER BY action_index",
+                        (plan_id,),
+                    ).fetchall()
+                ]
+                if all(status == "verified" for status in statuses):
+                    plan_status = "verified"
+                elif all(status == "rolled_back" for status in statuses):
+                    plan_status = "rolled_back"
+                elif "rollback_required" in statuses:
+                    plan_status = "rollback_required"
+                elif "failed" in statuses:
+                    plan_status = "failed"
+                elif all(status in {"completed", "verified"} for status in statuses):
+                    plan_status = "awaiting_verification"
+                else:
+                    plan_status = "in_progress"
                 self._connection.execute(
                     "UPDATE recovery_plans SET status=? WHERE plan_id=?",
-                    ("in_progress" if target_status in {"started", "completed", "verified"} else target_status, plan_id),
+                    (plan_status, plan_id),
                 )
                 self._append_event_locked(plan_id, action_index, f"action_{target_status}", current)
                 self._connection.execute("COMMIT")
