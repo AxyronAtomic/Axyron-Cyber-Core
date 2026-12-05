@@ -38,15 +38,23 @@ esac
 NEW_HOME="$PREFIX/python/$RELATIVE_HOME"
 TMP_CFG="$(/usr/bin/mktemp "$PREFIX/venv/.pyvenv.cfg.XXXXXX")"
 trap 'rm -f "$TMP_CFG"' EXIT
-/usr/bin/awk -v new_home="$NEW_HOME" '
-  BEGIN { replaced = 0 }
+/usr/bin/awk -v prefix="$PREFIX" -v new_home="$NEW_HOME" '
+  BEGIN { replaced = 0; token = "@AXYRON_CORE_PREFIX@" }
   /^home[[:space:]]*=/ {
     if (replaced) exit 1
     print "home = " new_home
     replaced = 1
     next
   }
-  { print }
+  {
+    line = $0
+    output = ""
+    while ((index_at = index(line, token)) > 0) {
+      output = output substr(line, 1, index_at - 1) prefix
+      line = substr(line, index_at + length(token))
+    }
+    print output line
+  }
   END { if (!replaced) exit 1 }
 ' "$CFG" > "$TMP_CFG"
 /bin/chmod 0644 "$TMP_CFG"
