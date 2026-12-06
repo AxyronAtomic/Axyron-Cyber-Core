@@ -9,7 +9,7 @@
     Scope="perMachine">
 
     <SummaryInformation Description="AXYRON Cyber Core local security service" Manufacturer="Axyron Atomic" />
-    <MajorUpgrade DowngradeErrorMessage="A newer version of AXYRON Cyber Core is already installed." />
+    <MajorUpgrade Schedule="afterInstallExecute" DowngradeErrorMessage="A newer version of AXYRON Cyber Core is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
     <!-- Compiled only into explicitly requested CI test packages; absent from releases. -->
