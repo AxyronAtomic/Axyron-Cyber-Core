@@ -1,44 +1,72 @@
 #!/usr/bin/env bash
 # Transactional entry point for signed Debian installs/upgrades.
-# Direct apt/dpkg upgrades are not rollback transactions; production upgrades
-# must use this wrapper and supply the exact signed previously-installed .deb.
+# Direct apt/dpkg upgrades bypass this journal and are not rollback transactions.
 set -euo pipefail
 umask 077
 
 usage() {
   echo "Usage: sudo $0 <new.deb> <new-SHA256SUMS> [previous.deb previous-SHA256SUMS]" >&2
-  echo "For upgrades, both previous-package files and their detached .sig are mandatory." >&2
+  echo "For upgrades, the exact previously installed package and its detached .sig are mandatory." >&2
   exit 2
 }
 [[ $# -eq 2 || $# -eq 4 ]] || usage
 [[ ${EUID:-$(id -u)} -eq 0 ]] || { echo "Run this transaction wrapper as root (sudo)." >&2; exit 3; }
-command -v dpkg >/dev/null 2>&1 || { echo "dpkg is required." >&2; exit 3; }
-command -v dpkg-query >/dev/null 2>&1 || { echo "dpkg-query is required." >&2; exit 3; }
+for tool in dpkg dpkg-query dpkg-deb realpath cp flock sync cosign; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "$tool is required." >&2; exit 3; }
+done
 : "${AXYRON_RELEASE_COSIGN_PUBLIC_KEY:?Set the independently provisioned Cosign public key path}"
+[[ -f "$AXYRON_RELEASE_COSIGN_PUBLIC_KEY" && ! -L "$AXYRON_RELEASE_COSIGN_PUBLIC_KEY" ]] || {
+  echo "Cosign public key must be a regular, non-symlink file." >&2
+  exit 3
+}
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 VERIFY="$ROOT_DIR/scripts/release/verify_installer.sh"
 STATE_ROOT="/var/lib/axyron-core/transactions"
 LOCK_FILE="/run/lock/axyron-core-deb-install.lock"
 install -d -m 0700 "$STATE_ROOT" "$(dirname "$LOCK_FILE")"
+[[ ! -L "$STATE_ROOT" && ! -L "$(dirname "$LOCK_FILE")" ]] || {
+  echo "Transaction state and lock directories must not be symlinks." >&2
+  exit 3
+}
 exec 9>"$LOCK_FILE"
 flock -x 9
 
 verify_input() {
   local artifact="$1" sums="$2"
-  [[ -f "$artifact" && ! -L "$artifact" ]] || { echo "Package must be a regular non-symlink file: $artifact" >&2; return 1; }
-  [[ -f "$sums" && ! -L "$sums" ]] || { echo "Checksum manifest must be a regular non-symlink file: $sums" >&2; return 1; }
-  [[ -f "${artifact}.sig" && ! -L "${artifact}.sig" ]] || { echo "Detached signature missing or symlinked: ${artifact}.sig" >&2; return 1; }
+  [[ -f "$artifact" && ! -L "$artifact" ]] || { echo "Staged package is not a regular file: $artifact" >&2; return 1; }
+  [[ -f "$sums" && ! -L "$sums" ]] || { echo "Staged checksum manifest is not a regular file: $sums" >&2; return 1; }
+  [[ -f "${artifact}.sig" && ! -L "${artifact}.sig" ]] || { echo "Staged detached signature is missing: ${artifact}.sig" >&2; return 1; }
   AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE=0 bash "$VERIFY" "$artifact" "$sums"
 }
-
 installed_version() {
   dpkg-query --show --showformat='${Version}' axyron-core 2>/dev/null || true
 }
+write_journal() {
+  local dir="$1" status="$2" had_previous="$3" previous_version="$4" target_version="$5"
+  local tmp="$dir/journal.tmp.$$"
+  {
+    printf 'status=%s\n' "$status"
+    printf 'had_previous=%s\n' "$had_previous"
+    printf 'previous_version=%s\n' "$previous_version"
+    printf 'target_version=%s\n' "$target_version"
+  } > "$tmp"
+  chmod 0600 "$tmp"
+  sync "$tmp"
+  mv -f -- "$tmp" "$dir/journal"
+  sync "$dir"
+}
+stage_artifact() {
+  local source="$1" sums="$2" destination="$3"
+  [[ -f "$source" && ! -L "$source" ]] || { echo "Source artifact must be a regular non-symlink file: $source" >&2; return 1; }
+  [[ -f "$sums" && ! -L "$sums" ]] || { echo "Source checksum manifest must be a regular non-symlink file: $sums" >&2; return 1; }
+  [[ -f "${source}.sig" && ! -L "${source}.sig" ]] || { echo "Source detached signature missing or symlinked: ${source}.sig" >&2; return 1; }
+  cp -- "$source" "$destination"
+  cp -- "$sums" "${destination%.deb}.SHA256SUMS"
+  cp -- "${source}.sig" "${destination}.sig"
+}
 
-# A previous process may have been killed after dpkg started. A durable
-# journal remains "installing" until the new package is fully configured.
-# Recover it before accepting another transaction.
+# Recover an interrupted dpkg operation before beginning another transaction.
 shopt -s nullglob
 for journal in "$STATE_ROOT"/*/journal; do
   [[ -f "$journal" && ! -L "$journal" ]] || continue
@@ -46,82 +74,68 @@ for journal in "$STATE_ROOT"/*/journal; do
   [[ "$status" == "installing" ]] || continue
   txn_dir="$(dirname "$journal")"
   had_previous="$(sed -n 's/^had_previous=//p' "$journal")"
+  previous_version="$(sed -n 's/^previous_version=//p' "$journal")"
+  target_version="$(sed -n 's/^target_version=//p' "$journal")"
   if [[ "$had_previous" == "1" ]]; then
     previous="$txn_dir/previous.deb"
-    [[ -s "$previous" && -f "$previous" && ! -L "$previous" ]] || {
-      echo "CRITICAL: interrupted Debian transaction has no authenticated previous package: $txn_dir" >&2
+    verify_input "$previous" "$txn_dir/previous.SHA256SUMS" || {
+      echo "CRITICAL: interrupted transaction's previous package failed authentication: $txn_dir" >&2
       exit 20
     }
-    AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE=0 bash "$VERIFY" "$previous" "$txn_dir/previous.SHA256SUMS"
-    dpkg --install "$previous" || {
-      echo "CRITICAL: automatic recovery could not reinstall the previous Debian package." >&2
-      exit 21
-    }
-  else
+    [[ "$(dpkg-deb --field "$previous" Package)" == "axyron-core" ]] || { echo "CRITICAL: journaled rollback package name is invalid." >&2; exit 20; }
+    [[ "$(dpkg-deb --field "$previous" Version)" == "$previous_version" ]] || { echo "CRITICAL: journaled rollback package version does not match its journal." >&2; exit 20; }
+    dpkg --install "$previous" || { echo "CRITICAL: automatic recovery could not reinstall the previous Debian package." >&2; exit 21; }
+    [[ "$(installed_version)" == "$previous_version" ]] || { echo "CRITICAL: automatic recovery did not restore the journaled version." >&2; exit 21; }
+  elif [[ "$had_previous" == "0" ]]; then
     if dpkg-query --show axyron-core >/dev/null 2>&1; then
-      dpkg --remove axyron-core || {
-        echo "CRITICAL: interrupted first installation could not be removed." >&2
-        exit 22
-      }
+      dpkg --remove axyron-core || { echo "CRITICAL: interrupted first installation could not be removed." >&2; exit 22; }
     fi
+  else
+    echo "CRITICAL: transaction journal has an invalid had_previous value: $txn_dir" >&2
+    exit 20
   fi
-  printf 'status=recovered\n' > "$journal"
+  write_journal "$txn_dir" recovered "$had_previous" "$previous_version" "$target_version"
   echo "Recovered interrupted Debian transaction: $txn_dir"
 done
 
-NEW_DEB="$(realpath -e -- "$1")"
-NEW_SUMS="$(realpath -e -- "$2")"
-verify_input "$NEW_DEB" "$NEW_SUMS"
-NEW_PACKAGE="$(dpkg-deb --field "$NEW_DEB" Package)"
-NEW_VERSION="$(dpkg-deb --field "$NEW_DEB" Version)"
+TXN="$(mktemp -d "$STATE_ROOT/txn.XXXXXX")"
+chmod 0700 "$TXN"
+journal_created=0
+cleanup_unjournaled() {
+  if [[ "$journal_created" == "0" && -n "${TXN:-}" && -d "$TXN" && ! -L "$TXN" ]]; then rm -rf -- "$TXN"; fi
+}
+trap cleanup_unjournaled EXIT
+
+# Copy first; authenticate and inspect only the private staged bytes that dpkg
+# will consume. This closes the verify-then-copy time-of-check/time-of-use gap.
+stage_artifact "$1" "$2" "$TXN/new.deb"
+if [[ $# -eq 4 ]]; then stage_artifact "$3" "$4" "$TXN/previous.deb"; fi
+chmod 0600 "$TXN"/*
+verify_input "$TXN/new.deb" "$TXN/new.SHA256SUMS"
+NEW_PACKAGE="$(dpkg-deb --field "$TXN/new.deb" Package)"
+NEW_VERSION="$(dpkg-deb --field "$TXN/new.deb" Version)"
 [[ "$NEW_PACKAGE" == "axyron-core" ]] || { echo "Unexpected Debian package name: $NEW_PACKAGE" >&2; exit 4; }
 
 OLD_VERSION="$(installed_version)"
 if [[ -n "$OLD_VERSION" ]]; then
-  [[ $# -eq 4 ]] || {
-    echo "Upgrade refused: supply the exact previously installed signed .deb and its SHA256SUMS as arguments 3 and 4." >&2
-    exit 5
-  }
-  OLD_DEB="$(realpath -e -- "$3")"
-  OLD_SUMS="$(realpath -e -- "$4")"
-  verify_input "$OLD_DEB" "$OLD_SUMS"
-  [[ "$(dpkg-deb --field "$OLD_DEB" Package)" == "axyron-core" ]] || { echo "Previous package name mismatch." >&2; exit 5; }
-  [[ "$(dpkg-deb --field "$OLD_DEB" Version)" == "$OLD_VERSION" ]] || {
-    echo "Previous package version does not match installed dpkg version ($OLD_VERSION)." >&2
-    exit 5
-  }
+  [[ $# -eq 4 ]] || { echo "Upgrade refused: supply the exact previously installed signed .deb and its SHA256SUMS." >&2; exit 5; }
+  verify_input "$TXN/previous.deb" "$TXN/previous.SHA256SUMS"
+  [[ "$(dpkg-deb --field "$TXN/previous.deb" Package)" == "axyron-core" ]] || { echo "Previous package name mismatch." >&2; exit 5; }
+  [[ "$(dpkg-deb --field "$TXN/previous.deb" Version)" == "$OLD_VERSION" ]] || { echo "Previous package version does not match installed dpkg version ($OLD_VERSION)." >&2; exit 5; }
+  dpkg --compare-versions "$NEW_VERSION" gt "$OLD_VERSION" || { echo "Refusing non-forward upgrade from $OLD_VERSION to $NEW_VERSION." >&2; exit 5; }
 else
   [[ $# -eq 2 ]] || { echo "Previous package supplied but no axyron-core installation exists." >&2; exit 5; }
 fi
 
-TXN="$(mktemp -d "$STATE_ROOT/txn.XXXXXX")"
-chmod 0700 "$TXN"
-cp -- "$NEW_DEB" "$TXN/new.deb"
-cp -- "$NEW_SUMS" "$TXN/new.SHA256SUMS"
-cp -- "${NEW_DEB}.sig" "$TXN/new.deb.sig"
-if [[ -n "$OLD_VERSION" ]]; then
-  cp -- "$OLD_DEB" "$TXN/previous.deb"
-  cp -- "$OLD_SUMS" "$TXN/previous.SHA256SUMS"
-  cp -- "${OLD_DEB}.sig" "$TXN/previous.deb.sig"
-fi
-chmod 0600 "$TXN"/*
-{
-  printf 'status=installing\n'
-  printf 'had_previous=%s\n' "$([[ -n "$OLD_VERSION" ]] && echo 1 || echo 0)"
-  printf 'previous_version=%s\n' "$OLD_VERSION"
-  printf 'target_version=%s\n' "$NEW_VERSION"
-} > "$TXN/journal.tmp"
-sync "$TXN/journal.tmp"
-mv "$TXN/journal.tmp" "$TXN/journal"
-sync "$TXN"
+HAD_PREVIOUS=0
+[[ -n "$OLD_VERSION" ]] && HAD_PREVIOUS=1
+write_journal "$TXN" installing "$HAD_PREVIOUS" "$OLD_VERSION" "$NEW_VERSION"
+journal_created=1
 
 if dpkg --install "$TXN/new.deb"; then
   ACTUAL_VERSION="$(installed_version)"
   if [[ "$ACTUAL_VERSION" == "$NEW_VERSION" ]] && [[ "$(dpkg-query --show --showformat='${db:Status-Status}' axyron-core 2>/dev/null)" == "installed" ]]; then
-    printf 'status=committed\n' > "$TXN/journal.tmp"
-    sync "$TXN/journal.tmp"
-    mv "$TXN/journal.tmp" "$TXN/journal"
-    sync "$TXN"
+    write_journal "$TXN" committed "$HAD_PREVIOUS" "$OLD_VERSION" "$NEW_VERSION"
     echo "Debian package transaction committed: $NEW_VERSION"
     exit 0
   fi
@@ -130,24 +144,12 @@ else
   echo "dpkg installation failed; restoring the previously authenticated package." >&2
 fi
 
-if [[ -n "$OLD_VERSION" ]]; then
-  AXYRON_CORE_ALLOW_UNSIGNED_DEV_RELEASE=0 bash "$VERIFY" "$TXN/previous.deb" "$TXN/previous.SHA256SUMS"
-  dpkg --install "$TXN/previous.deb" || {
-    echo "CRITICAL: rollback failed. Recovery journal retained at $TXN" >&2
-    exit 30
-  }
-  [[ "$(installed_version)" == "$OLD_VERSION" ]] || {
-    echo "CRITICAL: rollback completed without restoring the previous package version. Journal retained at $TXN" >&2
-    exit 31
-  }
+if [[ "$HAD_PREVIOUS" == "1" ]]; then
+  verify_input "$TXN/previous.deb" "$TXN/previous.SHA256SUMS"
+  dpkg --install "$TXN/previous.deb" || { echo "CRITICAL: rollback failed. Recovery journal retained at $TXN" >&2; exit 30; }
+  [[ "$(installed_version)" == "$OLD_VERSION" ]] || { echo "CRITICAL: rollback did not restore previous version. Journal retained at $TXN" >&2; exit 31; }
 else
-  dpkg --remove axyron-core || {
-    echo "CRITICAL: first-install cleanup failed. Recovery journal retained at $TXN" >&2
-    exit 32
-  }
+  dpkg --remove axyron-core || { echo "CRITICAL: first-install cleanup failed. Recovery journal retained at $TXN" >&2; exit 32; }
 fi
-printf 'status=rolled_back\n' > "$TXN/journal.tmp"
-sync "$TXN/journal.tmp"
-mv "$TXN/journal.tmp" "$TXN/journal"
-sync "$TXN"
+write_journal "$TXN" rolled_back "$HAD_PREVIOUS" "$OLD_VERSION" "$NEW_VERSION"
 exit 10

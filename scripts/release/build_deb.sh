@@ -202,9 +202,28 @@ This package embeds CPython 3.12 and its cryptography dependency. It does not
 install or modify the host Python environment. The runtime bundle was supplied
 at build time through AXYRON_PYTHON_RUNTIME_DIR.
 
-Publisher signature verification is mandatory before installation. Use
-scripts/install/install_verified_deb.sh with the independently provisioned
-Cosign public key and the matching SHA256SUMS file.
+Publisher signature verification is mandatory before installation. The
+supported transactional entry point is scripts/install/install_verified_deb.sh.
+For a first install, provide the signed package and its SHA256SUMS:
+
+  sudo env AXYRON_RELEASE_COSIGN_PUBLIC_KEY=/secure/keys/axyron-cosign.pub \
+    bash scripts/install/install_verified_deb.sh axyron-core_VERSION_amd64.deb \
+    axyron-core_VERSION_amd64.deb.SHA256SUMS
+
+For an upgrade, also provide the exact signed .deb and SHA256SUMS matching the
+currently installed version:
+
+  sudo env AXYRON_RELEASE_COSIGN_PUBLIC_KEY=/secure/keys/axyron-cosign.pub \
+    bash scripts/install/install_verified_deb.sh new.deb new.deb.SHA256SUMS \
+    previous.deb previous.deb.SHA256SUMS
+
+The wrapper stages and verifies the exact bytes it installs, journals each
+transaction under /var/lib/axyron-core/transactions, and attempts to restore
+the authenticated previous package after a failed or interrupted upgrade.
+Direct apt/dpkg upgrades bypass this transaction journal and are not covered
+by automatic rollback. Stop the per-user service before an upgrade and start
+it again after the package transaction; service-manager coordination is not
+yet automated by this wrapper.
 
 Before enabling the user service, provision the independently authenticated
 license PUBLIC-key keyring (never a private key):

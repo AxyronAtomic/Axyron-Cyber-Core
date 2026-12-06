@@ -746,62 +746,65 @@ jobs:
           Write-Output "Windows MSI install, service registration, embedded runtime, uninstall, and customer-data preservation: PASS"
 
   runtime-deb-linux:
-    name: Embedded runtime and Debian package build (Linux amd64)
+    name: Embedded runtime and Debian package transaction acceptance (Linux amd64)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - uses: sigstore/cosign-installer@v3.8.2
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install build dependencies and create ephemeral signing key
+      - name: Install build dependencies and create ephemeral signing keys
         shell: bash
         run: |
+          set -euo pipefail
           python -m pip install --upgrade pip
           python -m pip install -e .
+          SIGNING_DIR="$RUNNER_TEMP/axyron-deb-signing"
+          install -d -m 0700 "$SIGNING_DIR"
+          (cd "$SIGNING_DIR" && COSIGN_PASSWORD="" cosign generate-key-pair)
+          echo "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$SIGNING_DIR/cosign.pub" >> "$GITHUB_ENV"
           python - <<'PY'
           import os
           from cryptography.hazmat.primitives import serialization
           from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-
           key = Ed25519PrivateKey.generate()
-          pem = key.private_bytes(
-              encoding=serialization.Encoding.PEM,
-              format=serialization.PrivateFormat.PKCS8,
-              encryption_algorithm=serialization.NoEncryption(),
-          ).decode("utf-8")
-          for line in pem.splitlines():
-              print(f"::add-mask::{line}")
-          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
-              env_file.write("AXYRON_RELEASE_MANIFEST_PRIVATE_KEY<<AXYRON_TEST_KEY_EOF\n")
-              env_file.write(pem)
-              if not pem.endswith("\n"):
-                  env_file.write("\n")
-              env_file.write("AXYRON_TEST_KEY_EOF\n")
+          pem = key.private_bytes(encoding=serialization.Encoding.PEM, format=serialization.PrivateFormat.PKCS8, encryption_algorithm=serialization.NoEncryption()).decode("utf-8")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
+              f.write("AXYRON_RELEASE_MANIFEST_PRIVATE_KEY<<AXYRON_TEST_KEY_EOF\n" + pem + ("\n" if not pem.endswith("\n") else "") + "AXYRON_TEST_KEY_EOF\n")
           PY
       - name: Acquire and verify pinned embedded CPython runtime
         run: bash scripts/release/fetch_python_runtime_linux_amd64.sh
-      - name: Build unsigned test-only Debian package with ephemeral manifest key
+      - name: Build, sign, install, rollback, recover, upgrade, and remove Debian packages
         shell: bash
         run: |
-          AXYRON_PYTHON_RUNTIME_DIR="$PWD/dist/runtime/python-3.12.16-linux-x86_64" \
-            bash scripts/release/build_deb.sh 0.1.0 amd64
+          set -euo pipefail
+          SIGNING_DIR="$RUNNER_TEMP/axyron-deb-signing"
+          export AXYRON_PYTHON_RUNTIME_DIR="$PWD/dist/runtime/python-3.12.16-linux-x86_64"
+          sign_package() {
+            local package="$1" directory basename
+            directory="$(dirname "$package")"
+            basename="$(basename "$package")"
+            (cd "$directory" && sha256sum "$basename" > "$basename.SHA256SUMS")
+            COSIGN_PASSWORD="" cosign sign-blob --yes --key "$SIGNING_DIR/cosign.key" --tlog-upload=false --output-signature "$package.sig" "$package"
+          }
           PACKAGE="dist/pkg/axyron-core_0.1.0_amd64.deb"
+          UPGRADE_PACKAGE="dist/pkg/axyron-core_0.1.1_amd64.deb"
+          RECOVERY_PACKAGE="dist/pkg/axyron-core_0.1.2_amd64.deb"
+          PACKAGE_SUMS="$PACKAGE.SHA256SUMS"
+          UPGRADE_SUMS="$UPGRADE_PACKAGE.SHA256SUMS"
+          RECOVERY_SUMS="$RECOVERY_PACKAGE.SHA256SUMS"
+          TEST_HOME="$RUNNER_TEMP/axyron-test-home"
+          USER_DATA="$TEST_HOME/.local/share/axyron-core/acceptance-state.txt"
+
+          bash scripts/release/build_deb.sh 0.1.0 amd64
           test -s "$PACKAGE"
           test "$(dpkg-deb --field "$PACKAGE" Package)" = "axyron-core"
           test "$(dpkg-deb --field "$PACKAGE" Architecture)" = "amd64"
           dpkg-deb --contents "$PACKAGE" | grep -F "opt/axyron-core/runtime/bin/python3.12"
-          echo "Test-only Debian package build passed; no publisher signature or release was produced."
-      - name: Install, upgrade, and uninstall Debian package on clean runner
-        shell: bash
-        run: |
-          set -euo pipefail
-          PACKAGE="dist/pkg/axyron-core_0.1.0_amd64.deb"
-          UPGRADE_PACKAGE="dist/pkg/axyron-core_0.1.1_amd64.deb"
-          TEST_HOME="$RUNNER_TEMP/axyron-test-home"
-          USER_DATA="$TEST_HOME/.local/share/axyron-core/acceptance-state.txt"
-
-          sudo dpkg --install "$PACKAGE"
+          sign_package "$PACKAGE"
+          sudo env "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$AXYRON_RELEASE_COSIGN_PUBLIC_KEY" bash scripts/install/install_verified_deb.sh "$PACKAGE" "$PACKAGE_SUMS"
           test "$(dpkg-query --show --showformat='${Version}' axyron-core)" = "0.1.0"
           test -x /usr/bin/axyron-core
           test -x /opt/axyron-core/runtime/bin/python3.12
@@ -812,20 +815,62 @@ jobs:
           dpkg-deb --extract "$PACKAGE" "$INSPECT_DIR"
           MANIFEST="$INSPECT_DIR/opt/axyron-core/share/axyron-core/integrity-manifest.json"
           test -s "$MANIFEST"
-          MANIFEST_SIZE="$(stat -c '%s' "$MANIFEST")"
-          test "$MANIFEST_SIZE" -le 33554432
-          if find "$INSPECT_DIR/opt/axyron-core/runtime" -type l -print -quit | grep -q .; then
-            echo "Installed runtime unexpectedly contains symlinks." >&2
-            exit 1
-          fi
+          test "$(stat -c '%s' "$MANIFEST")" -le 33554432
+          if find "$INSPECT_DIR/opt/axyron-core/runtime" -type l -print -quit | grep -q .; then echo "Installed runtime unexpectedly contains symlinks." >&2; exit 1; fi
           /opt/axyron-core/runtime/bin/python3.12 -c 'import cryptography, sys; assert sys.version_info[:3] == (3, 12, 16); print("Installed embedded runtime:", sys.version.split()[0], "cryptography:", cryptography.__version__)'
-
           install -d -m 0700 "$(dirname "$USER_DATA")"
           printf '%s\n' 'customer-state-survives-upgrade-and-removal' > "$USER_DATA"
-          export AXYRON_PYTHON_RUNTIME_DIR="$PWD/dist/runtime/python-3.12.16-linux-x86_64"
+
           bash scripts/release/build_deb.sh 0.1.1 amd64
-          sudo dpkg --install "$UPGRADE_PACKAGE"
+          sign_package "$UPGRADE_PACKAGE"
+          FAIL_BIN="$RUNNER_TEMP/axyron-dpkg-fail-bin"
+          install -d -m 0700 "$FAIL_BIN"
+          cat > "$FAIL_BIN/dpkg" <<'STUB'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          if [[ "${1:-}" == "--install" && -f "${2:-}" ]] && [[ "$(dpkg-deb --field "$2" Version)" == "0.1.1" ]] && [[ ! -e /run/axyron-dpkg-fail-once ]]; then
+            : > /run/axyron-dpkg-fail-once
+            /usr/bin/dpkg --unpack "$2"
+            exit 42
+          fi
+          exec /usr/bin/dpkg "$@"
+          STUB
+          chmod 0700 "$FAIL_BIN/dpkg"
+          set +e
+          sudo env "PATH=$FAIL_BIN:$PATH" "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$AXYRON_RELEASE_COSIGN_PUBLIC_KEY" bash scripts/install/install_verified_deb.sh "$UPGRADE_PACKAGE" "$UPGRADE_SUMS" "$PACKAGE" "$PACKAGE_SUMS"
+          rollback_status=$?
+          set -e
+          test "$rollback_status" -eq 10
+          test "$(dpkg-query --show --showformat='${Version}' axyron-core)" = "0.1.0"
+          grep -Fxq 'customer-state-survives-upgrade-and-removal' "$USER_DATA"
+
+          sudo env "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$AXYRON_RELEASE_COSIGN_PUBLIC_KEY" bash scripts/install/install_verified_deb.sh "$UPGRADE_PACKAGE" "$UPGRADE_SUMS" "$PACKAGE" "$PACKAGE_SUMS"
           test "$(dpkg-query --show --showformat='${Version}' axyron-core)" = "0.1.1"
+
+          bash scripts/release/build_deb.sh 0.1.2 amd64
+          sign_package "$RECOVERY_PACKAGE"
+          CRASH_BIN="$RUNNER_TEMP/axyron-dpkg-crash-bin"
+          install -d -m 0700 "$CRASH_BIN"
+          cat > "$CRASH_BIN/dpkg" <<'STUB'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          if [[ "${1:-}" == "--install" && -f "${2:-}" ]] && [[ "$(dpkg-deb --field "$2" Version)" == "0.1.2" ]] && [[ ! -e /run/axyron-dpkg-crash-once ]]; then
+            : > /run/axyron-dpkg-crash-once
+            /usr/bin/dpkg --unpack "$2"
+            kill -KILL "$PPID"
+            exit 137
+          fi
+          exec /usr/bin/dpkg "$@"
+          STUB
+          chmod 0700 "$CRASH_BIN/dpkg"
+          set +e
+          sudo env "PATH=$CRASH_BIN:$PATH" "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$AXYRON_RELEASE_COSIGN_PUBLIC_KEY" bash scripts/install/install_verified_deb.sh "$RECOVERY_PACKAGE" "$RECOVERY_SUMS" "$UPGRADE_PACKAGE" "$UPGRADE_SUMS"
+          crash_status=$?
+          set -e
+          test "$crash_status" -ne 0
+          grep -rl '^status=installing$' /var/lib/axyron-core/transactions/txn.*/journal >/dev/null
+          sudo env "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$AXYRON_RELEASE_COSIGN_PUBLIC_KEY" bash scripts/install/install_verified_deb.sh "$RECOVERY_PACKAGE" "$RECOVERY_SUMS" "$UPGRADE_PACKAGE" "$UPGRADE_SUMS"
+          test "$(dpkg-query --show --showformat='${Version}' axyron-core)" = "0.1.2"
           grep -Fxq 'customer-state-survives-upgrade-and-removal' "$USER_DATA"
 
           sudo dpkg --remove axyron-core
@@ -836,11 +881,11 @@ jobs:
           sudo dpkg --purge axyron-core
           test ! -e /etc/axyron-core/service.json
           grep -Fxq 'customer-state-survives-upgrade-and-removal' "$USER_DATA"
-          echo "Debian clean-runner install, upgrade, remove, purge, and customer-data preservation: PASS"
+          echo "Debian signed wrapper install, injected failure rollback, crash recovery, upgrade, remove, purge, and data preservation: PASS"
       - name: Upload test-only Debian package diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: debian-runtime-package-smoke
-          path: dist/pkg/axyron-core_0.1.0_amd64.deb
+          path: dist/pkg/axyron-core_0.1.*_amd64.deb*
           if-no-files-found: ignore
