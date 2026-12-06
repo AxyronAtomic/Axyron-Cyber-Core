@@ -89,7 +89,7 @@ class MacOSPackageRecoveryAcceptance(unittest.TestCase):
             journal.write_text(json.dumps(record), encoding="utf-8")
 
             launch_agent = LaunchAgent(loaded=False)
-            with patch.object(Path, "home", return_value=home), patch.object(
+            with patch("pathlib.PosixPath.home", return_value=home), patch.object(
                 transaction, "launchctl", side_effect=launch_agent
             ):
                 transaction.recover(prefix)
