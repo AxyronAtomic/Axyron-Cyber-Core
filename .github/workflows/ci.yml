@@ -683,10 +683,10 @@ jobs:
               throw "MSI upgrade failed without reaching the intended test-only failure action."
           }
           $serviceAfterRollback = Get-CimInstance Win32_Service -Filter "Name='AxyronCore'"
-          if (-not $serviceAfterRollback -or $serviceAfterRollback.StartName -ne "NT AUTHORITY\\LocalService") {
+          if (-not $serviceAfterRollback -or $serviceAfterRollback.StartName -ne "NT AUTHORITY\LocalService") {
               throw "MSI rollback did not restore the prior AxyronCore service registration."
           }
-          $oldManifestPath = Join-Path $prefix "share\\axyron-core\\integrity-manifest.json"
+          $oldManifestPath = Join-Path $prefix "share\axyron-core\integrity-manifest.json"
           & $venvPython -c "import sys; from core.integrity.guardian import IntegrityManifest; m=IntegrityManifest.read(sys.argv[1]); assert m.version == '0.1.0', m.version; print('Failed-upgrade rollback restored manifest:', m.version)" $oldManifestPath
           if ($LASTEXITCODE -ne 0) { throw "MSI rollback did not restore the previous 0.1.0 application payload." }
           $rolledBackConfig = Get-Content -Raw -LiteralPath $configPath | ConvertFrom-Json
