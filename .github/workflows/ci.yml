@@ -762,6 +762,13 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e .
           SIGNING_DIR="$RUNNER_TEMP/axyron-deb-signing"
+          COSIGN_BIN="$(command -v cosign)"
+          if [[ -z "$COSIGN_BIN" || ! -x "$COSIGN_BIN" ]]; then
+            echo "Cosign executable is unavailable on the runner PATH." >&2
+            exit 1
+          fi
+          ROOT_PATH="$(dirname "$COSIGN_BIN"):/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          sudo env "PATH=$ROOT_PATH" bash -c 'command -v cosign >/dev/null'
           install -d -m 0700 "$SIGNING_DIR"
           (cd "$SIGNING_DIR" && COSIGN_PASSWORD="" cosign generate-key-pair)
           echo "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$SIGNING_DIR/cosign.pub" >> "$GITHUB_ENV"
@@ -804,7 +811,7 @@ jobs:
           test "$(dpkg-deb --field "$PACKAGE" Architecture)" = "amd64"
           dpkg-deb --contents "$PACKAGE" | grep -F "opt/axyron-core/runtime/bin/python3.12"
           sign_package "$PACKAGE"
-          sudo env "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$AXYRON_RELEASE_COSIGN_PUBLIC_KEY" bash scripts/install/install_verified_deb.sh "$PACKAGE" "$PACKAGE_SUMS"
+          sudo env "PATH=$ROOT_PATH" "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$AXYRON_RELEASE_COSIGN_PUBLIC_KEY" bash scripts/install/install_verified_deb.sh "$PACKAGE" "$PACKAGE_SUMS"
           test "$(dpkg-query --show --showformat='${Version}' axyron-core)" = "0.1.0"
           test -x /usr/bin/axyron-core
           test -x /opt/axyron-core/runtime/bin/python3.12
@@ -837,14 +844,14 @@ jobs:
           STUB
           chmod 0700 "$FAIL_BIN/dpkg"
           set +e
-          sudo env "PATH=$FAIL_BIN:$PATH" "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$AXYRON_RELEASE_COSIGN_PUBLIC_KEY" bash scripts/install/install_verified_deb.sh "$UPGRADE_PACKAGE" "$UPGRADE_SUMS" "$PACKAGE" "$PACKAGE_SUMS"
+          sudo env "PATH=$FAIL_BIN:$ROOT_PATH" "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$AXYRON_RELEASE_COSIGN_PUBLIC_KEY" bash scripts/install/install_verified_deb.sh "$UPGRADE_PACKAGE" "$UPGRADE_SUMS" "$PACKAGE" "$PACKAGE_SUMS"
           rollback_status=$?
           set -e
           test "$rollback_status" -eq 10
           test "$(dpkg-query --show --showformat='${Version}' axyron-core)" = "0.1.0"
           grep -Fxq 'customer-state-survives-upgrade-and-removal' "$USER_DATA"
 
-          sudo env "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$AXYRON_RELEASE_COSIGN_PUBLIC_KEY" bash scripts/install/install_verified_deb.sh "$UPGRADE_PACKAGE" "$UPGRADE_SUMS" "$PACKAGE" "$PACKAGE_SUMS"
+          sudo env "PATH=$ROOT_PATH" "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$AXYRON_RELEASE_COSIGN_PUBLIC_KEY" bash scripts/install/install_verified_deb.sh "$UPGRADE_PACKAGE" "$UPGRADE_SUMS" "$PACKAGE" "$PACKAGE_SUMS"
           test "$(dpkg-query --show --showformat='${Version}' axyron-core)" = "0.1.1"
 
           bash scripts/release/build_deb.sh 0.1.2 amd64
@@ -864,12 +871,12 @@ jobs:
           STUB
           chmod 0700 "$CRASH_BIN/dpkg"
           set +e
-          sudo env "PATH=$CRASH_BIN:$PATH" "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$AXYRON_RELEASE_COSIGN_PUBLIC_KEY" bash scripts/install/install_verified_deb.sh "$RECOVERY_PACKAGE" "$RECOVERY_SUMS" "$UPGRADE_PACKAGE" "$UPGRADE_SUMS"
+          sudo env "PATH=$CRASH_BIN:$ROOT_PATH" "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$AXYRON_RELEASE_COSIGN_PUBLIC_KEY" bash scripts/install/install_verified_deb.sh "$RECOVERY_PACKAGE" "$RECOVERY_SUMS" "$UPGRADE_PACKAGE" "$UPGRADE_SUMS"
           crash_status=$?
           set -e
           test "$crash_status" -ne 0
           grep -rl '^status=installing$' /var/lib/axyron-core/transactions/txn.*/journal >/dev/null
-          sudo env "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$AXYRON_RELEASE_COSIGN_PUBLIC_KEY" bash scripts/install/install_verified_deb.sh "$RECOVERY_PACKAGE" "$RECOVERY_SUMS" "$UPGRADE_PACKAGE" "$UPGRADE_SUMS"
+          sudo env "PATH=$ROOT_PATH" "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$AXYRON_RELEASE_COSIGN_PUBLIC_KEY" bash scripts/install/install_verified_deb.sh "$RECOVERY_PACKAGE" "$RECOVERY_SUMS" "$UPGRADE_PACKAGE" "$UPGRADE_SUMS"
           test "$(dpkg-query --show --showformat='${Version}' axyron-core)" = "0.1.2"
           grep -Fxq 'customer-state-survives-upgrade-and-removal' "$USER_DATA"
 
