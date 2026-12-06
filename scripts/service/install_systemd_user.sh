@@ -31,11 +31,26 @@ if [[ -e "$UNIT_PATH" || -L "$UNIT_PATH" ]]; then
 fi
 
 UNIT_INSTALLED=0
+UNIT_DEVICE_INODE=""
+resolved_fragment_path() {
+  systemctl --user show --property=FragmentPath --value axyron-core.service 2>/dev/null || true
+}
 cleanup_failed_install() {
   local status=$?
+  local fragment="" current_identity=""
   if (( status != 0 && UNIT_INSTALLED == 1 )); then
-    systemctl --user disable --now axyron-core.service >/dev/null 2>&1 || true
-    rm -f -- "$UNIT_PATH"
+    fragment="$(resolved_fragment_path)"
+    # Never stop/disable a different provider's service with the same unit
+    # name. Only touch systemd when it resolves to this exact installed path.
+    if [[ "$fragment" == "$UNIT_PATH" ]]; then
+      systemctl --user disable --now axyron-core.service >/dev/null 2>&1 || true
+    fi
+    if [[ -n "$UNIT_DEVICE_INODE" && -f "$UNIT_PATH" && ! -L "$UNIT_PATH" ]]; then
+      current_identity="$(stat -c '%d:%i' -- "$UNIT_PATH" 2>/dev/null || true)"
+      if [[ "$current_identity" == "$UNIT_DEVICE_INODE" ]]; then
+        rm -- "$UNIT_PATH"
+      fi
+    fi
     systemctl --user daemon-reload >/dev/null 2>&1 || true
   fi
   return "$status"
@@ -139,8 +154,16 @@ write_systemd_user_unit(
 print(unit_path)
 PY
 UNIT_INSTALLED=1
+UNIT_DEVICE_INODE="$(stat -c '%d:%i' -- "$UNIT_PATH")"
 
 systemctl --user daemon-reload
+FRAGMENT_PATH="$(resolved_fragment_path)"
+if [[ "$FRAGMENT_PATH" != "$UNIT_PATH" ]]; then
+  echo "systemd resolved axyron-core.service to an unexpected unit; refusing to enable it." >&2
+  echo "Resolved FragmentPath: ${FRAGMENT_PATH:-<empty>}" >&2
+  echo "Expected unit path: $UNIT_PATH" >&2
+  exit 4
+fi
 systemctl --user enable --now axyron-core.service
 systemctl --user is-active --quiet axyron-core.service
 echo "Axyron-Core user service is active."
