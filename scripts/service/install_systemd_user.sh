@@ -78,7 +78,6 @@ chmod 700 "$PREFIX" "$PREFIX/config" "$PREFIX/trust" "$STATE_DIR"
 
 # Quote executable and config as systemd ExecStart arguments (not shell syntax).
 EXEC_START="\"$VENV/bin/axyron-core\" serve --config \"$CONFIG\""
-UNIT_INSTALLED=1
 "$VENV/bin/python" - "$UNIT_PATH" "$EXEC_START" "$PREFIX" "$STATE_DIR" "$CONFIG" <<'PY'
 import json
 import os
@@ -139,6 +138,7 @@ write_systemd_user_unit(
 )
 print(unit_path)
 PY
+UNIT_INSTALLED=1
 
 systemctl --user daemon-reload
 systemctl --user enable --now axyron-core.service
