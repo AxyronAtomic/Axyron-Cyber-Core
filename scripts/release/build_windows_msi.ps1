@@ -5,7 +5,8 @@ param(
     [string]$OutputDirectory = (Join-Path $PSScriptRoot "..\..\dist\windows"),
     [string]$Wix = "wix.exe",
     [string]$SignTool = "signtool.exe",
-    [string]$TimestampUrl = "http://timestamp.digicert.com"
+    [string]$TimestampUrl = "http://timestamp.digicert.com",
+    [switch]$EnableTestOnlyFailureAction
 )
 $ErrorActionPreference = "Stop"
 
@@ -201,7 +202,8 @@ New-Item -ItemType Directory -Force -Path $Output | Out-Null
 $Msi = Join-Path $Output "axyron-core-$Version-x64.msi"
 if (Test-Path -LiteralPath $Msi) { Remove-Item -LiteralPath $Msi -Force }
 
-& $WixExe build $Wxs -ext WixToolset.Util.wixext -arch x64 -d "PayloadDir=$Payload" -d "ProductVersion=$Version" -o $Msi
+$TestFailureActionValue = if ($EnableTestOnlyFailureAction) { "1" } else { "0" }
+& $WixExe build $Wxs -ext WixToolset.Util.wixext -arch x64 -d "PayloadDir=$Payload" -d "ProductVersion=$Version" -d "TestOnlyEnableFailureAction=$TestFailureActionValue" -o $Msi
 if ($LASTEXITCODE -ne 0) { throw "WiX MSI compilation failed." }
 Require-File $Msi "Unsigned MSI output"
 

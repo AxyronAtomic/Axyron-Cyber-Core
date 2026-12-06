@@ -605,7 +605,7 @@ jobs:
           $payloadV11 = Join-Path $env:RUNNER_TEMP "axyron-windows-payload-0.1.1"
           & ./scripts/release/build_windows_payload.ps1 -StagedVenv $upgradeVenv -ManagedPythonRoot (Join-Path $stagedPayload "python") -ServiceConfigTemplate (Join-Path $prefix "config\service.json") -IntegrityManifest $manifestV11 -IntegrityPublicKey $publicKeyV11 -LicenseKeyring $licenseKeyring -Version "0.1.1" -OutputPayload $payloadV11
           if ($LASTEXITCODE -ne 0) { throw "Windows 0.1.1 upgrade payload build failed." }
-          & ./scripts/release/build_windows_msi.ps1 -PayloadRoot $payloadV11 -Version "0.1.1" -OutputDirectory $output -Wix (Get-Command wix).Source -SignTool $signTool.FullName
+          & ./scripts/release/build_windows_msi.ps1 -PayloadRoot $payloadV11 -Version "0.1.1" -OutputDirectory $output -Wix (Get-Command wix).Source -SignTool $signTool.FullName -EnableTestOnlyFailureAction
           if ($LASTEXITCODE -ne 0) { throw "Test-only Windows upgrade MSI build or Authenticode verification failed." }
           $upgradeMsi = Join-Path $output "axyron-core-0.1.1-x64.msi"
           if (-not (Test-Path -LiteralPath $upgradeMsi -PathType Leaf)) { throw "Signed 0.1.1 upgrade MSI was not produced." }
@@ -670,6 +670,32 @@ jobs:
           if (-not (Test-Path -LiteralPath $upgradeMsiPath -PathType Leaf)) {
               throw "The signed Windows upgrade MSI is missing: $upgradeMsiPath"
           }
+          # Exercise a real MSI execute-sequence failure after InstallFiles. The failpoint
+          # exists only in this explicitly test-built MSI; release builds compile it out.
+          $failedUpgradeLog = Join-Path $env:RUNNER_TEMP "axyron-msi-failed-upgrade.log"
+          $failedUpgradeArgs = "/i " + '"' + $upgradeMsiPath + '"' + " AXYRON_TEST_FAIL_UPGRADE=1 /qn /norestart /l*v " + '"' + $failedUpgradeLog + '"'
+          $failedUpgradeProcess = Start-Process -FilePath "msiexec.exe" -ArgumentList $failedUpgradeArgs -Wait -PassThru
+          if ($failedUpgradeProcess.ExitCode -eq 0 -or $failedUpgradeProcess.ExitCode -eq 3010) {
+              throw "Test-only MSI failure action did not abort the upgrade (exit $($failedUpgradeProcess.ExitCode))."
+          }
+          if (-not (Select-String -LiteralPath $failedUpgradeLog -Pattern "AXYRON CI TEST ONLY" -Quiet)) {
+              Get-Content -LiteralPath $failedUpgradeLog -Tail 180
+              throw "MSI upgrade failed without reaching the intended test-only failure action."
+          }
+          $serviceAfterRollback = Get-CimInstance Win32_Service -Filter "Name='AxyronCore'"
+          if (-not $serviceAfterRollback -or $serviceAfterRollback.StartName -ne "NT AUTHORITY\\LocalService") {
+              throw "MSI rollback did not restore the prior AxyronCore service registration."
+          }
+          $oldManifestPath = Join-Path $prefix "share\\axyron-core\\integrity-manifest.json"
+          & $venvPython -c "import sys; from core.integrity.guardian import IntegrityManifest; m=IntegrityManifest.read(sys.argv[1]); assert m.version == '0.1.0', m.version; print('Failed-upgrade rollback restored manifest:', m.version)" $oldManifestPath
+          if ($LASTEXITCODE -ne 0) { throw "MSI rollback did not restore the previous 0.1.0 application payload." }
+          $rolledBackConfig = Get-Content -Raw -LiteralPath $configPath | ConvertFrom-Json
+          if ($rolledBackConfig.acceptance_marker -ne "msi-config-survives-uninstall") { throw "Failed MSI upgrade changed customer service configuration." }
+          $rolledBackKeyring = Get-Content -Raw -LiteralPath $keyringPath | ConvertFrom-Json
+          if ($rolledBackKeyring.acceptance_marker -ne "msi-license-trust-survives-uninstall") { throw "Failed MSI upgrade changed customer license trust keyring." }
+          if ((Get-Content -Raw -LiteralPath (Join-Path $state "acceptance-state.txt")) -ne "msi-customer-state-survives-uninstall") { throw "Failed MSI upgrade changed customer state." }
+          Write-Output "Windows MSI forced upgrade failure, rollback, previous payload, service, config, trust, and state: PASS"
+
           $upgradeLog = Join-Path $env:RUNNER_TEMP "axyron-msi-upgrade.log"
           $upgradeArgs = "/i " + '"' + $upgradeMsiPath + '"' + " /qn /norestart /l*v " + '"' + $upgradeLog + '"'
           $upgradeProcess = Start-Process -FilePath "msiexec.exe" -ArgumentList $upgradeArgs -Wait -PassThru

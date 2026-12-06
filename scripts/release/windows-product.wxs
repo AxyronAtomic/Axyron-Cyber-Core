@@ -12,6 +12,16 @@
     <MajorUpgrade DowngradeErrorMessage="A newer version of AXYRON Cyber Core is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
+    <!-- Compiled only into explicitly requested CI test packages; absent from releases. -->
+    <?if $(var.TestOnlyEnableFailureAction) = "1" ?>
+    <CustomAction Id="AxyronTestOnlyFailUpgrade"
+      Error="AXYRON CI TEST ONLY: deliberately abort this MSI upgrade to verify Windows Installer rollback." />
+    <InstallExecuteSequence>
+      <Custom Action="AxyronTestOnlyFailUpgrade" After="InstallFiles"
+        Condition='AXYRON_TEST_FAIL_UPGRADE = "1" AND WIX_UPGRADE_DETECTED' />
+    </InstallExecuteSequence>
+    <?endif ?>
+
     <StandardDirectory Id="CommonAppDataFolder">
       <Directory Id="INSTALLFOLDER" Name="Axyron-Core">
         <Directory Id="VENV_DIR" Name="venv">
