@@ -21,6 +21,27 @@ CONFIG="$PREFIX/config/service.json"
 UNIT_PATH="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/axyron-core.service"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/axyron-core/state"
 
+# Never replace an existing unit implicitly: it may be managed by another
+# installation or contain operator changes. Require the explicit uninstall
+# path before installing a different unit.
+if [[ -e "$UNIT_PATH" || -L "$UNIT_PATH" ]]; then
+  echo "A user unit already exists at $UNIT_PATH; refusing to overwrite it." >&2
+  echo "Review it, then run scripts/service/uninstall_systemd_user.sh before reinstalling." >&2
+  exit 4
+fi
+
+UNIT_INSTALLED=0
+cleanup_failed_install() {
+  local status=$?
+  if (( status != 0 && UNIT_INSTALLED == 1 )); then
+    systemctl --user disable --now axyron-core.service >/dev/null 2>&1 || true
+    rm -f -- "$UNIT_PATH"
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
+  fi
+  return "$status"
+}
+trap cleanup_failed_install EXIT
+
 if [[ ! -x "$VENV/bin/axyron-core" || ! -x "$VENV/bin/python" ]]; then
   echo "Axyron-Core virtual environment is missing: run scripts/install/linux.sh first." >&2
   exit 2
@@ -57,6 +78,7 @@ chmod 700 "$PREFIX" "$PREFIX/config" "$PREFIX/trust" "$STATE_DIR"
 
 # Quote executable and config as systemd ExecStart arguments (not shell syntax).
 EXEC_START="\"$VENV/bin/axyron-core\" serve --config \"$CONFIG\""
+UNIT_INSTALLED=1
 "$VENV/bin/python" - "$UNIT_PATH" "$EXEC_START" "$PREFIX" "$STATE_DIR" "$CONFIG" <<'PY'
 import json
 import os
@@ -126,5 +148,6 @@ echo "Unit: $UNIT_PATH"
 echo "Config: $CONFIG"
 echo "Pinned license key: $KEYS_PATH"
 echo "State directory: $STATE_DIR"
+trap - EXIT
 PORT="$("$VENV/bin/python" -c 'import json,sys; print(json.load(open(sys.argv[1])).get("port",8765))' "$CONFIG")"
 echo "Check health with: $VENV/bin/axyron-core status --port $PORT"
