@@ -66,7 +66,10 @@ else
     exit 6
   }
   command -v cosign >/dev/null 2>&1 || { echo "cosign is required to verify release artifacts" >&2; exit 6; }
-  cosign verify-blob --key "$COSIGN_PUBLIC_KEY" --signature "$COSIGN_SIGNATURE" "$ART" >/dev/null
+  # CI and offline package verification use an independently trusted public key;
+  # signing explicitly disables Rekor upload, so verification must not require
+  # a transparency-log entry. The cryptographic signature remains mandatory.
+  cosign verify-blob --insecure-ignore-tlog --key "$COSIGN_PUBLIC_KEY" --signature "$COSIGN_SIGNATURE" "$ART" >/dev/null
 fi
 
 echo "checksum, container, and configured publisher-authenticity checks passed: $ART"
