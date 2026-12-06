@@ -768,6 +768,7 @@ jobs:
             exit 1
           fi
           ROOT_PATH="$(dirname "$COSIGN_BIN"):/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          echo "ROOT_PATH=$ROOT_PATH" >> "$GITHUB_ENV"
           sudo env "PATH=$ROOT_PATH" bash -c 'command -v cosign >/dev/null'
           install -d -m 0700 "$SIGNING_DIR"
           (cd "$SIGNING_DIR" && COSIGN_PASSWORD="" cosign generate-key-pair)
