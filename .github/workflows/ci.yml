@@ -876,65 +876,7 @@ jobs:
           crash_status=$?
           set -e
           test "$crash_status" -ne 0
-          sudo sh -c "grep -rl '^status=installing
-          test "$(dpkg-query --show --showformat='${Version}' axyron-core)" = "0.1.2"
-          grep -Fxq 'customer-state-survives-upgrade-and-removal' "$USER_DATA"
-
-          sudo dpkg --remove axyron-core
-          test ! -e /opt/axyron-core
-          test -f "$USER_DATA"
-          test -s /etc/axyron-core/service.json
-          test "$(dpkg-query --show --showformat='${db:Status-Status}' axyron-core)" = "config-files"
-          sudo dpkg --purge axyron-core
-          test ! -e /etc/axyron-core/service.json
-          grep -Fxq 'customer-state-survives-upgrade-and-removal' "$USER_DATA"
-          echo "Debian signed wrapper install, injected failure rollback, crash recovery, upgrade, remove, purge, and data preservation: PASS"
-      - name: Upload test-only Debian package diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: debian-runtime-package-smoke
-          path: dist/pkg/axyron-core_0.1.*_amd64.deb*
-          if-no-files-found: ignore
-          test "$(dpkg-query --show --showformat='${Version}' axyron-core)" = "0.1.2"
-          grep -Fxq 'customer-state-survives-upgrade-and-removal' "$USER_DATA"
-
-          sudo dpkg --remove axyron-core
-          test ! -e /opt/axyron-core
-          test -f "$USER_DATA"
-          test -s /etc/axyron-core/service.json
-          test "$(dpkg-query --show --showformat='${db:Status-Status}' axyron-core)" = "config-files"
-          sudo dpkg --purge axyron-core
-          test ! -e /etc/axyron-core/service.json
-          grep -Fxq 'customer-state-survives-upgrade-and-removal' "$USER_DATA"
-          echo "Debian signed wrapper install, injected failure rollback, crash recovery, upgrade, remove, purge, and data preservation: PASS"
-      - name: Upload test-only Debian package diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: debian-runtime-package-smoke
-          path: dist/pkg/axyron-core_0.1.*_amd64.deb*
-          if-no-files-found: ignore /var/lib/axyron-core/transactions/txn.*/journal >/dev/null"
-          sudo env "PATH=$ROOT_PATH" "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$AXYRON_RELEASE_COSIGN_PUBLIC_KEY" bash scripts/install/install_verified_deb.sh "$RECOVERY_PACKAGE" "$RECOVERY_SUMS" "$UPGRADE_PACKAGE" "$UPGRADE_SUMS"
-          test "$(dpkg-query --show --showformat='${Version}' axyron-core)" = "0.1.2"
-          grep -Fxq 'customer-state-survives-upgrade-and-removal' "$USER_DATA"
-
-          sudo dpkg --remove axyron-core
-          test ! -e /opt/axyron-core
-          test -f "$USER_DATA"
-          test -s /etc/axyron-core/service.json
-          test "$(dpkg-query --show --showformat='${db:Status-Status}' axyron-core)" = "config-files"
-          sudo dpkg --purge axyron-core
-          test ! -e /etc/axyron-core/service.json
-          grep -Fxq 'customer-state-survives-upgrade-and-removal' "$USER_DATA"
-          echo "Debian signed wrapper install, injected failure rollback, crash recovery, upgrade, remove, purge, and data preservation: PASS"
-      - name: Upload test-only Debian package diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: debian-runtime-package-smoke
-          path: dist/pkg/axyron-core_0.1.*_amd64.deb*
-          if-no-files-found: ignore /var/lib/axyron-core/transactions/txn.*/journal >/dev/null"
+          sudo sh -c "grep -rl '^status=installing$' /var/lib/axyron-core/transactions/txn.*/journal >/dev/null"
           sudo env "PATH=$ROOT_PATH" "AXYRON_RELEASE_COSIGN_PUBLIC_KEY=$AXYRON_RELEASE_COSIGN_PUBLIC_KEY" bash scripts/install/install_verified_deb.sh "$RECOVERY_PACKAGE" "$RECOVERY_SUMS" "$UPGRADE_PACKAGE" "$UPGRADE_SUMS"
           test "$(dpkg-query --show --showformat='${Version}' axyron-core)" = "0.1.2"
           grep -Fxq 'customer-state-survives-upgrade-and-removal' "$USER_DATA"
