@@ -153,12 +153,19 @@ def write_systemd_user_unit(path: str | Path, *, exec_start: str, **kwargs) -> P
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(
+        # linkat-style publication is atomic and fails if the destination
+        # already exists. Unlike os.replace(), it cannot overwrite a unit
+        # created after the installer's initial existence check (TOCTOU).
+        # Keep this fail-closed: filesystems without hard-link support must
+        # not silently fall back to a replacing operation.
+        os.link(
             temporary_name,
             target.name,
             src_dir_fd=parent_fd,
             dst_dir_fd=parent_fd,
+            follow_symlinks=False,
         )
+        os.unlink(temporary_name, dir_fd=parent_fd)
         os.fsync(parent_fd)
     finally:
         if temporary_fd is not None:
