@@ -49,7 +49,7 @@ case "$*" in
   "--version") echo "systemd 255" ;;
   "--user show-environment") exit 0 ;;
   "--user show --property=FragmentPath --value axyron-core.service") cat "$FRAGMENT_FILE" ;;
-  "--user enable --now axyron-core.service") [[ "\${FAIL_ENABLE:-0}" != 1 ]] ;;
+  "--user enable --now axyron-core.service") [[ "${FAIL_ENABLE:-0}" != 1 ]] ;;
   "--user is-active --quiet axyron-core.service") exit 0 ;;
   *) exit 0 ;;
 esac
