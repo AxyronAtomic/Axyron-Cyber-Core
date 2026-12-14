@@ -57,17 +57,17 @@ Browser / API clients
 
 The following are **initial product defaults for implementation planning**, not a claim that these quotas are already enforced. There is no Free Cyber Core plan: using Cyber Core requires an active paid subscription (Starter or higher). A user may have a free AXYRON ATOMIC account, but that does not grant Cyber Core execution access. The Platform subscription/entitlement service remains authoritative and must be able to override these values without a Core release. All quotas are per tenant unless stated otherwise; user-level sub-limits can be added later.
 
-| Capability | Free | Starter | Professional | Advanced | Business | Business Plus | Enterprise |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Concurrent jobs | 1 | 1 | 2 | 5 | 10 | 20 | Configurable |
-| Executions / month | 20 | 200 | 1,000 | 5,000 | 20,000 | 50,000 | Contract |
-| Enabled agents | 2 | 5 | 15 | 30 | 50 | 80 | Contract |
-| Tool access | Read-only | Read-only + proposals | Controlled | Controlled | Controlled | Controlled | Contract |
-| Artifact storage | 100 MB | 1 GB | 5 GB | 20 GB | 100 GB | 250 GB | Contract |
-| Audit retention | 7 days | 30 days | 90 days | 180 days | 365 days | 365 days | Contract |
+| Capability | Starter | Professional | Advanced | Business | Business Plus | Enterprise |
+|---|---:|---:|---:|---:|---:|---:|
+| Concurrent jobs | 1 | 2 | 5 | 10 | 20 | Configurable |
+| Executions / month | 200 | 1,000 | 5,000 | 20,000 | 50,000 | Contract |
+| Enabled agents | 5 | 15 | 30 | 50 | 80 | Contract |
+| Tool access | Read-only + proposals | Controlled | Controlled | Controlled | Controlled | Contract |
+| Artifact storage | 1 GB | 5 GB | 20 GB | 100 GB | 250 GB | Contract |
+| Audit retention | 30 days | 90 days | 180 days | 365 days | 365 days | Contract |
 
 **Important controls:**
-- Free is a limited evaluation tier, not unrestricted access. Active scanning, arbitrary shell execution, privileged tools, external target mutation, and unrestricted network access remain disabled unless separately authorized.
+- There is no Free Cyber Core plan. Using Cyber Core requires an active paid subscription (Starter or higher). A free AXYRON ATOMIC account does not grant Cyber Core execution access.
 - A paid plan does not itself authorize a dangerous action. Exact tool grant, target scope, policy decision, risk checks, and any human approval remain mandatory.
 - Concurrency and monthly execution counters must be enforced atomically in the Platform/usage ledger. Core must not implement a local in-memory counter as a billing control.
 - Usage must be reserved before job admission. On a duplicate idempotency key, return the original reservation/job rather than charging twice.
