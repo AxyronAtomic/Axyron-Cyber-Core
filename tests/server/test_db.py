@@ -1,0 +1,99 @@
+"""Migration runner and database adapter invariants."""
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from core.server.config import ServerConfigError
+from core.server.db import Database, DatabaseError, _statements
+
+EXPECTED_TABLES = {
+    "tenants", "local_users", "devices", "sessions", "entitlements",
+    "usage_reservations", "jobs", "job_events", "approvals", "artifacts",
+    "audit_events", "worker_heartbeats", "schema_migrations",
+}
+
+
+class MigrationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_migrations_apply_once(self) -> None:
+        db = Database(f"sqlite:///{self.root}/db.sqlite")
+        self.assertEqual(db.migrate(), 1)
+        self.assertEqual(db.migrate(), 0)
+        self.assertEqual(db.schema_version(), "0001_init")
+
+    def test_migrations_are_idempotent_across_instances(self) -> None:
+        url = f"sqlite:///{self.root}/db.sqlite"
+        Database(url).migrate()
+        second = Database(url)
+        self.assertEqual(second.migrate(), 0)
+        self.assertEqual(second.schema_version(), "0001_init")
+
+    def test_expected_schema_is_created(self) -> None:
+        db = Database(f"sqlite:///{self.root}/db.sqlite")
+        db.migrate()
+        tables = {
+            row["name"] for row in db.query_all(
+                "SELECT name FROM sqlite_master WHERE type='table'")
+        }
+        self.assertTrue(EXPECTED_TABLES.issubset(tables))
+
+    def test_foreign_keys_are_enforced(self) -> None:
+        db = Database(f"sqlite:///{self.root}/db.sqlite")
+        db.migrate()
+        with self.assertRaises(Exception):
+            db.execute(
+                "INSERT INTO local_users(id,tenant_id,email,display_name,password_hash,role,status,created_at)"
+                " VALUES(?,?,?,?,?,?,?,?)",
+                ("u", "missing-tenant", "a@example.com", "A", "x", "owner", "active", "now"),
+            )
+
+    def test_database_url_is_required(self) -> None:
+        with self.assertRaises(ServerConfigError):
+            Database("")
+        with self.assertRaises(ServerConfigError):
+            Database("mysql://localhost/db")
+
+    def test_sqlite_url_forms(self) -> None:
+        absolute = self.root / "a.sqlite"
+        db = Database(f"sqlite:///{absolute}")
+        self.assertEqual(db.sqlite_path, absolute)
+        self.assertEqual(db.dialect, "sqlite")
+
+    def test_postgres_url_is_accepted_without_connecting(self) -> None:
+        db = Database("postgresql://user:pass@localhost/axyron")
+        self.assertEqual(db.dialect, "postgresql")
+        self.assertIsNone(db.sqlite_path)
+
+    def test_missing_driver_is_reported_safely(self) -> None:
+        try:
+            import psycopg  # noqa: F401
+            import psycopg2  # noqa: F401
+        except ImportError:
+            db = Database("postgresql://user:pass@localhost/axyron")
+            with self.assertRaises(DatabaseError):
+                db.query_all("SELECT 1")
+
+    def test_statement_splitter(self) -> None:
+        script = """
+        -- comment
+        CREATE TABLE a (x TEXT);
+        CREATE TABLE b (y TEXT);
+
+        INSERT INTO a(x) VALUES('semi;colon');
+        """
+        statements = _statements(script)
+        self.assertEqual(len(statements), 3)
+        self.assertTrue(statements[0].startswith("CREATE TABLE a"))
+        self.assertIn("semi;colon", statements[2])
+
+
+if __name__ == "__main__":
+    unittest.main()
