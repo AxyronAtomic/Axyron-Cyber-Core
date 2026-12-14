@@ -55,7 +55,7 @@ Browser / API clients
 
 ## 3. Plan and quota model
 
-The following are **initial product defaults for implementation planning**, not a claim that these quotas are already enforced. The Platform subscription/entitlement service remains authoritative and must be able to override these values without a Core release. All quotas are per tenant unless stated otherwise; user-level sub-limits can be added later.
+The following are **initial product defaults for implementation planning**, not a claim that these quotas are already enforced. There is no Free Cyber Core plan: using Cyber Core requires an active paid subscription (Starter or higher). A user may have a free AXYRON ATOMIC account, but that does not grant Cyber Core execution access. The Platform subscription/entitlement service remains authoritative and must be able to override these values without a Core release. All quotas are per tenant unless stated otherwise; user-level sub-limits can be added later.
 
 | Capability | Free | Starter | Professional | Advanced | Business | Business Plus | Enterprise |
 |---|---:|---:|---:|---:|---:|---:|---:|
