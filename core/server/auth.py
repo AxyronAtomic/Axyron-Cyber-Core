@@ -18,6 +18,7 @@ from core.server.security import (
     AccessClaims,
     TokenError,
     TokenSigner,
+    constant_time_equal,
     hash_password,
     new_csrf_token,
     new_refresh_token,
@@ -284,12 +285,13 @@ class AuthService:
             csrf_hash=str(row["csrf_hash"]), auth_source="bearer",
         )
 
-    def refresh(self, refresh_token: str) -> tuple[SessionTokens, dict[str, Any]]:
+    def refresh(self, refresh_token: str, *,
+                csrf_token: str | None = None) -> tuple[SessionTokens, dict[str, Any]]:
         if not isinstance(refresh_token, str) or not refresh_token.startswith("rf1."):
             raise AuthError("refresh-token-invalid")
         row = self._db.query_one(
             """SELECT s.id AS session_id,s.tenant_id,s.user_id,s.device_id,s.expires_at,
-                      s.revoked_at,u.email,u.display_name,u.role AS user_role,
+                      s.revoked_at,s.csrf_hash,u.email,u.display_name,u.role AS user_role,
                       u.status AS user_status,d.status AS device_status,
                       t.status AS tenant_status
                FROM sessions s JOIN local_users u ON u.id=s.user_id
@@ -303,6 +305,10 @@ class AuthService:
             raise AuthError("session-expired")
         if row["user_status"] != "active" or row["device_status"] != "active" or row["tenant_status"] != "active":
             raise AuthError("principal-disabled")
+        if csrf_token is not None:
+            presented = csrf_token if isinstance(csrf_token, str) else ""
+            if not presented or not constant_time_equal(token_digest(presented), str(row["csrf_hash"])):
+                raise AuthError("csrf-token-invalid", status=403)
         # Rotate the refresh token and CSRF secret on every exchange.
         new_refresh = new_refresh_token()
         new_csrf = new_csrf_token()
