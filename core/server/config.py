@@ -123,6 +123,7 @@ class ServerSettings:
     require_nonroot_worker: bool
     worker_poll_seconds: float
     worker_concurrency: int
+    worker_memory_mb: int
     isolation_backend: str
     max_agent_output_bytes: int
     log_level: str
@@ -211,15 +212,16 @@ class ServerSettings:
         entitlement_cache = _int(env.get("AXYRON_SERVER_ENTITLEMENT_CACHE_SECONDS"), "AXYRON_SERVER_ENTITLEMENT_CACHE_SECONDS", 300, low=0, high=86400)
         worker_poll = _float(env.get("AXYRON_SERVER_WORKER_POLL_SECONDS"), "AXYRON_SERVER_WORKER_POLL_SECONDS", 1.0, low=0.05, high=60.0)
         worker_concurrency = _int(env.get("AXYRON_SERVER_WORKER_CONCURRENCY"), "AXYRON_SERVER_WORKER_CONCURRENCY", 1, low=1, high=16)
+        worker_memory = _int(env.get("AXYRON_SERVER_WORKER_MEMORY_MB"), "AXYRON_SERVER_WORKER_MEMORY_MB", 1024, low=128, high=32768)
         output_max = _int(env.get("AXYRON_SERVER_MAX_AGENT_OUTPUT_BYTES"), "AXYRON_SERVER_MAX_AGENT_OUTPUT_BYTES", 4 * 1024 * 1024, low=1024, high=64 * 1024 * 1024)
 
         isolation = env.get("AXYRON_SERVER_ISOLATION_BACKEND", "restricted-process").strip().lower()
-        if isolation not in {"restricted-process", "namespace"}:
-            raise ServerConfigError("AXYRON_SERVER_ISOLATION_BACKEND must be restricted-process or namespace")
-        if isolation == "namespace":
+        if isolation not in {"restricted-process", "bwrap"}:
+            raise ServerConfigError("AXYRON_SERVER_ISOLATION_BACKEND must be restricted-process or bwrap")
+        if is_prod_like and isolation != "bwrap":
             raise ServerConfigError(
-                "the namespace isolation backend is not attested in this build; "
-                "use restricted-process or deploy a verified worker image"
+                "staging/production require a verified sandbox; set "
+                "AXYRON_SERVER_ISOLATION_BACKEND=bwrap (bubblewrap must be installed)"
             )
 
         platform_base_url = env.get("AXYRON_PLATFORM_BASE_URL", "").strip() or None
@@ -276,6 +278,7 @@ class ServerSettings:
             ),
             worker_poll_seconds=worker_poll,
             worker_concurrency=worker_concurrency,
+            worker_memory_mb=worker_memory,
             isolation_backend=isolation,
             max_agent_output_bytes=output_max,
             log_level=log_level,

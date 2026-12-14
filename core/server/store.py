@@ -352,24 +352,42 @@ class Store:
 
     def finish_job(self, *, worker_id: str, job_id: str, status: str,
                    error_code: str | None = None, error_detail: str | None = None,
-                   result_artifact_id: str | None = None) -> bool:
+                   result_artifact_id: str | None = None,
+                   settle_outcome: str | None = None) -> bool:
+        """Finish a claimed job and settle its reservation in one transaction.
+
+        The update only matches the current worker and a ``running`` job, so a
+        stale worker cannot overwrite a recovered job. Settlement uses the same
+        transition guard as :meth:`settle`, which makes double settlement
+        impossible even if the worker retries.
+        """
         if status not in {"succeeded", "failed", "cancelled"}:
             raise ValueError("invalid terminal job status")
-        changed = self.db.execute(
-            """UPDATE jobs SET status=?,error_code=?,error_detail=?,result_artifact_id=?,
-               finished_at=?,lease_expires_at=NULL
-               WHERE id=? AND worker_id=? AND status='running'""",
-            (status, error_code, (error_detail or "")[:1000] or None,
-             result_artifact_id, _iso(), job_id, worker_id),
-        )
-        if changed == 1:
-            row = self.db.query_one("SELECT tenant_id FROM jobs WHERE id=?", (job_id,))
-            if row:
-                with self.db.transaction(immediate=True) as tx:
-                    self._event(tx, str(row["tenant_id"]), job_id, f"job.{status}", {
-                        "error_code": error_code,
-                    })
-        return changed == 1
+        if settle_outcome is not None and settle_outcome not in {"completed", "failed", "canceled"}:
+            raise ValueError("invalid settlement outcome")
+        with self.db.transaction(immediate=True) as tx:
+            changed = tx.execute(
+                """UPDATE jobs SET status=?,error_code=?,error_detail=?,result_artifact_id=?,
+                   finished_at=?,lease_expires_at=NULL
+                   WHERE id=? AND worker_id=? AND status='running'""",
+                (status, error_code, (error_detail or "")[:1000] or None,
+                 result_artifact_id, _iso(), job_id, worker_id),
+            )
+            if changed != 1:
+                return False
+            row = tx.query_one("SELECT tenant_id FROM jobs WHERE id=?", (job_id,))
+            if not row:
+                return False
+            if settle_outcome is not None:
+                tx.execute(
+                    """UPDATE usage_reservations SET status='committed',outcome=?,settled_at=?
+                       WHERE job_id=? AND status IN ('reserved','started')""",
+                    (settle_outcome, _iso(), job_id),
+                )
+            self._event(tx, str(row["tenant_id"]), job_id, f"job.{status}", {
+                "error_code": error_code,
+            })
+            return True
 
     def _recover_expired(self, tx: Any, now: datetime) -> None:
         expired = tx.query_all(
