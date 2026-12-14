@@ -17,6 +17,7 @@ dev = ["pytest>=7.4.4"]
 
 [project.scripts]
 axyron-core = "core.cli:main"
+axyron = "core.server.cli:main"
 
 [tool.setuptools]
 include-package-data = true
