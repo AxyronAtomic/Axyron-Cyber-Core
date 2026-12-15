@@ -109,30 +109,36 @@ class BubblewrapSandbox:
 
     def _mount_args(self, workspace: Path) -> list[str]:
         root = _repo_root()
-        read_only: list[Path] = [
-            root,
-            Path(sys.base_prefix),
-            Path(sys.prefix),
-            Path("/usr"),
-            Path("/lib"),
-            Path("/lib64"),
-            Path("/bin"),
-            Path("/sbin"),
-        ]
         args: list[str] = []
-        seen: set[Path] = set()
-        for path in read_only:
-            resolved = path.resolve()
-            if resolved in seen or not resolved.exists():
-                continue
-            seen.add(resolved)
-            args.extend(["--ro-bind", str(resolved), str(resolved)])
-        for name in ("/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/nsswitch.conf",
-                     "/etc/passwd", "/etc/group", "/etc/localtime", "/etc/hosts",
-                     "/etc/resolv.conf", "/etc/ssl/certs", "/etc/ca-certificates"):
-            path = Path(name)
-            if path.exists():
-                args.extend(["--ro-bind", name, name])
+        seen: set[str] = set()
+
+        def bind(path: Path) -> None:
+            literal = str(path)
+            if literal in seen or not path.exists():
+                return
+            seen.add(literal)
+            args.extend(["--ro-bind", literal, literal])
+
+        # The sandbox root is a fresh tmpfs. Expose only what the job needs.
+        bind(root)
+        bind(Path(sys.base_prefix))
+        bind(Path(sys.prefix))
+        bind(Path("/usr"))
+        # Recreate the usrmerge layout so the ELF interpreter paths
+        # (/lib64/ld-linux-*.so.*, /lib/..., /bin/...) resolve. On
+        # non-usrmerge systems these are real directories and are bound.
+        for name, target in (("bin", "usr/bin"), ("sbin", "usr/sbin"),
+                             ("lib", "usr/lib"), ("lib64", "usr/lib64")):
+            path = Path("/" + name)
+            if path.is_symlink():
+                args.extend(["--symlink", os.readlink(path), "/" + name])
+            elif path.exists():
+                bind(path)
+        for name in ("/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d",
+                     "/etc/nsswitch.conf", "/etc/passwd", "/etc/group",
+                     "/etc/localtime", "/etc/hosts", "/etc/resolv.conf",
+                     "/etc/ssl/certs", "/etc/ca-certificates"):
+            bind(Path(name))
         args.extend(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"])
         args.extend(["--bind", str(workspace), str(workspace)])
         return args

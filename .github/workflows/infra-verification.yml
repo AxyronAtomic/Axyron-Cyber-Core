@@ -131,7 +131,7 @@ jobs:
             "$work/axyron.conf"
           printf 'worker_processes 1;\nerror_log stderr;\npid %s/nginx.pid;\nevents { worker_connections 64; }\nhttp {\n    include %s/axyron.conf;\n    access_log off;\n}\n' \
             "$work" "$work" > "$work/nginx.conf"
-          nginx -t -c "$work/nginx.conf" -p "$work"
+          sudo nginx -t -c "$work/nginx.conf" -p "$work"
       - name: Validate systemd units
         run: |
           sudo useradd --system --user-group axyron || true

@@ -85,6 +85,8 @@ class BubblewrapSandboxTests(unittest.TestCase):
         sandbox.attest(self.settings)
 
     def test_sandbox_blocks_egress_and_protects_system_paths(self) -> None:
+        host_only = self.root / "host-only.txt"
+        host_only.write_text("host-secret", encoding="utf-8")
         completed = self.probe(
             "import socket\n"
             "sock = socket.socket()\n"
@@ -99,6 +101,11 @@ class BubblewrapSandboxTests(unittest.TestCase):
             "    print('system-writable')\n"
             "except OSError:\n"
             "    print('system-readonly')\n"
+            "try:\n"
+            "    open(" + repr(str(host_only)) + ").read()\n"
+            "    print('host-visible')\n"
+            "except OSError:\n"
+            "    print('host-hidden')\n"
             "open('probe.txt', 'w').write('ok')\n"
             "print('workspace-writable')\n"
         )
@@ -106,9 +113,11 @@ class BubblewrapSandboxTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr.decode("utf-8", "replace"))
         self.assertIn("network-blocked", output)
         self.assertIn("system-readonly", output)
+        self.assertIn("host-hidden", output)
         self.assertIn("workspace-writable", output)
         self.assertNotIn("network-reachable", output)
         self.assertNotIn("system-writable", output)
+        self.assertNotIn("host-visible", output)
 
     def test_job_executes_and_settles_inside_bwrap(self) -> None:
         private, public = make_keypair()
