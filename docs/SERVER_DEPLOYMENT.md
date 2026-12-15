@@ -189,6 +189,23 @@ tested restore.
 - Rotate `AXYRON_SERVER_SECRET_KEY` only with a planned re-login: it signs
   access/refresh tokens, CSRF secrets and download capabilities.
 
+## Infrastructure verification worker
+
+`.github/workflows/infra-verification.yml` is the on-demand runner for checks
+that a development host cannot execute:
+
+- the full Linux test suite with the server extra installed;
+- PostgreSQL migrations and the adapter against a real PostgreSQL 18 service;
+- real bubblewrap namespaces: attestation, egress and read-only confinement,
+  and a complete job through the worker (`tests/server/test_sandbox_bwrap.py`,
+  gated by `AXYRON_TEST_BWRAP=1`);
+- container build, compose validation, nginx syntax and systemd unit checks.
+
+Trigger it with `gh workflow run infra-verification.yml --ref main` and follow
+it with `gh run watch`. When `AXYRON_TEST_BWRAP=1` is set, a broken or
+unavailable sandbox fails the job instead of skipping: that is the same
+fail-closed rule the worker applies in production.
+
 ## Not covered here
 
 - Real Platform endpoints, service token and entitlement key issuance.
