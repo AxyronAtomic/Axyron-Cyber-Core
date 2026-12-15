@@ -1,0 +1,51 @@
+# Axyron Cyber Core API behind the host reverse proxy.
+#
+# Install as /etc/systemd/system/axyron-api.service.
+# The worker runs as a separate unit with its own sandbox requirements.
+
+[Unit]
+Description=Axyron Cyber Core API
+Documentation=file:/opt/axyron/docs/SERVER_DEPLOYMENT.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=axyron
+Group=axyron
+UMask=0077
+WorkingDirectory=/opt/axyron
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=/etc/axyron/server.env
+ExecStart=/opt/axyron/.venv/bin/python -m core.server
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+
+# Hardening: the API needs no capabilities, namespaces, devices or writable
+# system paths. Only the artifact volume is writable.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+ReadWritePaths=/var/lib/axyron /var/lib/axyron/artifacts
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

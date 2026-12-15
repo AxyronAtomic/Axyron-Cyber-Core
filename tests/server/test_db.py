@@ -73,13 +73,14 @@ class MigrationTests(unittest.TestCase):
         self.assertIsNone(db.sqlite_path)
 
     def test_missing_driver_is_reported_safely(self) -> None:
-        try:
-            import psycopg  # noqa: F401
-            import psycopg2  # noqa: F401
-        except ImportError:
-            db = Database("postgresql://user:pass@localhost/axyron")
-            with self.assertRaises(DatabaseError):
-                db.query_all("SELECT 1")
+        import importlib.util
+
+        if (importlib.util.find_spec("psycopg") is not None
+                or importlib.util.find_spec("psycopg2") is not None):
+            self.skipTest("a PostgreSQL driver is installed")
+        db = Database("postgresql://user:pass@localhost/axyron")
+        with self.assertRaises(DatabaseError):
+            db.query_all("SELECT 1")
 
     def test_statement_splitter(self) -> None:
         script = """

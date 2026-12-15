@@ -19,3 +19,7 @@ build/
 *.db-shm
 axyron_core.egg-info/
 native/linux/axyron-ns-launcher
+
+# Deployment secrets and generated certificates
+deploy/secrets/
+deploy/postgres/certs/

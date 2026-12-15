@@ -1,0 +1,55 @@
+# Axyron Cyber Core isolated job worker.
+#
+# Install as /etc/systemd/system/axyron-worker.service.
+# Bubblewrap must be installed and unprivileged user namespaces must be
+# allowed by the kernel and any LSM policy. The worker attests the sandbox at
+# startup and exits instead of degrading to an ordinary subprocess.
+#
+# Do not add RestrictNamespaces: bwrap creates user, mount, PID and network
+# namespaces. NoNewPrivileges is compatible with unprivileged bwrap.
+
+[Unit]
+Description=Axyron Cyber Core job worker
+Documentation=file:/opt/axyron/docs/SERVER_DEPLOYMENT.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=axyron
+Group=axyron
+UMask=0077
+WorkingDirectory=/opt/axyron
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=/etc/axyron/server.env
+ExecStart=/opt/axyron/.venv/bin/python -m core.server.worker
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillMode=mixed
+
+# Hardening for the supervisor process. The per-job interpreter runs inside
+# the bubblewrap sandbox with its own limits and dropped capabilities.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+ReadWritePaths=/var/lib/axyron /var/lib/axyron/artifacts
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

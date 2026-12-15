@@ -1,0 +1,71 @@
+# Optional PostgreSQL service for a single-host deployment.
+#
+# The API and worker run natively under systemd (the worker needs bubblewrap
+# with a real /proc). Only this database is containerised, and its port is
+# published on loopback so the host processes can reach it.
+#
+# Prepare once:
+#   mkdir -p deploy/secrets deploy/postgres/certs
+#   openssl rand -base64 36 > deploy/secrets/postgres_password
+#   bash deploy/postgres/generate-certs.sh
+#   AXYRON_PG_PASSWORD="$(cat deploy/secrets/postgres_password)" \
+#     docker compose -f deploy/compose.postgres.yaml up -d
+#
+# The database user password in AXYRON_SERVER_DATABASE_URL must match the file.
+
+name: axyron-core
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: axyron
+      POSTGRES_USER: axyron
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/etc/postgresql/certs/server.crt
+      - -c
+      - ssl_key_file=/etc/postgresql/certs/server.key
+      - -c
+      - password_encryption=scram-sha-256
+    ports:
+      - "127.0.0.1:5432:5432"
+    secrets:
+      - postgres_password
+    volumes:
+      # PostgreSQL 18 uses PGDATA=/var/lib/postgresql/18/docker; the volume
+      # must be mounted one level up to persist data.
+      - postgres_data:/var/lib/postgresql
+      - ./postgres/certs:/etc/postgresql/certs:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U axyron -d axyron"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+          pids: 256
+
+volumes:
+  postgres_data:
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
