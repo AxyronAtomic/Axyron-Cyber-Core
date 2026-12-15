@@ -45,6 +45,7 @@ from core.server.security import (
 )
 from core.server.storage import ArtifactStore, DownloadCapability, StorageError, safe_filename
 from core.server.store import QuotaExceeded, Store, StoreError
+from core.server.web import render_asset, render_index
 
 ACCESS_COOKIE = "axyron_access"
 REFRESH_COOKIE = "axyron_refresh"
@@ -106,7 +107,9 @@ def _session_cookies(tokens: SessionTokens, settings: ServerSettings) -> list[st
                 max_age=tokens.expires_in, secure=settings.cookie_secure),
         _cookie(REFRESH_COOKIE, tokens.refresh_token, path="/api/v1/auth", http_only=True,
                 max_age=settings.refresh_token_ttl_seconds, secure=settings.cookie_secure),
-        _cookie(CSRF_COOKIE, tokens.csrf_token, path="/api/v1", http_only=False,
+        # Path "/" is required so the single-page panel can read the double-submit
+        # token. The cookie is not a credential: access/refresh stay HttpOnly.
+        _cookie(CSRF_COOKIE, tokens.csrf_token, path="/", http_only=False,
                 max_age=settings.refresh_token_ttl_seconds, secure=settings.cookie_secure),
     ]
 
@@ -117,7 +120,7 @@ def _clear_cookies(settings: ServerSettings) -> list[str]:
         for name, path, http_only in (
             (ACCESS_COOKIE, "/api/v1", True),
             (REFRESH_COOKIE, "/api/v1/auth", True),
-            (CSRF_COOKIE, "/api/v1", False),
+            (CSRF_COOKIE, "/", False),
         )
     ]
 
@@ -180,8 +183,12 @@ class ServerApp:
 
     def _register_routes(self) -> None:
         add = self.router.add
+        add("GET", "/", self.web_index, auth=False)
+        add("GET", "/index.html", self.web_index, auth=False)
+        add("GET", "/assets/{name}", self.web_asset, auth=False)
         add("GET", "/api/v1/health/live", self.health_live, auth=False)
         add("GET", "/api/v1/health/ready", self.health_ready, auth=False)
+        add("GET", "/api/v1/auth/methods", self.auth_methods, auth=False)
         add("POST", "/api/v1/auth/login", self.auth_login, auth=False)
         add("POST", "/api/v1/auth/platform", self.auth_platform, auth=False)
         add("POST", "/api/v1/auth/refresh", self.auth_refresh, auth=False)
@@ -365,6 +372,12 @@ class ServerApp:
 
 
     # -- health ---------------------------------------------------------
+    def web_index(self, request: Request) -> Response:
+        return render_index()
+
+    def web_asset(self, request: Request) -> Response:
+        return render_asset(request.params["name"])
+
     def health_live(self, request: Request) -> Response:
         return Response.json({"status": "live", "version": __version__})
 
@@ -429,6 +442,13 @@ class ServerApp:
         }
 
     # -- authentication -------------------------------------------------
+    def auth_methods(self, request: Request) -> Response:
+        methods = self.auth.methods
+        return Response.json({
+            "local": methods["local"],
+            "platform": methods["platform"],
+        })
+
     def auth_login(self, request: Request) -> Response:
         body = request.json_object(
             allowed={"email", "password", "device_name", "platform", "device_id"},

@@ -14,6 +14,7 @@ from typing import Any
 from core.server.config import ServerSettings, is_valid_email
 from core.server.db import Database
 from core.server.platform import PlatformError, PlatformServiceClient
+from core.server.storage import valid_platform
 from core.server.security import (
     AccessClaims,
     TokenError,
@@ -83,6 +84,17 @@ class AuthService:
         self._signer = TokenSigner(settings.secret_key)
         self._platform = platform
 
+    @property
+    def methods(self) -> dict[str, bool]:
+        """Which sign-in methods the deployment actually supports.
+
+        Only booleans are exposed: no URLs, tokens, or tenant data.
+        """
+        return {
+            "local": self._settings.auth_mode == "local",
+            "platform": self._settings.auth_mode == "platform" and self._platform is not None,
+        }
+
     # -- provisioning ---------------------------------------------------
     def create_tenant(self, name: str, *, platform_account_id: str | None = None) -> str:
         if not isinstance(name, str) or not 2 <= len(name.strip()) <= 120:
@@ -132,6 +144,13 @@ class AuthService:
                        device_id: str | None = None) -> tuple[SessionTokens, dict[str, Any]]:
         if self._settings.auth_mode != "platform" or self._platform is None:
             raise AuthError("platform-authentication-not-enabled", status=400)
+        if not valid_platform(platform):
+            raise AuthError("invalid-platform", status=400)
+        if not isinstance(device_name, str) or not 1 <= len(device_name.strip()) <= 120:
+            raise AuthError("invalid-device-name", status=400)
+        if device_id is not None and (not isinstance(device_id, str)
+                                      or not 1 <= len(device_id.strip()) <= 200):
+            raise AuthError("invalid-device-id", status=400)
         try:
             session = self._platform.validate_session(platform_token)
         except PlatformError:
@@ -173,6 +192,13 @@ class AuthService:
                      device_id: str | None) -> tuple[SessionTokens, dict[str, Any]]:
         if not is_valid_email(email) or not isinstance(password, str):
             raise AuthError("invalid-credentials")
+        if not valid_platform(platform):
+            raise AuthError("invalid-platform", status=400)
+        if not isinstance(device_name, str) or not 1 <= len(device_name.strip()) <= 120:
+            raise AuthError("invalid-device-name", status=400)
+        if device_id is not None and (not isinstance(device_id, str)
+                                      or not 1 <= len(device_id.strip()) <= 200):
+            raise AuthError("invalid-device-id", status=400)
         row = self._db.query_one(
             """SELECT u.id,u.tenant_id,u.email,u.display_name,u.password_hash,u.role,u.status,
                       t.status AS tenant_status

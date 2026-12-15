@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Axyron Cyber Core</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/styles.css">
+<script src="/assets/app.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="topbar">
+  <div class="brand">
+    <img src="/assets/favicon.svg" alt="" width="24" height="24">
+    <span>Axyron Cyber Core</span>
+  </div>
+  <div class="session" id="session-box" hidden>
+    <span id="session-email" class="muted"></span>
+    <button type="button" class="secondary" data-action="logout">Sign out</button>
+  </div>
+</header>
+
+<main id="main">
+  <section id="login-view" hidden aria-labelledby="login-title">
+    <form id="login-form" class="card login-card" autocomplete="on" hidden>
+      <h1 id="login-title">Sign in</h1>
+      <p class="muted">Use your local account. Cyber Core requires an active paid subscription.</p>
+      <label for="login-email">Email</label>
+      <input id="login-email" name="email" type="email" autocomplete="username" required maxlength="254">
+      <label for="login-password">Password</label>
+      <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+      <button type="submit" id="login-submit">Sign in</button>
+      <p class="muted small">Sessions are bound to this device and can be revoked from the Devices tab.</p>
+    </form>
+    <form id="platform-form" class="card login-card" autocomplete="off" hidden>
+      <h1>Continue with AXYRON</h1>
+      <p class="muted">This deployment delegates sign-in to the AXYRON Platform. Paste the short-lived Platform session token issued for your account.</p>
+      <label for="platform-token">Platform session token</label>
+      <input id="platform-token" name="platform_token" type="password" autocomplete="off" required>
+      <button type="submit" id="platform-submit">Continue</button>
+      <p class="muted small">The token is exchanged once and never stored. Cyber Core requires an active paid subscription.</p>
+    </form>
+    <p id="login-unavailable" class="card login-card" hidden>No sign-in method is available on this deployment. Contact your administrator.</p>
+  </section>
+
+  <section id="app-view" hidden>
+    <nav class="tabs" aria-label="Sections">
+      <button type="button" data-view="overview" class="tab active">Overview</button>
+      <button type="button" data-view="agents" class="tab">Agents</button>
+      <button type="button" data-view="tools" class="tab">Tools</button>
+      <button type="button" data-view="runs" class="tab">Runs</button>
+      <button type="button" data-view="approvals" class="tab">Approvals</button>
+      <button type="button" data-view="audit" class="tab">Audit</button>
+      <button type="button" data-view="devices" class="tab">Devices</button>
+    </nav>
+
+    <div id="banner" class="banner" role="alert" hidden></div>
+
+    <section id="view-overview" class="view" aria-labelledby="overview-title">
+      <h1 id="overview-title">Overview</h1>
+      <div class="grid" id="overview-account"></div>
+      <div class="grid" id="overview-plan"></div>
+    </section>
+
+    <section id="view-agents" class="view" aria-labelledby="agents-title" hidden>
+      <h1 id="agents-title">Agents</h1>
+      <p class="muted">Visibility follows your plan. Only read-only analysis runs are enabled on the server.</p>
+      <div class="split">
+        <div id="agents-list" class="list" aria-live="polite"></div>
+        <div id="agent-detail" class="card detail"></div>
+      </div>
+    </section>
+
+    <section id="view-tools" class="view" aria-labelledby="tools-title" hidden>
+      <h1 id="tools-title">Tools and permissions</h1>
+      <p class="muted">Only read-only tools execute server-side. Mutating and external tools require approval and are not executable in workers.</p>
+      <div id="tools-list" class="table-wrap"></div>
+    </section>
+
+    <section id="view-runs" class="view" aria-labelledby="runs-title" hidden>
+      <h1 id="runs-title">Runs</h1>
+      <form id="run-form" class="card">
+        <h2>New analysis</h2>
+        <div class="form-row">
+          <label for="run-agent">Agent</label>
+          <select id="run-agent" required></select>
+        </div>
+        <div class="form-row">
+          <label for="run-skill">Skill</label>
+          <select id="run-skill" required></select>
+        </div>
+        <div class="form-row">
+          <label for="run-target">Target inside the uploaded project</label>
+          <input id="run-target" value="." maxlength="300" required>
+        </div>
+        <div class="form-row">
+          <label for="run-file">Project archive (.zip, .tar.gz)</label>
+          <input id="run-file" type="file" accept=".zip,.tar.gz,.tgz,application/zip,application/gzip" required>
+        </div>
+        <button type="submit" id="run-submit">Upload and run analysis</button>
+        <p class="muted small">Execution happens in an isolated worker. Files are uploaded to private tenant storage.</p>
+      </form>
+
+      <div class="split">
+        <div>
+          <div class="row-between">
+            <h2>Job history</h2>
+            <button type="button" class="secondary" data-action="refresh-jobs">Refresh</button>
+          </div>
+          <div id="jobs-list" class="list" aria-live="polite"></div>
+        </div>
+        <div id="job-detail" class="card detail"></div>
+      </div>
+    </section>
+
+    <section id="view-approvals" class="view" aria-labelledby="approvals-title" hidden>
+      <h1 id="approvals-title">Approvals</h1>
+      <p class="muted">High-risk actions wait for a second person. Requesters cannot approve their own request.</p>
+      <div class="form-row inline">
+        <label for="approval-status">Status</label>
+        <select id="approval-status">
+          <option value="pending">Pending</option>
+          <option value="consumed">Approved</option>
+          <option value="rejected">Rejected</option>
+          <option value="expired">Expired</option>
+          <option value="">All</option>
+        </select>
+      </div>
+      <div id="approvals-list" class="list" aria-live="polite"></div>
+    </section>
+
+    <section id="view-audit" class="view" aria-labelledby="audit-title" hidden>
+      <h1 id="audit-title">Audit history</h1>
+      <p class="muted">Tenant-scoped, append-only events. Available to owners and admins.</p>
+      <div id="audit-list" class="table-wrap" aria-live="polite"></div>
+    </section>
+
+    <section id="view-devices" class="view" aria-labelledby="devices-title" hidden>
+      <h1 id="devices-title">Devices and sessions</h1>
+      <h2>Devices</h2>
+      <div id="devices-list" class="list" aria-live="polite"></div>
+      <h2>Sessions</h2>
+      <div id="sessions-list" class="list" aria-live="polite"></div>
+    </section>
+  </section>
+</main>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<noscript><p class="noscript">The panel requires JavaScript. All actions call the versioned API.</p></noscript>
+</body>
+</html>
