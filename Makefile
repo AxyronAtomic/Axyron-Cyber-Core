@@ -5,7 +5,7 @@ help:
 	@printf "Targets: test lint check native-linux native-linux-test\n"
 
 test:
-	$(PYTHON) -m unittest discover -s tests -p "test_*.py" -v
+	$(PYTHON) -m unittest discover -s tests -t . -p "test_*.py" -v
 
 lint:
 	$(PYTHON) -m compileall -q core security integrations tests

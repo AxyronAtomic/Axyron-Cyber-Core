@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "axyron-core"
 version = "0.1.0"
-description = "Local cybersecurity engine with loopback-only control service"
+description = "Cybersecurity engine with local runtime and multiuser VPS server platform"
 readme = "README.md"
 requires-python = ">=3.12"
 license = {text = "Proprietary"}

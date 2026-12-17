@@ -1,5 +1,7 @@
 # Runbooks (baseline)
 
+For deployment, backups, upgrades and verification of the multiuser server platform, use `docs/SERVER_DEPLOYMENT.md`. The commands below cover the local desktop runtime.
+
 ## Backup
 - Stop service. Copy per-user state dir (`~/.local/state/axyron-core/` or platform equivalent) while preserving permissions.
 - Include: `state/*.sqlite3`, audit logs, config (no secrets). Exclude credentials; they live in OS secret manager.

@@ -1,24 +1,89 @@
-# Axyron-Core
+# Axyron Cyber-Core
 
-Axyron-Core is an independent autonomous engine dedicated exclusively to cybersecurity. It is not the general-purpose core for other AXYRON ATOMIC projects.
+Axyron-Core is an independent cybersecurity engine, not the general-purpose core for other AXYRON ATOMIC projects. It provides specialist agents, security skills, controlled tools, policy enforcement, audit, evidence, operational memory and approved dataset preparation.
 
 ## Responsibility split
-- **Axyron Platform** connects to and manages the AI model, exposes model inference through a secured API, and owns dataset storage and model training/fine-tuning operations.
+
+- **Axyron Platform** connects to and manages the AI model, exposes model inference through a secured API, and owns billing, subscriptions, dataset storage, model training and fine-tuning.
 - **Axyron-Core** owns cybersecurity orchestration, specialist agents, operational memory, security tools, policies, controlled execution, evidence, audit and preparation of approved cybersecurity training datasets.
-- **The model does not authorize actions.** Axyron-Core validates model output and independently checks policy and permissions before every tool action.
+- **The model does not authorize actions.** Core validates model output and independently checks policy and permissions before every tool action.
 - **Training data is not uploaded automatically.** Core classifies, sanitizes, checks provenance and usage rights, labels and obtains approval before submitting curated datasets to Axyron Platform.
 
-## Runtime and installation
-- Primary implementation language: Python 3.12.
-- **Installation target: the user's own computer.** Axyron-Core runs locally on the user's machine, not hosted inside Axyron Platform.
-- Axyron-Core connects outbound to Axyron Platform over secured APIs for model inference and separately approved dataset submission.
-- The local installation must not require publicly exposing an inbound service port by default.
-- User experience: graphical control application + CLI, both controlling a local background service.
-- The local control service binds to loopback only by default. The local API includes `GET /health` and authenticated `POST /v1/authorize`; authenticated `POST /v1/catalog/submit` is enabled only when the service is started with the explicit `catalog=True` option. It is not a public remote administration API.
-- OS/hardware validation-target matrix, install baselines, and local validation evidence: `docs/SUPPORTED_PLATFORMS.md`, `docs/INSTALL_MATRIX.md`, `docs/PHASE10_TEST_REPORT.md`.
-- Model inference and approved dataset exchange use separate, versioned Axyron Platform API contracts.
+## Runtime modes
 
-## Local install/ops baselines
+### Multiuser server platform (primary delivery)
+
+The server application lives in `core/server/` and is separate from the desktop loopback service. It provides:
+
+- versioned HTTP API under `/api/v1` with `/api/v1/health/live` and `/api/v1/health/ready`;
+- CSP-strict web panel backed only by the real API;
+- remote `axyron` CLI over HTTPS with OS credential storage, device binding and token renewal;
+- PostgreSQL persistence and forward migrations (SQLite remains a local development/test adapter);
+- durable job queue with atomic plan/license entitlement checks and quota reservations;
+- isolated worker process that runs jobs in a bubblewrap (`bwrap`) namespace sandbox, with resource limits, private workspace, dropped capabilities and no network namespace in staging/production;
+- private tenant-scoped artifact storage, persistent audit, sessions and device revocation.
+
+Request path:
+
+```text
+Browser / CLI / API -> auth -> tenant -> license & plan -> Policy Engine
+  -> agent -> skill -> tool -> isolated worker -> audit -> result
+```
+
+Cyber Core requires an active paid subscription (Starter or higher). A free AXYRON ATOMIC account does not grant Cyber Core execution access. Executions are reserved atomically before queueing and settled exactly once. The worker refuses to start when the required sandbox cannot be attested; `restricted-process` is accepted only in explicit development/test configurations.
+
+See [docs/SERVER_MIGRATION.md](docs/SERVER_MIGRATION.md) for the architecture and security gates, and [docs/SERVER_DEPLOYMENT.md](docs/SERVER_DEPLOYMENT.md) for the single-VPS deployment runbook (nginx TLS edge, API/worker systemd units, PostgreSQL, backup/restore and verification).
+
+### Local desktop runtime
+
+The original local-first engine remains available for the desktop GUI, local CLI, development and compatibility:
+
+- `axyron-core` CLI and Tkinter GUI controlling a loopback-only local service (`core/service/local_api.py`);
+- local SQLite identity, capability, tool-permission, audit, evidence, memory and task-state stores;
+- explicit bootstrap, deny-by-default authorization, checkpoints and cooperative cancellation;
+- outbound-only Platform connectivity by default; the local control service is never published as a public API.
+
+Local installation targets are documented in [docs/SUPPORTED_PLATFORMS.md](docs/SUPPORTED_PLATFORMS.md), [docs/INSTALL_MATRIX.md](docs/INSTALL_MATRIX.md) and [docs/INSTALL.md](docs/INSTALL.md). They are validation targets until native install, upgrade, uninstall and signing acceptance pass on each OS.
+
+## Installation and development
+
+Requires Python 3.12+.
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[dev,server]"
+```
+
+Optional extras: `dev` adds `pytest`; `server` adds the PostgreSQL driver (`psycopg`). Without `server`, SQLite development/tests still work.
+
+Validation:
+
+```bash
+python -m compileall -q core security integrations tests
+python -m unittest discover -s tests -t . -p 'test_*.py' -v
+python -m unittest discover -s tests/server -p 'test_*.py' -v
+python -m core.cli runtime-check
+```
+
+- PostgreSQL integration tests (`tests/server/test_postgres.py`) run when `AXYRON_TEST_POSTGRES_URL` points to a disposable database; otherwise they skip.
+- Real bubblewrap tests (`tests/server/test_sandbox_bwrap.py`) run when `AXYRON_TEST_BWRAP=1` on a host with unprivileged user namespaces; when enabled, a broken sandbox fails the run.
+- Optional-dependency tools such as `pytest` or the Tkinter GUI require those components to be installed in the active interpreter.
+
+### Server development run
+
+```bash
+# Copy deploy/server.env.example and edit values for a local/dev environment.
+# Production settings enforce platform auth, PostgreSQL TLS, bwrap and non-root worker.
+python -m core.server              # API + web panel
+python -m core.server.worker       # durable job worker
+axyron login --server http://127.0.0.1:8080
+```
+
+Use `https://` in deployed environments. For staging/production, follow the TLS reverse-proxy, systemd, firewall and health-check steps in [docs/SERVER_DEPLOYMENT.md](docs/SERVER_DEPLOYMENT.md).
+
+### Local runtime commands
+
 ```bash
 python3 -m core.cli runtime-check
 python3 -m core.cli init --port 8765
@@ -30,61 +95,65 @@ python3 -m core.cli backup --out backup.tar.gz
 python3 -m core.cli restore --archive backup.tar.gz --force
 python3 -m core.cli verify-release --manifest dist/release-manifest.json --artifact <artifact>
 ```
-See `docs/INSTALL.md`, `docs/RUNBOOKS.md`, `docs/RELEASE.md`, and `docs/PHASE10_CLOSURE.md` for limits/caveats.
 
-## Local state and task lifecycle
-The durable state adapter uses SQLite with WAL mode, full synchronous commits, transactional schema migration, atomic task-ID reservation and guarded task-state transitions. Running tasks can append immutable, sequenced checkpoints whose canonical JSON payloads are SHA-256 verified on demand and during database integrity checks. Checkpoint-aware agents receive a narrow execution context that expires when their run ends. Checkpoints are not automatically resumed: interrupted tasks still require human review and re-authorization. The local service initializes and integrity-checks its per-user database before accepting health requests. Interrupted pending/running tasks are marked failed and require human review; they are never replayed automatically because cybersecurity actions may have side effects. The default database path follows Windows LocalAppData, macOS Application Support, or Linux XDG state-directory conventions. The in-memory adapter remains for tests and development only. Request parameters and credentials are not persisted by this initial adapter.
+See [docs/RUNBOOKS.md](docs/RUNBOOKS.md), [docs/INSTALL.md](docs/INSTALL.md) and [docs/RELEASE.md](docs/RELEASE.md) for local operation, packaging and signing baselines.
 
-Start the local service with `python -m core.cli serve`; override the database path with `--state-db`. Check it with `python -m core.cli status`.
+## Remote CLI and API
 
-## Data lifecycle
-Operational logs, incidents and evidence remain operational data by default. Approved retrieval knowledge can be used as context without changing model weights. Only curated, sanitized and authorized examples can enter a training dataset. Axyron Platform manages dataset storage, training jobs, model evaluation and model promotion.
+The `axyron` CLI uses the same authenticated `/api/v1` API as the web panel. Tokens are stored in the OS keyring when available (otherwise a `0600` file in the user config directory) and access tokens are renewed in a controlled way. Supported command groups include:
 
-## Canonical layout
-- `core/`: orchestrator, agent runtime, policy, identity, permissions, secrets, audit, evidence and event bus.
-- `security/`: SOC, threat hunting, incident response, malware, red/blue team, DevSecOps, MCP and agent security.
-- `integrations/`: Axyron Platform APIs, GitHub, Docker, Kubernetes, Linux, cloud and security tools.
-- `tests/`: security, agents, permissions, MCP and resilience.
-- `docs/`: architecture and security policy.
-- `config/`: example deny-by-default policy.
-- `Makefile`, `bootstrap_repo.sh`, `.github/workflows/ci.yml`: local checks, bootstrap and CI.
+```text
+axyron login | logout | account | usage
+axyron agents list | show
+axyron tools list
+axyron run <agent_id> --target <path> --mode <mode>
+axyron jobs list | show | cancel
+axyron approvals list | approve | reject
+axyron devices list | revoke
+axyron sessions list | revoke
+axyron config | version
+```
 
-## Catalog capability status
+Uploads use `POST /api/v1/artifacts` (raw archive body, `X-File-Name`), then `POST /api/v1/jobs` with `input_artifact_id`, `target`, `agent_id`, `mode` and `idempotency_key`. Artifacts are private and tenant-scoped; there is no public artifact URL. The panel and API share the same authorization path and rate limits.
 
-The catalog declares 80 agents, 400 skills and 70 tools. This is inventory, not an operational-capability claim: 394 skills have explicit tool mappings and six are deliberately non-executable pending capability review. Tool handlers: 44 real local deterministic implementations (AST analysis, CVSS v3.1 calculation verified against NVD references, log/IOC analysis, HTML parsing, SQLite read-only queries, local metrics and more), 6 provider-injected (inference, evidence, memory, audit, orchestrator, approvals — real when the service composition supplies the runtime), and 20 deliberately external (active scanning, shell/sandbox execution, cloud/container clients, web fetching) that stay unavailable by design rather than faking work. Only an authenticated, exact-scope call through AuthorizedToolExecutor and the Security Kernel can exercise any tool. See MATRIZ_80x400x70_STATUS.md for the per-tool breakdown.
+## Data lifecycle and security limits
 
-### Resolved dependency analysis
+- Operational logs, incidents and evidence remain operational data by default. Only curated, sanitized and authorized examples can enter a training dataset; dataset submission and model training are separate operations.
+- Every action is denied until identity, capability, target scope and policy are validated. High-impact or external-impacting actions require explicit approval; audit events are append-only per tenant.
+- Local process isolation is a restricted execution primitive, not a complete hostile-workload sandbox. The multiuser worker requires the attested `bwrap` backend; unsupported isolation fails closed.
+- Secrets (server HMAC key, Platform service token, entitlement verification keys, signing keys) are injected at runtime and never committed. Artifacts are private filesystem storage; production must encrypt the volume/backups and keep PostgreSQL internal.
+- Deployment artifacts in `deploy/` (Dockerfile for API packaging, PostgreSQL-only compose service, nginx TLS config, systemd units, env template) have not been applied to a real host from this repository state. Live Platform endpoints, service credentials, entitlement signing keys, domain/DNS/TLS and production cutover require external infrastructure and operator approval.
 
-The `dependency_analyzer` uses Astral `uv` to display the real resolved dependency tree from `uv.lock`, including transitive dependencies and optional groups/extras. The Linux, macOS and Windows setup scripts install a pinned `uv` binary into the local application environment and generate/synchronize the lockfile during installation. Analysis is read-only (`uv tree --locked`): a missing or stale lockfile is reported as `PARTIAL` rather than being modified during an analysis request.
+## Catalog and tool reality
 
-## Controlled execution path
-`Authorized Local Request → Identity → Policy → Context → Axyron Platform Model API → Validated Plan → Permission Check → Local Tool Gateway → Execution → Evidence → Audit`
+The catalog declares 80 agents, 400 skills and 70 tool specifications (`core/catalog/catalog_data.py`). These are registered definitions, not proof of operational capability. Some tools are local deterministic handlers, some require provider injection from a composed runtime, and some are intentionally unavailable until a real external capability is reviewed. Any execution must pass `AuthorizedToolExecutor`, the Security Kernel, exact-scope grants and risk/approval policy; unavailable handlers fail rather than return fake success.
 
-Deny by default, least privilege, scoped capabilities, and human approval for high-impact operations. Secrets must never be exposed in prompts, logs or training datasets.
+## Repository layout
 
-## Getting started
-Run `bash bootstrap_repo.sh` and then `make check` using Python 3.12. This is the developer bootstrap, not yet a finished end-user installer.
+- `core/`: orchestrator, agent runtime, policy engine, identity, permissions, secrets, audit, evidence, protection/ARPS, licensing, Platform client, local service/GUI and the server platform (`core/server/`).
+- `security/`: SOC, vulnerability assessment, asset discovery, network exposure and specialist agents.
+- `integrations/`: GitHub, Docker, Kubernetes, Linux, cloud, security tools, SIEM and threat-intel adapters.
+- `deploy/`: Dockerfile, PostgreSQL compose service, nginx config, systemd units, environment template and certificate helper.
+- `scripts/`: installer, service and release build/verification scripts.
+- `tests/`: unit, integration, server and infrastructure-gated suites.
+- `docs/`: architecture, security, deployment, licensing, Platform API and operational documentation.
+- `.github/workflows/`: CI (`ci.yml`) and the on-demand infrastructure verification runner (`infra-verification.yml`).
 
-The opt-in Linux restricted process runner applies OS resource ceilings to explicitly allowlisted executables; it is not a complete filesystem/network sandbox and is not yet integrated with agent execution. See docs/PROCESS_ISOLATION.md.
+## Verification and CI
 
-The runtime baseline includes typed task contracts, an event bus, agent interface, bounded orchestrator, fail-closed authorization, atomic task admission, SQLite task state/checkpoints, identity and audit stores, a loopback API and a Tkinter/ttk GUI shell. These components are not all production-accepted: the regression suite is executed continuously (870 tests, deterministic; see PROJECT_PROGRESS.md), the GUI composes a real principal-scoped SQLiteGuiDataProvider on the desktop path (the empty provider remains a host-injection fallback only), the process runner is not a hostile-workload sandbox, and most external scanner/infrastructure/model integrations remain unavailable or partial. See [docs/ARCHITECTURE_AUDIT.md](docs/ARCHITECTURE_AUDIT.md) for the verified limits and [ROADMAP.md](ROADMAP.md) for the reconciled implementation checklist.
-
-## Evidence and limits
-- Local baseline evidence: `docs/EVIDENCE_MATRIX.md`, `docs/PHASE10_TEST_REPORT.md`.
-- Roadmap checkboxes are baseline-tracked; items marked with caveats may still require external production validation (Platform, target OS, signing, keychains, live integrations, E2E/load signoff).
+- `ci.yml` runs the full Python suite on Linux, compile checks, dependency lock validation, catalog diagnostics, PostgreSQL migration tests and container/deployment artifact checks.
+- `infra-verification.yml` runs on demand (`gh workflow run infra-verification.yml --ref main`) and verifies on real Linux runners what a development host cannot: full suite with the server extra, PostgreSQL 18 integration, real bubblewrap namespaces and attestation, job execution under bwrap, container/compose build, nginx syntax and systemd unit validation.
+- Installer smoke jobs that fetch an external AXYRON release trust key depend on that external endpoint being reachable; failures there are infrastructure/configuration blockers, not automatically code failures.
 
 ## Documentation
+
 - [Architecture](docs/ARCHITECTURE.md)
-- [Security](docs/SECURITY.md)
-- [Development roadmap](ROADMAP.md)
-- [Evidence matrix](docs/EVIDENCE_MATRIX.md)
-
-
-## Agent retry safety
-
-Automatic retries are disabled by default. Retry requires **two independent conditions**: the agent manifest declares `retry_safe=True`, and the agent ID is explicitly included in the orchestrator's locally configured `trusted_retry_agent_ids` allowlist. The manifest is only an idempotency claim; it cannot grant retry authority to itself. The allowlist must be maintained by the trusted application/operator configuration after code review and verification. Unknown outcomes and side-effecting cybersecurity actions must not be retried automatically.
-
-
-## Cooperative task cancellation
-
-The orchestrator exposes `cancel_task(task_id)`, which records a durable cancellation request and emits an event-bus notification. Context-aware agents can poll `context.cancellation_requested()` and must call `context.raise_if_cancelled()` at safe boundaries; checkpoint writes also check for cancellation first. The runtime marks a task cancelled only after an agent acknowledges the request. This is cooperative cancellation, not forced process termination: legacy agents and external subprocesses are not guaranteed to stop. An unresponsive operation remains running until it returns or times out, and uncertain external side effects require human review. Cancellation requests survive restart; interrupted tasks continue through fail-closed recovery and are never replayed automatically.
+- [Security policy](docs/SECURITY.md) and [Threat model](docs/THREAT_MODEL.md)
+- [Server migration architecture](docs/SERVER_MIGRATION.md) and [Server deployment](docs/SERVER_DEPLOYMENT.md)
+- [Local installation](docs/INSTALL.md), [install matrix](docs/INSTALL_MATRIX.md) and [supported platforms](docs/SUPPORTED_PLATFORMS.md)
+- [Licensing protocol](docs/LICENSING_PROTOCOL.md), [Platform API](docs/AXYRON_PLATFORM_API.md) and [Platform capabilities](docs/PLATFORM_CAPABILITIES.md)
+- [Release and signing](docs/RELEASE.md), [local runbooks](docs/RUNBOOKS.md) and [release uv bootstrap](docs/UV_BOOTSTRAP.md)
+- [SOC cases](docs/SOC_CASE_MANAGEMENT.md), [triage ingestion](docs/SOC_TRIAGE_INGESTION.md), [prioritization](docs/SOC_PRIORITIZATION.md), [correlation](docs/SOC_CROSS_TASK_CORRELATION.md) and [incident reporting](docs/SOC_INCIDENT_REPORTING.md)
+- [Evidence](docs/EVIDENCE.md), [evidence storage](docs/EVIDENCE_STORAGE.md), [execution evidence](docs/EXECUTION_EVIDENCE.md) and [operational memory](docs/OPERATIONAL_MEMORY.md)
+- [Vulnerability assessment](docs/VULNERABILITY_ASSESSMENT.md), [network exposure](docs/NETWORK_EXPOSURE.md), [MCP trust](docs/MCP_TRUST.md), [ARPS matrix](docs/ARPS_IMPLEMENTATION_MATRIX.md) and [Railway cloud manager](docs/integrations/railway-cloud-manager.md)
+- [Contributing](CONTRIBUTING.md)

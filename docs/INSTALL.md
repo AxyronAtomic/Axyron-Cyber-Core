@@ -4,8 +4,8 @@ This repository now includes a minimal packaging baseline, not a finished end-us
 
 ## Requirements
 - Python 3.12+
-- Linux/macOS/Windows supported by Python runtime; production OS support matrix is still defined in ROADMAP Phase 10.
-- Local loopback-only control service by default (`127.0.0.1`).
+- Linux/macOS/Windows supported by Python runtime; production OS support matrix is defined in `docs/SUPPORTED_PLATFORMS.md` and `docs/INSTALL_MATRIX.md`.
+- Local loopback-only control service by default (`127.0.0.1`). The multiuser server platform has a separate deployment runbook: `docs/SERVER_DEPLOYMENT.md`.
 
 ## Install from source
 ```bash
@@ -204,7 +204,7 @@ it is not an unattended updater.
 - Assessment outbox alert sink path can be configured; payload-free JSONL only.
 
 ## Still missing for production
-Signed installers, SBOM/dependency scanning in CI release, OS-native service managers for macOS/Windows, update/rollback/uninstall, OS-protected credential/key stores, backup/restore/key rotation runbooks, and production acceptance review. See `ROADMAP.md`.
+Signed installers, SBOM/dependency scanning in CI release, OS-native service managers for macOS/Windows, update/rollback/uninstall, OS-protected credential/key stores, backup/restore/key rotation runbooks, and production acceptance review are tracked in `docs/RELEASE.md`, `docs/INSTALL_MATRIX.md` and `docs/SERVER_DEPLOYMENT.md`.
 
 
 ### Composed desktop-to-Platform connection

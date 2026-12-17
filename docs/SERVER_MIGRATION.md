@@ -1,6 +1,6 @@
 # Server-first migration — VPS + Web + API
 
-**Status:** migration initiated; design baseline only. This document does not claim that a remote service, public API, web panel, database, or VPS has been deployed.
+**Status:** M0–M6 are implemented in `core/server/` on `main` and verified by local tests plus the CI infrastructure runner (Linux full suite, real PostgreSQL 18 migrations/adapter, real bubblewrap sandbox and worker job execution, deployment artifact checks). M7/M8 staging deployment, load/restore drills and production cutover remain pending real infrastructure authorization. Nothing in this repository state has been deployed; no public service, domain, database or VPS is claimed to exist.
 
 **Target decision:** dedicated VPS infrastructure; both browser-based user panel and public API. The existing desktop/local runtime is no longer the product delivery target. Reusable security, agent, policy, catalog, audit, and evidence components remain in the repository, but they must be hosted behind a server trust boundary.
 
@@ -55,7 +55,7 @@ Browser / API clients
 
 ## 3. Plan and quota model
 
-The following are **initial product defaults for implementation planning**, not a claim that these quotas are already enforced. There is no Free Cyber Core plan: using Cyber Core requires an active paid subscription (Starter or higher). A user may have a free AXYRON ATOMIC account, but that does not grant Cyber Core execution access. The Platform subscription/entitlement service remains authoritative and must be able to override these values without a Core release. All quotas are per tenant unless stated otherwise; user-level sub-limits can be added later.
+The following are the product plan defaults implemented in `core/server/plans.py`, not a claim that live Platform billing is provisioned. There is no Free Cyber Core plan: using Cyber Core requires an active paid subscription (Starter or higher). A user may have a free AXYRON ATOMIC account, but that does not grant Cyber Core execution access. The Platform subscription/entitlement service remains authoritative and can override these defaults without a Core release. All quotas are per tenant unless stated otherwise; user-level sub-limits can be added later.
 
 | Capability | Starter | Professional | Advanced | Business | Business Plus | Enterprise |
 |---|---:|---:|---:|---:|---:|---:|
@@ -77,7 +77,7 @@ The following are **initial product defaults for implementation planning**, not 
 
 ## 4. API and web surface
 
-Initial versioned API namespaces (contracts to be implemented, not live routes):
+Versioned API namespaces implemented by the server application (every route is authenticated, tenant-scoped and audited as appropriate; see `core/server/app.py` and `tests/server/`):
 
 - `/api/v1/auth/*` — login/session exchange delegated to Platform identity; logout/revocation.
 - `/api/v1/me` — current verified principal, tenant, plan summary, and quota view.
@@ -145,13 +145,21 @@ Do not delete the desktop modules during migration. They remain useful for tests
 - CI must run unit, API, migration, cross-tenant, container configuration, and dependency checks before a deployment is considered.
 - Production cutover requires a staging environment, operator review, and a verified rollback/restore plan.
 
-## 9. Immediate next implementation unit
+## 9. Implementation status and next gates
 
-Implement **M1** as a separate server application package, without changing the local service's loopback-only invariant:
-1. add an ASGI application entry point and strict environment-backed server settings;
-2. expose only liveness/readiness endpoints initially;
-3. add a minimal container image running non-root;
-4. add tests for safe defaults, invalid configuration, and health response shape;
-5. keep public bind/deployment disabled until M2 identity and tenant isolation are implemented.
+Implemented in-repository:
+
+1. separate server package (`core/server/`) with strict environment configuration, health endpoints, versioned API and CSP-strict panel backed by the real API;
+2. local/platform authentication, rotated refresh tokens, CSRF cookies, sessions, devices and tenant-scoped stores;
+3. plan catalog (no free Cyber Core plan), fail-closed signed entitlements, atomic quota reservations and single settlement;
+4. durable queue with claim leases, cancellation, job isolation runner and artifact storage (SQLite adapter for development/tests, PostgreSQL adapter and migrations for staging/production);
+5. remote `axyron` CLI with HTTPS verification, OS credential storage, token renewal and device binding;
+6. deployment artifacts in `deploy/` (Dockerfile for API packaging, PostgreSQL compose service, nginx TLS edge, systemd API/worker units, environment template) and the on-demand `infra-verification.yml` CI runner.
+
+Next gates require real infrastructure and credentials not present in this repository:
+
+1. provision and authorize a staging VPS/domain; deploy with the `docs/SERVER_DEPLOYMENT.md` runbook, verify TLS, firewall, systemd and bwrap attestation on the host;
+2. issue real Platform service token, endpoints and entitlement verification public keys; validate the Platform browser/token contract against staging;
+3. execute backup/restore drills, tenant-isolation abuse tests, load tests and browser dogfooding required by M7/M8 before any production cutover.
 
 No VPS credentials, host address, domain, or provider access were supplied in this task. Therefore infrastructure provisioning, paid resource creation, DNS changes, firewall changes, and deployment are not performed here.

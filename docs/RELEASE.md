@@ -1,4 +1,4 @@
-# Release baseline (Phase 10)
+# Release, signing and verification
 
 ## Build
 

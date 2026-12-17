@@ -2,9 +2,7 @@
 
 ## Scope
 
-Axyron-Core is a security-sensitive local cybersecurity engine. Contributions must preserve
-deny-by-default authorization, principal/task scoping, bounded resource use, explicit trust
-boundaries, auditability and fail-closed behavior.
+Axyron-Core is a security-sensitive cybersecurity engine with local and multiuser server runtimes. Contributions must preserve deny-by-default authorization, principal/task scoping, bounded resource use, explicit trust boundaries, auditability and fail-closed behavior.
 
 ## Python
 

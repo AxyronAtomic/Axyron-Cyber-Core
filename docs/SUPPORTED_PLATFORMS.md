@@ -43,4 +43,4 @@ Windows 10, FreeBSD, OpenBSD, Android and ChromeOS require separate feasibility 
 
 ## Release rule
 
-The target matrix is not a passed validation report. Production support requires recorded installation, upgrade, uninstall, credential storage, service lifecycle, isolation, local storage, networking and security-test evidence for the exact OS/version/architecture combination. See `SUPPORT_MATRIX.md` and `docs/PRODUCTION_READINESS.md`.
+The target matrix is not a passed validation report. Production support requires recorded installation, upgrade, uninstall, credential storage, service lifecycle, isolation, local storage, networking and security-test evidence for the exact OS/version/architecture combination. See `docs/INSTALL_MATRIX.md` and `docs/RELEASE.md` for installer and release acceptance, and `docs/SERVER_DEPLOYMENT.md` for the server platform targets.
