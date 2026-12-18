@@ -11,8 +11,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=axyron
-Group=axyron
+User=axyron-core-svc
+Group=axyron-core-svc
 UMask=0077
 WorkingDirectory=/opt/axyron
 Environment=PYTHONDONTWRITEBYTECODE=1

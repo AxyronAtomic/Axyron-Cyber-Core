@@ -73,8 +73,9 @@ bwrap --unshare-all --die-with-parent --new-session --cap-drop ALL \
 
 ```bash
 # 1. Service account and layout
-useradd --system --home /opt/axyron --shell /usr/sbin/nologin axyron
-install -d -o axyron -g axyron -m 0750 /var/lib/axyron /var/lib/axyron/artifacts
+groupadd --system axyron-core-svc
+useradd --system --gid axyron-core-svc --home /var/lib/axyron --shell /usr/sbin/nologin --no-create-home axyron-core-svc
+install -d -o axyron-core-svc -g axyron-core-svc -m 0750 /var/lib/axyron /var/lib/axyron/artifacts
 install -d -o root -g axyron -m 0750 /etc/axyron
 
 # 2. Code and virtualenv (copy the reviewed release tarball or git checkout)

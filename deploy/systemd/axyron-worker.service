@@ -16,8 +16,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=axyron
-Group=axyron
+User=axyron-core-svc
+Group=axyron-core-svc
 UMask=0077
 WorkingDirectory=/opt/axyron
 Environment=PYTHONDONTWRITEBYTECODE=1
@@ -37,16 +37,13 @@ PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
 ProtectProc=invisible
-ProcSubset=pid
 ProtectClock=yes
-ProtectHostname=yes
-ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 SystemCallArchitectures=native
 ReadWritePaths=/var/lib/axyron /var/lib/axyron/artifacts
 LimitNOFILE=8192
