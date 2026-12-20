@@ -228,6 +228,20 @@ def verify_entitlement_token(
     )
 
 
+def _validated_agents(raw_agents: Any) -> tuple[str, ...]:
+    if raw_agents is None:
+        return ()
+    if not isinstance(raw_agents, (list, tuple)) or len(raw_agents) > 10_000:
+        raise EntitlementError("entitlement agents must be a bounded list")
+    agents: list[str] = []
+    for item in raw_agents:
+        if not isinstance(item, str) or not _ID_RE.fullmatch(item):
+            raise EntitlementError("entitlement contains an invalid agent id")
+        if item not in agents:
+            agents.append(item)
+    return tuple(agents)
+
+
 class EntitlementService:
     def __init__(
         self,
@@ -236,10 +250,18 @@ class EntitlementService:
         keys_path: str | None,
         platform_client=None,
         clock: Callable[[], int] | None = None,
+        self_hosted: bool = False,
     ) -> None:
         self._db = database
         self._keys_path = keys_path
         self._keys: dict[str, bytes] = {}
+        self._self_hosted = bool(self_hosted)
+        self._platform = platform_client
+        self._clock = clock or (lambda: int(time.time()))
+        if self._self_hosted:
+            if platform_client is not None:
+                raise EntitlementError("self-hosted mode cannot use a platform client")
+            return
         if keys_path:
             try:
                 self._keys = load_trusted_public_keys(keys_path)
@@ -247,14 +269,114 @@ class EntitlementService:
                 raise EntitlementError(str(exc)) from None
             if not self._keys:
                 raise EntitlementError("entitlement public-key trust set is empty")
-        self._platform = platform_client
-        self._clock = clock or (lambda: int(time.time()))
 
     @property
     def has_trust_anchors(self) -> bool:
         return bool(self._keys)
 
+    @property
+    def self_hosted(self) -> bool:
+        return self._self_hosted
+
+    def assign_self_hosted(
+        self,
+        tenant_id: str,
+        plan_id: str,
+        *,
+        status: str = "active",
+        limits: Mapping[str, Any] | None = None,
+        agents: list[str] | tuple[str, ...] | None = None,
+        tool_access: str | None = None,
+    ) -> Entitlement:
+        """Create or update an operator-provisioned subscription.
+
+        Only valid in explicit self-hosted mode. Plan assignment is never
+        exposed through the HTTP API; the admin CLI writes it directly.
+        """
+        if not self._self_hosted:
+            raise EntitlementError("self-hosted mode is not enabled")
+        if not isinstance(tenant_id, str) or not tenant_id.strip():
+            raise EntitlementError("tenant is missing or inactive")
+        tenant = self._db.query_one("SELECT status FROM tenants WHERE id=?", (tenant_id,))
+        if tenant is None or tenant["status"] != "active":
+            raise EntitlementError("tenant is missing or inactive")
+        try:
+            plan = require_paid_plan(plan_id)
+            normalized_limits = normalize_limits(plan, limits)
+        except PlanError as exc:
+            raise EntitlementError(str(exc)) from None
+        if status not in {"active", "suspended"}:
+            raise EntitlementError("self-hosted subscription status is invalid")
+        normalized_agents = _validated_agents(agents)
+        access = plan.tool_access if tool_access is None else tool_access
+        if access not in {"read_only_proposals", "controlled", "contract"}:
+            raise EntitlementError("entitlement tool access is invalid")
+        now = datetime.fromtimestamp(self._clock(), tz=timezone.utc).isoformat()
+        account_id = f"self-hosted:{tenant_id}"
+        self._db.execute(
+            """INSERT INTO self_hosted_subscriptions(tenant_id,account_id,plan_id,status,
+               limits_json,agents_json,tool_access,created_at,updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(tenant_id) DO UPDATE SET
+               account_id=excluded.account_id,plan_id=excluded.plan_id,status=excluded.status,
+               limits_json=excluded.limits_json,agents_json=excluded.agents_json,
+               tool_access=excluded.tool_access,updated_at=excluded.updated_at""",
+            (
+                tenant_id, account_id, plan.plan_id, status,
+                json.dumps(normalized_limits, sort_keys=True),
+                json.dumps(list(normalized_agents)), access, now, now,
+            ),
+        )
+        return self._get_self_hosted(tenant_id, require_active=False)
+
+    def _get_self_hosted(self, tenant_id: str, *, require_active: bool) -> Entitlement:
+        row = self._db.query_one(
+            """SELECT s.tenant_id,s.account_id,s.plan_id,s.status,s.limits_json,
+                      s.agents_json,s.tool_access,t.status AS tenant_status
+               FROM self_hosted_subscriptions s
+               JOIN tenants t ON t.id=s.tenant_id
+               WHERE s.tenant_id=?""",
+            (tenant_id,),
+        )
+        if row is None or row["tenant_status"] != "active":
+            raise SubscriptionRequired("active-paid-subscription-required")
+        if row["status"] not in {"active", "suspended"}:
+            raise EntitlementError("self-hosted subscription is invalid")
+        if require_active and row["status"] != "active":
+            raise SubscriptionRequired("active-paid-subscription-required")
+        try:
+            plan = require_paid_plan(str(row["plan_id"]))
+            raw_limits = json.loads(str(row["limits_json"]))
+            if not isinstance(raw_limits, dict):
+                raise ValueError("limits must be an object")
+            limits = normalize_limits(plan, raw_limits)
+            raw_agents = json.loads(str(row["agents_json"]))
+            agents = _validated_agents(raw_agents)
+        except (PlanError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            if isinstance(exc, PlanError):
+                raise EntitlementError(str(exc)) from None
+            raise EntitlementError("self-hosted subscription is invalid") from None
+        access = str(row["tool_access"])
+        if access not in {"read_only_proposals", "controlled", "contract"}:
+            raise EntitlementError("entitlement tool access is invalid")
+        current = int(self._clock())
+        moment = datetime.fromtimestamp(current, tz=timezone.utc)
+        start = moment.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        end = (start.replace(year=start.year + 1, month=1) if start.month == 12
+               else start.replace(month=start.month + 1))
+        period_start = int(start.timestamp())
+        period_end = int(end.timestamp())
+        return Entitlement(
+            token="self-hosted", tenant_id=str(row["tenant_id"]),
+            account_id=str(row["account_id"]), plan_id=plan.plan_id, plan=plan,
+            status=str(row["status"]), period_start=period_start, period_end=period_end,
+            issued_at=current, not_before=current, expires_at=period_end,
+            limits=limits, agents=agents, tool_access=access,
+            token_id=f"self-hosted-{tenant_id}", key_id="self-hosted",
+        )
+
     def ingest(self, token: str, *, expected_tenant_id: str, source: str = "platform") -> Entitlement:
+        if self._self_hosted:
+            raise EntitlementError("platform entitlement ingestion is disabled in self-hosted mode")
         if not self._keys:
             raise EntitlementError("no entitlement trust anchors are configured")
         entitlement = verify_entitlement_token(
@@ -288,6 +410,8 @@ class EntitlementService:
         )
 
     def get(self, tenant_id: str, *, refresh: bool = True) -> Entitlement:
+        if self._self_hosted:
+            return self._get_self_hosted(tenant_id, require_active=True)
         row = self._db.query_one(
             "SELECT token,source FROM entitlements WHERE tenant_id=?", (tenant_id,)
         )
@@ -307,6 +431,11 @@ class EntitlementService:
         raise SubscriptionRequired("active-paid-subscription-required")
 
     def peek(self, tenant_id: str) -> Entitlement | None:
+        if self._self_hosted:
+            try:
+                return self._get_self_hosted(tenant_id, require_active=True)
+            except EntitlementError:
+                return None
         row = self._db.query_one("SELECT token FROM entitlements WHERE tenant_id=?", (tenant_id,))
         if row is None or not self._keys:
             return None

@@ -135,7 +135,11 @@ class ServerSettings:
 
     @property
     def local_auth(self) -> bool:
-        return self.auth_mode == "local"
+        return self.auth_mode in {"local", "self_hosted"}
+
+    @property
+    def self_hosted(self) -> bool:
+        return self.auth_mode == "self_hosted"
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "ServerSettings":
@@ -146,8 +150,12 @@ class ServerSettings:
         is_prod_like = environment in {"staging", "production"}
 
         auth_mode = env.get("AXYRON_SERVER_AUTH_MODE", "local" if not is_prod_like else "platform").strip().lower()
-        if auth_mode not in {"local", "platform"}:
-            raise ServerConfigError("AXYRON_SERVER_AUTH_MODE must be local or platform")
+        if auth_mode == "self-hosted":
+            auth_mode = "self_hosted"
+        if auth_mode not in {"local", "platform", "self_hosted"}:
+            raise ServerConfigError(
+                "AXYRON_SERVER_AUTH_MODE must be local, platform, or self_hosted"
+            )
         if auth_mode == "local" and is_prod_like:
             raise ServerConfigError("local authentication is forbidden outside development/test")
 

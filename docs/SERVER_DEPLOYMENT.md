@@ -53,7 +53,8 @@ API-only experiments; it is not the reviewed production topology.
 # Ubuntu 24.04+ restricts them through AppArmor.
 sysctl kernel.unprivileged_userns_clone=1
 sysctl kernel.apparmor_restrict_unprivileged_userns=0
-printf 'kernel.unprivileged_userns_clone=1\nkernel.apparmor_restrict_unprivileged_userns=0\n' \
+sysctl kernel.dmesg_restrict=1
+printf 'kernel.unprivileged_userns_clone=1\nkernel.apparmor_restrict_unprivileged_userns=0\nkernel.dmesg_restrict=1\n' \
   > /etc/sysctl.d/90-axyron-userns.conf
 sysctl --system
 ```
@@ -134,6 +135,72 @@ journalctl -u axyron-api -u axyron-worker -f
 The worker logs `worker.started` after successful sandbox attestation. If it
 exits with `worker refused to start: sandbox attestation failed`, fix the
 host namespace policy; do not switch to `restricted-process`.
+
+### Worker sandbox and kernel-log protection
+
+On kernels that enforce `FS_USERNS_MOUNT_RESTRICTED`, a worker unit with
+`ProtectKernelLogs=yes` cannot start its sandbox. The worker exits during
+attestation and the journal shows:
+
+```
+bwrap: Can't mount proc on /newroot/proc: Operation not permitted
+worker refused to start: sandbox attestation failed: bwrap: Can't mount proc on /newroot/proc: Operation not permitted
+```
+
+The kernel log reports the refusal as `VFS: Mount too revealing`.
+
+Cause: systemd implements `ProtectKernelLogs=yes` by bind-mounting an
+inaccessible file over `/proc/kmsg`. When unprivileged bubblewrap then creates
+its user and mount namespaces, that locked non-directory child mount under
+`/proc` is carried into the new namespace. The kernel refuses to mount a fresh
+procfs inside a user namespace when a visible procfs has locked child mounts
+(`mount_too_revealing()` / `mnt_already_visible()`), so bwrap's `--proc /proc`
+fails with `EPERM`. This is not a usrmerge issue, a mount ordering issue or a
+missing bwrap flag: bubblewrap 0.9.0 always uses recursive binds
+(`MS_BIND|MS_REC`).
+
+`deploy/systemd/axyron-worker.service` therefore keeps equivalent kernel-log
+protection without masking `/proc`:
+
+- `CapabilityBoundingSet=` drops `CAP_SYSLOG` (and every other capability);
+- `SystemCallFilter=~syslog` with `SystemCallErrorNumber=EPERM` makes the
+  `syslog(2)` call fail with `EPERM`;
+- `InaccessiblePaths=-/dev/kmsg` hides the device node.
+
+`/proc/kmsg` is not masked: it remains unreadable for the non-root worker
+(`0400 root:root`), and bwrap's `--dev` never exposes `/dev/kmsg`. Keep
+`kernel.dmesg_restrict=1` as extra defense in depth.
+
+Do not replace these with `ProtectKernelLogs=yes` in the worker unit. The API
+unit (`deploy/systemd/axyron-api.service`) keeps `ProtectKernelLogs=yes`
+because it never launches bubblewrap.
+
+To confirm the cause on a host without starting the worker, run the same
+sandbox probe inside a transient unit that carries the worker hardening and
+`ProtectKernelLogs=yes`. This only runs the probe; it does not start the
+worker or touch the queue or `/var/lib/axyron`:
+
+```bash
+systemd-run --wait --pipe --uid=axyron-core-svc --gid=axyron-core-svc \
+  -p NoNewPrivileges=yes -p ProtectSystem=strict -p ProtectHome=yes \
+  -p ProtectProc=invisible -p ProtectKernelLogs=yes \
+  -- bwrap --unshare-all --die-with-parent --new-session --cap-drop ALL \
+     --proc /proc --dev /dev --tmpfs /tmp --ro-bind /usr /usr \
+     --ro-bind /lib /lib --ro-bind /lib64 /lib64 --ro-bind /bin /bin \
+     --ro-bind /etc /etc -- /usr/bin/true
+```
+
+It fails with the same proc mount error. Replacing `-p ProtectKernelLogs=yes`
+with the three properties from the unit (`-p SystemCallFilter=~syslog`,
+`-p SystemCallErrorNumber=EPERM`, `-p InaccessiblePaths=-/dev/kmsg`) runs the
+same probe successfully with no output. The plain probe under
+[Prerequisites](#prerequisites) runs outside systemd and is unaffected.
+
+The authoritative check remains the worker's own attestation: after
+`systemctl restart axyron-worker`, the unit must log `worker.started`. Keep
+`ProtectProc=invisible`, `ProtectSystem=strict`, `ProtectHome=yes`,
+`PrivateTmp=yes` and the rest of the worker hardening; only the kernel-log
+control differs from the API unit.
 
 ## nginx and TLS
 

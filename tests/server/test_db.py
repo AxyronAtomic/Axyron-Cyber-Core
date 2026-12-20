@@ -10,8 +10,14 @@ from core.server.db import Database, DatabaseError, _statements
 
 EXPECTED_TABLES = {
     "tenants", "local_users", "devices", "sessions", "entitlements",
-    "usage_reservations", "jobs", "job_events", "approvals", "artifacts",
-    "audit_events", "worker_heartbeats", "schema_migrations",
+    "self_hosted_subscriptions", "usage_reservations", "jobs", "job_events",
+    "approvals", "artifacts", "audit_events", "worker_heartbeats",
+    "schema_migrations",
+}
+
+EXPECTED_SELF_HOSTED_COLUMNS = {
+    "tenant_id", "account_id", "plan_id", "status", "limits_json",
+    "agents_json", "tool_access", "created_at", "updated_at",
 }
 
 
@@ -25,16 +31,24 @@ class MigrationTests(unittest.TestCase):
 
     def test_migrations_apply_once(self) -> None:
         db = Database(f"sqlite:///{self.root}/db.sqlite")
-        self.assertEqual(db.migrate(), 1)
+        self.assertEqual(db.migrate(), 2)
         self.assertEqual(db.migrate(), 0)
-        self.assertEqual(db.schema_version(), "0001_init")
+        self.assertEqual(db.schema_version(), "0002_self_hosted")
 
     def test_migrations_are_idempotent_across_instances(self) -> None:
         url = f"sqlite:///{self.root}/db.sqlite"
         Database(url).migrate()
         second = Database(url)
         self.assertEqual(second.migrate(), 0)
-        self.assertEqual(second.schema_version(), "0001_init")
+        self.assertEqual(second.schema_version(), "0002_self_hosted")
+
+    def test_self_hosted_subscription_columns_exist(self) -> None:
+        db = Database(f"sqlite:///{self.root}/db.sqlite")
+        db.migrate()
+        columns = {
+            row["name"] for row in db.query_all("PRAGMA table_info(self_hosted_subscriptions)")
+        }
+        self.assertEqual(columns, EXPECTED_SELF_HOSTED_COLUMNS)
 
     def test_expected_schema_is_created(self) -> None:
         db = Database(f"sqlite:///{self.root}/db.sqlite")

@@ -39,10 +39,21 @@ ProtectHome=yes
 ProtectProc=invisible
 ProtectClock=yes
 ProtectKernelModules=yes
-ProtectKernelLogs=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
+# Kernel-log protection equivalent to ProtectKernelLogs=yes. That directive
+# masks /proc/kmsg with a file bind mount; on kernels enforcing
+# FS_USERNS_MOUNT_RESTRICTED that locked file submount under /proc makes the
+# kernel reject bwrap's own procfs mount ("VFS: Mount too revealing", EPERM).
+# CapabilityBoundingSet= drops CAP_SYSLOG (and every other capability),
+# syslog(2) fails with EPERM and /dev/kmsg is inaccessible. /proc/kmsg is not
+# masked but stays unreadable for the non-root worker (0400 root:root), and
+# the sandbox never exposes /dev/kmsg. Set kernel.dmesg_restrict=1 on hosts
+# as defense in depth.
+SystemCallFilter=~syslog
+SystemCallErrorNumber=EPERM
+InaccessiblePaths=-/dev/kmsg
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 SystemCallArchitectures=native
 ReadWritePaths=/var/lib/axyron /var/lib/axyron/artifacts

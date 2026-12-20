@@ -159,18 +159,22 @@ class ServerApp:
         if database is None:
             self.db.migrate()
         self.platform = platform
-        if self.platform is None and settings.platform_base_url:
+        if (self.platform is None and settings.auth_mode == "platform"
+                and settings.platform_base_url):
             self.platform = PlatformServiceClient(
                 settings.platform_base_url,
                 service_token=settings.platform_service_token,
                 entitlement_url=settings.entitlement_url,
             )
+        if settings.auth_mode == "self_hosted" and self.platform is not None:
+            raise EntitlementError("self-hosted mode cannot use a platform client")
         self.auth = AuthService(self.db, settings, platform=self.platform)
         self.entitlements = EntitlementService(
             self.db,
             keys_path=settings.entitlement_public_keys_path,
             platform_client=self.platform,
             clock=clock,
+            self_hosted=settings.auth_mode == "self_hosted",
         )
         self.store = Store(self.db)
         self.audit = AuditService(self.db)

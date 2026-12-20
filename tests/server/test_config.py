@@ -77,6 +77,56 @@ class SettingsTests(unittest.TestCase):
             AXYRON_PLATFORM_ENTITLEMENT_PUBLIC_KEYS=str(self.root / "keys.json"),
         )
 
+    def _production_self_hosted(self, **overrides: str | None) -> ServerSettings:
+        values: dict[str, str | None] = {
+            "AXYRON_SERVER_ENV": "production",
+            "AXYRON_SERVER_AUTH_MODE": "self_hosted",
+            "AXYRON_SERVER_DATABASE_URL": "postgresql://u:p@db/axyron?sslmode=require",
+            "AXYRON_SERVER_PUBLIC_BASE_URL": "https://core.example.com",
+            "AXYRON_SERVER_ISOLATION_BACKEND": "bwrap",
+        }
+        values.update(overrides)
+        return self._load(**values)
+
+    def test_self_hosted_is_allowed_in_production_without_platform_vars(self) -> None:
+        settings = self._production_self_hosted()
+        self.assertEqual(settings.auth_mode, "self_hosted")
+        self.assertTrue(settings.local_auth)
+        self.assertTrue(settings.self_hosted)
+        # No AXYRON_PLATFORM_* variables are present: self-hosted mode must not
+        # require Platform trust anchors or Platform URLs.
+        self.assertIsNone(settings.platform_base_url)
+        self.assertIsNone(settings.entitlement_url)
+        self.assertIsNone(settings.entitlement_public_keys_path)
+
+    def test_self_hosted_alias_is_normalized(self) -> None:
+        settings = self._production_self_hosted(AXYRON_SERVER_AUTH_MODE="self-hosted")
+        self.assertEqual(settings.auth_mode, "self_hosted")
+        self.assertTrue(settings.self_hosted)
+
+    def test_self_hosted_is_allowed_in_staging_without_platform_vars(self) -> None:
+        settings = self._load(
+            AXYRON_SERVER_ENV="staging",
+            AXYRON_SERVER_AUTH_MODE="self_hosted",
+            AXYRON_SERVER_DATABASE_URL="postgresql://u:p@db/axyron?sslmode=require",
+            AXYRON_SERVER_PUBLIC_BASE_URL="https://core.example.com",
+            AXYRON_SERVER_ISOLATION_BACKEND="bwrap",
+        )
+        self.assertEqual(settings.auth_mode, "self_hosted")
+        self.assertIsNone(settings.entitlement_public_keys_path)
+
+    def test_self_hosted_does_not_bypass_sandbox_or_tls_requirements(self) -> None:
+        with self.assertRaises(ServerConfigError):
+            self._production_self_hosted(AXYRON_SERVER_ISOLATION_BACKEND="restricted-process")
+        with self.assertRaises(ServerConfigError):
+            self._production_self_hosted(
+                AXYRON_SERVER_DATABASE_URL="postgresql://u:p@db/axyron")
+
+    def test_unknown_auth_mode_is_still_rejected(self) -> None:
+        for mode in ("selfhosted", "hybrid", "platform-token"):
+            with self.subTest(mode=mode):
+                self.assertRejected(AXYRON_SERVER_AUTH_MODE=mode)
+
     def test_sqlite_is_forbidden_for_staging(self) -> None:
         self.assertRejected(
             AXYRON_SERVER_ENV="staging",

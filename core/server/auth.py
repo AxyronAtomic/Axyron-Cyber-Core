@@ -1,8 +1,10 @@
 """Local authorization records, sessions, devices, and token exchanges.
 
-In production the identity authority is the AXYRON ATOMIC Platform. Local
-password authentication exists only in explicit development/test mode. Core
-never trusts tenant, user, role, or plan values supplied in a request body.
+In platform deployments the identity authority is the AXYRON ATOMIC Platform.
+Explicit development/test (`local`) or operator-provisioned self-hosted
+(`self_hosted`) deployments use Core's own scrypt password authentication.
+Core never trusts tenant, user, role, or plan values supplied in a request
+body.
 """
 from __future__ import annotations
 
@@ -91,7 +93,7 @@ class AuthService:
         Only booleans are exposed: no URLs, tokens, or tenant data.
         """
         return {
-            "local": self._settings.auth_mode == "local",
+            "local": self._settings.local_auth,
             "platform": self._settings.auth_mode == "platform" and self._platform is not None,
         }
 
@@ -108,7 +110,7 @@ class AuthService:
 
     def create_local_user(self, *, tenant_id: str, email: str, display_name: str,
                           password: str, role: str = "owner") -> str:
-        if self._settings.auth_mode != "local":
+        if not self._settings.local_auth:
             raise AuthError("local-user-provisioning-disabled", status=403)
         if not is_valid_email(email):
             raise AuthError("email-invalid", status=400)
@@ -128,11 +130,37 @@ class AuthService:
         )
         return user_id
 
+    def set_local_password(self, *, tenant_id: str, email: str, password: str) -> bool:
+        """Rotate a local account password and revoke its active sessions."""
+        if not self._settings.local_auth:
+            raise AuthError("local-user-provisioning-disabled", status=403)
+        if not is_valid_email(email):
+            raise AuthError("email-invalid", status=400)
+        row = self._db.query_one(
+            "SELECT id FROM local_users WHERE tenant_id=? AND email=?",
+            (tenant_id, email.strip().lower()),
+        )
+        if row is None:
+            return False
+        user_id = str(row["id"])
+        now = _iso(_now())
+        with self._db.transaction(immediate=True) as tx:
+            tx.execute(
+                "UPDATE local_users SET password_hash=? WHERE id=? AND tenant_id=?",
+                (hash_password(password), user_id, tenant_id),
+            )
+            tx.execute(
+                """UPDATE sessions SET revoked_at=?
+                   WHERE tenant_id=? AND user_id=? AND revoked_at IS NULL""",
+                (now, tenant_id, user_id),
+            )
+        return True
+
     # -- login ----------------------------------------------------------
     def login(self, *, email: str, password: str, device_name: str, platform: str,
               ip: str | None, user_agent: str | None,
               device_id: str | None = None) -> tuple[SessionTokens, dict[str, Any]]:
-        if self._settings.auth_mode == "local":
+        if self._settings.local_auth:
             return self._login_local(
                 email=email, password=password, device_name=device_name,
                 platform=platform, ip=ip, user_agent=user_agent, device_id=device_id,
