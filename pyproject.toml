@@ -26,3 +26,11 @@ include-package-data = true
 [tool.setuptools.packages.find]
 include = ["core*", "security*", "integrations*"]
 exclude = ["tests*", "docs*", "native*"]
+
+[tool.setuptools.package-data]
+"core.server" = [
+    "migrations/postgres/*.sql",
+    "migrations/sqlite/*.sql",
+    "web/index.html",
+    "web/assets/*",
+]
