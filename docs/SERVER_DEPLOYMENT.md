@@ -16,7 +16,10 @@ Reference domains:
 The authoritative architecture and release gates remain
 [`docs/SERVER_MIGRATION.md`](SERVER_MIGRATION.md). This document covers the
 single-host topology that matches the application's current guards and the
-commands actually applied to the reference host.
+commands actually applied to the reference host. For a Spanish step-by-step
+guide that also covers the all-in-one Railway deployment, domain-to-service
+mapping and DuckDNS/TLS setup, see
+[`DEPLOYMENT_STEP_BY_STEP.md`](DEPLOYMENT_STEP_BY_STEP.md).
 
 ## Topology
 

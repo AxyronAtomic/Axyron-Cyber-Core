@@ -32,7 +32,7 @@ Browser / CLI / API -> auth -> tenant -> license & plan -> Policy Engine
 
 Cyber Core requires an active paid subscription (Starter or higher). A free AXYRON ATOMIC account does not grant Cyber Core execution access. Executions are reserved atomically before queueing and settled exactly once. The worker refuses to start when the required sandbox cannot be attested; `restricted-process` is accepted only in explicit development/test configurations.
 
-See [docs/SERVER_MIGRATION.md](docs/SERVER_MIGRATION.md) for the architecture and security gates, and [docs/SERVER_DEPLOYMENT.md](docs/SERVER_DEPLOYMENT.md) for the single-VPS deployment runbook (nginx TLS edge, API/worker systemd units, PostgreSQL, backup/restore and verification).
+See [docs/SERVER_MIGRATION.md](docs/SERVER_MIGRATION.md) for the architecture and security gates, [docs/SERVER_DEPLOYMENT.md](docs/SERVER_DEPLOYMENT.md) for the single-VPS deployment runbook (nginx TLS edge, API/worker systemd units, PostgreSQL, backup/restore and verification), and [docs/DEPLOYMENT_STEP_BY_STEP.md](docs/DEPLOYMENT_STEP_BY_STEP.md) for the Spanish step-by-step guide (local/VPS + Railway, domains, DuckDNS, TLS, owner provisioning and verification).
 
 ### Local desktop runtime
 
@@ -147,7 +147,7 @@ that the client echoes back.
 - Every action is denied until identity, capability, target scope and policy are validated. High-impact or external-impacting actions require explicit approval; audit events are append-only per tenant.
 - Local process isolation is a restricted execution primitive, not a complete hostile-workload sandbox. The multiuser worker requires the attested `bwrap` backend; unsupported isolation fails closed.
 - Secrets (server HMAC key, Platform service token, entitlement verification keys, signing keys) are injected at runtime and never committed. Artifacts are private filesystem storage; production must encrypt the volume/backups and keep PostgreSQL internal.
-- Deployment artifacts in `deploy/` (Dockerfile for API packaging, PostgreSQL-only compose service, nginx TLS config, systemd units, env template) are applied on a single-host production reference deployment in `self_hosted` mode, served at `sevyron.duckdns.org` (panel), `api-sevyron.duckdns.org` (REST + MCP) and `admin-sevyron.duckdns.org`; see [docs/SERVER_DEPLOYMENT.md](docs/SERVER_DEPLOYMENT.md). Secrets, TLS issuance and router/DNS operations remain external and are never committed.
+- Deployment artifacts in `deploy/` (Dockerfile for API packaging, PostgreSQL-only compose service, nginx TLS config, systemd units, env template) are applied on a single-host production reference deployment in `self_hosted` mode, served at `sevyron.duckdns.org` (panel), `api-sevyron.duckdns.org` (REST + MCP) and `admin-sevyron.duckdns.org`; see [docs/SERVER_DEPLOYMENT.md](docs/SERVER_DEPLOYMENT.md) and [docs/DEPLOYMENT_STEP_BY_STEP.md](docs/DEPLOYMENT_STEP_BY_STEP.md). A single-service Railway variant lives in `railway.toml` and `deploy/railway/` (internal nginx + API + bubblewrap worker, persistent volume). Secrets, TLS issuance and router/DNS operations remain external and are never committed.
 
 ## Catalog and tool reality
 
@@ -174,7 +174,7 @@ The catalog declares 80 agents, 400 skills and 70 tool specifications (`core/cat
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Security policy](docs/SECURITY.md) and [Threat model](docs/THREAT_MODEL.md)
-- [Server migration architecture](docs/SERVER_MIGRATION.md) and [Server deployment](docs/SERVER_DEPLOYMENT.md)
+- [Server migration architecture](docs/SERVER_MIGRATION.md), [Server deployment](docs/SERVER_DEPLOYMENT.md) and [step-by-step deployment (Spanish)](docs/DEPLOYMENT_STEP_BY_STEP.md)
 - [Local installation](docs/INSTALL.md), [install matrix](docs/INSTALL_MATRIX.md) and [supported platforms](docs/SUPPORTED_PLATFORMS.md)
 - [Licensing protocol](docs/LICENSING_PROTOCOL.md), [Platform API](docs/AXYRON_PLATFORM_API.md) and [Platform capabilities](docs/PLATFORM_CAPABILITIES.md)
 - [Release and signing](docs/RELEASE.md), [local runbooks](docs/RUNBOOKS.md) and [release uv bootstrap](docs/UV_BOOTSTRAP.md)
