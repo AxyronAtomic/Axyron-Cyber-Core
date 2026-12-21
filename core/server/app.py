@@ -182,6 +182,9 @@ class ServerApp:
         self.downloads = DownloadCapability(settings.secret_key)
         self.limiter = SlidingWindowLimiter(default_limit=settings.rate_limit_per_minute)
         self.auth_limiter = SlidingWindowLimiter(default_limit=settings.auth_rate_limit_per_minute)
+        from core.server.mcp_api import McpApi
+
+        self.mcp = McpApi(self)
         self.router = Router()
         self._register_routes()
 
@@ -223,6 +226,7 @@ class ServerApp:
         add("GET", "/api/v1/sessions", self.session_list)
         add("DELETE", "/api/v1/sessions/{session_id}", self.session_revoke)
         add("GET", "/api/v1/audit", self.audit_list)
+        add("POST", "/mcp", self.mcp_post, auth=True)
 
 
     # -- dispatch -------------------------------------------------------
@@ -615,20 +619,40 @@ class ServerApp:
                      "input_artifact_id", "idempotency_key"},
             required={"agent_id", "mode", "target", "idempotency_key", "input_artifact_id"},
         )
+        job, created, execution = self._admit_job(
+            principal,
+            agent_id=body["agent_id"], skill_id=body.get("skill_id"), mode=body["mode"],
+            target=body["target"], params=body.get("params", {}),
+            input_artifact_id=body["input_artifact_id"],
+            idempotency_key=body["idempotency_key"], request=request,
+        )
+        return Response.json({
+            "job": _public_job(job),
+            "created": created,
+            "execution": {
+                "agent_id": execution.agent_id, "skill_id": execution.skill_id,
+                "tools": list(execution.tools),
+                "timeout_seconds": execution.timeout_seconds,
+            },
+        }, status=201 if created else 200)
+
+    def _admit_job(self, principal: Principal, *, agent_id: Any, skill_id: Any,
+                   mode: Any, target: Any, params: Any, input_artifact_id: Any,
+                   idempotency_key: Any, request: Request | None = None
+                   ) -> tuple[dict[str, Any], bool, Any]:
+        """Shared admission path for the REST handler and the MCP endpoint."""
         entitlement = self._entitlement(principal)
-        agent_id = _require_str(body["agent_id"], "agent_id", high=120)
-        mode = _require_str(body["mode"], "mode", high=32)
-        target = _safe_target(body["target"])
-        idempotency_key = _require_str(body["idempotency_key"], "idempotency_key", low=8, high=200)
-        skill_id = body.get("skill_id")
+        agent_id = _require_str(agent_id, "agent_id", high=120)
+        mode = _require_str(mode, "mode", high=32)
+        target = _safe_target(target)
+        idempotency_key = _require_str(idempotency_key, "idempotency_key", low=8, high=200)
         if skill_id is not None:
             skill_id = _require_str(skill_id, "skill_id", high=160)
-        params = body.get("params", {})
         if not isinstance(params, dict):
             raise HTTPError(400, "invalid-field", "params must be an object")
         if len(json.dumps(params, default=str)) > _MAX_PARAMS_BYTES:
             raise HTTPError(400, "params-too-large")
-        input_artifact_id = _require_str(body["input_artifact_id"], "input_artifact_id", high=80)
+        input_artifact_id = _require_str(input_artifact_id, "input_artifact_id", high=80)
         artifact = self.store.get_artifact(principal.tenant_id, input_artifact_id)
         if artifact is None or artifact["kind"] != "project":
             raise HTTPError(404, "project-artifact-not-found")
@@ -653,15 +677,7 @@ class ServerApp:
                         resource=f"agent:{agent_id}:{target}", decision="allow",
                         reason="entitlement-and-policy-admitted", job_id=job["id"],
                         request=request)
-        return Response.json({
-            "job": _public_job(job),
-            "created": created,
-            "execution": {
-                "agent_id": execution.agent_id, "skill_id": execution.skill_id,
-                "tools": list(execution.tools),
-                "timeout_seconds": execution.timeout_seconds,
-            },
-        }, status=201 if created else 200)
+        return job, created, execution
 
     def job_list(self, request: Request) -> Response:
         principal: Principal = request.principal
@@ -767,17 +783,26 @@ class ServerApp:
         if content_type not in {"application/octet-stream", "application/zip",
                                 "application/gzip", "application/x-tar", ""}:
             raise HTTPError(415, "unsupported-media-type", "upload a zip or tar.gz archive")
-        if not request.body:
-            raise HTTPError(400, "empty-upload")
-        if len(request.body) > self.settings.upload_max_bytes:
-            raise HTTPError(413, "upload-too-large")
         filename = safe_filename(request.headers.get("x-file-name", ""), fallback="project.zip")
+        artifact = self._store_project_artifact(
+            principal, data=request.body, filename=filename,
+            media_type=content_type or "application/octet-stream", request=request)
+        return Response.json({"artifact": _public_artifact(artifact or {})}, status=201)
+
+    def _store_project_artifact(self, principal: Principal, *, data: bytes,
+                                filename: str, media_type: str,
+                                request: Request | None = None) -> dict[str, Any]:
+        """Shared project-artifact ingest path for REST and MCP uploads."""
+        if not data:
+            raise HTTPError(400, "empty-upload")
+        if len(data) > self.settings.upload_max_bytes:
+            raise HTTPError(413, "upload-too-large")
         entitlement = self._entitlement(principal)
         used = self.store.storage_used(principal.tenant_id)
-        if used + len(request.body) > entitlement.limits["artifact_storage_bytes"]:
+        if used + len(data) > entitlement.limits["artifact_storage_bytes"]:
             raise HTTPError(429, "artifact-storage-quota-exceeded")
         stored = self.artifacts.save_bytes(
-            principal.tenant_id, request.body, max_bytes=self.settings.upload_max_bytes)
+            principal.tenant_id, data, max_bytes=self.settings.upload_max_bytes)
         workspace = self.artifacts.create_workspace(f"upload-{secrets.token_hex(12)}")
         try:
             self.artifacts.extract_archive(
@@ -792,13 +817,13 @@ class ServerApp:
             tenant_id=principal.tenant_id, job_id=None, kind="project",
             storage_key=stored.storage_key, filename=filename,
             size_bytes=stored.size_bytes, sha256=stored.sha256,
-            media_type=content_type or "application/octet-stream",
+            media_type=media_type,
         )
         self._audit(principal, action="artifact.upload",
                     resource=f"artifact:{artifact_id}", decision="allow",
                     reason=f"bytes:{stored.size_bytes}", request=request)
         artifact = self.store.get_artifact(principal.tenant_id, artifact_id)
-        return Response.json({"artifact": _public_artifact(artifact or {})}, status=201)
+        return artifact or {}
 
     def artifact_list(self, request: Request) -> Response:
         principal: Principal = request.principal
@@ -927,6 +952,10 @@ class ServerApp:
         if request.query_str("verify") == "1":
             payload["chain_valid"] = self.audit.verify(principal.tenant_id)
         return Response.json(payload)
+
+    # -- MCP ------------------------------------------------------------
+    def mcp_post(self, request: Request) -> Response:
+        return self.mcp.handle(request)
 
 
 
