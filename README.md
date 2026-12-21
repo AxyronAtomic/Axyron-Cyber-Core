@@ -147,7 +147,7 @@ that the client echoes back.
 - Every action is denied until identity, capability, target scope and policy are validated. High-impact or external-impacting actions require explicit approval; audit events are append-only per tenant.
 - Local process isolation is a restricted execution primitive, not a complete hostile-workload sandbox. The multiuser worker requires the attested `bwrap` backend; unsupported isolation fails closed.
 - Secrets (server HMAC key, Platform service token, entitlement verification keys, signing keys) are injected at runtime and never committed. Artifacts are private filesystem storage; production must encrypt the volume/backups and keep PostgreSQL internal.
-- Deployment artifacts in `deploy/` (Dockerfile for API packaging, PostgreSQL-only compose service, nginx TLS config, systemd units, env template) have not been applied to a real host from this repository state. Live Platform endpoints, service credentials, entitlement signing keys, domain/DNS/TLS and production cutover require external infrastructure and operator approval.
+- Deployment artifacts in `deploy/` (Dockerfile for API packaging, PostgreSQL-only compose service, nginx TLS config, systemd units, env template) are applied on a single-host production reference deployment in `self_hosted` mode, served at `sevyron.duckdns.org` (panel), `api-sevyron.duckdns.org` (REST + MCP) and `admin-sevyron.duckdns.org`; see [docs/SERVER_DEPLOYMENT.md](docs/SERVER_DEPLOYMENT.md). Secrets, TLS issuance and router/DNS operations remain external and are never committed.
 
 ## Catalog and tool reality
 

@@ -447,10 +447,13 @@ class SelfHostedTests(unittest.TestCase):
             handle.write(f"AXYRON_SERVER_ARTIFACT_ROOT={root / 'artifacts'}\n")
         return env_file, db_url
 
-    def _run_admin(self, env_file: str, *args: str) -> subprocess.CompletedProcess:
+    def _run_admin(
+        self, env_file: str, *args: str, input_text: str | None = None,
+    ) -> subprocess.CompletedProcess:
         return subprocess.run(
             [_AXYRON_VENV, "-m", "core.server.admin", "--env-file", env_file, *args],
             capture_output=True, text=True, timeout=60, cwd=_AXYRON_ROOT,
+            input=input_text,
         )
 
     @requires_installed
@@ -477,6 +480,7 @@ class SelfHostedTests(unittest.TestCase):
             env_file, "user", "create", "--tenant", tenant["tenant_id"],
             "--email", "cliuser@example.com", "--display-name", "CLI User",
             "--role", "admin", "--password-stdin",
+            input_text="correct horse battery staple\n",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         payload = json.loads(result.stdout)
