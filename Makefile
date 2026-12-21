@@ -1,8 +1,11 @@
 PYTHON ?= python3
 
-.PHONY: help test lint check native-linux native-linux-test
+.PHONY: help test lint check cli native-linux native-linux-test
 help:
-	@printf "Targets: test lint check native-linux native-linux-test\n"
+	@printf "Targets: test lint check cli native-linux native-linux-test\n"
+
+cli:
+	$(PYTHON) scripts/release/build_cli.py
 
 test:
 	$(PYTHON) -m unittest discover -s tests -t . -p "test_*.py" -v

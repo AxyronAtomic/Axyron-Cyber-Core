@@ -100,6 +100,19 @@ See [docs/RUNBOOKS.md](docs/RUNBOOKS.md), [docs/INSTALL.md](docs/INSTALL.md) and
 
 ## Remote CLI and API
 
+Users do not need this repository: the `axyron` remote client is a
+single-file zipapp built from `core/server/cli.py` (standard library only —
+the OS keyring is used when available and silently falls back to a `0600`
+credentials file). Download the latest release and run it directly:
+
+```bash
+curl -L https://github.com/AxyronAtomic/Axyron-Cyber-Core/releases/latest/download/axyron.pyz -o axyron
+python3 axyron login --server https://api-sevyron.duckdns.org
+python3 axyron agents list
+```
+
+Build it locally with `make cli` (output: `dist/axyron.pyz`).
+
 The `axyron` CLI uses the same authenticated `/api/v1` API as the web panel. Tokens are stored in the OS keyring when available (otherwise a `0600` file in the user config directory) and access tokens are renewed in a controlled way. Supported command groups include:
 
 ```text
@@ -115,6 +128,18 @@ axyron config | version
 ```
 
 Uploads use `POST /api/v1/artifacts` (raw archive body, `X-File-Name`), then `POST /api/v1/jobs` with `input_artifact_id`, `target`, `agent_id`, `mode` and `idempotency_key`. Artifacts are private and tenant-scoped; there is no public artifact URL. The panel and API share the same authorization path and rate limits.
+
+### MCP endpoint
+
+The API also exposes the control plane as a remote MCP (Model Context
+Protocol) server at `POST /mcp`: JSON-RPC 2.0 over streamable HTTP, no SDK
+required, authenticated with the same bearer token as `/api/v1`. Tools
+include `agents_list`, `agents_show`, `tools_catalog`, `artifacts_upload`,
+`jobs_create`, `jobs_list`, `jobs_status`, `jobs_cancel`,
+`artifacts_download` and `approvals_list`/`approvals_decide`; every call
+runs through the same entitlement, quota, policy and audit path as the REST
+API. The `initialize` handshake returns an opaque `Mcp-Session-Id` header
+that the client echoes back.
 
 ## Data lifecycle and security limits
 
