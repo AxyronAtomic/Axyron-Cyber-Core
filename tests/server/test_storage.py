@@ -9,6 +9,7 @@ import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from core.server.db import Database
 from core.server.storage import (
     ArchiveLimits,
     ArtifactStore,
@@ -75,6 +76,67 @@ class ArtifactStoreTests(unittest.TestCase):
             self.store.remove_workspace(self.root)
         with self.assertRaises(StorageError):
             self.store.create_workspace("../escape")
+
+
+class DatabaseArtifactStoreTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.db = Database(f"sqlite:///{self.root}/server.db")
+        self.db.migrate()
+        self.store = ArtifactStore(
+            self.root / "workspaces", database=self.db, backend="database")
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_backend_configuration_is_validated(self) -> None:
+        with self.assertRaises(ValueError):
+            ArtifactStore(self.root / "a", backend="database")
+        with self.assertRaises(ValueError):
+            ArtifactStore(self.root / "a", database=self.db, backend="s3")
+
+    def test_round_trip_and_delete_stay_in_database(self) -> None:
+        stored = self.store.save_bytes("tenant-1", b"hello world", max_bytes=1024)
+        self.assertEqual(stored.size_bytes, 11)
+        self.assertEqual(self.store.read_bytes("tenant-1", stored.storage_key, max_bytes=1024),
+                         b"hello world")
+        self.assertEqual(self.store.open_for_read("tenant-1", stored.storage_key).read(),
+                         b"hello world")
+        self.assertIsNone(self.store.check_ready())
+        self.assertFalse((self.root / "workspaces" / "tenants").exists())
+        self.store.delete("tenant-1", stored.storage_key)
+        with self.assertRaises(StorageError):
+            self.store.read_bytes("tenant-1", stored.storage_key, max_bytes=1024)
+
+    def test_tenants_are_separated_in_database(self) -> None:
+        stored = self.store.save_bytes("tenant-1", b"private", max_bytes=1024)
+        with self.assertRaises(StorageError):
+            self.store.read_bytes("tenant-2", stored.storage_key, max_bytes=1024)
+        self.store.delete("tenant-2", stored.storage_key)
+        self.assertEqual(self.store.read_bytes("tenant-1", stored.storage_key, max_bytes=1024),
+                         b"private")
+
+    def test_oversized_artifact_is_rejected_without_inserting(self) -> None:
+        with self.assertRaises(StorageError):
+            self.store.save_bytes("tenant-1", b"x" * 100, max_bytes=50)
+        rows = self.db.query_all("SELECT storage_key FROM artifact_objects")
+        self.assertEqual(rows, [])
+
+    def test_zip_archive_extracts_from_database(self) -> None:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("project/app.py", "print('db')\n")
+        stored = self.store.save_bytes("tenant-1", buffer.getvalue(), max_bytes=1024 * 1024)
+        root = self.store.extract_archive(
+            "tenant-1", stored.storage_key, self.root / "workspace",
+            max_bytes=1024 * 1024)
+        self.assertEqual((root / "app.py").read_text(), "print('db')\n")
+
+    def test_invalid_storage_keys_are_rejected(self) -> None:
+        for key in ("../escape", "a/b", "..", ".hidden", ""):
+            with self.assertRaises(StorageError):
+                self.store.read_bytes("tenant-1", key, max_bytes=10)
 
 
 class ZipExtractionTests(unittest.TestCase):

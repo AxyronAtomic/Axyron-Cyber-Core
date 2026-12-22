@@ -171,6 +171,58 @@ class WorkerExecutionTests(WorkerTestCase):
         self.assertFalse(self.worker.run_once())
 
 
+class WorkerDatabaseStorageTests(WorkerTestCase):
+    def setUp(self) -> None:
+        self._tmp = TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        backend_root = self.root / "database-backend"
+        backend_root.mkdir()
+        private, public = make_keypair()
+        self.private = private
+        self.settings = make_settings(
+            backend_root,
+            AXYRON_SERVER_ARTIFACT_BACKEND="database",
+            AXYRON_PLATFORM_ENTITLEMENT_PUBLIC_KEYS=str(
+                write_keystore(backend_root / "keys.json", public)),
+            AXYRON_SERVER_JOB_LEASE_SECONDS="60",
+            AXYRON_SERVER_JOB_TIMEOUT_SECONDS="120",
+        )
+        self.app = ServerApp(self.settings)
+        self.tenant = self.app.auth.create_tenant("Worker DB Tenant")
+        self.user = self.app.auth.create_local_user(
+            tenant_id=self.tenant, email="workerdb@example.com",
+            display_name="Worker DB", password="correct horse battery staple",
+            role="owner",
+        )
+        self.entitlement = self.app.entitlements.ingest(
+            entitlement_token(self.private, tenant_id=self.tenant,
+                              plan_id="business_plus", agents=[AGENT]),
+            expected_tenant_id=self.tenant,
+        )
+        self.worker = JobWorker(
+            self.settings, database=self.app.db, store=self.app.store,
+            artifacts=self.app.artifacts,
+        )
+
+    def test_artifacts_and_results_are_persisted_in_database(self) -> None:
+        self.assertEqual(self.app.artifacts.backend, "database")
+        job = self.submit(key="db-worker-key-1")
+        self.assertTrue(self.worker.run_once())
+
+        finished = self.app.store.get_job(self.tenant, job["id"])
+        assert finished is not None
+        self.assertEqual(finished["status"], "succeeded", finished)
+        artifact = self.app.store.get_artifact(self.tenant, finished["result_artifact_id"])
+        assert artifact is not None
+        raw = self.app.artifacts.read_bytes(
+            self.tenant, artifact["storage_key"],
+            max_bytes=self.settings.max_agent_output_bytes)
+        self.assertEqual(json.loads(raw)["status"], "succeeded")
+        rows = self.app.db.query_all("SELECT storage_key FROM artifact_objects")
+        self.assertEqual(len(rows), 2)
+        self.assertFalse((self.settings.artifact_root / "tenants").exists())
+
+
 class WorkerIsolationTests(WorkerTestCase):
     def test_restricted_process_refuses_execution_as_root_when_required(self) -> None:
         if os.geteuid() != 0:

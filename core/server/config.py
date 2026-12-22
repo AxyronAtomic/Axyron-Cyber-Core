@@ -106,6 +106,7 @@ class ServerSettings:
     trusted_proxies: tuple[str, ...]
     allowed_origins: tuple[str, ...]
     artifact_root: Path
+    artifact_backend: str
     access_token_ttl_seconds: int
     refresh_token_ttl_seconds: int
     job_lease_seconds: int
@@ -207,6 +208,11 @@ class ServerSettings:
         ).expanduser()
         if not artifact_root.is_absolute():
             raise ServerConfigError("AXYRON_SERVER_ARTIFACT_ROOT must be absolute")
+        artifact_backend = env.get("AXYRON_SERVER_ARTIFACT_BACKEND", "filesystem").strip().lower()
+        if artifact_backend not in {"filesystem", "database"}:
+            raise ServerConfigError(
+                "AXYRON_SERVER_ARTIFACT_BACKEND must be filesystem or database"
+            )
 
         access_ttl = _int(env.get("AXYRON_SERVER_ACCESS_TOKEN_TTL"), "AXYRON_SERVER_ACCESS_TOKEN_TTL", 900, low=60, high=3600)
         refresh_ttl = _int(env.get("AXYRON_SERVER_REFRESH_TOKEN_TTL"), "AXYRON_SERVER_REFRESH_TOKEN_TTL", 30 * 24 * 3600, low=3600, high=90 * 24 * 3600)
@@ -265,6 +271,7 @@ class ServerSettings:
             trusted_proxies=trusted,
             allowed_origins=origins,
             artifact_root=artifact_root,
+            artifact_backend=artifact_backend,
             access_token_ttl_seconds=access_ttl,
             refresh_token_ttl_seconds=refresh_ttl,
             job_lease_seconds=job_lease,

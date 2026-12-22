@@ -36,7 +36,7 @@ from core.server.isolation import (
 )
 from core.server.logging import configure_logging, log_event
 from core.server.security import redact_text
-from core.server.storage import ArtifactStore, ArchiveLimits, StorageError
+from core.server.storage import ArtifactStore, ArchiveLimits, StorageError, artifact_store_for
 from core.server.store import Store, StoreError
 
 MAX_ERROR_DETAIL = 800
@@ -130,8 +130,7 @@ class JobWorker:
         self.settings = settings
         self.database = database or Database(settings.database_url)
         self.store = store or Store(self.database)
-        self.artifacts = artifacts or ArtifactStore(
-            settings.artifact_root, secret=settings.secret_key)
+        self.artifacts = artifacts or artifact_store_for(settings, self.database)
         self.sandbox = sandbox or make_sandbox(settings)
         self.logger = logger or configure_logging(settings.log_level)
         self.worker_id = (

@@ -163,6 +163,14 @@ class SettingsTests(unittest.TestCase):
     def test_relative_artifact_root_is_rejected(self) -> None:
         self.assertRejected(AXYRON_SERVER_ARTIFACT_ROOT="relative/path")
 
+    def test_artifact_backend_defaults_to_filesystem_and_accepts_database(self) -> None:
+        self.assertEqual(self._load().artifact_backend, "filesystem")
+        self.assertEqual(
+            self._load(AXYRON_SERVER_ARTIFACT_BACKEND="database").artifact_backend,
+            "database",
+        )
+        self.assertRejected(AXYRON_SERVER_ARTIFACT_BACKEND="s3")
+
     def test_platform_mode_requires_trust_anchors(self) -> None:
         self.assertRejected(
             AXYRON_SERVER_AUTH_MODE="platform",

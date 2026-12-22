@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import secrets
 import time
 from dataclasses import replace
@@ -43,7 +42,7 @@ from core.server.security import (
     security_headers,
     token_digest,
 )
-from core.server.storage import ArtifactStore, DownloadCapability, StorageError, safe_filename
+from core.server.storage import DownloadCapability, StorageError, artifact_store_for, safe_filename
 from core.server.store import QuotaExceeded, Store, StoreError
 from core.server.web import render_asset, render_index
 
@@ -178,7 +177,7 @@ class ServerApp:
         )
         self.store = Store(self.db)
         self.audit = AuditService(self.db)
-        self.artifacts = ArtifactStore(settings.artifact_root, secret=settings.secret_key)
+        self.artifacts = artifact_store_for(settings, self.db)
         self.downloads = DownloadCapability(settings.secret_key)
         self.limiter = SlidingWindowLimiter(default_limit=settings.rate_limit_per_minute)
         self.auth_limiter = SlidingWindowLimiter(default_limit=settings.auth_rate_limit_per_minute)
@@ -396,11 +395,9 @@ class ServerApp:
                 reasons.append("migrations-not-applied")
         except Exception:  # noqa: BLE001 - readiness must never raise
             reasons.append("database-unavailable")
-        try:
-            if not os.access(self.settings.artifact_root, os.W_OK):
-                reasons.append("artifact-storage-unwritable")
-        except OSError:
-            reasons.append("artifact-storage-unwritable")
+        artifact_reason = self.artifacts.check_ready()
+        if artifact_reason:
+            reasons.append(artifact_reason)
         if self.settings.auth_mode == "platform" and not self.entitlements.has_trust_anchors:
             reasons.append("entitlement-trust-anchors-missing")
         status = 200 if not reasons else 503

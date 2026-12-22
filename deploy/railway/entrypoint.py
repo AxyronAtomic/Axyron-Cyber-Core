@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Container entrypoint for the single-service Railway deployment.
 
-Runs as root only to prepare the persistent volume, render the internal nginx
-config and supervise three processes. The API and the job worker are launched
-as the unprivileged ``axyron`` user (uid/gid 10001). The worker still runs its
-own bubblewrap attestation and exits non-zero when namespaces are unavailable;
-in that case this entrypoint stops the whole container so a broken sandbox is
-never silently left serving jobs that can never run.
+Runs as root only to prepare the writable state directory, render the internal
+nginx config and supervise three processes. The API and the job worker are
+launched as the unprivileged ``axyron`` user (uid/gid 10001). Artifact objects
+can live in PostgreSQL (``AXYRON_SERVER_ARTIFACT_BACKEND=database``) so no
+persistent volume is required; local workspaces stay ephemeral. The worker
+still runs its own bubblewrap attestation and exits non-zero when namespaces
+are unavailable; in that case this entrypoint stops the whole container so a
+broken sandbox is never silently left serving jobs that can never run.
 """
 from __future__ import annotations
 
@@ -41,7 +43,7 @@ def _port(value: str, name: str) -> int:
 
 def _prepare() -> tuple[int, int, int, int]:
     if os.geteuid() != 0:
-        raise SystemExit("[entrypoint] must start as root to prepare the volume")
+        raise SystemExit("[entrypoint] must start as root to prepare the state directory")
     try:
         account = pwd.getpwnam(RUN_USER)
     except KeyError:

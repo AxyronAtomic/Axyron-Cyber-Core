@@ -19,10 +19,15 @@ import tarfile
 import time
 import zipfile
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from typing import BinaryIO, Callable, Mapping
+from typing import TYPE_CHECKING, BinaryIO, Callable, Mapping
 
+from core.server.db import Database
 from core.server.security import b64url_decode, b64url_encode, redact_text
+
+if TYPE_CHECKING:
+    from core.server.config import ServerSettings
 
 
 class StorageError(ValueError):
@@ -48,7 +53,16 @@ _ALLOWED_PLATFORMS = {"linux", "windows", "macos", "termux", "other"}
 
 
 class ArtifactStore:
-    def __init__(self, root: str | Path, *, secret: bytes | None = None) -> None:
+    BACKENDS = {"filesystem", "database"}
+
+    def __init__(self, root: str | Path, *, secret: bytes | None = None,
+                 database: Database | None = None, backend: str = "filesystem") -> None:
+        if backend not in self.BACKENDS:
+            raise ValueError("artifact backend must be filesystem or database")
+        if backend == "database" and database is None:
+            raise ValueError("database artifact backend requires a Database instance")
+        self.backend = backend
+        self._database = database
         self.root = Path(root).expanduser()
         self.root.mkdir(parents=True, exist_ok=True)
         if os.name == "posix":
@@ -56,10 +70,14 @@ class ArtifactStore:
         self._secret = secret
 
     # -- paths ----------------------------------------------------------
-    def _tenant_dir(self, tenant_id: str) -> Path:
+    @staticmethod
+    def _tenant_digest(tenant_id: str) -> str:
         if not isinstance(tenant_id, str) or not tenant_id.strip():
             raise StorageError("tenant id is required")
-        digest = hashlib.sha256(tenant_id.encode("utf-8")).hexdigest()[:16]
+        return hashlib.sha256(tenant_id.encode("utf-8")).hexdigest()
+
+    def _tenant_dir(self, tenant_id: str) -> Path:
+        digest = self._tenant_digest(tenant_id)[:16]
         path = self.root / "tenants" / digest
         path.mkdir(parents=True, exist_ok=True)
         if os.name == "posix":
@@ -86,9 +104,19 @@ class ArtifactStore:
         return candidate
 
     # -- write / read ---------------------------------------------------
+    @staticmethod
+    def _valid_key(storage_key: str) -> str:
+        if not isinstance(storage_key, str) or not storage_key:
+            raise StorageError("storage key is required")
+        if "/" in storage_key or "\\" in storage_key or storage_key.startswith("."):
+            raise StorageError("invalid storage key")
+        return storage_key
+
     def save_stream(self, tenant_id: str, stream: BinaryIO, *, max_bytes: int) -> StoredArtifact:
         if not isinstance(max_bytes, int) or max_bytes < 1:
             raise ValueError("max_bytes must be positive")
+        if self.backend == "database":
+            return self._save_stream_database(tenant_id, stream, max_bytes=max_bytes)
         objects = self._tenant_dir(tenant_id) / "objects"
         objects.mkdir(parents=True, exist_ok=True)
         if os.name == "posix":
@@ -117,10 +145,61 @@ class ArtifactStore:
             raise
         return StoredArtifact(storage_key, size, digest.hexdigest())
 
+    def _save_stream_database(self, tenant_id: str, stream: BinaryIO,
+                              *, max_bytes: int) -> StoredArtifact:
+        if self._database is None:  # pragma: no cover - guarded by __init__
+            raise StorageError("database artifact backend is not configured")
+        tenant_digest = self._tenant_digest(tenant_id)
+        digest = hashlib.sha256()
+        chunks: list[bytes] = []
+        size = 0
+        while True:
+            chunk = stream.read(1024 * 1024)
+            if not chunk:
+                break
+            size += len(chunk)
+            if size > max_bytes:
+                raise StorageError("artifact exceeds the configured size limit")
+            digest.update(chunk)
+            chunks.append(chunk)
+        storage_key = secrets.token_hex(24)
+        data = b"".join(chunks)
+        created_at = datetime.now(timezone.utc).isoformat()
+        self._database.execute(
+            """INSERT INTO artifact_objects(storage_key,tenant_digest,size_bytes,sha256,data,created_at)
+               VALUES(?,?,?,?,?,?)""",
+            (storage_key, tenant_digest, size, digest.hexdigest(), data, created_at),
+        )
+        return StoredArtifact(storage_key, size, digest.hexdigest())
+
     def save_bytes(self, tenant_id: str, data: bytes, *, max_bytes: int) -> StoredArtifact:
         return self.save_stream(tenant_id, io.BytesIO(data), max_bytes=max_bytes)
 
+    def _read_database_row(self, tenant_id: str, storage_key: str) -> Mapping[str, object]:
+        if self._database is None:  # pragma: no cover - guarded by __init__
+            raise StorageError("database artifact backend is not configured")
+        key = self._valid_key(storage_key)
+        tenant_digest = self._tenant_digest(tenant_id)
+        row = self._database.query_one(
+            """SELECT size_bytes,data FROM artifact_objects
+               WHERE storage_key=? AND tenant_digest=?""",
+            (key, tenant_digest),
+        )
+        if row is None:
+            raise StorageError("artifact object is missing")
+        return row
+
     def read_bytes(self, tenant_id: str, storage_key: str, *, max_bytes: int) -> bytes:
+        if self.backend == "database":
+            row = self._read_database_row(tenant_id, storage_key)
+            if int(row["size_bytes"]) > max_bytes:
+                raise StorageError("artifact exceeds the configured size limit")
+            raw = row["data"]
+            if isinstance(raw, memoryview):
+                return raw.tobytes()
+            if isinstance(raw, bytearray):
+                return bytes(raw)
+            return bytes(raw)  # type: ignore[arg-type]
         path = self._object_path(tenant_id, storage_key)
         if not path.is_file():
             raise StorageError("artifact object is missing")
@@ -129,13 +208,43 @@ class ArtifactStore:
         return path.read_bytes()
 
     def open_for_read(self, tenant_id: str, storage_key: str) -> BinaryIO:
+        if self.backend == "database":
+            row = self._read_database_row(tenant_id, storage_key)
+            raw = row["data"]
+            if isinstance(raw, memoryview):
+                raw = raw.tobytes()
+            return io.BytesIO(bytes(raw))  # type: ignore[arg-type]
         path = self._object_path(tenant_id, storage_key)
         if not path.is_file():
             raise StorageError("artifact object is missing")
         return path.open("rb")
 
     def delete(self, tenant_id: str, storage_key: str) -> None:
+        if self.backend == "database":
+            if self._database is None:  # pragma: no cover - guarded by __init__
+                raise StorageError("database artifact backend is not configured")
+            self._database.execute(
+                "DELETE FROM artifact_objects WHERE storage_key=? AND tenant_digest=?",
+                (self._valid_key(storage_key), self._tenant_digest(tenant_id)),
+            )
+            return
         self._object_path(tenant_id, storage_key).unlink(missing_ok=True)
+
+    def check_ready(self) -> str | None:
+        """Return a readiness reason when local workspaces or object storage fail."""
+        try:
+            if not os.access(self.root, os.W_OK):
+                return "artifact-storage-unwritable"
+        except OSError:
+            return "artifact-storage-unwritable"
+        if self.backend == "database":
+            if self._database is None:  # pragma: no cover - guarded by __init__
+                return "artifact-storage-unavailable"
+            try:
+                self._database.query_all("SELECT storage_key FROM artifact_objects LIMIT 1")
+            except Exception:  # noqa: BLE001 - readiness must never raise
+                return "artifact-storage-unavailable"
+        return None
 
     # -- workspaces -----------------------------------------------------
     def create_workspace(self, job_id: str) -> Path:
@@ -162,6 +271,19 @@ class ArtifactStore:
         limits = limits or ArchiveLimits(max_total_bytes=max_bytes)
         destination = Path(destination)
         destination.mkdir(parents=True, exist_ok=True)
+        if self.backend == "database":
+            data = self.read_bytes(tenant_id, storage_key, max_bytes=max_bytes)
+            stream = io.BytesIO(data)
+            try:
+                if zipfile.is_zipfile(stream):
+                    stream.seek(0)
+                    with zipfile.ZipFile(stream) as archive:
+                        return self._extract_zip(archive, destination, limits)
+                stream.seek(0)
+                with tarfile.open(fileobj=stream, mode="r:gz") as archive:
+                    return self._extract_tar(archive, destination, limits)
+            except tarfile.TarError as exc:
+                raise StorageError("unsupported or corrupt project archive") from exc
         path = self._object_path(tenant_id, storage_key)
         if not path.is_file():
             raise StorageError("uploaded archive is missing")
@@ -260,6 +382,16 @@ class ArtifactStore:
             if candidate.is_dir():
                 return candidate
         return destination
+
+
+def artifact_store_for(settings: "ServerSettings", database: Database) -> ArtifactStore:
+    """Build the artifact store selected by ``AXYRON_SERVER_ARTIFACT_BACKEND``."""
+    return ArtifactStore(
+        settings.artifact_root,
+        secret=settings.secret_key,
+        database=database if settings.artifact_backend == "database" else None,
+        backend=settings.artifact_backend,
+    )
 
 
 class DownloadCapability:

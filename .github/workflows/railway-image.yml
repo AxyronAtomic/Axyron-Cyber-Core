@@ -50,6 +50,10 @@ jobs:
           tags: |
             ghcr.io/axyronatomic/axyron-core-railway:latest
             ghcr.io/axyronatomic/axyron-core-railway:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/AxyronAtomic/Axyron-Cyber-Core
+            org.opencontainers.image.description=Axyron Cyber Core all-in-one server (nginx, API, bwrap worker)
+            org.opencontainers.image.url=https://github.com/AxyronAtomic/Axyron-Cyber-Core
           provenance: false
           sbom: false
           cache-from: type=gha
