@@ -129,6 +129,7 @@ AXYRON_SERVER_ALLOWED_ORIGINS=https://sevyron.duckdns.org,https://api-sevyron.du
 AXYRON_SERVER_COOKIE_SECURE=1
 AXYRON_SERVER_DATABASE_URL=postgresql://axyron:<db-password>@127.0.0.1:5433/axyron?sslmode=require
 AXYRON_SERVER_SECRET_KEY=<48 random bytes, base64url without padding>
+AXYRON_SERVER_ARTIFACT_BACKEND=filesystem
 AXYRON_SERVER_ARTIFACT_ROOT=/var/lib/axyron/artifacts
 AXYRON_SERVER_ISOLATION_BACKEND=bwrap
 AXYRON_SERVER_REQUIRE_NONROOT_WORKER=1
@@ -159,6 +160,10 @@ Configuration guards enforced at startup in `staging`/`production`:
 - The process must bind loopback; TLS terminates at nginx.
 - `AXYRON_SERVER_ISOLATION_BACKEND=bwrap` is mandatory and the worker exits
   if bubblewrap attestation fails at startup.
+- `AXYRON_SERVER_ARTIFACT_BACKEND` is `filesystem` (default) or `database`.
+  `database` stores artifact objects in PostgreSQL (`artifact_objects`) for
+  hosts or Railway VM services without a persistent disk; readiness checks
+  that the table is reachable.
 
 `server.env` is not part of the repository; `deploy/secrets/` is gitignored.
 

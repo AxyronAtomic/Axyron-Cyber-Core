@@ -147,6 +147,7 @@ AXYRON_SERVER_ALLOWED_ORIGINS=https://sevyron.duckdns.org,https://api-sevyron.du
 AXYRON_SERVER_COOKIE_SECURE=1
 AXYRON_SERVER_DATABASE_URL=postgresql://axyron:<DB_PASSWORD>@127.0.0.1:5433/axyron?sslmode=require
 AXYRON_SERVER_SECRET_KEY=<SECRETO_BASE64URL_48_BYTES>
+AXYRON_SERVER_ARTIFACT_BACKEND=filesystem
 AXYRON_SERVER_ARTIFACT_ROOT=/var/lib/axyron/artifacts
 AXYRON_SERVER_ISOLATION_BACKEND=bwrap
 AXYRON_SERVER_REQUIRE_NONROOT_WORKER=1
@@ -396,27 +397,72 @@ MCP usa el mismo bearer token de `/api/v1/auth/login` o de la CLI:
 
 ---
 
-## 3. Despliegue en Railway (servicio todo-en-uno)
+## 3. Despliegue en Railway (servicio todo-en-uno sobre runtime VM)
 
 Esta variante usa un solo servicio Railway con nginx interno, API y worker.
-El tráfico público entra por el dominio HTTPS de Railway; dentro del
-contenedor nginx escucha en `$PORT` y la API solo en `127.0.0.1:8081`. El
-worker corre como usuario no root y valida `bwrap` al arrancar; si Railway
-bloquea los namespaces de usuario, el contenedor se detiene con un error
-explícito en lugar de fingir que ejecuta jobs.
+La diferencia clave con la variante inicial es que la imagen se construye y
+publica desde GitHub Actions en GHCR
+(`ghcr.io/axyronatomic/axyron-core-railway:latest`) y Railway la despliega
+como **Docker Image**, sin compilar el Dockerfile dentro de Railway.
+
+El motivo es el sandbox: Railway solo permite `bwrap` (namespaces de usuario)
+en el runtime VM de servicios creados directamente desde una imagen y sin
+volumen persistente. Los servicios creados desde Git/Dockerfile o con un
+volumen montado usan el runtime de contenedor y el worker falla cerrado con
+`bwrap: No permissions to create a new namespace`. Por eso:
+
+- **no** se monta volumen persistente en Railway;
+- los artefactos privados se guardan en PostgreSQL con
+  `AXYRON_SERVER_ARTIFACT_BACKEND=database`;
+- `/var/lib/axyron/artifacts` queda solo como directorio efímero de
+  workspaces locales del worker.
 
 ### 3.1 Archivos que ya están en el repositorio
 
-- `railway.toml`: usa `deploy/railway/Dockerfile` y healthcheck
-  `/api/v1/health/live`.
+- `.github/workflows/railway-image.yml`: construye la imagen `linux/amd64` con
+  `deploy/railway/Dockerfile` y la publica en GHCR con las etiquetas `latest`
+  y `sha-<commit>`.
+- `railway.toml`: solo contiene ajustes de ejecución (healthcheck
+  `/api/v1/health/ready`, política de reinicio). No se usa para construir la
+  imagen en Railway.
 - `deploy/railway/Dockerfile`: imagen Python 3.12 con `bubblewrap`, `nginx`,
   API y worker.
-- `deploy/railway/entrypoint.py`: prepara el volumen, renderiza nginx y
-  supervisa los tres procesos.
+- `deploy/railway/entrypoint.py`: prepara el directorio de estado efímero,
+  renderiza nginx y supervisa los tres procesos.
 - `deploy/railway/nginx.conf.template`: proxy interno con HSTS, límites de
   tasa, streaming de artefactos y `X-Forwarded-Proto: https`.
 
-### 3.2 Autenticación y creación del proyecto
+### 3.2 Publicar la imagen en GHCR
+
+Un push a `main` que modifique `core/**`, `deploy/railway/**`,
+`.github/workflows/railway-image.yml`, `pyproject.toml` o los otros paths del
+workflow publica una imagen nueva. También se puede lanzar manualmente:
+
+```bash
+gh workflow run "Publish Railway image" --repo AxyronAtomic/Axyron-Cyber-Core
+gh run list --workflow "Publish Railway image" --repo AxyronAtomic/Axyron-Cyber-Core --limit 3
+gh run watch <run-id> --repo AxyronAtomic/Axyron-Cyber-Core --exit-status
+```
+
+El paquete GHCR debe ser **público** para que Railway pueda descargarlo en el
+plan Trial/Hobby sin credenciales de registro privado. El workflow etiqueta la
+imagen con `org.opencontainers.image.source` para vincularla al repositorio.
+Si el paquete aparece como `private`, cámbialo una sola vez en GitHub:
+`https://github.com/orgs/AxyronAtomic/packages/container/package/axyron-core-railway/settings`
+→ **Danger Zone** → **Change visibility** → **Public**.
+
+Comprueba el pull anónimo (sin credenciales):
+
+```bash
+TOKEN=$(curl -fsS "https://ghcr.io/token?scope=repository:axyronatomic/axyron-core-railway:pull&service=ghcr.io" \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+curl -fsS -o /dev/null -w 'manifest=%{http_code}\n' \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+  https://ghcr.io/v2/axyronatomic/axyron-core-railway/manifests/latest
+```
+
+### 3.3 Crear el proyecto y el servicio desde la imagen
 
 ```bash
 railway login
@@ -424,10 +470,17 @@ railway whoami
 cd /opt/axyron   # o tu checkout del repo
 railway init --name axyron-cyber-core
 railway add --database postgres
-railway add --service axyron-core
-railway volume add --service axyron-core --mount-path /var/lib/axyron
+railway add --service axyron-core \
+  --image ghcr.io/axyronatomic/axyron-core-railway:latest
 railway status
 ```
+
+> **Importante:** crea el servicio directamente a partir de la imagen. Si
+> conviertes un servicio que venía de Git/Dockerfile con
+> `railway service source connect --image ...`, puede conservar el runtime de
+> contenedor y seguir fallando al atestar `bwrap`. En ese caso elimina el
+> servicio y créalo de nuevo desde la imagen. Tampoco montes
+> `railway volume add`: un volumen fuerza el runtime restringido.
 
 Genera el dominio público del servicio (anota el hostname que devuelva):
 
@@ -443,7 +496,7 @@ en logs compartidos). Railway expone `DATABASE_PUBLIC_URL`; añade
 AXYRON_SERVER_DATABASE_URL=postgresql://...@...rlwy.net:<puerto>/railway?sslmode=require
 ```
 
-### 3.3 Variables del servicio `axyron-core`
+### 3.4 Variables del servicio `axyron-core`
 
 Configura en Railway → servicio `axyron-core` → Variables (o con
 `railway variable set --service axyron-core ...`):
@@ -459,6 +512,7 @@ AXYRON_SERVER_ALLOWED_ORIGINS=https://<dominio-railway>
 AXYRON_SERVER_COOKIE_SECURE=1
 AXYRON_SERVER_DATABASE_URL=<DATABASE_PUBLIC_URL_DE_RAILWAY>?sslmode=require
 AXYRON_SERVER_SECRET_KEY=<SECRETO_BASE64URL_48_BYTES>
+AXYRON_SERVER_ARTIFACT_BACKEND=database
 AXYRON_SERVER_ARTIFACT_ROOT=/var/lib/axyron/artifacts
 AXYRON_SERVER_ISOLATION_BACKEND=bwrap
 AXYRON_SERVER_REQUIRE_NONROOT_WORKER=1
@@ -479,15 +533,31 @@ Importante:
   coinciden, el entrypoint falla al arrancar.
 - `AXYRON_SERVER_BIND_HOST=127.0.0.1` es obligatorio en producción; nginx es
   el único proceso que escucha en `$PORT`.
+- `AXYRON_SERVER_ARTIFACT_BACKEND=database` guarda los objetos en la tabla
+  PostgreSQL `artifact_objects` (migración `0003_artifact_objects`). El
+  endpoint `/api/v1/health/ready` comprueba que esa tabla responde.
 - No pongas `AXYRON_SERVER_DATABASE_URL` con `sslmode=disable`: producción lo
   rechaza.
+- No definas `RAILWAY_DOCKERFILE_PATH`: este servicio no compila el Dockerfile
+  en Railway.
 
-### 3.4 Despliegue y verificación
+### 3.5 Despliegue, actualización y verificación
+
+El primer deploy ocurre al crear el servicio desde la imagen. Para desplegar
+de nuevo la última imagen publicada:
 
 ```bash
-railway up --service axyron-core --detach
-railway logs --service axyron-core
+railway redeploy --service axyron-core --yes
+railway logs --service axyron-core --lines 100
 ```
+
+Para que cada push a `main` que publique una imagen nueva actualice Railway
+automáticamente, activa **Image Auto Updates** en Railway → servicio →
+**Settings → Source → Configure Auto Updates** y elige la ventana (por
+ejemplo **Anytime**). Railway vigila la etiqueta `:latest` en GHCR y redespliega
+cuando cambia el digest. Si prefieres controlar el momento, deja las
+auto-actualizaciones desactivadas y ejecuta `railway redeploy` después de cada
+workflow.
 
 Espera a que Railway pase el healthcheck y comprueba:
 
@@ -500,20 +570,20 @@ curl -sSI "$BASE/api/v1/health/live" \
   | grep -Ei 'strict-transport|content-security|x-frame'
 ```
 
-En los logs deben aparecer `server-listening` (con `auth_mode=self_hosted`) y
-`worker.started` (con `isolation=bwrap`). Si ves:
+En los logs deben aparecer `Booting VM for replica 1`, `server-listening` (con
+`auth_mode=self_hosted`) y `worker.started` (con `isolation=bwrap`). Si ves:
 
 ```text
 worker refused to start: sandbox attestation failed: bwrap: ...
 ```
 
-significa que el runtime de Railway no permite crear namespaces de usuario no
-privilegiados. En ese caso Railway no puede alojar el worker de jobs con el
-backend de producción; habría que usar un VPS/host con systemd para el worker
-o adaptar la arquitectura (por ejemplo almacenamiento compartido y worker
-fuera de Railway). No cambies a `restricted-process` en producción.
+significa que el servicio no está corriendo en el runtime VM (por ejemplo,
+porque se creó desde Git/Dockerfile o tiene un volumen montado). Revisa que
+la fuente sea la imagen pública y que no haya volúmenes adjuntos; si el
+servicio viene de un origen Git antiguo, elimínalo y créalo de nuevo desde la
+imagen. No cambies a `restricted-process` en producción.
 
-### 3.5 Provisionar owner en Railway
+### 3.6 Provisionar owner en Railway
 
 Desde el checkout local con el venv instalado, ejecuta el admin CLI con las
 variables del servicio Railway inyectadas por `railway run`:
@@ -537,7 +607,7 @@ railway run --service axyron-core -- python -m core.server.admin plan set \
 `railway run` no debe usarse para imprimir variables con secretos; redirige o
 evita `railway variable list --kv` en logs compartidos.
 
-### 3.6 Ejecutar la CLI contra Railway
+### 3.7 Ejecutar la CLI contra Railway
 
 ```bash
 python3 axyron.pyz login --server https://<dominio-railway> \
@@ -552,7 +622,7 @@ Para MCP contra Railway usa `https://<dominio-railway>/mcp` con el mismo
 bearer token y el flujo `initialize` → `notifications/initialized` →
 `tools/list` → `tools/call` descrito en la sección 2.10.
 
-### 3.7 Dominios personalizados en Railway
+### 3.8 Dominios personalizados en Railway
 
 1. Railway → servicio `axyron-core` → **Settings → Networking → Custom
    Domain** (o `railway domain <dominio> --service axyron-core --port 8080`).
@@ -576,23 +646,28 @@ railway variable set --service axyron-core \
   AXYRON_SERVER_PUBLIC_BASE_URL=https://api-sevyron.<tu-dominio>
 railway variable set --service axyron-core \
   AXYRON_SERVER_ALLOWED_ORIGINS=https://sevyron.<tu-dominio>,https://api-sevyron.<tu-dominio>,https://admin-sevyron.<tu-dominio>
-railway up --service axyron-core --detach
+railway redeploy --service axyron-core --yes
 ```
 
 Recuerda: los dominios `*.duckdns.org` no se pueden verificar como Custom
 Domains de Railway porque DuckDNS no ofrece CNAME/TXT de entrada. Para Railway
 usa `*.up.railway.app` o un dominio propio.
 
-### 3.8 Volumen, persistencia y respaldo
+### 3.9 Persistencia, almacenamiento y respaldo
 
-- El volumen `/var/lib/axyron` guarda los artefactos privados y workspaces.
-  Debe montarse siempre en la misma ruta para no perder objetos.
+- Los artefactos privados (proyectos subidos y resultados de jobs) se guardan
+  en PostgreSQL, en la tabla `artifact_objects`, porque el servicio Railway no
+  monta volumen persistente. Los backups de PostgreSQL incluyen esos objetos.
+- `/var/lib/axyron` y `/tmp` son almacenamiento efímero por deployment: solo
+  contienen workspaces temporales del worker. Al reiniciar o redesplegar se
+  recrean y los jobs en curso pueden recuperarse según el lease del worker.
 - PostgreSQL en Railway es un servicio aparte; activa sus backups o programa
   `pg_dump` y guarda copias cifradas fuera del proyecto.
 - El `SECRET_KEY` firma access/refresh tokens, CSRF y capacidades de descarga.
   Rotarlo obliga a un re-login planificado.
-- Si Railway reinicia o redespliega el servicio, el volumen persiste los
-  archivos; los jobs en curso pueden recuperarse según el lease del worker.
+- En un host/VPS con disco persistente puedes seguir usando
+  `AXYRON_SERVER_ARTIFACT_BACKEND=filesystem` (valor por defecto) con
+  `AXYRON_SERVER_ARTIFACT_ROOT=/var/lib/axyron/artifacts`.
 
 ---
 

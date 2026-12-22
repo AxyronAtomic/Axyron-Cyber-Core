@@ -5,7 +5,7 @@
 # axyron user and refuses to start if bubblewrap attestation fails.
 #
 # For a host/VPS deployment use deploy/Dockerfile (API-only) and systemd for
-# the worker instead. See docs/RAILWAY_DEPLOYMENT.md.
+# the worker instead. See docs/DEPLOYMENT_STEP_BY_STEP.md.
 FROM python:3.12-slim AS build
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
