@@ -391,7 +391,7 @@
     clear(box);
     const skills = detail.skills || [];
     const skillTable = h('div', { class: 'table-wrap' },
-      h('table', {},
+      h('table', { class: 'skills-table' },
         h('thead', {}, h('tr', {},
           h('th', { text: 'Skill' }), h('th', { text: 'Analyze' }), h('th', { text: 'Read-only tools' }))),
         h('tbody', {},
