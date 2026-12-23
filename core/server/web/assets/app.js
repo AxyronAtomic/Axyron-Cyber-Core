@@ -31,6 +31,10 @@
           for (const [name, attr] of Object.entries(value)) {
             if (attr !== null && attr !== undefined && attr !== false) node.setAttribute(name, attr);
           }
+        } else if (key === 'dataset') {
+          for (const [name, dataValue] of Object.entries(value)) {
+            if (dataValue !== null && dataValue !== undefined) node.dataset[name] = String(dataValue);
+          }
         } else if (key in node && key !== 'list') node[key] = value;
         else node.setAttribute(key, value);
       }
@@ -311,7 +315,7 @@
         ['Executions / month', limits.executions_per_month],
         ['Concurrent jobs', limits.concurrent_jobs],
         ['Enabled agents', limits.enabled_agents],
-        ['Storage bytes', formatBytes(limits.artifact_storage_bytes)],
+        ['Storage limit', formatBytes(limits.artifact_storage_bytes)],
         ['Tool access', subscription.tool_access || '—'],
       ])));
     const quota = me.quota;
@@ -479,12 +483,13 @@
       return;
     }
     for (const job of jobs) {
-      list.append(h('div', {
-        class: `item${state.selectedJob === job.id ? ' selected' : ''}`,
+      list.append(h('button', {
+        type: 'button',
+        class: `item item-button${state.selectedJob === job.id ? ' selected' : ''}`,
         dataset: { jobId: job.id },
         on: { click: () => selectJob(job.id).catch(fail) },
       },
-      h('div', { class: 'meta' },
+      h('span', { class: 'meta' },
         h('strong', { text: job.agent_id }),
         h('span', { class: 'muted small', text: `${job.id} · ${formatDate(job.created_at)}` })),
       badge(job.status)));
