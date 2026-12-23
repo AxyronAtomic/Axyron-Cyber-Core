@@ -47,7 +47,8 @@ class CatalogRuntime:
         p=dict(params)
         if tool_id in {"web_search"}: return {"query":p.get("query",target)}
         if tool_id in {"web_browser","http_client","url_analyzer"}: return {"url":p.get("url",target if target.startswith('http') else f'https://{target}')}
-        if tool_id in {"web_scraper","html_parser","document_parser"}: return {"html":p.get("html",p.get("content",f"<html><title>{target}</title></html>"))}
+        if tool_id in {"web_scraper","html_parser"}: return {"html":p.get("html",p.get("content",f"<html><title>{target}</title></html>"))}
+        if tool_id=="document_parser": return {"content":p.get("content",p.get("text",target))}
         if tool_id in {"dom_inspector"}: return {"html":p.get("html",f"<div>{target}</div>"),"selector":p.get("selector","div")}
         if tool_id in {"dns_lookup","tls_inspector"}: return {"host":p.get("host",target)}
         if tool_id in {"whois_lookup"}: return {"query":p.get("query",target)}
@@ -74,11 +75,17 @@ class CatalogRuntime:
             ) if key in p}
         if tool_id == "memory_manager":
             # Principal and task identity are injected from ToolInvocation context.
-            return {key: p[key] for key in ("action", "query", "case_id", "limit") if key in p}
-        if tool_id in {"package_manager","git_manager","process_manager","docker_manager","kubernetes_manager","deployment_manager","ci_cd_manager","database_manager","model_registry","task_scheduler","policy_engine","permission_manager","approval_manager","incident_manager","knowledge_graph"}:
+            args={key: p[key] for key in ("action", "query", "case_id", "limit") if key in p}
+            args.setdefault("action", "stats")
+            return args
+        if tool_id in {"package_manager","docker_manager","kubernetes_manager","deployment_manager","ci_cd_manager","model_registry","task_scheduler","permission_manager","approval_manager"}:
             return {"action":p.get("action","status")}
         if tool_id=="shell_executor": return {"command":p.get("command","echo ok")}
         if tool_id=="file_manager": return {"action":p.get("action","exists"),"path":p.get("path",".")}
+        if tool_id=="git_manager":
+            args={"action":p.get("action","status")}
+            if "repo" in p: args["repo"]=p["repo"]
+            return args
         if tool_id=="cloud_manager":
             target_project_id = target.removeprefix("railway:project:") if target.startswith("railway:project:") else None
             args = {
@@ -92,7 +99,14 @@ class CatalogRuntime:
             return {key: value for key, value in args.items() if value is not None}
         if tool_id=="monitoring_client": return {"query":p.get("query","status")}
         if tool_id=="log_collector": return {"source":p.get("source","local")}
-        if tool_id=="sql_executor": return {"query":p.get("query","SELECT 1")}
+        if tool_id=="sql_executor":
+            args={"query":p.get("query","SELECT 1")}
+            if "db_path" in p: args["db_path"]=p["db_path"]
+            return args
+        if tool_id=="database_manager":
+            args={"action":p.get("action","tables")}
+            if "db_path" in p: args["db_path"]=p["db_path"]
+            return args
         if tool_id=="vector_search": return {"query":p.get("query",target)}
         if tool_id=="embedding_generator": return {"text":p.get("text",target)}
         if tool_id=="data_transformer": return {"data":p.get("data",{"target":target}),"operation":p.get("operation","keys")}
@@ -102,7 +116,34 @@ class CatalogRuntime:
                 "prompt": p.get("prompt", target),
                 "max_output_tokens": p.get("max_output_tokens", 2048),
             }
-        if tool_id=="model_evaluator": return {"model":p.get("model","local")}
+        if tool_id=="model_evaluator":
+            args={"model":p.get("model","local")}
+            if "cases" in p: args["cases"]=p["cases"]
+            return args
+        if tool_id=="analytics_engine":
+            args={"operation":p.get("operation","summary"),"values":p.get("values",[])}
+            for key in ("x","horizon","threshold","scenarios"):
+                if key in p: args[key]=p[key]
+            return args
+        if tool_id=="training_config_validator":
+            return {"config":p.get("config",{})}
+        if tool_id=="policy_engine":
+            return {
+                "action":p.get("action","preview"),
+                "action_name":p.get("action_name",p.get("action","analyze")),
+                "resource":p.get("resource",target),
+                "principal_id":p.get("principal_id","catalog-preview"),
+            }
+        if tool_id=="knowledge_graph":
+            args={"action":p.get("action","query")}
+            for key in ("nodes","edges","node","goal"):
+                if key in p: args[key]=p[key]
+            return args
+        if tool_id=="process_manager": return {"action":p.get("action","list")}
+        if tool_id=="incident_manager":
+            args={"action":p.get("action","list")}
+            if "principal_id" in p: args["principal_id"]=p["principal_id"]
+            return args
         if tool_id=="reasoning_engine": return {"problem":p.get("problem",target)}
         if tool_id=="planner_engine": return {"goal":p.get("goal",target)}
         if tool_id=="agent_orchestrator": return {"task":p.get("task",target)}

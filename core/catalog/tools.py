@@ -889,7 +889,7 @@ def h_debugger(args=None, **kwargs):
                next_actions=[h["checks"][0] for h in hypotheses[:3]])
 
 def h_profiler(args=None, **kwargs):
-    """Deterministic local profiling for a Python source file via AST.
+    """Deterministic local profiling for a Python source file or directory via AST.
 
     Reports function inventory, parameter counts and static complexity
     (branch/loop counts) as a structural profile. No code execution.
@@ -897,29 +897,47 @@ def h_profiler(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     target=_text(args.get("target"),"target")
     p=_safe_workspace_path(target)
-    if not p.exists() or not p.is_file():
-        raise ValueError("target must be an existing Python file")
-    try:
-        tree=ast.parse(p.read_text(encoding="utf-8", errors="replace"))
-    except SyntaxError as exc:
-        raise ValueError(f"target is not valid Python: {exc.msg}") from exc
+    if not p.exists():
+        raise ValueError("target must be an existing Python file or directory")
+    if p.is_file():
+        sources=[p]
+    else:
+        sources=sorted(q for q in p.rglob("*.py") if "__pycache__" not in q.parts)[:100]
+    if not sources:
+        return _partial("profiler","no-python-sources-found",target=str(p),function_count=0,
+                        functions=[],classes=[],complexity={"branches":0,"loops":0,"functions":0},
+                        mode="static-structural-no-execution")
     functions=[]
     classes=[]
     complexity={"branches":0,"loops":0,"functions":0}
-    for node in ast.walk(tree):
-        if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)):
-            complexity["functions"]+=1
-            params=len(node.args.args)
-            raises=len([n for n in ast.walk(node) if isinstance(n,ast.Raise)])
-            functions.append({"name":node.name,"params":params,"raises":raises,"line":node.lineno})
-        elif isinstance(node,ast.ClassDef):
-            methods=len([n for n in node.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef))])
-            classes.append({"name":node.name,"methods":methods})
-        elif isinstance(node,(ast.If,ast.IfExp)):
-            complexity["branches"]+=1
-        elif isinstance(node,(ast.For,ast.While,ast.AsyncFor)):
-            complexity["loops"]+=1
-    return _ok("profiler",target=str(p),function_count=len(functions),
+    parsed=0
+    for src_path in sources:
+        try:
+            tree=ast.parse(src_path.read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError as exc:
+            if p.is_file():
+                raise ValueError(f"target is not valid Python: {exc.msg}") from exc
+            continue
+        parsed+=1
+        rel=str(src_path.relative_to(Path.cwd().resolve())) if src_path.is_absolute() else str(src_path)
+        for node in ast.walk(tree):
+            if isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef)):
+                complexity["functions"]+=1
+                params=len(node.args.args)
+                raises=len([n for n in ast.walk(node) if isinstance(n,ast.Raise)])
+                functions.append({"name":node.name,"file":rel,"params":params,"raises":raises,"line":node.lineno})
+            elif isinstance(node,ast.ClassDef):
+                methods=len([n for n in node.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef))])
+                classes.append({"name":node.name,"file":rel,"methods":methods})
+            elif isinstance(node,(ast.If,ast.IfExp)):
+                complexity["branches"]+=1
+            elif isinstance(node,(ast.For,ast.While,ast.AsyncFor)):
+                complexity["loops"]+=1
+    if parsed==0:
+        return _partial("profiler","no-parseable-python-sources",target=str(p),function_count=0,
+                        functions=[],classes=[],complexity=complexity,
+                        mode="static-structural-no-execution")
+    return _ok("profiler",target=str(p),files_profiled=parsed,function_count=len(functions),
                functions=functions[:100],classes=classes[:50],complexity=complexity,
                mode="static-structural-no-execution")
 
@@ -1453,6 +1471,8 @@ def h_training_config_validator(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     cfg=args.get("config")
     if not isinstance(cfg,dict): raise ValueError("config must be an object")
+    if not cfg:
+        return _unavailable("training_config_validator","training-config-required",valid=False,execution_started=False)
     allowed={"framework","epochs","batch_size","learning_rate","optimizer","precision","checkpoint_every","dataset_ref"}
     unknown=set(cfg)-allowed
     if unknown: raise ValueError(f"unsupported config fields: {sorted(unknown)}")
@@ -1480,7 +1500,9 @@ def h_analytics_engine(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     operation=_text(args.get("operation"),"operation")
     values=args.get("values")
-    if not isinstance(values,list) or not values: raise ValueError("values must be a non-empty list")
+    if not isinstance(values,list): raise ValueError("values must be a list")
+    if not values:
+        return _unavailable("analytics_engine","numeric-values-required",operation=operation,values=[])
     try: xs=[float(v) for v in values]
     except (TypeError,ValueError) as exc: raise ValueError("values must contain numbers") from exc
     import math
@@ -1700,8 +1722,10 @@ def h_model_evaluator(args=None, **kwargs):
     if not isinstance(args, dict): args = kwargs
     model=_text(args.get("model"),"model")
     cases=args.get("cases",[])
-    if not isinstance(cases,list) or not cases or len(cases)>1000:
-        raise ValueError("cases must be a non-empty list with at most 1000 items")
+    if not isinstance(cases,list) or len(cases)>1000:
+        raise ValueError("cases must be a list with at most 1000 items")
+    if not cases:
+        return _unavailable("model_evaluator","labeled-cases-required",model=model,cases=[])
     total=0; exact=0; tp=fp=tn=fn=0; refusals=0
     labels_seen=set()
     for case in cases[:1000]:
@@ -1944,7 +1968,7 @@ S("deployment_manager","Deployment Manager","Deployments",{"type":"object","requ
 S("ci_cd_manager","CI/CD Manager","CI/CD",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("infra.cicd",),handler=h_ci_cd_manager),
 S("monitoring_client","Monitoring Client","Monitoring",{"type":"object","properties":{"query":{"type":"string"}},"additionalProperties":False},anyobj,("infra.monitor",),handler=h_monitoring_client),
 S("log_collector","Log Collector","Collect logs",{"type":"object","required":["source"],"properties":{"source":{"type":"string"}},"additionalProperties":False},anyobj,("infra.logs",),handler=h_log_collector),
-S("sql_executor","SQL Executor","Execute SQL",{"type":"object","required":["query"],"properties":{"query":{"type":"string"}},"additionalProperties":False},anyobj,("data.sql",),handler=h_sql_executor),
+S("sql_executor","SQL Executor","Execute SQL",{"type":"object","required":["query"],"properties":{"query":{"type":"string"},"db_path":{"type":"string"}},"additionalProperties":False},anyobj,("data.sql",),handler=h_sql_executor),
 S("database_manager","Database Manager","DB admin",{"type":"object","required":["action"],"properties":{"action":{"type":"string"}},"additionalProperties":True},anyobj,("data.db",),handler=h_database_manager),
 S("vector_search","Vector Search","Vector search",{"type":"object","required":["query"],"properties":{"query":{"type":"string"}},"additionalProperties":True},anyobj,("data.vector",),handler=h_vector_search),
 S("embedding_generator","Embedding Generator","Embeddings",{"type":"object","required":["text"],"properties":{"text":{"type":"string"}},"additionalProperties":False},anyobj,("data.embed",),handler=h_embedding_generator),
