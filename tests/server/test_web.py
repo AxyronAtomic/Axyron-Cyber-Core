@@ -75,6 +75,11 @@ class PanelTests(unittest.TestCase):
         self.assertIn(b"<form id=\"login-form\"", response["body"])
         self.assertIn(b"<form id=\"platform-form\"", response["body"])
         self.assertNotIn(b"<script>", response["body"])
+        self.assertNotIn(b"style=", response["body"])
+        self.assertLess(
+            response["body"].index(b"id=\"banner\""),
+            response["body"].index(b"id=\"app-view\""),
+        )
 
     def test_auth_methods_reports_the_enabled_sign_in(self) -> None:
         response = self.request("GET", "/api/v1/auth/methods")

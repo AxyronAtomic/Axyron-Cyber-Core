@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Axyron">
-  <rect width="64" height="64" rx="14" fill="#0b1220"/>
-  <path d="M32 10 54 22v20L32 54 10 42V22z" fill="none" stroke="#38bdf8" stroke-width="4"/>
-  <path d="M32 22v20M22 32h20" stroke="#e2e8f0" stroke-width="4" stroke-linecap="round"/>
+  <rect width="64" height="64" rx="15" fill="#0d4a45"/>
+  <path d="M32 12 51 23v18L32 52 13 41V23z" fill="none" stroke="#f4faf8" stroke-width="3.5"/>
+  <circle cx="32" cy="32" r="5.5" fill="#f0c88b"/>
 </svg>

@@ -58,8 +58,8 @@
     return list;
   }
 
-  function badge(status) {
-    return h('span', { class: `badge ${status || ''}`, text: status || 'unknown' });
+  function badge(status, label) {
+    return h('span', { class: `badge ${status || ''}`, text: label || status || 'unknown' });
   }
 
   function formatDate(value) {
@@ -72,7 +72,35 @@
     const size = Number(value || 0);
     if (size < 1024) return `${size} B`;
     if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KiB`;
-    return `${(size / (1024 * 1024)).toFixed(1)} MiB`;
+    if (size < 1024 * 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MiB`;
+    return `${(size / (1024 * 1024 * 1024)).toFixed(1)} GiB`;
+  }
+
+  function humanize(value) {
+    const text = String(value || '').replace(/[_-]+/g, ' ').trim();
+    if (!text) return '—';
+    return text.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+  }
+
+  const TOOL_ACCESS_LABELS = {
+    read_only_proposals: 'Read-only proposals',
+    controlled: 'Controlled execution',
+    contract: 'Contract',
+  };
+
+  function formatCount(value) {
+    const number = Number(value || 0);
+    return Number.isFinite(number) ? number.toLocaleString() : String(value);
+  }
+
+  function metric(label, valueText, value, max) {
+    const limit = Number(max) > 0 ? Number(max) : 1;
+    const used = Math.min(Math.max(Number(value) || 0, 0), limit);
+    return h('div', { class: 'metric' },
+      h('div', { class: 'metric-head' },
+        h('span', { text: label }),
+        h('strong', { text: valueText })),
+      h('progress', { attrs: { max: String(limit), value: String(used), 'aria-label': label } }));
   }
 
   let toastTimer = null;
@@ -102,8 +130,34 @@
     return Array.from(random, (byte) => byte.toString(16).padStart(2, '0')).join('');
   }
 
+  const ERROR_MESSAGES = {
+    'invalid-credentials': 'The email or password is incorrect.',
+    'invalid-platform': 'This device type is not supported for sign-in.',
+    'rate-limit-exceeded': 'Too many requests. Wait a moment and try again.',
+    'authentication-required': 'Sign in to continue.',
+    'csrf-token-invalid': 'Your session expired. Refresh the page and try again.',
+    'active-paid-subscription-required': 'An active paid subscription is required for this workspace.',
+    'agent-not-entitled': 'This agent is not included in your current plan.',
+    'agent-not-found': 'That agent is not available.',
+    'agent-has-no-read-only-analysis-skill': 'This agent has no read-only analysis skill available.',
+    'execution-mode-not-supported': 'Only read-only analysis runs are supported here.',
+    'project-artifact-not-found': 'The uploaded project could not be found. Upload it again.',
+    'invalid-target': 'The target must be a folder inside the uploaded project.',
+    'invalid-project-archive': 'The project archive could not be opened. Use a .zip, .tar.gz or .tgz file.',
+    'unsupported-media-type': 'Use a .zip, .tar.gz or .tgz project archive.',
+    'upload-too-large': 'The archive is larger than the upload limit.',
+    'artifact-storage-quota-exceeded': 'The workspace storage limit is full.',
+    'job-not-found': 'That run no longer exists.',
+    'approval-not-found': 'That approval no longer exists.',
+    'not-found': 'The requested item could not be found.',
+    'service-unavailable': 'The service is temporarily unavailable. Try again shortly.',
+    'database-unavailable': 'The service is temporarily unavailable. Try again shortly.',
+  };
+
   function describeError(error) {
     if (!error) return 'unknown error';
+    if (error.name === 'TypeError') return 'Network error. Check your connection and try again.';
+    if (error.code && ERROR_MESSAGES[error.code]) return ERROR_MESSAGES[error.code];
     const code = error.code ? `${error.code}` : 'request-failed';
     const message = error.message && error.message !== error.code ? `: ${error.message}` : '';
     return `${code}${message}`;
@@ -198,6 +252,7 @@
   function showLogin(message) {
     stopJobPoll();
     state.me = null;
+    hideBoot();
     $('app-view').hidden = true;
     $('session-box').hidden = true;
     $('login-view').hidden = false;
@@ -210,7 +265,13 @@
     ensureMethods().then(() => { applyLoginMethods(); focusLogin(); }).catch(() => {});
   }
 
+  function hideBoot() {
+    const boot = $('boot');
+    if (boot) boot.hidden = true;
+  }
+
   function showApp() {
+    hideBoot();
     $('login-view').hidden = true;
     $('app-view').hidden = false;
     $('session-box').hidden = false;
@@ -221,6 +282,7 @@
     state.me = me;
     const account = me.account || {};
     $('session-email').textContent = account.email || '';
+    $('session-avatar').textContent = String(account.email || '?').trim().charAt(0).toUpperCase() || '?';
     showApp();
     switchView('overview', { force: true });
   }
@@ -258,7 +320,10 @@
     if (view !== 'runs') stopJobPoll();
     state.view = view;
     document.querySelectorAll('.tab').forEach((tab) => {
-      tab.classList.toggle('active', tab.dataset.view === view);
+      const active = tab.dataset.view === view;
+      tab.classList.toggle('active', active);
+      if (active) tab.setAttribute('aria-current', 'page');
+      else tab.removeAttribute('aria-current');
     });
     document.querySelectorAll('.view').forEach((section) => {
       section.hidden = section.id !== `view-${view}`;
@@ -268,7 +333,7 @@
       overview: () => loadOverview(),
       agents: () => loadAgents(),
       tools: () => loadTools(),
-      runs: () => loadRuns(),
+      runs: () => loadRuns(options),
       approvals: () => loadApprovals(),
       audit: () => loadAudit(),
       devices: () => loadDevices(),
@@ -281,56 +346,78 @@
   function renderOverview(me) {
     const account = me.account || {};
     const tenant = me.tenant || {};
+    const subscription = me.subscription;
+    const actions = $('overview-actions');
+    if (actions) actions.hidden = !subscription;
     const accountBox = $('overview-account');
     clear(accountBox);
+    const initial = String(account.email || tenant.name || '?').trim().charAt(0).toUpperCase() || '?';
     accountBox.append(h('div', { class: 'card' },
-      h('h2', { text: 'Account' }),
+      h('div', { class: 'profile-head' },
+        h('div', { class: 'avatar', attrs: { 'aria-hidden': 'true' }, text: initial }),
+        h('div', {},
+          h('h2', { text: tenant.name || 'Account' }),
+          h('p', { class: 'muted small', text: account.email || '—' }))),
       dl([
-        ['Email', account.email],
-        ['Role', account.role],
-        ['Tenant', tenant.name || account.tenant_id],
-        ['Tenant id', account.tenant_id],
-        ['Device', account.device_id],
-        ['Session', account.session_id],
+        ['Role', humanize(account.role)],
+        ['Tenant ID', account.tenant_id],
+        ['Device ID', account.device_id],
+        ['Session ID', account.session_id],
       ])));
+    if (subscription) accountBox.append(h('div', { class: 'card' },
+      h('h2', { text: 'Start an analysis' }),
+      h('ol', { class: 'steps' },
+        h('li', {}, h('strong', { text: 'Choose an agent and skill' }),
+          h('span', { text: 'Use only the agents enabled by your plan.' })),
+        h('li', {}, h('strong', { text: 'Upload a project archive' }),
+          h('span', { text: 'Send a .zip, .tar.gz or .tgz file to your private workspace.' })),
+        h('li', {}, h('strong', { text: 'Follow progress and collect results' }),
+          h('span', { text: 'Open Runs to see status, events and downloadable artifacts.' }))),
+      h('div', { class: 'run-actions' },
+        h('button', { type: 'button', text: 'New analysis', on: { click: () => switchView('runs') } }))));
 
     const planBox = $('overview-plan');
     clear(planBox);
-    const subscription = me.subscription;
     if (!subscription) {
       planBox.append(h('div', { class: 'card' },
         h('h2', { text: 'Plan and license' }),
-        h('p', { text: 'No active paid subscription is attached to this tenant.' }),
+        h('p', { text: 'No active paid subscription is attached to this workspace.' }),
         h('p', { class: 'muted', text: 'A free AXYRON ATOMIC account does not grant Cyber Core execution. Execution stays blocked until the Platform issues a paid entitlement.' })));
       return;
     }
     const limits = subscription.limits || {};
     planBox.append(h('div', { class: 'card' },
-      h('h2', { text: 'Plan and license' }),
+      h('div', { class: 'plan-head' },
+        h('div', {},
+          h('p', { class: 'plan-name', text: humanize(subscription.plan_id) }),
+          h('p', { class: 'muted small', text: `Period ends ${formatDate(subscription.period_end)}` })),
+        badge(subscription.status, humanize(subscription.status))),
       dl([
-        ['Plan', subscription.plan_id],
-        ['Status', subscription.status],
-        ['Period start', formatDate(subscription.period_start)],
-        ['Period end', formatDate(subscription.period_end)],
-        ['Executions / month', limits.executions_per_month],
-        ['Concurrent jobs', limits.concurrent_jobs],
-        ['Enabled agents', limits.enabled_agents],
+        ['Period', `${formatDate(subscription.period_start)} – ${formatDate(subscription.period_end)}`],
+        ['Executions / month', formatCount(limits.executions_per_month)],
+        ['Concurrent jobs', formatCount(limits.concurrent_jobs)],
+        ['Enabled agents', formatCount(limits.enabled_agents)],
         ['Storage limit', formatBytes(limits.artifact_storage_bytes)],
-        ['Tool access', subscription.tool_access || '—'],
+        ['Tool access', TOOL_ACCESS_LABELS[subscription.tool_access] || humanize(subscription.tool_access)],
       ])));
     const quota = me.quota;
     if (quota) {
+      const execLimit = Number(limits.executions_per_month) || 0;
+      const execUsed = Number(quota.executions_used) || 0;
+      const storageLimit = Number(limits.artifact_storage_bytes) || 0;
+      const storageUsed = Number(quota.storage_bytes_used) || 0;
       planBox.append(h('div', { class: 'card' },
         h('h2', { text: 'Usage this period' }),
+        h('div', { class: 'metrics' },
+          metric('Executions', `${formatCount(execUsed)} of ${formatCount(execLimit)}`, execUsed, execLimit),
+          metric('Artifact storage', `${formatBytes(storageUsed)} of ${formatBytes(storageLimit)}`, storageUsed, storageLimit)),
         dl([
-          ['Executions used', `${quota.executions_used} / ${limits.executions_per_month}`],
-          ['Reserved', quota.executions_reserved],
-          ['Started', quota.executions_started],
-          ['Released', quota.executions_released],
-          ['In flight', quota.executions_in_flight],
-          ['Storage used', formatBytes(quota.storage_bytes_used)],
+          ['Reserved', formatCount(quota.executions_reserved)],
+          ['Started', formatCount(quota.executions_started)],
+          ['Released', formatCount(quota.executions_released)],
+          ['In flight', formatCount(quota.executions_in_flight)],
           ['Period ends', formatDate(quota.period_end)],
-          ['Credits authority', quota.credits_authority],
+          ['Credits authority', humanize(quota.credits_authority)],
         ])));
     }
   }
@@ -354,22 +441,24 @@
     const list = $('agents-list');
     clear(list);
     if (!agents.length) {
-      list.append(h('p', { class: 'muted', text: 'No agents are entitled for this plan.' }));
+      list.append(h('p', { class: 'empty-state', text: 'No agents are entitled for this plan.' }));
       clear($('agent-detail'));
       $('agent-detail').append(h('p', { class: 'muted', text: 'The Platform entitlement did not include any catalog agents.' }));
       return;
     }
     for (const agent of agents) {
-      list.append(h('div', {
-        class: `item${state.agentDetail && state.agentDetail.agent_id === agent.agent_id ? ' selected' : ''}`,
-      },
-      h('div', { class: 'meta' },
-        h('strong', { text: agent.name || agent.agent_id }),
-        h('span', { class: 'muted small', text: `${agent.agent_id} · ${agent.domain}` })),
-      h('button', {
-        type: 'button', class: 'secondary', text: 'Inspect',
+      const selected = state.agentDetail && state.agentDetail.agent_id === agent.agent_id;
+      list.append(h('button', {
+        type: 'button',
+        class: `item item-button${selected ? ' selected' : ''}`,
+        dataset: { agentId: agent.agent_id },
         on: { click: () => selectAgent(agent.agent_id).catch(fail) },
-      })));
+      },
+      h('span', { class: 'meta' },
+        h('strong', { text: agent.name || agent.agent_id }),
+        h('span', { class: 'muted small', text: agent.agent_id }),
+        h('span', { class: 'chip', text: humanize(agent.domain || 'general') })),
+      h('span', { class: 'item-side', text: 'View details' })));
     }
     const targetId = options.agentId || (state.agentDetail && state.agentDetail.agent_id)
       || (agents[0] && agents[0].agent_id);
@@ -379,9 +468,8 @@
   async function selectAgent(agentId) {
     const detail = await api('GET', `/agents/${encodeURIComponent(agentId)}`);
     state.agentDetail = detail;
-    document.querySelectorAll('#agents-list .item').forEach((item, index) => {
-      const agents = state.agents || [];
-      item.classList.toggle('selected', agents[index] && agents[index].agent_id === agentId);
+    document.querySelectorAll('#agents-list .item').forEach((item) => {
+      item.classList.toggle('selected', item.dataset.agentId === agentId);
     });
     renderAgentDetail(detail);
   }
@@ -396,16 +484,16 @@
           h('th', { text: 'Skill' }), h('th', { text: 'Analyze' }), h('th', { text: 'Read-only tools' }))),
         h('tbody', {},
           skills.map((skill) => h('tr', {},
-            h('td', { text: skill.skill_id }),
-            h('td', { text: skill.analyze_available ? 'available' : 'blocked' }),
+            h('td', { class: 'mono', text: skill.skill_id }),
+            h('td', {}, badge(skill.analyze_available ? 'succeeded' : 'blocked', skill.analyze_available ? 'Available' : 'Blocked')),
             h('td', { text: (skill.read_only_tools || []).join(', ') || '—' }))))));
     box.append(
       h('h2', { text: detail.name || detail.agent_id }),
       h('p', { class: 'muted', text: detail.description || '' }),
       dl([
         ['Agent id', detail.agent_id],
-        ['Domain', detail.domain],
-        ['Trust level', detail.trust_level],
+        ['Domain', humanize(detail.domain)],
+        ['Trust level', humanize(detail.trust_level)],
         ['Modes', (detail.execution_profiles || []).join(', ')],
         ['Allowed tools', (detail.allowed_tools || []).join(', ')],
       ]),
@@ -424,17 +512,21 @@
     const tools = data.tools || [];
     const wrap = $('tools-list');
     clear(wrap);
+    if (!tools.length) {
+      wrap.append(h('p', { class: 'empty-state', text: 'No tools are available for this plan.' }));
+      return;
+    }
     const table = h('table', {},
       h('thead', {}, h('tr', {},
         h('th', { text: 'Tool' }), h('th', { text: 'Name' }), h('th', { text: 'Risk' }),
         h('th', { text: 'Server execution' }), h('th', { text: 'Approval' }), h('th', { text: 'Handler' }))),
       h('tbody', {}, tools.map((tool) => h('tr', {},
-        h('td', { text: tool.tool_id }),
+        h('td', { class: 'mono', text: tool.tool_id }),
         h('td', { text: tool.name || '—' }),
-        h('td', {}, badge(tool.risk)),
-        h('td', { text: tool.executable_on_server ? 'read-only' : 'not executable' }),
-        h('td', { text: tool.requires_approval ? 'required' : 'no' }),
-        h('td', { text: tool.handler_attached ? 'attached' : 'not attached' })))));
+        h('td', {}, badge(tool.risk || 'unknown', String(tool.risk || 'unknown').replace(/_/g, ' '))),
+        h('td', {}, badge(tool.executable_on_server ? 'read_only' : 'blocked', tool.executable_on_server ? 'Read-only' : 'Not executable')),
+        h('td', {}, badge(tool.requires_approval ? 'pending' : 'none', tool.requires_approval ? 'Required' : 'Not required')),
+        h('td', { text: tool.handler_attached ? 'Attached' : 'Not attached' })))));
     wrap.append(table);
   }
 
@@ -469,8 +561,15 @@
     const select = $('run-agent');
     if (options.agentId) select.value = options.agentId;
     if (select.value) await fillSkills(select.value);
-    await loadJobs();
-    if (state.selectedJob) await selectJob(state.selectedJob);
+    const jobs = await loadJobs();
+    if (state.selectedJob && jobs.some((job) => job.id === state.selectedJob)) {
+      await selectJob(state.selectedJob);
+    } else if (jobs.length) {
+      await selectJob(jobs[0].id);
+    } else {
+      state.selectedJob = null;
+      renderJobEmpty();
+    }
   }
 
   async function loadJobs() {
@@ -479,8 +578,8 @@
     const list = $('jobs-list');
     clear(list);
     if (!jobs.length) {
-      list.append(h('p', { class: 'muted', text: 'No jobs yet. Upload a project to create the first run.' }));
-      return;
+      list.append(h('p', { class: 'empty-state', text: 'No runs yet. Upload a project above to start your first analysis.' }));
+      return jobs;
     }
     for (const job of jobs) {
       list.append(h('button', {
@@ -492,8 +591,16 @@
       h('span', { class: 'meta' },
         h('strong', { text: job.agent_id }),
         h('span', { class: 'muted small', text: `${job.id} · ${formatDate(job.created_at)}` })),
-      badge(job.status)));
+      badge(job.status, String(job.status || 'unknown').replace(/_/g, ' '))));
     }
+    return jobs;
+  }
+
+  function renderJobEmpty() {
+    const box = $('job-detail');
+    clear(box);
+    box.append(h('h2', { text: 'Job detail' }),
+      h('p', { class: 'empty-state', text: 'Select a run to view its status, events and artifacts.' }));
   }
 
   function stopJobPoll() {
@@ -555,10 +662,11 @@
       }));
     }
     box.append(
-      h('h2', { text: 'Job detail' }),
+      h('div', { class: 'row-between' },
+        h('h2', { text: 'Job detail' }),
+        badge(job.status, String(job.status || 'unknown').replace(/_/g, ' '))),
       dl([
         ['Id', job.id],
-        ['Status', job.status],
         ['Agent', job.agent_id],
         ['Skill', job.skill_id],
         ['Target', job.target],
@@ -577,12 +685,12 @@
           h('div', { class: 'meta' },
             h('strong', { text: event.event_type }),
             h('span', { class: 'muted small', text: formatDate(event.created_at) })))))
-        : h('p', { class: 'muted', text: 'No events recorded.' }));
+        : h('p', { class: 'empty-state', text: 'No events recorded.' }));
 
     const artifacts = data.artifacts || [];
     box.append(h('h3', { text: 'Artifacts' }));
     if (!artifacts.length) {
-      box.append(h('p', { class: 'muted', text: 'No artifacts produced yet.' }));
+      box.append(h('p', { class: 'empty-state', text: 'No artifacts produced yet.' }));
       return;
     }
     const list = h('div', { class: 'list' });
@@ -593,7 +701,7 @@
           h('span', { class: 'muted small', text: `${formatBytes(artifact.size_bytes)} · sha256 ${artifact.sha256}` })),
         h('div', { class: 'run-actions' },
           h('a', {
-            class: 'badge', href: `${API}/artifacts/${encodeURIComponent(artifact.id)}/download`,
+            class: 'button secondary small-button', href: `${API}/artifacts/${encodeURIComponent(artifact.id)}/download`,
             attrs: { download: artifact.filename }, text: 'Download',
           }),
           artifact.kind === 'result'
@@ -676,18 +784,19 @@
     const list = $('approvals-list');
     clear(list);
     if (!approvals.length) {
-      list.append(h('p', { class: 'muted', text: 'No approvals for this filter.' }));
+      list.append(h('p', { class: 'empty-state', text: 'No approvals for this filter.' }));
       return;
     }
     for (const approval of approvals) {
       const meta = h('div', { class: 'meta' },
         h('strong', { text: `${approval.action} · ${approval.resource}` }),
-        h('span', { class: 'muted small', text: `${approval.id} · risk ${approval.risk_level} · expires ${formatDate(approval.expires_at)}` }),
-        h('span', { class: 'muted small', text: approval.reason || '' }));
-      const item = h('div', { class: 'item' }, meta, badge(approval.status));
+        h('span', { class: 'muted small', text: `${approval.id} · risk ${humanize(approval.risk_level)} · expires ${formatDate(approval.expires_at)}` }),
+        approval.reason ? h('span', { class: 'muted small', text: approval.reason }) : null);
+      const item = h('div', { class: 'item approval-item' },
+        h('div', { class: 'item-row' }, meta, badge(approval.status)));
       if (approval.status === 'pending') {
         const reason = h('input', {
-          type: 'text', placeholder: 'Decision reason (min 3 characters)', maxLength: 500,
+          type: 'text', placeholder: 'Add a short reason (at least 3 characters)', maxLength: 500,
           attrs: { 'aria-label': 'Decision reason' },
         });
         const decide = async (approved) => {
@@ -701,7 +810,8 @@
           } catch (error) { fail(error); }
         };
         item.append(
-          h('div', { class: 'meta' }, reason,
+          h('div', { class: 'decision-panel' },
+            reason,
             h('div', { class: 'run-actions' },
               h('button', { type: 'button', text: 'Approve', on: { click: () => decide(true) } }),
               h('button', { type: 'button', class: 'danger', text: 'Reject', on: { click: () => decide(false) } }))));
@@ -726,7 +836,7 @@
     }
     const events = data.events || [];
     if (!events.length) {
-      wrap.append(h('p', { class: 'muted', text: 'No audit events for this tenant.' }));
+      wrap.append(h('p', { class: 'empty-state', text: 'No audit events for this tenant.' }));
       return;
     }
     wrap.append(h('table', {},
@@ -765,28 +875,29 @@
     clear(devices);
     clear(sessions);
     const deviceRows = devicesData.devices || [];
-    if (!deviceRows.length) devices.append(h('p', { class: 'muted', text: 'No devices.' }));
+    if (!deviceRows.length) devices.append(h('p', { class: 'empty-state', text: 'No devices.' }));
     for (const device of deviceRows) {
       devices.append(h('div', { class: 'item' },
         h('div', { class: 'meta' },
           h('strong', { text: `${device.name}${device.id === me.device_id ? ' (this device)' : ''}` }),
-          h('span', { class: 'muted small', text: `${device.platform} · ${device.id}` }),
+          h('span', { class: 'chip', text: device.platform }),
+          h('span', { class: 'muted small', text: `Device ${device.id}` }),
           h('span', { class: 'muted small', text: `Last seen ${formatDate(device.last_seen_at)}` })),
         device.revoked_at
           ? badge('revoked')
-          : h('button', { type: 'button', class: 'danger', text: 'Revoke', on: { click: () => revoke('device', device.id) } })));
+          : h('button', { type: 'button', class: 'danger small-button', text: 'Revoke', on: { click: () => revoke('device', device.id) } })));
     }
     const sessionRows = sessionsData.sessions || [];
-    if (!sessionRows.length) sessions.append(h('p', { class: 'muted', text: 'No sessions.' }));
+    if (!sessionRows.length) sessions.append(h('p', { class: 'empty-state', text: 'No sessions.' }));
     for (const session of sessionRows) {
       sessions.append(h('div', { class: 'item' },
         h('div', { class: 'meta' },
           h('strong', { text: `${session.id}${session.id === me.session_id ? ' (current)' : ''}` }),
-          h('span', { class: 'muted small', text: `device ${session.device_id}` }),
+          h('span', { class: 'muted small', text: `Device ${session.device_id}` }),
           h('span', { class: 'muted small', text: `Created ${formatDate(session.created_at)} · seen ${formatDate(session.last_seen_at)}` })),
         session.revoked_at
           ? badge('revoked')
-          : h('button', { type: 'button', class: 'danger', text: 'Revoke', on: { click: () => revoke('session', session.id) } })));
+          : h('button', { type: 'button', class: 'danger small-button', text: 'Revoke', on: { click: () => revoke('session', session.id) } })));
     }
   }
 
@@ -849,6 +960,7 @@
       if (!target) return;
       const action = target.dataset.action;
       if (action === 'logout') logout();
+      if (action === 'go-runs') switchView('runs');
       if (action === 'refresh-jobs') loadJobs().catch(fail);
     });
 
