@@ -705,4 +705,5 @@ usa `*.up.railway.app` o un dominio propio.
 
 Para la arquitectura de seguridad y el detalle de cada variable, consulta
 [SERVER_DEPLOYMENT.md](SERVER_DEPLOYMENT.md) y
-[SERVER_MIGRATION.md](SERVER_MIGRATION.md).
+[ARCHITECTURE.md](ARCHITECTURE.md). Para Fly.io, consulta
+[DESPLIEGUE_FLY_IO.md](../DESPLIEGUE_FLY_IO.md).

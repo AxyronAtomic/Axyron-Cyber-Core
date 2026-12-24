@@ -18,8 +18,7 @@ Platform capability grants are installation-bound and short-lived. They are
 loaded through the authenticated Platform API and are not embedded in prompts
 or model output.
 
-The Platform capability contract is documented in the AXYRON ATOMIC repository
-at `docs/CORE_CAPABILITIES.md`.
+The Platform capability contract is documented in the AXYRON ATOMIC repository.
 
 
 ## Enforced grant controls

@@ -58,23 +58,65 @@
     return list;
   }
 
-  function badge(status, label) {
-    return h('span', { class: `badge ${status || ''}`, text: label || status || 'unknown' });
-  }
+  const STATUS_LABELS = {
+    active: 'Activo',
+    active_external: 'Externo activo',
+    allow: 'Permitido',
+    approved: 'Aprobado',
+    available: 'Disponible',
+    blocked: 'Bloqueado',
+    cancelled: 'Cancelado',
+    consumed: 'Aprobado',
+    denied: 'Denegado',
+    deny: 'Denegado',
+    expired: 'Expirado',
+    failed: 'Fallido',
+    mutating: 'Modifica datos',
+    none: 'No',
+    pending: 'Pendiente',
+    pending_approval: 'Pendiente de aprobación',
+    queued: 'En cola',
+    read_only: 'Solo lectura',
+    rejected: 'Rechazado',
+    revoked: 'Revocado',
+    running: 'En ejecución',
+    succeeded: 'Completado',
+    unknown: 'Desconocido',
+  };
 
-  function formatDate(value) {
-    if (!value) return '—';
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
-  }
+  const ROLE_LABELS = {
+    owner: 'Propietario',
+    admin: 'Administrador',
+    member: 'Miembro',
+  };
 
-  function formatBytes(value) {
-    const size = Number(value || 0);
-    if (size < 1024) return `${size} B`;
-    if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KiB`;
-    if (size < 1024 * 1024 * 1024) return `${(size / (1024 * 1024)).toFixed(1)} MiB`;
-    return `${(size / (1024 * 1024 * 1024)).toFixed(1)} GiB`;
-  }
+  const DOMAIN_LABELS = {
+    cybersecurity: 'Ciberseguridad',
+    software_engineering: 'Ingeniería de software',
+    web: 'Web',
+    general: 'General',
+  };
+
+  const TRUST_LABELS = {
+    standard: 'Estándar',
+    restricted: 'Restringido',
+  };
+
+  const TOOL_ACCESS_LABELS = {
+    read_only_proposals: 'Propuestas de solo lectura',
+    controlled: 'Ejecución controlada',
+    contract: 'Contrato',
+  };
+
+  const PLATFORM_LABELS = {
+    other: 'Otro',
+    linux: 'Linux',
+    macos: 'macOS',
+    windows: 'Windows',
+    android: 'Android',
+    ios: 'iOS',
+    web: 'Web',
+  };
 
   function humanize(value) {
     const text = String(value || '').replace(/[_-]+/g, ' ').trim();
@@ -82,15 +124,32 @@
     return text.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
   }
 
-  const TOOL_ACCESS_LABELS = {
-    read_only_proposals: 'Read-only proposals',
-    controlled: 'Controlled execution',
-    contract: 'Contract',
-  };
+  function statusLabel(status) {
+    return STATUS_LABELS[status] || humanize(status);
+  }
+
+  function badge(status, label) {
+    return h('span', { class: `badge ${status || ''}`, text: label || statusLabel(status) || 'Desconocido' });
+  }
+
+  function formatDate(value) {
+    if (!value) return '—';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('es-ES');
+  }
+
+  function formatBytes(value) {
+    const size = Number(value || 0);
+    const decimal = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
+    if (size < 1024) return `${formatCount(size)} B`;
+    if (size < 1024 * 1024) return `${decimal.format(size / 1024)} KiB`;
+    if (size < 1024 * 1024 * 1024) return `${decimal.format(size / (1024 * 1024))} MiB`;
+    return `${decimal.format(size / (1024 * 1024 * 1024))} GiB`;
+  }
 
   function formatCount(value) {
     const number = Number(value || 0);
-    return Number.isFinite(number) ? number.toLocaleString() : String(value);
+    return Number.isFinite(number) ? number.toLocaleString('es-ES') : String(value);
   }
 
   function metric(label, valueText, value, max) {
@@ -131,36 +190,39 @@
   }
 
   const ERROR_MESSAGES = {
-    'invalid-credentials': 'The email or password is incorrect.',
-    'invalid-platform': 'This device type is not supported for sign-in.',
-    'rate-limit-exceeded': 'Too many requests. Wait a moment and try again.',
-    'authentication-required': 'Sign in to continue.',
-    'csrf-token-invalid': 'Your session expired. Refresh the page and try again.',
-    'active-paid-subscription-required': 'An active paid subscription is required for this workspace.',
-    'agent-not-entitled': 'This agent is not included in your current plan.',
-    'agent-not-found': 'That agent is not available.',
-    'agent-has-no-read-only-analysis-skill': 'This agent has no read-only analysis skill available.',
-    'execution-mode-not-supported': 'Only read-only analysis runs are supported here.',
-    'project-artifact-not-found': 'The uploaded project could not be found. Upload it again.',
-    'invalid-target': 'The target must be a folder inside the uploaded project.',
-    'invalid-project-archive': 'The project archive could not be opened. Use a .zip, .tar.gz or .tgz file.',
-    'unsupported-media-type': 'Use a .zip, .tar.gz or .tgz project archive.',
-    'upload-too-large': 'The archive is larger than the upload limit.',
-    'artifact-storage-quota-exceeded': 'The workspace storage limit is full.',
-    'job-not-found': 'That run no longer exists.',
-    'approval-not-found': 'That approval no longer exists.',
-    'not-found': 'The requested item could not be found.',
-    'service-unavailable': 'The service is temporarily unavailable. Try again shortly.',
-    'database-unavailable': 'The service is temporarily unavailable. Try again shortly.',
+    'invalid-credentials': 'El correo electrónico o la contraseña no son correctos.',
+    'invalid-platform': 'Este tipo de dispositivo no es compatible para iniciar sesión.',
+    'rate-limit-exceeded': 'Demasiadas solicitudes. Espera un momento e inténtalo de nuevo.',
+    'authentication-required': 'Inicia sesión para continuar.',
+    'csrf-token-invalid': 'Tu sesión ha caducado. Actualiza la página e inténtalo de nuevo.',
+    'active-paid-subscription-required': 'Este espacio de trabajo necesita una suscripción de pago activa.',
+    'agent-not-entitled': 'Este agente no está incluido en tu plan actual.',
+    'agent-not-found': 'Ese agente no está disponible.',
+    'agent-has-no-read-only-analysis-skill': 'Este agente no tiene ninguna habilidad de análisis de solo lectura disponible.',
+    'execution-mode-not-supported': 'Aquí solo se admiten análisis de solo lectura.',
+    'project-artifact-not-found': 'No se encontró el proyecto subido. Vuelve a subirlo.',
+    'invalid-target': 'La ruta debe ser una carpeta dentro del proyecto subido.',
+    'invalid-project-archive': 'No se pudo abrir el archivo del proyecto. Usa un archivo .zip, .tar.gz o .tgz.',
+    'unsupported-media-type': 'Usa un archivo de proyecto .zip, .tar.gz o .tgz.',
+    'upload-too-large': 'El archivo supera el límite de subida.',
+    'artifact-storage-quota-exceeded': 'Se ha llenado el límite de almacenamiento del espacio de trabajo.',
+    'job-not-found': 'Esa ejecución ya no existe.',
+    'approval-not-found': 'Esa aprobación ya no existe.',
+    'not-found': 'No se encontró el elemento solicitado.',
+    'service-unavailable': 'El servicio no está disponible temporalmente. Inténtalo de nuevo en unos minutos.',
+    'database-unavailable': 'El servicio no está disponible temporalmente. Inténtalo de nuevo en unos minutos.',
   };
 
   function describeError(error) {
-    if (!error) return 'unknown error';
-    if (error.name === 'TypeError') return 'Network error. Check your connection and try again.';
+    if (!error) return 'error desconocido';
+    if (error.name === 'TypeError') return 'Error de red. Comprueba tu conexión e inténtalo de nuevo.';
     if (error.code && ERROR_MESSAGES[error.code]) return ERROR_MESSAGES[error.code];
-    const code = error.code ? `${error.code}` : 'request-failed';
+    if (!error.code && error.message) return error.message;
+    const code = error.code ? `${error.code}` : 'solicitud-fallida';
     const message = error.message && error.message !== error.code ? `: ${error.message}` : '';
-    return `${code}${message}`;
+    return code === 'solicitud-fallida'
+      ? `No se pudo completar la solicitud${message}`
+      : `${code}${message}`;
   }
 
   function fail(error) {
@@ -309,10 +371,10 @@
     try {
       await api('POST', '/auth/logout', { retry: false });
     } catch (error) {
-      toast(`Server revocation failed: ${describeError(error)}`, 'error');
+      toast(`No se pudo revocar la sesión en el servidor: ${describeError(error)}`, 'error');
     }
     showLogin('');
-    toast('Signed out');
+    toast('Sesión cerrada');
   }
 
   // -- tabs -------------------------------------------------------------
@@ -356,33 +418,33 @@
       h('div', { class: 'profile-head' },
         h('div', { class: 'avatar', attrs: { 'aria-hidden': 'true' }, text: initial }),
         h('div', {},
-          h('h2', { text: tenant.name || 'Account' }),
+          h('h2', { text: tenant.name || 'Cuenta' }),
           h('p', { class: 'muted small', text: account.email || '—' }))),
       dl([
-        ['Role', humanize(account.role)],
-        ['Tenant ID', account.tenant_id],
-        ['Device ID', account.device_id],
-        ['Session ID', account.session_id],
+        ['Rol', ROLE_LABELS[account.role] || humanize(account.role)],
+        ['ID de la organización', account.tenant_id],
+        ['ID del dispositivo', account.device_id],
+        ['ID de la sesión', account.session_id],
       ])));
     if (subscription) accountBox.append(h('div', { class: 'card' },
-      h('h2', { text: 'Start an analysis' }),
+      h('h2', { text: 'Inicia un análisis' }),
       h('ol', { class: 'steps' },
-        h('li', {}, h('strong', { text: 'Choose an agent and skill' }),
-          h('span', { text: 'Use only the agents enabled by your plan.' })),
-        h('li', {}, h('strong', { text: 'Upload a project archive' }),
-          h('span', { text: 'Send a .zip, .tar.gz or .tgz file to your private workspace.' })),
-        h('li', {}, h('strong', { text: 'Follow progress and collect results' }),
-          h('span', { text: 'Open Runs to see status, events and downloadable artifacts.' }))),
+        h('li', {}, h('strong', { text: 'Elige un agente y una habilidad' }),
+          h('span', { text: 'Usa solo los agentes habilitados por tu plan.' })),
+        h('li', {}, h('strong', { text: 'Sube un archivo del proyecto' }),
+          h('span', { text: 'Envía un archivo .zip, .tar.gz o .tgz a tu espacio privado.' })),
+        h('li', {}, h('strong', { text: 'Sigue el progreso y recoge los resultados' }),
+          h('span', { text: 'Abre Ejecuciones para ver el estado, los eventos y los artefactos descargables.' }))),
       h('div', { class: 'run-actions' },
-        h('button', { type: 'button', text: 'New analysis', on: { click: () => switchView('runs') } }))));
+        h('button', { type: 'button', text: 'Nuevo análisis', on: { click: () => switchView('runs') } }))));
 
     const planBox = $('overview-plan');
     clear(planBox);
     if (!subscription) {
       planBox.append(h('div', { class: 'card' },
-        h('h2', { text: 'Plan and license' }),
-        h('p', { text: 'No active paid subscription is attached to this workspace.' }),
-        h('p', { class: 'muted', text: 'A free AXYRON ATOMIC account does not grant Cyber Core execution. Execution stays blocked until the Platform issues a paid entitlement.' })));
+        h('h2', { text: 'Plan y suscripción' }),
+        h('p', { text: 'No hay ninguna suscripción de pago activa asociada a este espacio de trabajo.' }),
+        h('p', { class: 'muted', text: 'Una cuenta gratuita de AXYRON ATOMIC no concede acceso de ejecución a Cyber Core. La ejecución permanece bloqueada hasta que Platform emita una autorización de pago.' })));
       return;
     }
     const limits = subscription.limits || {};
@@ -390,15 +452,15 @@
       h('div', { class: 'plan-head' },
         h('div', {},
           h('p', { class: 'plan-name', text: humanize(subscription.plan_id) }),
-          h('p', { class: 'muted small', text: `Period ends ${formatDate(subscription.period_end)}` })),
-        badge(subscription.status, humanize(subscription.status))),
+          h('p', { class: 'muted small', text: `Finaliza el ${formatDate(subscription.period_end)}` })),
+        badge(subscription.status, statusLabel(subscription.status))),
       dl([
-        ['Period', `${formatDate(subscription.period_start)} – ${formatDate(subscription.period_end)}`],
-        ['Executions / month', formatCount(limits.executions_per_month)],
-        ['Concurrent jobs', formatCount(limits.concurrent_jobs)],
-        ['Enabled agents', formatCount(limits.enabled_agents)],
-        ['Storage limit', formatBytes(limits.artifact_storage_bytes)],
-        ['Tool access', TOOL_ACCESS_LABELS[subscription.tool_access] || humanize(subscription.tool_access)],
+        ['Periodo', `${formatDate(subscription.period_start)} – ${formatDate(subscription.period_end)}`],
+        ['Ejecuciones / mes', formatCount(limits.executions_per_month)],
+        ['Trabajos concurrentes', formatCount(limits.concurrent_jobs)],
+        ['Agentes habilitados', formatCount(limits.enabled_agents)],
+        ['Límite de almacenamiento', formatBytes(limits.artifact_storage_bytes)],
+        ['Acceso a herramientas', TOOL_ACCESS_LABELS[subscription.tool_access] || humanize(subscription.tool_access)],
       ])));
     const quota = me.quota;
     if (quota) {
@@ -407,17 +469,17 @@
       const storageLimit = Number(limits.artifact_storage_bytes) || 0;
       const storageUsed = Number(quota.storage_bytes_used) || 0;
       planBox.append(h('div', { class: 'card' },
-        h('h2', { text: 'Usage this period' }),
+        h('h2', { text: 'Consumo de este periodo' }),
         h('div', { class: 'metrics' },
-          metric('Executions', `${formatCount(execUsed)} of ${formatCount(execLimit)}`, execUsed, execLimit),
-          metric('Artifact storage', `${formatBytes(storageUsed)} of ${formatBytes(storageLimit)}`, storageUsed, storageLimit)),
+          metric('Ejecuciones', `${formatCount(execUsed)} de ${formatCount(execLimit)}`, execUsed, execLimit),
+          metric('Almacenamiento de artefactos', `${formatBytes(storageUsed)} de ${formatBytes(storageLimit)}`, storageUsed, storageLimit)),
         dl([
-          ['Reserved', formatCount(quota.executions_reserved)],
-          ['Started', formatCount(quota.executions_started)],
-          ['Released', formatCount(quota.executions_released)],
-          ['In flight', formatCount(quota.executions_in_flight)],
-          ['Period ends', formatDate(quota.period_end)],
-          ['Credits authority', humanize(quota.credits_authority)],
+          ['Reservadas', formatCount(quota.executions_reserved)],
+          ['Iniciadas', formatCount(quota.executions_started)],
+          ['Liberadas', formatCount(quota.executions_released)],
+          ['En curso', formatCount(quota.executions_in_flight)],
+          ['Fin del periodo', formatDate(quota.period_end)],
+          ['Origen de créditos', quota.credits_authority === 'platform' ? 'Plataforma' : humanize(quota.credits_authority)],
         ])));
     }
   }
@@ -441,9 +503,9 @@
     const list = $('agents-list');
     clear(list);
     if (!agents.length) {
-      list.append(h('p', { class: 'empty-state', text: 'No agents are entitled for this plan.' }));
+      list.append(h('p', { class: 'empty-state', text: 'No hay agentes habilitados para este plan.' }));
       clear($('agent-detail'));
-      $('agent-detail').append(h('p', { class: 'muted', text: 'The Platform entitlement did not include any catalog agents.' }));
+      $('agent-detail').append(h('p', { class: 'muted', text: 'La autorización de Platform no incluyó ningún agente del catálogo.' }));
       return;
     }
     for (const agent of agents) {
@@ -457,8 +519,8 @@
       h('span', { class: 'meta' },
         h('strong', { text: agent.name || agent.agent_id }),
         h('span', { class: 'muted small', text: agent.agent_id }),
-        h('span', { class: 'chip', text: humanize(agent.domain || 'general') })),
-      h('span', { class: 'item-side', text: 'View details' })));
+        h('span', { class: 'chip', text: DOMAIN_LABELS[agent.domain] || humanize(agent.domain || 'general') })),
+      h('span', { class: 'item-side', text: 'Ver detalles' })));
     }
     const targetId = options.agentId || (state.agentDetail && state.agentDetail.agent_id)
       || (agents[0] && agents[0].agent_id);
@@ -481,27 +543,27 @@
     const skillTable = h('div', { class: 'table-wrap' },
       h('table', { class: 'skills-table' },
         h('thead', {}, h('tr', {},
-          h('th', { text: 'Skill' }), h('th', { text: 'Analyze' }), h('th', { text: 'Read-only tools' }))),
+          h('th', { text: 'Habilidad' }), h('th', { text: 'Analizar' }), h('th', { text: 'Herramientas de solo lectura' }))),
         h('tbody', {},
           skills.map((skill) => h('tr', {},
             h('td', { class: 'mono', text: skill.skill_id }),
-            h('td', {}, badge(skill.analyze_available ? 'succeeded' : 'blocked', skill.analyze_available ? 'Available' : 'Blocked')),
+            h('td', {}, badge(skill.analyze_available ? 'succeeded' : 'blocked', skill.analyze_available ? 'Disponible' : 'Bloqueada')),
             h('td', { text: (skill.read_only_tools || []).join(', ') || '—' }))))));
     box.append(
       h('h2', { text: detail.name || detail.agent_id }),
       h('p', { class: 'muted', text: detail.description || '' }),
       dl([
-        ['Agent id', detail.agent_id],
-        ['Domain', humanize(detail.domain)],
-        ['Trust level', humanize(detail.trust_level)],
-        ['Modes', (detail.execution_profiles || []).join(', ')],
-        ['Allowed tools', (detail.allowed_tools || []).join(', ')],
+        ['ID del agente', detail.agent_id],
+        ['Dominio', DOMAIN_LABELS[detail.domain] || humanize(detail.domain)],
+        ['Nivel de confianza', TRUST_LABELS[detail.trust_level] || humanize(detail.trust_level)],
+        ['Modos', (detail.execution_profiles || []).join(', ')],
+        ['Herramientas permitidas', (detail.allowed_tools || []).join(', ')],
       ]),
-      h('h3', { text: 'Skills' }),
+      h('h3', { text: 'Habilidades' }),
       skillTable,
       h('div', { class: 'run-actions' },
         h('button', {
-          type: 'button', text: 'Create a run with this agent',
+          type: 'button', text: 'Crear una ejecución con este agente',
           on: { click: () => switchView('runs', { agentId: detail.agent_id }) },
         })));
   }
@@ -513,20 +575,20 @@
     const wrap = $('tools-list');
     clear(wrap);
     if (!tools.length) {
-      wrap.append(h('p', { class: 'empty-state', text: 'No tools are available for this plan.' }));
+      wrap.append(h('p', { class: 'empty-state', text: 'No hay herramientas disponibles para este plan.' }));
       return;
     }
     const table = h('table', {},
       h('thead', {}, h('tr', {},
-        h('th', { text: 'Tool' }), h('th', { text: 'Name' }), h('th', { text: 'Risk' }),
-        h('th', { text: 'Server execution' }), h('th', { text: 'Approval' }), h('th', { text: 'Handler' }))),
+        h('th', { text: 'Herramienta' }), h('th', { text: 'Nombre' }), h('th', { text: 'Riesgo' }),
+        h('th', { text: 'Ejecución en servidor' }), h('th', { text: 'Aprobación' }), h('th', { text: 'Controlador' }))),
       h('tbody', {}, tools.map((tool) => h('tr', {},
         h('td', { class: 'mono', text: tool.tool_id }),
         h('td', { text: tool.name || '—' }),
-        h('td', {}, badge(tool.risk || 'unknown', String(tool.risk || 'unknown').replace(/_/g, ' '))),
-        h('td', {}, badge(tool.executable_on_server ? 'read_only' : 'blocked', tool.executable_on_server ? 'Read-only' : 'Not executable')),
-        h('td', {}, badge(tool.requires_approval ? 'pending' : 'none', tool.requires_approval ? 'Required' : 'Not required')),
-        h('td', { text: tool.handler_attached ? 'Attached' : 'Not attached' })))));
+        h('td', {}, badge(tool.risk || 'unknown', statusLabel(tool.risk || 'unknown'))),
+        h('td', {}, badge(tool.executable_on_server ? 'read_only' : 'blocked', tool.executable_on_server ? 'Solo lectura' : 'No ejecutable')),
+        h('td', {}, badge(tool.requires_approval ? 'pending' : 'none', tool.requires_approval ? 'Requerida' : 'No requerida')),
+        h('td', { text: tool.handler_attached ? 'Conectado' : 'Sin conectar' })))));
     wrap.append(table);
   }
 
@@ -552,7 +614,7 @@
       select.append(h('option', { value: skill.skill_id, text: skill.name || skill.skill_id }));
     }
     if (!usable.length) {
-      select.append(h('option', { value: '', text: 'No read-only analysis skill for this agent' }));
+      select.append(h('option', { value: '', text: 'Este agente no tiene ninguna habilidad de análisis de solo lectura' }));
     }
   }
 
@@ -578,7 +640,7 @@
     const list = $('jobs-list');
     clear(list);
     if (!jobs.length) {
-      list.append(h('p', { class: 'empty-state', text: 'No runs yet. Upload a project above to start your first analysis.' }));
+      list.append(h('p', { class: 'empty-state', text: 'Aún no hay ejecuciones. Sube un proyecto arriba para iniciar tu primer análisis.' }));
       return jobs;
     }
     for (const job of jobs) {
@@ -591,7 +653,7 @@
       h('span', { class: 'meta' },
         h('strong', { text: job.agent_id }),
         h('span', { class: 'muted small', text: `${job.id} · ${formatDate(job.created_at)}` })),
-      badge(job.status, String(job.status || 'unknown').replace(/_/g, ' '))));
+      badge(job.status, statusLabel(job.status))));
     }
     return jobs;
   }
@@ -599,8 +661,8 @@
   function renderJobEmpty() {
     const box = $('job-detail');
     clear(box);
-    box.append(h('h2', { text: 'Job detail' }),
-      h('p', { class: 'empty-state', text: 'Select a run to view its status, events and artifacts.' }));
+    box.append(h('h2', { text: 'Detalle de la ejecución' }),
+      h('p', { class: 'empty-state', text: 'Selecciona una ejecución para ver su estado, eventos y artefactos.' }));
   }
 
   function stopJobPoll() {
@@ -643,15 +705,15 @@
     clear(box);
     const actions = h('div', { class: 'run-actions' },
       h('button', {
-        type: 'button', class: 'secondary', text: 'Refresh',
+        type: 'button', class: 'secondary', text: 'Actualizar',
         on: { click: () => selectJob(job.id).catch(fail) },
       }));
     if (!TERMINAL.has(job.status)) {
       actions.append(h('button', {
-        type: 'button', class: 'danger', text: 'Cancel job',
+        type: 'button', class: 'danger', text: 'Cancelar ejecución',
         on: {
           click: async () => {
-            if (!confirm(`Cancel job ${job.id}?`)) return;
+            if (!confirm(`¿Cancelar la ejecución ${job.id}?`)) return;
             try {
               await api('POST', `/jobs/${encodeURIComponent(job.id)}/cancel`);
               await selectJob(job.id);
@@ -663,34 +725,34 @@
     }
     box.append(
       h('div', { class: 'row-between' },
-        h('h2', { text: 'Job detail' }),
-        badge(job.status, String(job.status || 'unknown').replace(/_/g, ' '))),
+        h('h2', { text: 'Detalle de la ejecución' }),
+        badge(job.status, statusLabel(job.status))),
       dl([
-        ['Id', job.id],
-        ['Agent', job.agent_id],
-        ['Skill', job.skill_id],
-        ['Target', job.target],
-        ['Attempts', job.attempts],
-        ['Created', formatDate(job.created_at)],
-        ['Started', formatDate(job.started_at)],
-        ['Finished', formatDate(job.finished_at)],
+        ['ID', job.id],
+        ['Agente', job.agent_id],
+        ['Habilidad', job.skill_id],
+        ['Objetivo', job.target],
+        ['Intentos', job.attempts],
+        ['Creada', formatDate(job.created_at)],
+        ['Iniciada', formatDate(job.started_at)],
+        ['Finalizada', formatDate(job.finished_at)],
         ['Error', job.error_code ? `${job.error_code}: ${job.error_detail || ''}` : '—'],
       ]),
       actions);
 
     const events = data.events || [];
-    box.append(h('h3', { text: 'Events' }),
+    box.append(h('h3', { text: 'Eventos' }),
       events.length
         ? h('div', { class: 'list' }, events.map((event) => h('div', { class: 'item' },
           h('div', { class: 'meta' },
             h('strong', { text: event.event_type }),
             h('span', { class: 'muted small', text: formatDate(event.created_at) })))))
-        : h('p', { class: 'empty-state', text: 'No events recorded.' }));
+        : h('p', { class: 'empty-state', text: 'No hay eventos registrados.' }));
 
     const artifacts = data.artifacts || [];
-    box.append(h('h3', { text: 'Artifacts' }));
+    box.append(h('h3', { text: 'Artefactos' }));
     if (!artifacts.length) {
-      box.append(h('p', { class: 'empty-state', text: 'No artifacts produced yet.' }));
+      box.append(h('p', { class: 'empty-state', text: 'Aún no se han generado artefactos.' }));
       return;
     }
     const list = h('div', { class: 'list' });
@@ -702,11 +764,11 @@
         h('div', { class: 'run-actions' },
           h('a', {
             class: 'button secondary small-button', href: `${API}/artifacts/${encodeURIComponent(artifact.id)}/download`,
-            attrs: { download: artifact.filename }, text: 'Download',
+            attrs: { download: artifact.filename }, text: 'Descargar',
           }),
           artifact.kind === 'result'
             ? h('button', {
-              type: 'button', class: 'secondary', text: 'View result',
+              type: 'button', class: 'secondary', text: 'Ver resultado',
               on: {
                 click: async () => {
                   try {
@@ -715,9 +777,9 @@
                     let rendered = text;
                     try { rendered = JSON.stringify(JSON.parse(text), null, 2); } catch (_) { /* raw */ }
                     clear(box);
-                    box.append(h('h2', { text: 'Result' }), h('pre', { text: rendered }),
+                    box.append(h('h2', { text: 'Resultado' }), h('pre', { text: rendered }),
                       h('button', {
-                        type: 'button', class: 'secondary', text: 'Back to job',
+                        type: 'button', class: 'secondary', text: 'Volver a la ejecución',
                         on: { click: () => selectJob(job.id).catch(fail) },
                       }));
                   } catch (error) { fail(error); }
@@ -737,11 +799,11 @@
     const skillId = $('run-skill').value;
     const target = $('run-target').value.trim();
     const file = $('run-file').files[0];
-    if (!agentId || !skillId) { banner('Choose an agent and an analysis skill.'); return; }
-    if (!target) { banner('Target is required.'); return; }
-    if (!file) { banner('Choose a project archive to upload.'); return; }
+    if (!agentId || !skillId) { banner('Elige un agente y una habilidad de análisis.'); return; }
+    if (!target) { banner('La ruta es obligatoria.'); return; }
+    if (!file) { banner('Elige un archivo del proyecto para subir.'); return; }
     button.disabled = true;
-    button.textContent = 'Uploading…';
+    button.textContent = 'Subiendo…';
     try {
       const artifact = await api('POST', '/artifacts', {
         body: file,
@@ -750,7 +812,7 @@
           'X-File-Name': file.name,
         },
       });
-      button.textContent = 'Submitting…';
+      button.textContent = 'Enviando…';
       const created = await api('POST', '/jobs', {
         body: {
           agent_id: agentId,
@@ -764,14 +826,14 @@
       });
       state.selectedJob = created.job.id;
       $('run-file').value = '';
-      toast(`Job ${created.job.id} ${created.job.status}`);
+      toast(`Ejecución ${created.job.id}: ${statusLabel(created.job.status)}`);
       await loadJobs();
       await selectJob(created.job.id);
     } catch (error) {
       fail(error);
     } finally {
       button.disabled = false;
-      button.textContent = 'Upload and run analysis';
+      button.textContent = 'Subir y ejecutar análisis';
     }
   }
 
@@ -784,28 +846,28 @@
     const list = $('approvals-list');
     clear(list);
     if (!approvals.length) {
-      list.append(h('p', { class: 'empty-state', text: 'No approvals for this filter.' }));
+      list.append(h('p', { class: 'empty-state', text: 'No hay aprobaciones para este filtro.' }));
       return;
     }
     for (const approval of approvals) {
       const meta = h('div', { class: 'meta' },
         h('strong', { text: `${approval.action} · ${approval.resource}` }),
-        h('span', { class: 'muted small', text: `${approval.id} · risk ${humanize(approval.risk_level)} · expires ${formatDate(approval.expires_at)}` }),
+        h('span', { class: 'muted small', text: `${approval.id} · riesgo ${statusLabel(approval.risk_level)} · vence ${formatDate(approval.expires_at)}` }),
         approval.reason ? h('span', { class: 'muted small', text: approval.reason }) : null);
       const item = h('div', { class: 'item approval-item' },
         h('div', { class: 'item-row' }, meta, badge(approval.status)));
       if (approval.status === 'pending') {
         const reason = h('input', {
-          type: 'text', placeholder: 'Add a short reason (at least 3 characters)', maxLength: 500,
-          attrs: { 'aria-label': 'Decision reason' },
+          type: 'text', placeholder: 'Añade un motivo breve (mínimo 3 caracteres)', maxLength: 500,
+          attrs: { 'aria-label': 'Motivo de la decisión' },
         });
         const decide = async (approved) => {
-          if (reason.value.trim().length < 3) { toast('A reason of at least 3 characters is required.', 'error'); reason.focus(); return; }
+          if (reason.value.trim().length < 3) { toast('Se necesita un motivo de al menos 3 caracteres.', 'error'); reason.focus(); return; }
           try {
             await api('POST', `/approvals/${encodeURIComponent(approval.id)}/decision`, {
               body: { approved, reason: reason.value.trim() },
             });
-            toast(approved ? 'Approval granted' : 'Approval rejected');
+            toast(approved ? 'Aprobación concedida' : 'Aprobación rechazada');
             await loadApprovals();
           } catch (error) { fail(error); }
         };
@@ -813,8 +875,8 @@
           h('div', { class: 'decision-panel' },
             reason,
             h('div', { class: 'run-actions' },
-              h('button', { type: 'button', text: 'Approve', on: { click: () => decide(true) } }),
-              h('button', { type: 'button', class: 'danger', text: 'Reject', on: { click: () => decide(false) } }))));
+              h('button', { type: 'button', text: 'Aprobar', on: { click: () => decide(true) } }),
+              h('button', { type: 'button', class: 'danger', text: 'Rechazar', on: { click: () => decide(false) } }))));
       }
       list.append(item);
     }
@@ -829,20 +891,20 @@
       data = await api('GET', '/audit?limit=100');
     } catch (error) {
       if (error.status === 403) {
-        wrap.append(h('p', { class: 'muted', text: 'Audit history is available to owners and admins only.' }));
+        wrap.append(h('p', { class: 'muted', text: 'El historial de auditoría solo está disponible para propietarios y administradores.' }));
         return;
       }
       throw error;
     }
     const events = data.events || [];
     if (!events.length) {
-      wrap.append(h('p', { class: 'empty-state', text: 'No audit events for this tenant.' }));
+      wrap.append(h('p', { class: 'empty-state', text: 'No hay eventos de auditoría para esta organización.' }));
       return;
     }
     wrap.append(h('table', {},
       h('thead', {}, h('tr', {},
-        h('th', { text: 'Time' }), h('th', { text: 'Action' }), h('th', { text: 'Decision' }),
-        h('th', { text: 'Resource' }), h('th', { text: 'Actor' }), h('th', { text: 'Reason' }))),
+        h('th', { text: 'Fecha' }), h('th', { text: 'Acción' }), h('th', { text: 'Decisión' }),
+        h('th', { text: 'Recurso' }), h('th', { text: 'Actor' }), h('th', { text: 'Motivo' }))),
       h('tbody', {}, events.map((event) => h('tr', {},
         h('td', { text: formatDate(event.created_at) }),
         h('td', { text: event.action }),
@@ -854,12 +916,13 @@
 
   // -- devices and sessions --------------------------------------------
   async function revoke(kind, id) {
-    if (!confirm(`Revoke this ${kind}? Active tokens stop working immediately.`)) return;
+    const what = kind === 'device' ? 'este dispositivo' : 'esta sesión';
+    if (!confirm(`¿Revocar ${what}? Los tokens activos dejarán de funcionar de inmediato.`)) return;
     try {
       await api('DELETE', `/${kind}s/${encodeURIComponent(id)}`);
-      toast(`${kind === 'device' ? 'Device' : 'Session'} revoked`);
+      toast(kind === 'device' ? 'Dispositivo revocado' : 'Sesión revocada');
       if (kind === 'session' && state.me && (state.me.account || {}).session_id === id) {
-        showLogin('Your session was revoked.');
+        showLogin('Tu sesión fue revocada.');
         return;
       }
       await loadDevices();
@@ -875,29 +938,29 @@
     clear(devices);
     clear(sessions);
     const deviceRows = devicesData.devices || [];
-    if (!deviceRows.length) devices.append(h('p', { class: 'empty-state', text: 'No devices.' }));
+    if (!deviceRows.length) devices.append(h('p', { class: 'empty-state', text: 'No hay dispositivos.' }));
     for (const device of deviceRows) {
       devices.append(h('div', { class: 'item' },
         h('div', { class: 'meta' },
-          h('strong', { text: `${device.name}${device.id === me.device_id ? ' (this device)' : ''}` }),
-          h('span', { class: 'chip', text: device.platform }),
-          h('span', { class: 'muted small', text: `Device ${device.id}` }),
-          h('span', { class: 'muted small', text: `Last seen ${formatDate(device.last_seen_at)}` })),
+          h('strong', { text: `${device.name}${device.id === me.device_id ? ' (este dispositivo)' : ''}` }),
+          h('span', { class: 'chip', text: PLATFORM_LABELS[device.platform] || humanize(device.platform) }),
+          h('span', { class: 'muted small', text: `Dispositivo ${device.id}` }),
+          h('span', { class: 'muted small', text: `Último acceso: ${formatDate(device.last_seen_at)}` })),
         device.revoked_at
           ? badge('revoked')
-          : h('button', { type: 'button', class: 'danger small-button', text: 'Revoke', on: { click: () => revoke('device', device.id) } })));
+          : h('button', { type: 'button', class: 'danger small-button', text: 'Revocar', on: { click: () => revoke('device', device.id) } })));
     }
     const sessionRows = sessionsData.sessions || [];
-    if (!sessionRows.length) sessions.append(h('p', { class: 'empty-state', text: 'No sessions.' }));
+    if (!sessionRows.length) sessions.append(h('p', { class: 'empty-state', text: 'No hay sesiones.' }));
     for (const session of sessionRows) {
       sessions.append(h('div', { class: 'item' },
         h('div', { class: 'meta' },
-          h('strong', { text: `${session.id}${session.id === me.session_id ? ' (current)' : ''}` }),
-          h('span', { class: 'muted small', text: `Device ${session.device_id}` }),
-          h('span', { class: 'muted small', text: `Created ${formatDate(session.created_at)} · seen ${formatDate(session.last_seen_at)}` })),
+          h('strong', { text: `${session.id}${session.id === me.session_id ? ' (actual)' : ''}` }),
+          h('span', { class: 'muted small', text: `Dispositivo ${session.device_id}` }),
+          h('span', { class: 'muted small', text: `Creada: ${formatDate(session.created_at)} · Último uso: ${formatDate(session.last_seen_at)}` })),
         session.revoked_at
           ? badge('revoked')
-          : h('button', { type: 'button', class: 'danger small-button', text: 'Revoke', on: { click: () => revoke('session', session.id) } })));
+          : h('button', { type: 'button', class: 'danger small-button', text: 'Revocar', on: { click: () => revoke('session', session.id) } })));
     }
   }
 
@@ -913,7 +976,7 @@
           body: {
             email: $('login-email').value.trim(),
             password: $('login-password').value,
-            device_name: 'Axyron Web Panel',
+            device_name: 'Panel web de Axyron',
             platform: 'other',
           },
         });
@@ -931,14 +994,14 @@
       const submit = $('platform-submit');
       const input = $('platform-token');
       const token = input.value.trim();
-      if (!token) { banner('Enter the Platform session token.'); return; }
+      if (!token) { banner('Introduce el token de sesión de Platform.'); return; }
       submit.disabled = true;
       try {
         await api('POST', '/auth/platform', {
           retry: false,
           body: {
             platform_token: token,
-            device_name: 'Axyron Web Panel',
+            device_name: 'Panel web de Axyron',
             platform: 'other',
           },
         });

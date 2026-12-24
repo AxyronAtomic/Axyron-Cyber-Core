@@ -13,13 +13,14 @@ Reference domains:
 - <https://admin-sevyron.duckdns.org> — reserved for an operator admin UI
   (proxied by the same hardened vhost until that UI exists).
 
-The authoritative architecture and release gates remain
-[`docs/SERVER_MIGRATION.md`](SERVER_MIGRATION.md). This document covers the
-single-host topology that matches the application's current guards and the
-commands actually applied to the reference host. For a Spanish step-by-step
-guide that also covers the all-in-one Railway deployment, domain-to-service
-mapping and DuckDNS/TLS setup, see
-[`DEPLOYMENT_STEP_BY_STEP.md`](DEPLOYMENT_STEP_BY_STEP.md).
+The architecture and security invariants are summarized in
+[`../README.md`](../README.md) and [`ARCHITECTURE.md`](ARCHITECTURE.md). This
+document covers the single-host topology that matches the application's
+current guards and the commands actually applied to the reference host. For
+step-by-step guides, see
+[`../DESPLIEGUE_FLY_IO.md`](../DESPLIEGUE_FLY_IO.md) (Fly.io) and
+[`DEPLOYMENT_STEP_BY_STEP.md`](DEPLOYMENT_STEP_BY_STEP.md) (local/VPS and
+Railway).
 
 ## Topology
 

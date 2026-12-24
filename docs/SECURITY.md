@@ -17,7 +17,7 @@
 14. Keep dataset lineage, hashes, approvals, retention and deletion/correction records auditable.
 15. Dataset submission and model training are separate operations; model promotion requires evaluation and approval.
 16. Local installation must use OS-appropriate filesystem permissions and protected credential storage.
-17. Local installation must not expose a public inbound listener by default; platform communication is outbound over authenticated TLS. The multiuser server platform is a separate application (`core/server/`) published only through the reviewed TLS edge with the boundaries in `docs/SERVER_MIGRATION.md`; the local loopback service must never be exposed publicly.
+17. Local installation must not expose a public inbound listener by default; platform communication is outbound over authenticated TLS. The multiuser server platform is a separate application (`core/server/`) published only through the reviewed TLS edge with the boundaries in `docs/ARCHITECTURE.md` and `docs/SERVER_DEPLOYMENT.md`; the local loopback service must never be exposed publicly.
 18. Installation, updates and uninstall must verify package integrity and preserve or erase user data only according to an explicit user choice.
 19. Local security controls and safe shutdown must continue to work if Axyron Platform is unreachable.
 

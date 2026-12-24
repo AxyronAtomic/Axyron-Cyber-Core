@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="es">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,11 +10,11 @@
 <script src="/assets/app.js" defer></script>
 </head>
 <body>
-<a class="skip-link" href="#main">Skip to content</a>
+<a class="skip-link" href="#main">Saltar al contenido</a>
 
 <div id="boot" class="boot-screen" role="status" aria-live="polite">
   <img src="/assets/favicon.svg" alt="" width="44" height="44">
-  <p>Loading your workspace…</p>
+  <p>Cargando tu espacio de trabajo…</p>
 </div>
 
 <main id="main">
@@ -28,45 +28,45 @@
           <span>Axyron Cyber Core</span>
         </div>
         <div class="auth-copy">
-          <p class="auth-headline">Governed AI analysis, without the guesswork.</p>
-          <p class="auth-text">Run read-only agent analysis on your projects from one clear workspace.</p>
+          <p class="auth-headline">Análisis de IA bajo control, sin complicaciones.</p>
+          <p class="auth-text">Ejecuta análisis de solo lectura con agentes sobre tus proyectos desde un único espacio de trabajo.</p>
           <ul class="auth-points">
-            <li>Isolated workers execute each analysis</li>
-            <li>Projects and results stay in private tenant storage</li>
-            <li>Every action is recorded in the audit history</li>
+            <li>Trabajadores aislados ejecutan cada análisis</li>
+            <li>Los proyectos y resultados quedan en tu almacenamiento privado</li>
+            <li>Cada acción queda registrada en el historial de auditoría</li>
           </ul>
         </div>
-        <p class="auth-foot">Requires an active paid subscription.</p>
+        <p class="auth-foot">Requiere una suscripción de pago activa.</p>
       </aside>
 
       <div class="auth-panel">
         <form id="login-form" class="login-card" autocomplete="on" hidden>
-          <h1 id="login-title">Sign in to your workspace</h1>
-          <p class="muted">Use your local Axyron account to continue.</p>
+          <h1 id="login-title">Inicia sesión en tu espacio de trabajo</h1>
+          <p class="muted">Usa tu cuenta local de Axyron para continuar.</p>
           <div class="field">
-            <label for="login-email">Email</label>
-            <input id="login-email" name="email" type="email" autocomplete="username" placeholder="you@company.com" required maxlength="254">
+            <label for="login-email">Correo electrónico</label>
+            <input id="login-email" name="email" type="email" autocomplete="username" placeholder="tu@empresa.com" required maxlength="254">
           </div>
           <div class="field">
-            <label for="login-password">Password</label>
-            <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required>
+            <label for="login-password">Contraseña</label>
+            <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="Escribe tu contraseña" required>
           </div>
-          <button type="submit" id="login-submit">Sign in</button>
-          <p class="muted small">Sessions are tied to this device and can be revoked at any time from the Devices section.</p>
+          <button type="submit" id="login-submit">Iniciar sesión</button>
+          <p class="muted small">Las sesiones están vinculadas a este dispositivo y puedes revocarlas en cualquier momento desde la sección Dispositivos.</p>
         </form>
 
         <form id="platform-form" class="login-card" autocomplete="off" hidden>
-          <h1>Continue with AXYRON</h1>
-          <p class="muted">Paste the short-lived session token issued by the AXYRON Platform for your account.</p>
+          <h1>Continuar con AXYRON</h1>
+          <p class="muted">Pega el token de sesión temporal que AXYRON Platform emitió para tu cuenta.</p>
           <div class="field">
-            <label for="platform-token">Platform session token</label>
-            <input id="platform-token" name="platform_token" type="password" autocomplete="off" placeholder="Paste your session token" required>
+            <label for="platform-token">Token de sesión de Platform</label>
+            <input id="platform-token" name="platform_token" type="password" autocomplete="off" placeholder="Pega tu token de sesión" required>
           </div>
-          <button type="submit" id="platform-submit">Continue</button>
-          <p class="muted small">The token is exchanged once and never stored. An active paid subscription is required.</p>
+          <button type="submit" id="platform-submit">Continuar</button>
+          <p class="muted small">El token se canjea una sola vez y nunca se almacena. Se requiere una suscripción de pago activa.</p>
         </form>
 
-        <p id="login-unavailable" class="auth-unavailable" hidden>No sign-in method is available on this deployment. Contact your administrator.</p>
+        <p id="login-unavailable" class="auth-unavailable" hidden>No hay ningún método de inicio de sesión disponible en este despliegue. Contacta con tu administrador.</p>
       </div>
     </div>
   </section>
@@ -82,37 +82,37 @@
           </div>
         </div>
 
-        <nav class="tabs" aria-label="Sections">
-          <p class="nav-label">Workspace</p>
+        <nav class="tabs" aria-label="Secciones">
+          <p class="nav-label">Espacio de trabajo</p>
           <button type="button" data-view="overview" class="tab active" aria-current="page">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></svg>
-            <span>Overview</span>
+            <span>Resumen</span>
           </button>
           <button type="button" data-view="agents" class="tab">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 4v10l-7 4-7-4V7z"/><circle cx="12" cy="12" r="2.5"/></svg>
-            <span>Agents</span>
+            <span>Agentes</span>
           </button>
           <button type="button" data-view="tools" class="tab">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
-            <span>Tools</span>
+            <span>Herramientas</span>
           </button>
           <button type="button" data-view="runs" class="tab">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M10 8.5l6 3.5-6 3.5z"/></svg>
-            <span>Runs</span>
+            <span>Ejecuciones</span>
           </button>
-          <p class="nav-label">Governance</p>
+          <p class="nav-label">Gobernanza</p>
           <button type="button" data-view="approvals" class="tab">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4.2-2.8 7.4-7 9-4.2-1.6-7-4.8-7-9V6z"/><path d="M9 12l2 2 4-4"/></svg>
-            <span>Approvals</span>
+            <span>Aprobaciones</span>
           </button>
           <button type="button" data-view="audit" class="tab">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16H6z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>
-            <span>Audit</span>
+            <span>Auditoría</span>
           </button>
-          <p class="nav-label">Account</p>
+          <p class="nav-label">Cuenta</p>
           <button type="button" data-view="devices" class="tab">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 20h8M12 17v3"/></svg>
-            <span>Devices</span>
+            <span>Dispositivos</span>
           </button>
         </nav>
 
@@ -121,7 +121,7 @@
             <span class="avatar avatar-sm" id="session-avatar" aria-hidden="true"></span>
             <span id="session-email"></span>
           </div>
-          <button type="button" class="secondary" data-action="logout">Sign out</button>
+          <button type="button" class="secondary" data-action="logout">Cerrar sesión</button>
         </div>
       </aside>
 
@@ -129,11 +129,11 @@
         <section id="view-overview" class="view" aria-labelledby="overview-title">
           <header class="view-head">
             <div>
-              <h1 id="overview-title">Overview</h1>
-              <p class="lede">Your account, plan and usage at a glance.</p>
+              <h1 id="overview-title">Resumen</h1>
+              <p class="lede">Tu cuenta, tu plan y tu consumo de un vistazo.</p>
             </div>
             <div id="overview-actions" class="view-actions">
-              <button type="button" class="secondary" data-action="go-runs">New analysis</button>
+              <button type="button" class="secondary" data-action="go-runs">Nuevo análisis</button>
             </div>
           </header>
           <div class="overview-layout">
@@ -145,8 +145,8 @@
         <section id="view-agents" class="view" aria-labelledby="agents-title" hidden>
           <header class="view-head">
             <div>
-              <h1 id="agents-title">Agents</h1>
-              <p class="lede">Visibility follows your plan. Only read-only analysis runs are enabled on the server.</p>
+              <h1 id="agents-title">Agentes</h1>
+              <p class="lede">La visibilidad depende de tu plan. En el servidor solo están habilitados los análisis de solo lectura.</p>
             </div>
           </header>
           <div class="split">
@@ -158,8 +158,8 @@
         <section id="view-tools" class="view" aria-labelledby="tools-title" hidden>
           <header class="view-head">
             <div>
-              <h1 id="tools-title">Tools and permissions</h1>
-              <p class="lede">Only read-only tools execute server-side. Mutating and external tools require approval and are not executable in workers.</p>
+              <h1 id="tools-title">Herramientas y permisos</h1>
+              <p class="lede">Solo las herramientas de solo lectura se ejecutan en el servidor. Las herramientas de modificación y externas requieren aprobación y no pueden ejecutarse en los trabajadores.</p>
             </div>
           </header>
           <div id="tools-list" class="table-wrap"></div>
@@ -168,50 +168,50 @@
         <section id="view-runs" class="view" aria-labelledby="runs-title" hidden>
           <header class="view-head">
             <div>
-              <h1 id="runs-title">Runs</h1>
-              <p class="lede">Upload a project archive and run a read-only analysis in an isolated worker.</p>
+              <h1 id="runs-title">Ejecuciones</h1>
+              <p class="lede">Sube un archivo del proyecto y ejecuta un análisis de solo lectura en un trabajador aislado.</p>
             </div>
           </header>
 
           <form id="run-form" class="card form-card">
-            <h2>New analysis</h2>
+            <h2>Nuevo análisis</h2>
             <div class="form-grid">
               <div class="form-row">
-                <label for="run-agent">Agent</label>
+                <label for="run-agent">Agente</label>
                 <select id="run-agent" required></select>
               </div>
               <div class="form-row">
-                <label for="run-skill">Skill</label>
+                <label for="run-skill">Habilidad</label>
                 <select id="run-skill" required></select>
               </div>
               <div class="form-row">
-                <label for="run-target">Target inside the uploaded project</label>
+                <label for="run-target">Objetivo dentro del proyecto subido</label>
                 <input id="run-target" value="." maxlength="300" required aria-describedby="run-target-hint">
-                <p id="run-target-hint" class="hint">Use . for the whole project, or enter a folder path inside the archive.</p>
+                <p id="run-target-hint" class="hint">Usa . para analizar todo el proyecto o escribe la ruta de una carpeta dentro del archivo.</p>
               </div>
               <div class="form-row">
-                <label for="run-file">Project archive</label>
+                <label for="run-file">Archivo del proyecto</label>
                 <input id="run-file" type="file" accept=".zip,.tar.gz,.tgz,application/zip,application/gzip" required aria-describedby="run-file-hint">
-                <p id="run-file-hint" class="hint">Accepted formats: .zip, .tar.gz and .tgz.</p>
+                <p id="run-file-hint" class="hint">Formatos admitidos: .zip, .tar.gz y .tgz.</p>
               </div>
             </div>
             <div class="form-actions">
-              <button type="submit" id="run-submit">Upload and run analysis</button>
-              <p class="muted small">Files are uploaded to private tenant storage and never leave your workspace.</p>
+              <button type="submit" id="run-submit">Subir y ejecutar análisis</button>
+              <p class="muted small">Los archivos se suben al almacenamiento privado de tu organización y no salen de tu espacio de trabajo.</p>
             </div>
           </form>
 
           <div class="split">
             <div>
               <div class="row-between">
-                <h2>Job history</h2>
-                <button type="button" class="secondary small-button" data-action="refresh-jobs">Refresh</button>
+                <h2>Historial de ejecuciones</h2>
+                <button type="button" class="secondary small-button" data-action="refresh-jobs">Actualizar</button>
               </div>
               <div id="jobs-list" class="list" aria-live="polite"></div>
             </div>
             <div id="job-detail" class="card detail" aria-live="polite">
-              <h2>Job detail</h2>
-              <p class="empty-state">Select a run to view its status, events and artifacts.</p>
+              <h2>Detalle de la ejecución</h2>
+              <p class="empty-state">Selecciona una ejecución para ver su estado, eventos y artefactos.</p>
             </div>
           </div>
         </section>
@@ -219,19 +219,19 @@
         <section id="view-approvals" class="view" aria-labelledby="approvals-title" hidden>
           <header class="view-head">
             <div>
-              <h1 id="approvals-title">Approvals</h1>
-              <p class="lede">High-risk actions wait for a second person. Requesters cannot approve their own request.</p>
+              <h1 id="approvals-title">Aprobaciones</h1>
+              <p class="lede">Las acciones de alto riesgo esperan la confirmación de otra persona. Quien solicita una acción no puede aprobarla.</p>
             </div>
           </header>
           <div class="toolbar">
             <div class="form-row inline">
-              <label for="approval-status">Status</label>
+              <label for="approval-status">Estado</label>
               <select id="approval-status">
-                <option value="pending">Pending</option>
-                <option value="consumed">Approved</option>
-                <option value="rejected">Rejected</option>
-                <option value="expired">Expired</option>
-                <option value="">All</option>
+                <option value="pending">Pendientes</option>
+                <option value="consumed">Aprobadas</option>
+                <option value="rejected">Rechazadas</option>
+                <option value="expired">Expiradas</option>
+                <option value="">Todas</option>
               </select>
             </div>
           </div>
@@ -241,8 +241,8 @@
         <section id="view-audit" class="view" aria-labelledby="audit-title" hidden>
           <header class="view-head">
             <div>
-              <h1 id="audit-title">Audit history</h1>
-              <p class="lede">Tenant-scoped, append-only events. Available to owners and admins.</p>
+              <h1 id="audit-title">Historial de auditoría</h1>
+              <p class="lede">Registro de eventos del espacio de trabajo. Solo está disponible para propietarios y administradores.</p>
             </div>
           </header>
           <div id="audit-list" class="table-wrap" aria-live="polite"></div>
@@ -251,17 +251,17 @@
         <section id="view-devices" class="view" aria-labelledby="devices-title" hidden>
           <header class="view-head">
             <div>
-              <h1 id="devices-title">Devices and sessions</h1>
-              <p class="lede">Review where your account is signed in and revoke access you no longer need.</p>
+              <h1 id="devices-title">Dispositivos y sesiones</h1>
+              <p class="lede">Revisa dónde está iniciada tu cuenta y revoca el acceso que ya no necesites.</p>
             </div>
           </header>
           <div class="two-col">
             <section class="stack" aria-labelledby="devices-heading">
-              <h2 id="devices-heading">Devices</h2>
+              <h2 id="devices-heading">Dispositivos</h2>
               <div id="devices-list" class="list" aria-live="polite"></div>
             </section>
             <section class="stack" aria-labelledby="sessions-heading">
-              <h2 id="sessions-heading">Sessions</h2>
+              <h2 id="sessions-heading">Sesiones</h2>
               <div id="sessions-list" class="list" aria-live="polite"></div>
             </section>
           </div>
@@ -272,6 +272,6 @@
 </main>
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-<noscript><p class="noscript">The panel requires JavaScript. All actions call the versioned API.</p></noscript>
+<noscript><p class="noscript">El panel necesita JavaScript. Todas las acciones usan la API versionada.</p></noscript>
 </body>
 </html>

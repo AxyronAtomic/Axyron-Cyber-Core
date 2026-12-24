@@ -136,7 +136,7 @@ publisher has supplied or independently authenticated a real customer keyring.
 
 ## Supported targets and current status
 
-See `docs/INSTALL_MATRIX.md`. The current scripts install from source into a Python virtual environment. They are not yet self-contained signed Windows, macOS, or Linux installers. Windows Service/launchd integration, native packaging, signing, notarization, update and rollback acceptance remain open.
+See `docs/RELEASE.md` for installer and release acceptance. The current scripts install from source into a Python virtual environment. They are not yet self-contained signed Windows, macOS, or Linux installers. Windows Service/launchd integration, native packaging, signing, notarization, update and rollback acceptance remain open.
 
 
 ## Update metadata verification boundary
