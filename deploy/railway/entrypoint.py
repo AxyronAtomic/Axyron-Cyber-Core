@@ -176,10 +176,6 @@ def main() -> int:
     signal.signal(signal.SIGINT, _request_stop)
 
     try:
-        nginx = subprocess.Popen(
-            ["nginx", "-c", str(CONFIG_PATH), "-g", "daemon off;"],
-            env=base_env,
-        )
         for index, api_port in enumerate(api_ports):
             api_env = base_env.copy()
             api_env["AXYRON_SERVER_PORT"] = str(api_port)
@@ -202,6 +198,14 @@ def main() -> int:
                     flush=True,
                 )
                 return code if code not in (None, 0) else 1
+
+        # Only bind the public edge after every API worker has migrated the
+        # schema and passed readiness. Starting nginx first would expose 502s
+        # during startup and mark healthy upstreams as failed.
+        nginx = subprocess.Popen(
+            ["nginx", "-c", str(CONFIG_PATH), "-g", "daemon off;"],
+            env=base_env,
+        )
 
         worker = subprocess.Popen(
             [sys.executable, "-m", "core.server.worker"],
