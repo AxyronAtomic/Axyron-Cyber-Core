@@ -2,9 +2,9 @@
 
 Status: applied and running on a single reference host (Linux Mint 22.3 /
 Python 3.12, PostgreSQL 18, nginx, certbot, bubblewrap + systemd). The
-deployed instance runs in `production` with the self-hosted operator
-provisioning mode (`AXYRON_SERVER_AUTH_MODE=self_hosted`) and does **not**
-depend on Axyron Platform to create tenants, users or paid plans.
+deployed instance runs in `production` with the self-hosted autonomous mode
+(`AXYRON_SERVER_AUTH_MODE=self_hosted`) and does **not** depend on external
+identity or billing services to create tenants, users or paid plans.
 
 Reference domains:
 
@@ -456,9 +456,9 @@ Global flags: `--json` for machine-readable output, `--server URL` (or
 `AXYRON_API_URL`), `--config PATH` (or `AXYRON_CLI_CONFIG`). Build the zipapp
 from a checkout with `make cli` (output `dist/axyron.pyz`).
 
-## MCP connection guide (Axyron Platform)
+## MCP connection guide
 
-Axyron Platform connects to the control plane as a remote MCP client:
+External clients connect to the control plane as a remote MCP client:
 
 - **Endpoint:** `https://api-sevyron.duckdns.org/mcp`
 - **Transport:** MCP streamable HTTP — `POST` JSON-RPC 2.0 bodies with
@@ -523,7 +523,7 @@ def post(path, body, token=None, session=None):
 session = json.loads(urllib.request.urlopen(urllib.request.Request(
     BASE + "/api/v1/auth/login",
     data=json.dumps({"email": "...", "password": "...",
-                     "device_name": "axyron-platform",
+                     "device_name": "cyber-core-client",
                      "platform": "linux"}).encode(),
     headers={"Content-Type": "application/json"}, method="POST")).read())
 token = session["access_token"]
@@ -531,7 +531,7 @@ token = session["access_token"]
 init, mcp_session = post("/mcp", {
     "jsonrpc": "2.0", "id": 1, "method": "initialize",
     "params": {"protocolVersion": "2025-06-18", "capabilities": {},
-               "clientInfo": {"name": "axyron-platform", "version": "0.1"}},
+               "clientInfo": {"name": "cyber-core-client", "version": "0.1"}},
 }, token)
 
 tools, _ = post("/mcp", {

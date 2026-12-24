@@ -7,6 +7,7 @@ production defaults: an unsafe or incomplete production configuration raises
 from __future__ import annotations
 
 import base64
+import json
 import os
 import re
 from dataclasses import dataclass
@@ -14,8 +15,11 @@ from pathlib import Path
 from typing import Mapping
 from urllib.parse import parse_qs, urlsplit
 
+from core.server.plans import PAID_PLAN_IDS
+
 _EMAIL_RE = re.compile(r"^[^@\s]{1,128}@[^@\s]{1,253}$")
 _ENV_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+_PRICE_ID_RE = re.compile(r"^price_[A-Za-z0-9_]{4,200}$")
 _DB_SCHEMES = {"sqlite", "postgresql"}
 
 
@@ -95,6 +99,37 @@ def _secret_key(value: str) -> bytes:
 
 
 @dataclass(frozen=True, slots=True)
+class StripePlanConfig:
+    plan_id: str
+    price_id: str
+    label: str
+
+
+def _stripe_plan_configs(raw: str) -> tuple[StripePlanConfig, ...]:
+    try:
+        value = json.loads(raw)
+    except (TypeError, json.JSONDecodeError):
+        raise ServerConfigError("AXYRON_STRIPE_PLANS_JSON must be valid JSON") from None
+    if not isinstance(value, dict) or not value:
+        raise ServerConfigError("AXYRON_STRIPE_PLANS_JSON must be a non-empty JSON object")
+    parsed: list[StripePlanConfig] = []
+    for plan_id, config in value.items():
+        if not isinstance(plan_id, str) or plan_id not in PAID_PLAN_IDS:
+            raise ServerConfigError("AXYRON_STRIPE_PLANS_JSON contains an unknown plan")
+        if not isinstance(config, dict):
+            raise ServerConfigError("AXYRON_STRIPE_PLANS_JSON plan value must be an object")
+        price_id = config.get("price_id")
+        label = config.get("label")
+        if not isinstance(price_id, str) or not _PRICE_ID_RE.fullmatch(price_id):
+            raise ServerConfigError("AXYRON_STRIPE_PLANS_JSON price_id is invalid")
+        if (not isinstance(label, str) or not 1 <= len(label.strip()) <= 80
+                or any(ord(ch) < 32 or ord(ch) == 127 for ch in label)):
+            raise ServerConfigError("AXYRON_STRIPE_PLANS_JSON label is invalid")
+        parsed.append(StripePlanConfig(plan_id, price_id, label.strip()))
+    return tuple(parsed)
+
+
+@dataclass(frozen=True, slots=True)
 class ServerSettings:
     environment: str
     auth_mode: str
@@ -130,6 +165,11 @@ class ServerSettings:
     log_level: str
     cookie_secure: bool
     db_pool_size: int = 10
+    public_signup: bool = False
+    billing_mode: str = "disabled"
+    stripe_secret_key: str | None = None
+    stripe_webhook_secret: str | None = None
+    stripe_plans: tuple[StripePlanConfig, ...] = ()
 
     @property
     def production(self) -> bool:
@@ -268,6 +308,32 @@ class ServerSettings:
         if log_level not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
             raise ServerConfigError("AXYRON_SERVER_LOG_LEVEL is invalid")
 
+        public_signup = _bool(
+            env.get("AXYRON_SERVER_PUBLIC_SIGNUP"),
+            "AXYRON_SERVER_PUBLIC_SIGNUP",
+            False,
+        )
+        if public_signup and auth_mode == "platform":
+            raise ServerConfigError(
+                "AXYRON_SERVER_PUBLIC_SIGNUP is not available in platform auth mode"
+            )
+        billing_mode = env.get("AXYRON_SERVER_BILLING_MODE", "disabled").strip().lower()
+        if billing_mode not in {"disabled", "stripe"}:
+            raise ServerConfigError("AXYRON_SERVER_BILLING_MODE must be disabled or stripe")
+        stripe_secret_key: str | None = None
+        stripe_webhook_secret: str | None = None
+        stripe_plans: tuple[StripePlanConfig, ...] = ()
+        if billing_mode == "stripe":
+            if auth_mode != "self_hosted":
+                raise ServerConfigError(
+                    "AXYRON_SERVER_BILLING_MODE=stripe requires AXYRON_SERVER_AUTH_MODE=self_hosted"
+                )
+            stripe_secret_key = _required(env, "AXYRON_STRIPE_SECRET_KEY")
+            stripe_webhook_secret = _required(env, "AXYRON_STRIPE_WEBHOOK_SECRET")
+            if len(stripe_webhook_secret) < 8:
+                raise ServerConfigError("AXYRON_STRIPE_WEBHOOK_SECRET is too short")
+            stripe_plans = _stripe_plan_configs(_required(env, "AXYRON_STRIPE_PLANS_JSON"))
+
         return cls(
             environment=environment,
             auth_mode=auth_mode,
@@ -311,6 +377,11 @@ class ServerSettings:
                 True,
             ),
             db_pool_size=db_pool_size,
+            public_signup=public_signup,
+            billing_mode=billing_mode,
+            stripe_secret_key=stripe_secret_key,
+            stripe_webhook_secret=stripe_webhook_secret,
+            stripe_plans=stripe_plans,
         )
 
 

@@ -10,9 +10,9 @@ from core.server.db import Database, DatabaseError, _statements
 
 EXPECTED_TABLES = {
     "tenants", "local_users", "devices", "sessions", "entitlements",
-    "self_hosted_subscriptions", "usage_reservations", "jobs", "job_events",
-    "approvals", "artifacts", "artifact_objects", "audit_events",
-    "worker_heartbeats", "schema_migrations",
+    "self_hosted_subscriptions", "billing_subscriptions", "billing_events",
+    "usage_reservations", "jobs", "job_events", "approvals", "artifacts",
+    "artifact_objects", "audit_events", "worker_heartbeats", "schema_migrations",
 }
 
 EXPECTED_SELF_HOSTED_COLUMNS = {
@@ -31,16 +31,16 @@ class MigrationTests(unittest.TestCase):
 
     def test_migrations_apply_once(self) -> None:
         db = Database(f"sqlite:///{self.root}/db.sqlite")
-        self.assertEqual(db.migrate(), 3)
+        self.assertEqual(db.migrate(), 4)
         self.assertEqual(db.migrate(), 0)
-        self.assertEqual(db.schema_version(), "0003_artifact_objects")
+        self.assertEqual(db.schema_version(), "0004_billing")
 
     def test_migrations_are_idempotent_across_instances(self) -> None:
         url = f"sqlite:///{self.root}/db.sqlite"
         Database(url).migrate()
         second = Database(url)
         self.assertEqual(second.migrate(), 0)
-        self.assertEqual(second.schema_version(), "0003_artifact_objects")
+        self.assertEqual(second.schema_version(), "0004_billing")
 
     def test_self_hosted_subscription_columns_exist(self) -> None:
         db = Database(f"sqlite:///{self.root}/db.sqlite")

@@ -1,36 +1,28 @@
-# Axyron-Core Architecture
+# Cyber Core Architecture
 
 ## Mission and ownership
 
-Axyron-Core is an independent engine dedicated exclusively to cybersecurity: threat detection, security analysis, vulnerability assessment, malware analysis, authorized testing, defensive operations, incident response and auditable security automation.
+Cyber Core is an independent engine dedicated exclusively to cybersecurity: threat detection, security analysis, vulnerability assessment, malware analysis, authorized testing, defensive operations, incident response and auditable security automation.
 
-It is not the general-purpose core or central controller for other AXYRON ATOMIC projects.
+## Responsibilities
 
-## Responsibility split
-
-### Axyron Platform
-- Connects to and manages the AI model.
-- Exposes model inference to Axyron-Core through a secured, versioned API.
-- Owns model-provider configuration, model lifecycle and training/fine-tuning operations.
-- Receives, stores and governs approved cybersecurity datasets submitted by Axyron-Core.
-
-### Axyron-Core
-- Runs locally on the user's computer as an independently installed cybersecurity engine.
+- Runs locally on the user's computer or as a self-hosted multiuser server.
 - Owns cybersecurity task planning and orchestration, specialist agents and their lifecycle.
-- Owns operational memory, task state, case history and evidence on the local installation by default.
+- Owns operational memory, task state, case history and evidence.
 - Curates, sanitizes, labels and validates eligible cybersecurity examples.
-- Submits only approved datasets to Axyron Platform through a separate secured data API.
 - Enforces identity, authorization, policy, approvals and execution limits.
 - Verifies results and records auditable evidence.
 
-The model supplies inference, not authority. Model output, plans, tool suggestions and generated arguments are untrusted until validated by Axyron-Core. No model response can bypass the security kernel or directly execute a tool.
+The model supplies inference, not authority. Model output, plans, tool suggestions and generated arguments are untrusted until validated by Cyber Core. No model response can bypass the security kernel or directly execute a tool.
+
+Optional connection to an external Axyron Platform deployment is documented separately in `docs/CONECTAR_CON_PLATAFORMA.md`; Cyber Core works autonomously without it.
 
 ## Runtime and deployment boundaries
 
-Axyron-Core has two separate runtime modes that share the same security, agent, policy, tool, evidence and audit components:
+Cyber Core has two separate runtime modes that share the same security, agent, policy, tool, evidence and audit components:
 
-- **Local desktop runtime:** an independently installed cybersecurity engine for the user's computer. It runs a loopback-only local control service (`core/service/local_api.py`), a Tkinter GUI, the `axyron-core` CLI and local SQLite state stores. It is not a workload hosted inside Axyron Platform. Axyron Platform remains a remote model and dataset service accessed through secured outbound APIs.
-- **Multiuser server platform:** a separate application (`core/server/`) for dedicated Fly.io, Railway or VPS deployment, exposed only through a TLS reverse proxy. It provides a versioned `/api/v1` HTTP API, a CSP-strict web panel, a remote `axyron` CLI, PostgreSQL persistence, durable job queue, atomic paid-plan quota reservations, private tenant-scoped artifact storage and isolated workers. The server never exposes the local loopback control service, database, queue or worker ports publicly. Deployment is documented in `DESPLIEGUE_FLY_IO.md` and `docs/SERVER_DEPLOYMENT.md`.
+- **Local desktop runtime:** an independently installed cybersecurity engine for the user's computer. It runs a loopback-only local control service (`core/service/local_api.py`), a Tkinter GUI, the `axyron-core` CLI and local SQLite state stores. External model or dataset services are optional and accessed through secured outbound APIs.
+- **Multiuser server:** a separate application (`core/server/`) for dedicated Fly.io, Railway or VPS deployment, exposed only through a TLS reverse proxy. It provides a versioned `/api/v1` HTTP API, a CSP-strict web panel with public home and registration, a remote `axyron` CLI, PostgreSQL persistence, durable job queue, atomic paid-plan quota reservations, private tenant-scoped artifact storage and isolated workers. The server never exposes the local loopback control service, database, queue or worker ports publicly. Deployment is documented in `DESPLIEGUE_FLY_IO.md` and `docs/SERVER_DEPLOYMENT.md`.
 
 - Primary implementation language: **Python 3.12**.
 - A target OS/hardware matrix is documented in `docs/SUPPORTED_PLATFORMS.md`, but target entries are not production support claims. Ubuntu 24.04 x86_64 is the locally exercised baseline; every other target still needs native install, credential-store, service lifecycle, isolation and acceptance evidence.
@@ -48,16 +40,16 @@ The GUI baseline is native Tkinter/ttk. It uses an injected `GuiDataProvider`; t
 
 The multiuser server application is a separate trust boundary from the local service. The public TLS reverse proxy forwards only to the loopback-bound API; the API authenticates browser cookies or bearer tokens, resolves an immutable tenant context, validates plan entitlements and quota admission, persists jobs and quota reservations transactionally, and queues work for a separate non-root worker process. The worker claims jobs under a lease and executes each job in an attested bubblewrap namespace with a private workspace, bounded memory/CPU/time/output and no network namespace. The browser panel and the remote `axyron` CLI use the same versioned `/api/v1` API and authorization checks. Artifacts are tenant-scoped private storage; audit events are append-only. SQLite remains a development/test adapter for the server; staging and production require PostgreSQL with TLS and fail-closed settings (`self_hosted` or platform auth, bwrap, non-root worker). Deployment and operations: `DESPLIEGUE_FLY_IO.md` and `docs/SERVER_DEPLOYMENT.md`.
 
-## Platform API boundaries
-Implement a versioned inference API client and a separate data-submission API client. Contracts must specify authentication, authorization scopes, request/response schemas, context limits, timeouts, retries, rate limits, streaming/asynchronous behavior where supported, error semantics and correlation IDs.
+## External integration boundaries
+External model or dataset integrations must use versioned, authenticated APIs with explicit request/response schemas, scopes, context limits, timeouts, rate limits, error semantics and correlation IDs.
 
-Keep platform-specific adapters separate from agent and orchestration logic. Normalize model responses behind an internal provider interface so model changes behind Axyron Platform do not require rewriting agents or the core runtime.
+Keep provider-specific adapters separate from agent and orchestration logic. Normalize model responses behind an internal provider interface so provider changes do not require rewriting agents or the core runtime.
 
 Treat all model responses as untrusted input. Validate structured outputs against schemas, enforce context and resource budgets, redact secrets, and record safe metadata for observability. Never place credentials or unrestricted tool access in model prompts.
 
 ## Cybersecurity data and model-improvement boundary
 
-Axyron-Core must distinguish three data classes:
+Cyber Core is a self-contained engine; external providers are optional integration targets.
 
 1. **Operational data:** live alerts, logs, customer/tenant information, case records, raw tool output and incident evidence. Stored locally and governed for operations by default; not training material by default.
 2. **Knowledge/retrieval data:** approved, source-attributed security knowledge used to retrieve context for inference (RAG/search). Updating this knowledge base does not change model weights.

@@ -28,9 +28,9 @@ class PostgresTests(unittest.TestCase):
         cls.db.close()
 
     def test_migrations_are_idempotent(self) -> None:
-        self.assertIn(self.applied, (0, 1, 2, 3))
+        self.assertIn(self.applied, (0, 1, 2, 3, 4))
         self.assertEqual(self.db.migrate(), 0)
-        self.assertEqual(self.db.schema_version(), "0003_artifact_objects")
+        self.assertEqual(self.db.schema_version(), "0004_billing")
 
     def test_expected_schema_exists(self) -> None:
         rows = self.db.query_all(
@@ -38,9 +38,10 @@ class PostgresTests(unittest.TestCase):
         tables = {str(row["table_name"]) for row in rows}
         self.assertTrue({
             "tenants", "local_users", "devices", "sessions", "entitlements",
-            "self_hosted_subscriptions", "usage_reservations", "jobs", "job_events",
-            "approvals", "artifacts", "artifact_objects", "audit_events",
-            "worker_heartbeats", "schema_migrations",
+            "self_hosted_subscriptions", "billing_subscriptions", "billing_events",
+            "usage_reservations", "jobs", "job_events", "approvals", "artifacts",
+            "artifact_objects", "audit_events", "worker_heartbeats",
+            "schema_migrations",
         }.issubset(tables))
 
     def test_placeholders_and_transactions_work(self) -> None:

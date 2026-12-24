@@ -1,9 +1,10 @@
-# Despliegue de Axyron Cyber Core en Fly.io
+# Despliegue de Cyber Core en Fly.io
 
-Esta guía explica paso a paso cómo desplegar Axyron Cyber Core en Fly.io usando
-un único **Fly Machine** con la imagen todo-en-uno del proyecto: nginx interno,
+Esta guía explica paso a paso cómo desplegar Cyber Core en Fly.io usando un
+único **Fly Machine** con la imagen todo-en-uno del proyecto: nginx interno,
 API y worker aislado con `bubblewrap`. Los artefactos y el estado se guardan en
-**Fly Managed Postgres**; no se monta ningún volumen persistente.
+**Fly Managed Postgres**; no se monta ningún volumen persistente. La web
+pública incluye registro de usuarios y compra de planes con Stripe Checkout.
 
 > No subas a Git contraseñas, cadenas de conexión, tokens ni `fly.toml` con
 > secretos. En esta guía los valores sensibles se guardan con `fly secrets`.
@@ -16,7 +17,7 @@ API y worker aislado con `bubblewrap`. Los artefactos y el estado se guardan en
 | App de Fly.io | `axyron-cyber-core` | Panel web, API REST y MCP en `https://<APP>.fly.dev` |
 | Fly Machine | 1 instancia `shared-cpu-2x`, 2 GB | Ejecuta nginx, 2 workers de API y 1 worker de jobs |
 | Managed Postgres | `axyron-cyber-core-db` | Base de datos, sesiones, cola, auditoría y artefactos |
-| Secretos de la app | `AXYRON_SERVER_SECRET_KEY`, `AXYRON_SERVER_DATABASE_URL` | Firma de tokens/CSRF y conexión a PostgreSQL |
+| Secretos de la app | `AXYRON_SERVER_SECRET_KEY`, `AXYRON_SERVER_DATABASE_URL`, `AXYRON_STRIPE_SECRET_KEY`, `AXYRON_STRIPE_WEBHOOK_SECRET` | Firma de tokens/CSRF, PostgreSQL y Stripe |
 
 El contenedor escucha en el puerto `8080` (`PORT`), que es el `internal_port`
 de Fly. Internamente nginx envía el tráfico a la API en `127.0.0.1:8081` y
@@ -102,7 +103,7 @@ dashboard del clúster (pestaña **Connection**). Debe tener esta forma:
 postgres://usuario:contraseña@host:puerto/fly-db
 ```
 
-Añade siempre `sslmode=require` porque Axyron Cyber Core lo exige en
+Añade siempre `sslmode=require` porque Cyber Core lo exige en
 producción:
 
 ```text
@@ -133,6 +134,9 @@ kill_timeout = 30
   PORT = "8080"
   AXYRON_SERVER_ENV = "production"
   AXYRON_SERVER_AUTH_MODE = "self_hosted"
+  AXYRON_SERVER_PUBLIC_SIGNUP = "1"
+  AXYRON_SERVER_BILLING_MODE = "stripe"
+  AXYRON_STRIPE_PLANS_JSON = '{"starter":{"price_id":"price_starter_xxx","label":"29 €/mes"},"professional":{"price_id":"price_pro_xxx","label":"99 €/mes"}}'
   AXYRON_SERVER_PUBLIC_BASE_URL = "https://axyron-cyber-core.fly.dev"
   AXYRON_SERVER_BIND_HOST = "127.0.0.1"
   AXYRON_SERVER_PORT = "8081"
@@ -186,6 +190,14 @@ Notas importantes de esta configuración:
 - `auto_stop_machines = "off"` y `min_machines_running = 1` mantienen la
   Machine encendida para que el worker pueda procesar la cola aunque no haya
   tráfico web.
+- `AXYRON_SERVER_PUBLIC_SIGNUP=1` activa la web pública con **Crear cuenta**.
+- `AXYRON_SERVER_BILLING_MODE=stripe` activa **Elegir plan** y Stripe Checkout.
+  `AXYRON_STRIPE_PLANS_JSON` relaciona cada plan con su `price_id` de Stripe y
+  la etiqueta visible; solo esos planes se pueden comprar. Sustituye los
+  `price_id` de ejemplo por los reales de tu cuenta Stripe (modo test o live).
+  Si todavía no vas a cobrar, pon `AXYRON_SERVER_BILLING_MODE = "disabled"` y
+  quita la línea `AXYRON_STRIPE_PLANS_JSON`; el registro seguirá disponible y
+  el administrador podrá asignar planes con el CLI.
 - `AXYRON_SERVER_PORT=8081` debe ser distinto de `PORT=8080`; el puerto `8080`
   es el edge nginx que Fly expone como `internal_port`.
 - `AXYRON_SERVER_ARTIFACT_BACKEND=database` evita necesitar volumen persistente:
@@ -218,13 +230,44 @@ printf '%s' "$DB_URL" | fly secrets set AXYRON_SERVER_DATABASE_URL=- -a axyron-c
 unset DB_URL
 ```
 
+Guarda los secretos de Stripe (si usas `AXYRON_SERVER_BILLING_MODE=stripe`).
+Crea primero una cuenta de Stripe, un producto con precio recurrente por plan y
+un webhook apuntando a `https://axyron-cyber-core.fly.dev/api/v1/billing/webhook`
+con estos eventos:
+
+```text
+checkout.session.completed
+checkout.session.async_payment_succeeded
+checkout.session.async_payment_failed
+customer.subscription.created
+customer.subscription.updated
+customer.subscription.deleted
+invoice.paid
+invoice.payment_succeeded
+invoice.payment_failed
+```
+
+Después guarda las claves sin dejarlas en el historial:
+
+```bash
+read -rsp "Stripe secret key (sk_test_... o sk_live_...): " STRIPE_KEY; echo
+printf '%s' "$STRIPE_KEY" | fly secrets set AXYRON_STRIPE_SECRET_KEY=- -a axyron-cyber-core --stage
+unset STRIPE_KEY
+
+read -rsp "Stripe webhook signing secret (whsec_...): " STRIPE_WEBHOOK; echo
+printf '%s' "$STRIPE_WEBHOOK" | fly secrets set AXYRON_STRIPE_WEBHOOK_SECRET=- -a axyron-cyber-core --stage
+unset STRIPE_WEBHOOK
+```
+
 Comprueba que los secretos existen (sin mostrar sus valores):
 
 ```bash
 fly secrets list -a axyron-cyber-core
 ```
 
-Deben aparecer `AXYRON_SERVER_SECRET_KEY` y `AXYRON_SERVER_DATABASE_URL`.
+Deben aparecer `AXYRON_SERVER_SECRET_KEY`, `AXYRON_SERVER_DATABASE_URL`,
+`AXYRON_STRIPE_SECRET_KEY` y `AXYRON_STRIPE_WEBHOOK_SECRET` (estos dos últimos
+si activaste Stripe).
 
 ## 8. Desplegar
 
@@ -247,7 +290,8 @@ fly logs -a axyron-cyber-core
 
 curl -fsS "$APP/api/v1/health/live"
 curl -fsS "$APP/api/v1/health/ready"
-curl -fsS "$APP/" -o /dev/null -w 'panel=%{http_code}\n'
+curl -fsS "$APP/api/v1/public/info"
+curl -fsS "$APP/" -o /dev/null -w 'web=%{http_code}\n'
 curl -sSI "$APP/" | grep -Ei 'strict-transport|content-security|x-frame'
 ```
 
@@ -269,11 +313,33 @@ API escuchando (`server-listening`) y el worker con aislamiento `bwrap`
 `restricted-process` en producción**. En ese caso revisa la salida de
 `fly logs` y despliega en un host/VPS que permita namespaces de usuario.
 
-## 10. Crear el primer propietario y plan de pago
+## 10. Registro de usuarios y planes
 
-En modo `self_hosted` el registro público está deshabilitado: el operador crea
-la organización, el usuario y el plan con el CLI de administración dentro de la
-Machine. Entra por SSH:
+Con `AXYRON_SERVER_PUBLIC_SIGNUP=1` cualquier usuario puede entrar en
+`https://axyron-cyber-core.fly.dev`, pulsar **Crear cuenta**, registrarse y
+elegir un plan. Con Stripe configurado, **Elegir plan** abre Stripe Checkout y
+el webhook firmado activa el plan automáticamente.
+
+Flujo de comprobación:
+
+1. Abre `https://axyron-cyber-core.fly.dev` en una ventana privada.
+2. Comprueba que aparece la web pública de Cyber Core con los planes.
+3. Pulsa **Elegir plan** en un plan comprable o **Crear cuenta**.
+4. Rellena organización, nombre, correo y contraseña y crea la cuenta.
+5. Si elegiste plan, completa el pago en Stripe Checkout.
+6. Al volver, el resumen debe mostrar el plan como **Activo**.
+
+Para probar sin cobrar, usa las claves de prueba de Stripe (`sk_test_...`),
+crea precios de prueba y usa la CLI de Stripe para reenviar webhooks:
+
+```bash
+stripe listen --forward-to https://axyron-cyber-core.fly.dev/api/v1/billing/webhook
+```
+
+### Alta manual con el CLI de administración (alternativa)
+
+Si prefieres crear una cuenta o activar un plan sin registro público ni Stripe,
+entra por SSH y usa el CLI de administración:
 
 ```bash
 fly ssh console -a axyron-cyber-core
@@ -298,9 +364,8 @@ pases como argumento ni la guardes en el historial:
   --role owner
 ```
 
-Asigna un plan de pago. No existe plan gratuito de Cyber Core. Este ejemplo
-habilita el agente de Python y amplía el límite de agentes para que esté
-incluido:
+Asigna un plan de pago. No existe plan gratuito. Este ejemplo habilita el
+agente de Python y amplía el límite de agentes para que esté incluido:
 
 ```bash
 /opt/axyron/bin/python -m core.server.admin plan set \
@@ -313,23 +378,21 @@ incluido:
 ```
 
 Planes disponibles: `starter`, `professional`, `advanced`, `business`,
-`business_plus` y `enterprise`. Puedes omitir `--agent` para habilitar los
-primeros agentes del catálogo según el límite del plan. Para cambiar la
-contraseña de un usuario:
+`business_plus` y `enterprise`. Para cambiar la contraseña de un usuario:
 
 ```bash
 /opt/axyron/bin/python -m core.server.admin user password \
   --tenant "$TENANT_ID" --email tu@correo.com
 ```
 
-Escribe `exit` para cerrar la consola SSH. Los cambios ya están en PostgreSQL.
+Escribe `exit` para cerrar la consola SSH.
 
-## 11. Entrar al panel
+## 11. Usar Cyber Core
 
-Abre `https://axyron-cyber-core.fly.dev` en el navegador, inicia sesión con el
-correo y la contraseña del propietario y sigue la guía de uso del
-[README](README.md#cómo-se-usa-el-panel-paso-a-paso). El resumen debe mostrar
-el plan activo, el consumo y el acceso a Agentes, Herramientas y Ejecuciones.
+Abre `https://axyron-cyber-core.fly.dev`, inicia sesión y sigue la guía de uso
+del [README](README.md#cómo-se-usa-cyber-core-paso-a-paso). El resumen debe
+mostrar el plan activo, el consumo y el acceso a Agentes, Herramientas y
+Ejecuciones.
 
 Prueba rápida recomendada:
 
@@ -409,16 +472,25 @@ fly deploy -a axyron-cyber-core --ha=false
 | `health/ready` devuelve 503 `migrations-not-applied` | La API no puede conectar o migrar | Revisa `fly logs`, la URL de MPG, que la app y el clúster estén en la misma organización/región |
 | La Machine se reinicia o el healthcheck falla | Falta un secreto, el worker falló o el puerto no coincide | `fly logs -a <APP>`; confirma `PORT=8080`, `AXYRON_SERVER_PORT=8081` y los secretos |
 | `worker refused to start: sandbox attestation failed: bwrap: ...` | El runtime no permite namespaces de usuario | No uses `restricted-process`; revisa el runtime/región o despliega en un VPS con `bwrap` verificado |
-| `active-paid-subscription-required` (402) | La organización no tiene plan de pago | Ejecuta `plan set --tenant <ID> --plan starter` con el admin CLI |
+| `active-paid-subscription-required` (402) | La organización no tiene plan de pago | Completa el pago en Stripe o ejecuta `plan set --tenant <ID> --plan starter` con el admin CLI |
 | `agent-not-entitled` (403) | El agente no está incluido o supera `enabled_agents` | Añade `--agent <agent_id>` y sube `--limits-json '{"enabled_agents":...}'` |
-| No puedo crear el propietario | La app no está en `self_hosted` o faltan variables | Confirma `AXYRON_SERVER_AUTH_MODE=self_hosted` y ejecuta el admin CLI dentro de `fly ssh console` |
+| No aparece **Crear cuenta** | Registro público desactivado | Define `AXYRON_SERVER_PUBLIC_SIGNUP=1` y vuelve a desplegar |
+| No aparece **Elegir plan** o falla el pago | Falta configuración de Stripe | Revisa `AXYRON_SERVER_BILLING_MODE=stripe`, `AXYRON_STRIPE_SECRET_KEY`, `AXYRON_STRIPE_WEBHOOK_SECRET` y `AXYRON_STRIPE_PLANS_JSON`; revisa `fly logs` |
+| El pago se completa pero el plan sigue inactivo | El webhook no llega o la firma falla | Comprueba la URL `/api/v1/billing/webhook`, los eventos suscritos y que `AXYRON_STRIPE_WEBHOOK_SECRET` sea el signing secret de ese endpoint |
+| No puedo crear el propietario manualmente | La app no está en `self_hosted` o faltan variables | Confirma `AXYRON_SERVER_AUTH_MODE=self_hosted` y ejecuta el admin CLI dentro de `fly ssh console` |
 | `fly deploy` agota el tiempo | La primera migración o el arranque tarda | Usa `--wait-timeout 10m` y revisa `fly logs` |
 
 ## 16. Seguridad del despliegue
 
 - No guardes secretos en `fly.toml`, Git, capturas ni logs.
-- Mantén `AXYRON_SERVER_AUTH_MODE=self_hosted` o `platform` en producción;
-  `local` no está permitido.
+- Mantén `AXYRON_SERVER_AUTH_MODE=self_hosted` (o `platform` si más adelante
+  conectas Axyron Platform; consulta
+  [docs/CONECTAR_CON_PLATAFORMA.md](docs/CONECTAR_CON_PLATAFORMA.md)); `local`
+  no está permitido en producción.
+- No guardes `AXYRON_STRIPE_SECRET_KEY` ni `AXYRON_STRIPE_WEBHOOK_SECRET` en
+  `fly.toml` ni en Git; usa `fly secrets`.
+- No desactives la verificación de firma del webhook ni actives planes desde el
+  navegador sin pago confirmado.
 - No desactives `AXYRON_SERVER_ISOLATION_BACKEND=bwrap` ni el requisito de
   worker no root.
 - No uses volúmenes para almacenar artefactos si sigues el modelo de base de

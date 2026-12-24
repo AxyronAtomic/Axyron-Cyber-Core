@@ -130,6 +130,58 @@ class AuthService:
         )
         return user_id
 
+    def register_public(self, *, email: str, password: str, display_name: str,
+                        organization_name: str, device_name: str, platform: str,
+                        ip: str | None, user_agent: str | None,
+                        device_id: str | None = None) -> tuple[SessionTokens, dict[str, Any]]:
+        """Create a new isolated tenant and owner account for public self-service."""
+        if not self._settings.local_auth or not self._settings.public_signup:
+            raise AuthError("public-signup-disabled", status=403)
+        if not is_valid_email(email):
+            raise AuthError("email-invalid", status=400)
+        if (not isinstance(password, str) or not 10 <= len(password) <= 200
+                or any(ord(ch) < 32 or ord(ch) == 127 for ch in password)):
+            raise AuthError("password-too-weak", status=400)
+        if (not isinstance(display_name, str) or not 1 <= len(display_name.strip()) <= 120
+                or any(ord(ch) < 32 or ord(ch) == 127 for ch in display_name)):
+            raise AuthError("display-name-invalid", status=400)
+        if (not isinstance(organization_name, str) or not 2 <= len(organization_name.strip()) <= 120
+                or any(ord(ch) < 32 or ord(ch) == 127 for ch in organization_name)):
+            raise AuthError("organization-name-invalid", status=400)
+        normalized_email = email.strip().lower()
+        existing = self._db.query_one(
+            "SELECT id FROM local_users WHERE email=?", (normalized_email,),
+        )
+        if existing is not None:
+            raise AuthError("email-already-registered", status=409)
+        tenant_id = str(uuid.uuid4())
+        user_id = str(uuid.uuid4())
+        now = _iso(_now())
+        password_hash = hash_password(password)
+        try:
+            with self._db.transaction(immediate=True) as tx:
+                tx.execute(
+                    "INSERT INTO tenants(id,name,platform_account_id,status,created_at) VALUES(?,?,?,?,?)",
+                    (tenant_id, organization_name.strip(), None, "active", now),
+                )
+                tx.execute(
+                    """INSERT INTO local_users(id,tenant_id,email,display_name,password_hash,role,status,created_at)
+                       VALUES(?,?,?,?,?,?,?,?)""",
+                    (user_id, tenant_id, normalized_email, display_name.strip(),
+                     password_hash, "owner", "active", now),
+                )
+        except Exception as exc:
+            if type(exc).__name__ in {"IntegrityError", "UniqueViolation"}:
+                raise AuthError("email-already-registered", status=409) from None
+            raise
+        tokens, account = self._issue_session(
+            tenant_id=tenant_id, user_id=user_id, role="owner",
+            email=normalized_email, display_name=display_name.strip(),
+            device_name=device_name, platform=platform, ip=ip,
+            user_agent=user_agent, device_id=device_id,
+        )
+        return tokens, account
+
     def set_local_password(self, *, tenant_id: str, email: str, password: str) -> bool:
         """Rotate a local account password and revoke its active sessions."""
         if not self._settings.local_auth:

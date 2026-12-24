@@ -1,6 +1,6 @@
 # Despliegue paso a paso: local/VPS y Railway
 
-Esta guía explica cómo levantar Axyron Cyber Core desde cero, cómo provisionar
+Esta guía explica cómo levantar Cyber Core desde cero, cómo provisionar
 la cuenta owner, cómo verificar API/panel/MCP/worker y qué dominio o ruta
 corresponde a cada servicio. El despliegue actual de referencia usa tres
 nombres DuckDNS; la variante Railway usa un único servicio todo-en-uno.
@@ -202,8 +202,9 @@ cambies el backend a `restricted-process` en producción.
 
 ### 2.7 Primera cuenta owner y plan pago
 
-El modo `self_hosted` no depende de Axyron Platform para crear tenants/usuarios.
-Genera una contraseña temporal y pásala por stdin (nunca como argumento):
+El modo `self_hosted` no depende de servicios externos para crear
+tenants/usuarios. Genera una contraseña temporal y pásala por stdin (nunca
+como argumento):
 
 ```bash
 cd /opt/axyron

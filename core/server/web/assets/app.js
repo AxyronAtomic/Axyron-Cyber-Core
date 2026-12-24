@@ -6,6 +6,8 @@
   const state = {
     me: null,
     methods: null,
+    publicInfo: null,
+    pendingPlan: null,
     agents: null,
     agentDetail: null,
     selectedJob: null,
@@ -162,6 +164,106 @@
       h('progress', { attrs: { max: String(limit), value: String(used), 'aria-label': label } }));
   }
 
+  function planFeatures(plan) {
+    if (!plan || plan.contract_limits || plan.plan_id === 'enterprise') {
+      return ['Límites y agentes a medida', 'Acceso a herramientas según contrato', 'Acompañamiento y auditoría empresarial'];
+    }
+    const limits = plan.provisional_defaults || {};
+    const features = [];
+    if (limits.concurrent_jobs != null) {
+      features.push(`${formatCount(limits.concurrent_jobs)} ${limits.concurrent_jobs === 1 ? 'trabajo simultáneo' : 'trabajos simultáneos'}`);
+    }
+    if (limits.executions_per_month != null) features.push(`${formatCount(limits.executions_per_month)} ejecuciones al mes`);
+    if (limits.enabled_agents != null) features.push(`${formatCount(limits.enabled_agents)} agentes habilitados`);
+    if (limits.artifact_storage_bytes != null) features.push(`${formatBytes(limits.artifact_storage_bytes)} de almacenamiento`);
+    if (limits.audit_retention_days != null) features.push(`${formatCount(limits.audit_retention_days)} días de auditoría`);
+    return features;
+  }
+
+  function renderPlanCard(plan) {
+    const priceText = plan.price_label || (plan.plan_id === 'enterprise' ? 'Bajo consulta' : 'Próximamente');
+    return h('article', { class: 'plan-card' },
+      h('div', { class: 'plan-card-head' },
+        h('h3', { text: plan.name || humanize(plan.plan_id) }),
+        h('p', { class: `plan-price${plan.price_label ? '' : ' muted'}`, text: priceText })),
+      h('ul', { class: 'plan-features' }, planFeatures(plan).map((item) => h('li', { text: item }))),
+      plan.purchasable
+        ? h('button', { type: 'button', text: 'Elegir plan', dataset: { action: 'choose-plan', plan: plan.plan_id } })
+        : null);
+  }
+
+  function renderHomePlans() {
+    const info = state.publicInfo || {};
+    const plans = info.plans || [];
+    const container = $('home-plans');
+    if (!container) return;
+    clear(container);
+    if (!plans.length) {
+      container.append(h('p', { class: 'empty-state', text: 'Los planes estarán disponibles pronto.' }));
+    } else {
+      plans.forEach((plan) => container.append(renderPlanCard(plan)));
+    }
+    const billingEnabled = Boolean(info.billing && info.billing.enabled);
+    const note = $('billing-note');
+    if (!note) return;
+    if (!billingEnabled) {
+      note.textContent = 'El pago online aún no está configurado en este despliegue. Puedes crear tu cuenta y el administrador activará tu plan.';
+      note.hidden = false;
+    } else {
+      note.textContent = '';
+      note.hidden = true;
+    }
+  }
+
+  function applyPublicInfo() {
+    const info = state.publicInfo || {};
+    const auth = info.auth || {};
+    const signup = Boolean(auth.signup);
+    const localAuth = Boolean(auth.local);
+    const registerTab = $('register-tab');
+    if (registerTab) registerTab.hidden = !signup;
+    const headerSignup = $('home-signup-button');
+    if (headerSignup) headerSignup.hidden = !signup;
+    const primary = $('home-primary-cta');
+    if (primary) {
+      primary.hidden = false;
+      if (signup) {
+        primary.dataset.action = 'show-register';
+        primary.textContent = 'Crear cuenta';
+      } else {
+        primary.dataset.action = 'show-login';
+        primary.textContent = 'Iniciar sesión';
+      }
+    }
+    const note = $('home-signup-note');
+    if (note) {
+      note.textContent = signup
+        ? 'Crea tu cuenta y elige el plan que mejor encaje contigo.'
+        : 'Este despliegue usa cuentas creadas por el administrador.';
+    }
+    const registerHint = $('login-register-hint');
+    if (registerHint) registerHint.hidden = !signup;
+    const unavailable = $('login-unavailable');
+    if (unavailable) unavailable.hidden = localAuth;
+    renderHomePlans();
+  }
+
+  async function loadPublicInfo() {
+    try {
+      state.publicInfo = await api('GET', '/public/info', { retry: false });
+    } catch (_) {
+      state.publicInfo = {
+        product: 'Cyber Core',
+        auth: { local: true, platform: false, signup: false },
+        billing: { enabled: false, provider: null },
+        plans: [],
+      };
+    }
+    state.methods = state.publicInfo.auth || { local: true, platform: false, signup: false };
+    applyPublicInfo();
+    return state.publicInfo;
+  }
+
   let toastTimer = null;
   function toast(message, kind = 'info') {
     const node = $('toast');
@@ -192,6 +294,15 @@
   const ERROR_MESSAGES = {
     'invalid-credentials': 'El correo electrónico o la contraseña no son correctos.',
     'invalid-platform': 'Este tipo de dispositivo no es compatible para iniciar sesión.',
+    'email-invalid': 'Introduce un correo electrónico válido.',
+    'email-already-registered': 'Ya existe una cuenta con ese correo electrónico.',
+    'password-too-weak': 'La contraseña debe tener entre 10 y 200 caracteres.',
+    'display-name-invalid': 'El nombre no es válido.',
+    'organization-name-invalid': 'El nombre de la organización debe tener entre 2 y 120 caracteres.',
+    'public-signup-disabled': 'El registro público no está habilitado en este despliegue.',
+    'billing-not-configured': 'El pago online aún no está configurado. Contacta con el administrador.',
+    'plan-not-purchasable': 'Ese plan no está disponible para compra en este momento.',
+    'billing-provider-error': 'No se pudo iniciar el pago. Inténtalo de nuevo en unos instantes.',
     'rate-limit-exceeded': 'Demasiadas solicitudes. Espera un momento e inténtalo de nuevo.',
     'authentication-required': 'Inicia sesión para continuar.',
     'csrf-token-invalid': 'Tu sesión ha caducado. Actualiza la página e inténtalo de nuevo.',
@@ -288,43 +399,68 @@
     return type.includes('application/json') ? response.json() : response.blob();
   }
 
-  // -- session ----------------------------------------------------------
-  async function ensureMethods() {
-    try {
-      state.methods = await api('GET', '/auth/methods', { retry: false });
-    } catch (_) {
-      // The panel stays unusable rather than guessing which sign-in to show.
-      state.methods = { local: false, platform: false };
+  // -- public home and session -----------------------------------------
+  function showHome(message = '') {
+    stopJobPoll();
+    state.me = null;
+    state.pendingPlan = null;
+    hideBoot();
+    $('app-view').hidden = true;
+    $('login-view').hidden = true;
+    $('session-box').hidden = true;
+    $('home-view').hidden = false;
+    banner(message || '');
+    if (state.publicInfo) applyPublicInfo();
+    else loadPublicInfo().then(applyPublicInfo).catch(() => {});
+    try { window.scrollTo({ top: 0, behavior: 'auto' }); } catch (_) { /* ignore */ }
+  }
+
+  function updatePlanNote(mode) {
+    const note = $('register-plan-note');
+    if (!note) return;
+    const plan = state.pendingPlan
+      ? (state.publicInfo && state.publicInfo.plans || []).find((item) => item.plan_id === state.pendingPlan)
+      : null;
+    if (!plan) {
+      note.hidden = true;
+      note.textContent = '';
+      return;
     }
-    return state.methods;
+    const verb = mode === 'login' ? 'Al iniciar sesión' : 'Al crear la cuenta';
+    note.textContent = `${verb} te llevaremos al pago del plan ${plan.name}${plan.price_label ? ` (${plan.price_label})` : ''}.`;
+    note.hidden = false;
   }
 
-  function applyLoginMethods() {
-    const methods = state.methods || { local: false, platform: false };
-    $('login-form').hidden = !methods.local;
-    $('platform-form').hidden = !methods.platform;
-    $('login-unavailable').hidden = methods.local || methods.platform;
-  }
-
-  function focusLogin() {
-    const platformOnly = state.methods && state.methods.platform && !state.methods.local;
-    (platformOnly ? $('platform-token') : $('login-email')).focus();
-  }
-
-  function showLogin(message) {
+  function showAuth(mode = 'login', message = '') {
     stopJobPoll();
     state.me = null;
     hideBoot();
     $('app-view').hidden = true;
     $('session-box').hidden = true;
+    $('home-view').hidden = true;
     $('login-view').hidden = false;
     banner(message || '');
-    if (state.methods) {
-      applyLoginMethods();
-      focusLogin();
-      return;
-    }
-    ensureMethods().then(() => { applyLoginMethods(); focusLogin(); }).catch(() => {});
+    const info = state.publicInfo || {};
+    const auth = info.auth || {};
+    const localAuth = Boolean(auth.local);
+    const signup = Boolean(auth.signup);
+    const target = mode === 'register' && signup ? 'register' : 'login';
+    $('login-form').hidden = !localAuth || target !== 'login';
+    $('register-form').hidden = !localAuth || target !== 'register';
+    $('login-unavailable').hidden = localAuth;
+    document.querySelectorAll('.auth-tab').forEach((tab) => {
+      const active = tab.dataset.authTab === target;
+      tab.classList.toggle('active', active);
+      tab.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    updatePlanNote(target);
+    if (!localAuth) return;
+    if (target === 'register') $('register-organization').focus();
+    else $('login-email').focus();
+  }
+
+  function showLogin(message) {
+    showAuth('login', message);
   }
 
   function hideBoot() {
@@ -334,6 +470,7 @@
 
   function showApp() {
     hideBoot();
+    $('home-view').hidden = true;
     $('login-view').hidden = true;
     $('app-view').hidden = false;
     $('session-box').hidden = false;
@@ -349,22 +486,96 @@
     switchView('overview', { force: true });
   }
 
+  async function startCheckout(planId) {
+    const plan = (state.publicInfo && state.publicInfo.plans || []).find((item) => item.plan_id === planId);
+    try {
+      toast(`Redirigiendo al pago de ${plan ? plan.name : planId}…`);
+      const result = await api('POST', '/billing/checkout', { body: { plan_id: planId } });
+      if (!result || typeof result.checkout_url !== 'string') {
+        const error = new Error('billing-provider-error');
+        error.code = 'billing-provider-error';
+        throw error;
+      }
+      window.location.assign(result.checkout_url);
+    } catch (error) {
+      state.pendingPlan = null;
+      fail(error);
+    }
+  }
+
+  async function completeAuth() {
+    await enter(await api('GET', '/me', { retry: false }));
+    const plan = state.pendingPlan;
+    state.pendingPlan = null;
+    if (plan) await startCheckout(plan);
+  }
+
+  function handlePaymentReturn(payment) {
+    if (!payment) return;
+    try { window.history.replaceState({}, '', window.location.pathname); } catch (_) { /* ignore */ }
+    if (payment === 'cancelado') {
+      toast('Pago cancelado');
+      return;
+    }
+    if (payment !== 'exito') return;
+    toast('Pago completado. Actualizando tu suscripción…');
+    let attempts = 0;
+    const check = async () => {
+      attempts += 1;
+      try {
+        const next = await api('GET', '/me');
+        if (next.subscription && next.subscription.status === 'active') {
+          state.me = next;
+          renderOverview(next);
+          toast('Plan activado. Ya puedes ejecutar análisis.');
+          return true;
+        }
+      } catch (_) { /* keep waiting for the signed webhook */ }
+      return false;
+    };
+    check().then((ready) => {
+      if (ready) return;
+      const timer = setInterval(async () => {
+        if (await check()) { clearInterval(timer); return; }
+        if (attempts >= 10) {
+          clearInterval(timer);
+          toast('El pago se está procesando. Actualiza la página en unos instantes.', 'error');
+        }
+      }, 1500);
+    });
+  }
+
   async function boot() {
-    await ensureMethods();
-    applyLoginMethods();
+    await loadPublicInfo();
+    const payment = new URLSearchParams(window.location.search).get('pago');
     try {
       const me = await api('GET', '/me', { retry: false });
       await enter(me);
+      handlePaymentReturn(payment);
       return;
     } catch (error) {
       if (error.status === 401 && await refreshSession().catch(() => false)) {
         try {
           await enter(await api('GET', '/me', { retry: false }));
+          handlePaymentReturn(payment);
           return;
-        } catch (_) { /* fall through to sign-in */ }
+        } catch (_) { /* fall through to the public home */ }
       }
-      showLogin(error.status === 401 ? '' : describeError(error));
+      showHome(error.status === 401 ? '' : describeError(error));
+      if (payment === 'cancelado') toast('Pago cancelado');
     }
+  }
+
+  function choosePlan(planId) {
+    const plan = (state.publicInfo && state.publicInfo.plans || []).find((item) => item.plan_id === planId);
+    if (!plan || !plan.purchasable) return;
+    if (state.me) {
+      startCheckout(planId);
+      return;
+    }
+    state.pendingPlan = planId;
+    const signup = Boolean(state.publicInfo && state.publicInfo.auth && state.publicInfo.auth.signup);
+    showAuth(signup ? 'register' : 'login');
   }
 
   async function logout() {
@@ -373,7 +584,7 @@
     } catch (error) {
       toast(`No se pudo revocar la sesión en el servidor: ${describeError(error)}`, 'error');
     }
-    showLogin('');
+    showHome();
     toast('Sesión cerrada');
   }
 
@@ -441,10 +652,23 @@
     const planBox = $('overview-plan');
     clear(planBox);
     if (!subscription) {
-      planBox.append(h('div', { class: 'card' },
-        h('h2', { text: 'Plan y suscripción' }),
-        h('p', { text: 'No hay ninguna suscripción de pago activa asociada a este espacio de trabajo.' }),
-        h('p', { class: 'muted', text: 'Una cuenta gratuita de AXYRON ATOMIC no concede acceso de ejecución a Cyber Core. La ejecución permanece bloqueada hasta que Platform emita una autorización de pago.' })));
+      const purchasable = (state.publicInfo && state.publicInfo.plans || []).filter((plan) => plan.purchasable);
+      const billingEnabled = Boolean(state.publicInfo && state.publicInfo.billing && state.publicInfo.billing.enabled);
+      const card = h('div', { class: 'card' },
+        h('h2', { text: 'Activa tu plan' }),
+        h('p', { text: 'Tu cuenta aún no tiene una suscripción activa. Elige un plan para empezar a ejecutar análisis.' }));
+      if (purchasable.length) {
+        card.append(h('div', { class: 'plans-grid plans-grid-compact' },
+          purchasable.map((plan) => renderPlanCard(plan))));
+      } else {
+        card.append(h('p', {
+          class: 'muted small',
+          text: billingEnabled
+            ? 'No hay planes disponibles para compra en este momento.'
+            : 'El pago online aún no está configurado. Contacta con el administrador para activar tu plan.',
+        }));
+      }
+      planBox.append(card);
       return;
     }
     const limits = subscription.limits || {};
@@ -479,7 +703,7 @@
           ['Liberadas', formatCount(quota.executions_released)],
           ['En curso', formatCount(quota.executions_in_flight)],
           ['Fin del periodo', formatDate(quota.period_end)],
-          ['Origen de créditos', quota.credits_authority === 'platform' ? 'Plataforma' : humanize(quota.credits_authority)],
+          ['Gestión de créditos', quota.credits_authority === 'platform' ? 'Cyber Core' : humanize(quota.credits_authority)],
         ])));
     }
   }
@@ -505,7 +729,7 @@
     if (!agents.length) {
       list.append(h('p', { class: 'empty-state', text: 'No hay agentes habilitados para este plan.' }));
       clear($('agent-detail'));
-      $('agent-detail').append(h('p', { class: 'muted', text: 'La autorización de Platform no incluyó ningún agente del catálogo.' }));
+      $('agent-detail').append(h('p', { class: 'muted', text: 'Tu plan actual no incluye agentes del catálogo. Activa o mejora tu plan para verlos.' }));
       return;
     }
     for (const agent of agents) {
@@ -976,12 +1200,12 @@
           body: {
             email: $('login-email').value.trim(),
             password: $('login-password').value,
-            device_name: 'Panel web de Axyron',
+            device_name: 'Panel web de Cyber Core',
             platform: 'other',
           },
         });
         $('login-password').value = '';
-        await enter(await api('GET', '/me', { retry: false }));
+        await completeAuth();
       } catch (error) {
         banner(describeError(error));
       } finally {
@@ -989,24 +1213,28 @@
       }
     });
 
-    $('platform-form').addEventListener('submit', async (event) => {
+    $('register-form').addEventListener('submit', async (event) => {
       event.preventDefault();
-      const submit = $('platform-submit');
-      const input = $('platform-token');
-      const token = input.value.trim();
-      if (!token) { banner('Introduce el token de sesión de Platform.'); return; }
+      const submit = $('register-submit');
+      const password = $('register-password').value;
+      if (password.length < 10) {
+        banner('La contraseña debe tener al menos 10 caracteres.');
+        $('register-password').focus();
+        return;
+      }
       submit.disabled = true;
       try {
-        await api('POST', '/auth/platform', {
+        await api('POST', '/auth/register', {
           retry: false,
           body: {
-            platform_token: token,
-            device_name: 'Panel web de Axyron',
-            platform: 'other',
+            organization_name: $('register-organization').value.trim(),
+            display_name: $('register-name').value.trim(),
+            email: $('register-email').value.trim(),
+            password,
           },
         });
-        input.value = '';
-        await enter(await api('GET', '/me', { retry: false }));
+        $('register-password').value = '';
+        await completeAuth();
       } catch (error) {
         banner(describeError(error));
       } finally {
@@ -1025,6 +1253,20 @@
       if (action === 'logout') logout();
       if (action === 'go-runs') switchView('runs');
       if (action === 'refresh-jobs') loadJobs().catch(fail);
+      if (action === 'go-home') {
+        if (target instanceof HTMLAnchorElement) event.preventDefault();
+        showHome();
+      }
+      if (action === 'show-login') showAuth('login');
+      if (action === 'show-register') {
+        const signup = Boolean(state.publicInfo && state.publicInfo.auth && state.publicInfo.auth.signup);
+        showAuth(signup ? 'register' : 'login');
+      }
+      if (action === 'choose-plan') choosePlan(target.dataset.plan);
+    });
+
+    document.querySelectorAll('.auth-tab').forEach((tab) => {
+      tab.addEventListener('click', () => showAuth(tab.dataset.authTab));
     });
 
     $('run-agent').addEventListener('change', (event) => {

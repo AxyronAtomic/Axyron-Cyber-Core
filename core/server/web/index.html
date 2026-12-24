@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Axyron Cyber Core</title>
+<title>Cyber Core — Análisis de seguridad con agentes de IA</title>
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/styles.css">
 <script src="/assets/app.js" defer></script>
@@ -14,22 +14,95 @@
 
 <div id="boot" class="boot-screen" role="status" aria-live="polite">
   <img src="/assets/favicon.svg" alt="" width="44" height="44">
-  <p>Cargando tu espacio de trabajo…</p>
+  <p>Cargando Cyber Core…</p>
 </div>
 
 <main id="main">
   <div id="banner" class="banner" role="alert" hidden></div>
+
+  <section id="home-view" hidden aria-labelledby="home-title">
+    <header class="home-nav">
+      <a class="home-brand" href="#inicio" data-action="go-home">
+        <img src="/assets/favicon.svg" alt="" width="32" height="32">
+        <span>Cyber Core</span>
+      </a>
+      <nav class="home-links" aria-label="Navegación principal">
+        <a href="#como-funciona">Cómo funciona</a>
+        <a href="#planes">Planes</a>
+      </nav>
+      <div class="home-actions">
+        <button type="button" class="secondary" data-action="show-login">Iniciar sesión</button>
+        <button type="button" id="home-signup-button" data-action="show-register" hidden>Crear cuenta</button>
+      </div>
+    </header>
+
+    <div class="home-shell">
+      <section id="inicio" class="home-hero" aria-labelledby="home-title">
+        <p class="eyebrow">Ciberseguridad con agentes de IA</p>
+        <h1 id="home-title">Cyber Core</h1>
+        <p class="home-lede">Analiza proyectos, revisa riesgos y ejecuta agentes especializados en un entorno aislado, con permisos, aprobaciones y auditoría.</p>
+        <div class="home-cta">
+          <button type="button" id="home-primary-cta" data-action="show-register">Crear cuenta</button>
+          <a class="button secondary" href="#planes">Ver planes</a>
+        </div>
+        <p id="home-signup-note" class="home-note">Crea tu cuenta y elige el plan que mejor encaje contigo.</p>
+      </section>
+
+      <section id="como-funciona" class="home-section" aria-labelledby="how-title">
+        <div class="section-head">
+          <p class="eyebrow">Cómo funciona</p>
+          <h2 id="how-title">De la subida al resultado, con control</h2>
+        </div>
+        <div class="feature-grid">
+          <article class="feature-card">
+            <span class="feature-num">01</span>
+            <h3>Agentes especializados</h3>
+            <p>Elige entre agentes de ciberseguridad e ingeniería, con habilidades concretas para cada análisis.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-num">02</span>
+            <h3>Ejecución aislada</h3>
+            <p>Cada trabajo se ejecuta en un entorno aislado con límites de recursos y sin acceso de red.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-num">03</span>
+            <h3>Trazabilidad y control</h3>
+            <p>Revisa el estado de cada ejecución, descarga artefactos y consulta el historial de auditoría.</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="planes" class="home-section plans-section" aria-labelledby="plans-title">
+        <div class="section-head">
+          <p class="eyebrow">Planes</p>
+          <h2 id="plans-title">Un plan para cada nivel de uso</h2>
+          <p class="lede">Todos los planes incluyen ejecución aislada, historial de auditoría y gestión de dispositivos.</p>
+        </div>
+        <div id="home-plans" class="plans-grid" aria-live="polite">
+          <p class="empty-state">Cargando planes…</p>
+        </div>
+        <p id="billing-note" class="muted small" hidden></p>
+      </section>
+    </div>
+
+    <footer class="home-footer">
+      <div class="home-shell home-footer-inner">
+        <span>Cyber Core</span>
+        <span>Análisis de seguridad con control y trazabilidad.</span>
+      </div>
+    </footer>
+  </section>
 
   <section id="login-view" hidden aria-labelledby="login-title">
     <div class="auth-shell">
       <aside class="auth-intro">
         <div class="auth-brand">
           <img src="/assets/favicon.svg" alt="" width="36" height="36">
-          <span>Axyron Cyber Core</span>
+          <span>Cyber Core</span>
         </div>
         <div class="auth-copy">
           <p class="auth-headline">Análisis de IA bajo control, sin complicaciones.</p>
-          <p class="auth-text">Ejecuta análisis de solo lectura con agentes sobre tus proyectos desde un único espacio de trabajo.</p>
+          <p class="auth-text">Crea tu cuenta y ejecuta análisis de solo lectura con agentes sobre tus proyectos.</p>
           <ul class="auth-points">
             <li>Trabajadores aislados ejecutan cada análisis</li>
             <li>Los proyectos y resultados quedan en tu almacenamiento privado</li>
@@ -40,9 +113,15 @@
       </aside>
 
       <div class="auth-panel">
+        <button type="button" class="link-button auth-back" data-action="go-home">← Volver al inicio</button>
+        <div class="auth-switch" role="tablist" aria-label="Acceso a Cyber Core">
+          <button type="button" class="auth-tab active" role="tab" aria-selected="true" data-auth-tab="login">Iniciar sesión</button>
+          <button type="button" class="auth-tab" role="tab" aria-selected="false" data-auth-tab="register" id="register-tab" hidden>Crear cuenta</button>
+        </div>
+
         <form id="login-form" class="login-card" autocomplete="on" hidden>
-          <h1 id="login-title">Inicia sesión en tu espacio de trabajo</h1>
-          <p class="muted">Usa tu cuenta local de Axyron para continuar.</p>
+          <h1 id="login-title">Inicia sesión en Cyber Core</h1>
+          <p class="muted">Usa tu correo y contraseña para continuar.</p>
           <div class="field">
             <label for="login-email">Correo electrónico</label>
             <input id="login-email" name="email" type="email" autocomplete="username" placeholder="tu@empresa.com" required maxlength="254">
@@ -52,21 +131,36 @@
             <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="Escribe tu contraseña" required>
           </div>
           <button type="submit" id="login-submit">Iniciar sesión</button>
-          <p class="muted small">Las sesiones están vinculadas a este dispositivo y puedes revocarlas en cualquier momento desde la sección Dispositivos.</p>
+          <p class="muted small">Las sesiones están vinculadas a este dispositivo y puedes revocarlas en cualquier momento desde Dispositivos.</p>
+          <p class="auth-alt" id="login-register-hint">¿Aún no tienes cuenta? <button type="button" class="link-button" data-action="show-register">Crear cuenta</button></p>
         </form>
 
-        <form id="platform-form" class="login-card" autocomplete="off" hidden>
-          <h1>Continuar con AXYRON</h1>
-          <p class="muted">Pega el token de sesión temporal que AXYRON Platform emitió para tu cuenta.</p>
+        <form id="register-form" class="login-card" autocomplete="on" hidden>
+          <h1 id="register-title">Crea tu cuenta</h1>
+          <p class="muted">Empieza con tu propio espacio de trabajo.</p>
+          <p id="register-plan-note" class="plan-note" hidden></p>
           <div class="field">
-            <label for="platform-token">Token de sesión de Platform</label>
-            <input id="platform-token" name="platform_token" type="password" autocomplete="off" placeholder="Pega tu token de sesión" required>
+            <label for="register-organization">Organización</label>
+            <input id="register-organization" name="organization_name" type="text" autocomplete="organization" placeholder="Nombre de tu organización" required minlength="2" maxlength="120">
           </div>
-          <button type="submit" id="platform-submit">Continuar</button>
-          <p class="muted small">El token se canjea una sola vez y nunca se almacena. Se requiere una suscripción de pago activa.</p>
+          <div class="field">
+            <label for="register-name">Nombre y apellidos</label>
+            <input id="register-name" name="display_name" type="text" autocomplete="name" placeholder="Tu nombre" required maxlength="120">
+          </div>
+          <div class="field">
+            <label for="register-email">Correo electrónico</label>
+            <input id="register-email" name="email" type="email" autocomplete="email" placeholder="tu@empresa.com" required maxlength="254">
+          </div>
+          <div class="field">
+            <label for="register-password">Contraseña</label>
+            <input id="register-password" name="password" type="password" autocomplete="new-password" placeholder="Mínimo 10 caracteres" required minlength="10" maxlength="200">
+          </div>
+          <button type="submit" id="register-submit">Crear cuenta</button>
+          <p class="muted small">Tu cuenta se crea al instante. Después podrás elegir y activar un plan.</p>
+          <p class="auth-alt">¿Ya tienes cuenta? <button type="button" class="link-button" data-action="show-login">Iniciar sesión</button></p>
         </form>
 
-        <p id="login-unavailable" class="auth-unavailable" hidden>No hay ningún método de inicio de sesión disponible en este despliegue. Contacta con tu administrador.</p>
+        <p id="login-unavailable" class="auth-unavailable" hidden>El acceso web no está habilitado en este despliegue. Contacta con el administrador.</p>
       </div>
     </div>
   </section>
@@ -77,8 +171,8 @@
         <div class="brand">
           <img src="/assets/favicon.svg" alt="" width="34" height="34">
           <div class="brand-text">
-            <strong>Axyron</strong>
-            <span>Cyber Core</span>
+            <strong>Cyber</strong>
+            <span>Core</span>
           </div>
         </div>
 

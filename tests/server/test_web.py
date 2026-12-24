@@ -75,8 +75,12 @@ class PanelTests(unittest.TestCase):
         self.assertIn(b'<html lang="es">', response["body"])
         self.assertIn("Iniciar sesión".encode("utf-8"), response["body"])
         self.assertIn(b'id="boot"', response["body"])
+        self.assertIn(b'id="home-view"', response["body"])
+        self.assertIn(b'id="register-form"', response["body"])
         self.assertIn(b"<form id=\"login-form\"", response["body"])
-        self.assertIn(b"<form id=\"platform-form\"", response["body"])
+        self.assertNotIn(b'id="platform-form"', response["body"])
+        self.assertNotIn(b"Axyron", response["body"])
+        self.assertNotIn(b"Platform", response["body"])
         self.assertNotIn(b"<script>", response["body"])
         self.assertNotIn(b"style=", response["body"])
         self.assertLess(
@@ -87,7 +91,37 @@ class PanelTests(unittest.TestCase):
     def test_auth_methods_reports_the_enabled_sign_in(self) -> None:
         response = self.request("GET", "/api/v1/auth/methods")
         self.assertEqual(response["status"], 200)
-        self.assertEqual(json.loads(response["body"]), {"local": True, "platform": False})
+        self.assertEqual(
+            json.loads(response["body"]),
+            {"local": True, "platform": False, "signup": False},
+        )
+
+    def test_public_info_lists_plans_without_authentication(self) -> None:
+        response = self.request("GET", "/api/v1/public/info")
+        self.assertEqual(response["status"], 200)
+        payload = json.loads(response["body"])
+        self.assertEqual(payload["product"], "Cyber Core")
+        self.assertFalse(payload["auth"]["signup"])
+        self.assertFalse(payload["billing"]["enabled"])
+        plan_ids = [plan["plan_id"] for plan in payload["plans"]]
+        self.assertEqual(plan_ids, [
+            "starter", "professional", "advanced", "business",
+            "business_plus", "enterprise",
+        ])
+        self.assertFalse(any(plan["purchasable"] for plan in payload["plans"]))
+
+    def test_public_signup_is_disabled_by_default(self) -> None:
+        response = self.request("POST", "/api/v1/auth/register", body={
+            "organization_name": "Nueva Org",
+            "display_name": "Nuevo Usuario",
+            "email": "nuevo@example.com",
+            "password": "correct horse battery staple",
+        })
+        self.assertEqual(response["status"], 403)
+        self.assertEqual(
+            json.loads(response["body"])["error"]["code"],
+            "public-signup-disabled",
+        )
 
     def test_platform_mode_offers_only_platform_sign_in(self) -> None:
         from core.server.http import Request
@@ -106,7 +140,10 @@ class PanelTests(unittest.TestCase):
             body=b"", remote_ip="127.0.0.1", scheme="http", request_id="r1",
         ))
         self.assertEqual(response.status, 200)
-        self.assertEqual(json.loads(response.body), {"local": False, "platform": True})
+        self.assertEqual(
+            json.loads(response.body),
+            {"local": False, "platform": True, "signup": False},
+        )
 
 
     def test_assets_are_allowlisted(self) -> None:

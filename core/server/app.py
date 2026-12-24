@@ -17,6 +17,7 @@ from typing import Any
 from core.server import __version__
 from core.server.audit import AuditService
 from core.server.auth import AuthError, AuthService, Principal, SessionTokens
+from core.server.billing import BillingError, BillingService
 from core.server.catalog import (
     CatalogError,
     list_agents,
@@ -181,6 +182,7 @@ class ServerApp:
         self.audit = AuditService(self.db)
         self.artifacts = artifact_store_for(settings, self.db)
         self.downloads = DownloadCapability(settings.secret_key)
+        self.billing = BillingService(settings, self.db, self.entitlements)
         self.limiter = SlidingWindowLimiter(default_limit=settings.rate_limit_per_minute)
         self.auth_limiter = SlidingWindowLimiter(default_limit=settings.auth_rate_limit_per_minute)
         from core.server.mcp_api import McpApi
@@ -196,11 +198,15 @@ class ServerApp:
         add("GET", "/assets/{name}", self.web_asset, auth=False)
         add("GET", "/api/v1/health/live", self.health_live, auth=False)
         add("GET", "/api/v1/health/ready", self.health_ready, auth=False)
+        add("GET", "/api/v1/public/info", self.public_info, auth=False)
         add("GET", "/api/v1/auth/methods", self.auth_methods, auth=False)
+        add("POST", "/api/v1/auth/register", self.auth_register, auth=False)
         add("POST", "/api/v1/auth/login", self.auth_login, auth=False)
         add("POST", "/api/v1/auth/platform", self.auth_platform, auth=False)
         add("POST", "/api/v1/auth/refresh", self.auth_refresh, auth=False)
         add("POST", "/api/v1/auth/logout", self.auth_logout, auth=False)
+        add("POST", "/api/v1/billing/checkout", self.billing_checkout, auth=True)
+        add("POST", "/api/v1/billing/webhook", self.billing_webhook, auth=False)
         add("GET", "/api/v1/downloads/{token}", self.download_with_token, auth=False)
         add("GET", "/api/v1/me", self.me)
         add("GET", "/api/v1/usage", self.usage)
@@ -295,7 +301,7 @@ class ServerApp:
         ip = self._client_ip(request)
         if route.name in {
             "POST /api/v1/auth/login", "POST /api/v1/auth/platform",
-            "POST /api/v1/auth/refresh",
+            "POST /api/v1/auth/register", "POST /api/v1/auth/refresh",
         }:
             return self.auth_limiter.allow(f"ip:{ip}")
         if route.name in {"GET /api/v1/health/live", "GET /api/v1/health/ready"}:
@@ -336,6 +342,8 @@ class ServerApp:
             return Response.json({"error": {
                 "code": "active-paid-subscription-required",
             }}, status=402)
+        if isinstance(exc, BillingError):
+            return Response.json({"error": {"code": exc.code}}, status=exc.status)
         if isinstance(exc, EntitlementError):
             return Response.json({"error": {"code": "entitlement-unavailable"}}, status=503)
         if isinstance(exc, PlatformError):
@@ -460,7 +468,51 @@ class ServerApp:
         return Response.json({
             "local": methods["local"],
             "platform": methods["platform"],
+            "signup": self.settings.public_signup,
         })
+
+    def public_info(self, request: Request) -> Response:
+        methods = self.auth.methods
+        return Response.json({
+            "product": "Cyber Core",
+            "version": __version__,
+            "auth": {
+                "local": methods["local"],
+                "platform": methods["platform"],
+                "signup": self.settings.public_signup,
+            },
+            "billing": {
+                "enabled": self.billing.enabled,
+                "provider": "stripe" if self.billing.enabled else None,
+            },
+            "plans": self.billing.public_plans(),
+        })
+
+    def auth_register(self, request: Request) -> Response:
+        body = request.json_object(
+            allowed={"email", "password", "display_name", "organization_name"},
+            required={"email", "password", "display_name", "organization_name"},
+        )
+        email = _require_str(body["email"], "email", high=254)
+        display_name = _require_str(body["display_name"], "display_name", high=120)
+        organization_name = _require_str(body["organization_name"], "organization_name", low=2, high=120)
+        password = body["password"]
+        if not isinstance(password, str):
+            raise HTTPError(400, "invalid-field", "password must be a string")
+        tokens, account = self.auth.register_public(
+            email=email, password=password, display_name=display_name,
+            organization_name=organization_name,
+            device_name="Panel web de Cyber Core", platform="other",
+            ip=self._client_ip(request), user_agent=request.headers.get("user-agent"),
+        )
+        self.audit.append(
+            tenant_id=account["tenant_id"], actor_user_id=account["user_id"],
+            actor_type="user", action="auth.register",
+            resource=f"tenant:{account['tenant_id']}", decision="allow",
+            reason="public-signup", correlation_id=request.request_id,
+            ip=self._client_ip(request),
+        )
+        return self._session_response(tokens, account, status=201)
 
     def auth_login(self, request: Request) -> Response:
         body = request.json_object(
@@ -554,6 +606,24 @@ class ServerApp:
         response.cookies = _clear_cookies(self.settings)
         return response
 
+
+    def billing_checkout(self, request: Request) -> Response:
+        principal: Principal = request.principal
+        body = request.json_object(allowed={"plan_id"}, required={"plan_id"})
+        plan_id = _require_str(body["plan_id"], "plan_id", high=64)
+        checkout = self.billing.create_checkout(
+            tenant_id=principal.tenant_id, email=principal.email, plan_id=plan_id,
+        )
+        self._audit(principal, action="billing.checkout",
+                    resource=f"plan:{plan_id}", decision="allow",
+                    reason="checkout-session-created", request=request)
+        return Response.json(checkout)
+
+    def billing_webhook(self, request: Request) -> Response:
+        result = self.billing.handle_webhook(
+            request.body, request.headers.get("stripe-signature", ""),
+        )
+        return Response.json(result)
 
     # -- account, plan and catalog --------------------------------------
     def me(self, request: Request) -> Response:
