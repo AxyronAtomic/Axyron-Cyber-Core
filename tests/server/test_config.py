@@ -142,6 +142,33 @@ class SettingsTests(unittest.TestCase):
             AXYRON_PLATFORM_ENTITLEMENT_PUBLIC_KEYS=str(self.root / "keys.json"),
         )
 
+    def test_production_rejects_weak_postgres_sslmode(self) -> None:
+        for mode in ("disable", "allow", "prefer"):
+            with self.subTest(mode=mode):
+                with self.assertRaises(ServerConfigError):
+                    self._production_self_hosted(
+                        AXYRON_SERVER_DATABASE_URL=(
+                            f"postgresql://u:p@db/axyron?sslmode={mode}"
+                        )
+                    )
+        for mode in ("require", "verify-ca", "verify-full"):
+            with self.subTest(mode=mode):
+                settings = self._production_self_hosted(
+                    AXYRON_SERVER_DATABASE_URL=f"postgresql://u:p@db/axyron?sslmode={mode}"
+                )
+                self.assertEqual(settings.db_pool_size, 10)
+        settings = self._production_self_hosted(
+            AXYRON_SERVER_DATABASE_URL=(
+                "postgresql://u:p@db/axyron?connect_timeout=5&sslmode=require"
+            )
+        )
+        self.assertEqual(settings.db_pool_size, 10)
+
+    def test_db_pool_size_bounds_are_enforced(self) -> None:
+        self.assertEqual(self._load(AXYRON_SERVER_DB_POOL_SIZE="20").db_pool_size, 20)
+        self.assertRejected(AXYRON_SERVER_DB_POOL_SIZE="0")
+        self.assertRejected(AXYRON_SERVER_DB_POOL_SIZE="101")
+
     def test_production_refuses_public_bind_address(self) -> None:
         self.assertRejected(
             AXYRON_SERVER_ENV="production",

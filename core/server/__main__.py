@@ -20,6 +20,7 @@ class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "axyron-core-server/0.1"
     sys_version = ""
+    disable_nagle_algorithm = True
 
     def log_message(self, format: str, *args) -> None:  # noqa: A002
         return
@@ -96,8 +97,9 @@ class _Handler(BaseHTTPRequestHandler):
                                   scheme="http", request_id=secrets.token_hex(8))
             response = app._error_response(exc, request)
             app._finalise(request, response, 0.0)
-        except Exception:  # noqa: BLE001 - never leak a traceback to a client
-            log_event(app.logger, 40, "request-pipeline-failure", path=self.path[:400])
+        except Exception as exc:  # noqa: BLE001 - never leak a traceback to a client
+            log_event(app.logger, 40, "request-pipeline-failure", path=self.path[:400],
+                      error_type=type(exc).__name__)
             response = Response.json({"error": {"code": "internal-error"}}, status=500)
             if request is not None:
                 app._finalise(request, response, 0.0)
@@ -121,6 +123,7 @@ class _Handler(BaseHTTPRequestHandler):
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    request_queue_size = 4096
 
     def __init__(self, address: tuple[str, int], app: ServerApp) -> None:
         self.app = app

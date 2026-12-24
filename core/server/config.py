@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 _EMAIL_RE = re.compile(r"^[^@\s]{1,128}@[^@\s]{1,253}$")
 _ENV_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
@@ -129,6 +129,7 @@ class ServerSettings:
     max_agent_output_bytes: int
     log_level: str
     cookie_secure: bool
+    db_pool_size: int = 10
 
     @property
     def production(self) -> bool:
@@ -166,8 +167,14 @@ class ServerSettings:
             raise ServerConfigError("AXYRON_SERVER_DATABASE_URL must use sqlite: or postgresql:")
         if scheme == "sqlite" and is_prod_like:
             raise ServerConfigError("SQLite is not allowed for staging/production; use PostgreSQL")
-        if scheme == "postgresql" and "sslmode" not in database_url and is_prod_like:
-            raise ServerConfigError("production PostgreSQL URL must set sslmode=require or stronger")
+        if scheme == "postgresql" and is_prod_like:
+            sslmode = parse_qs(urlsplit(database_url).query).get("sslmode", [])
+            if len(sslmode) != 1 or sslmode[0].strip().lower() not in {
+                "require", "verify-ca", "verify-full",
+            }:
+                raise ServerConfigError(
+                    "production PostgreSQL URL must set sslmode=require or stronger"
+                )
 
         secret_key = _secret_key(_required(env, "AXYRON_SERVER_SECRET_KEY"))
 
@@ -223,6 +230,7 @@ class ServerSettings:
         body_max = _int(env.get("AXYRON_SERVER_REQUEST_BODY_MAX_BYTES"), "AXYRON_SERVER_REQUEST_BODY_MAX_BYTES", 2 * 1024 * 1024, low=1024, high=64 * 1024 * 1024)
         rate = _int(env.get("AXYRON_SERVER_RATE_LIMIT"), "AXYRON_SERVER_RATE_LIMIT", 300, low=1, high=100000)
         auth_rate = _int(env.get("AXYRON_SERVER_AUTH_RATE_LIMIT"), "AXYRON_SERVER_AUTH_RATE_LIMIT", 20, low=1, high=10000)
+        db_pool_size = _int(env.get("AXYRON_SERVER_DB_POOL_SIZE"), "AXYRON_SERVER_DB_POOL_SIZE", 10, low=1, high=100)
         entitlement_cache = _int(env.get("AXYRON_SERVER_ENTITLEMENT_CACHE_SECONDS"), "AXYRON_SERVER_ENTITLEMENT_CACHE_SECONDS", 300, low=0, high=86400)
         worker_poll = _float(env.get("AXYRON_SERVER_WORKER_POLL_SECONDS"), "AXYRON_SERVER_WORKER_POLL_SECONDS", 1.0, low=0.05, high=60.0)
         worker_concurrency = _int(env.get("AXYRON_SERVER_WORKER_CONCURRENCY"), "AXYRON_SERVER_WORKER_CONCURRENCY", 1, low=1, high=16)
@@ -302,6 +310,7 @@ class ServerSettings:
                 "AXYRON_SERVER_COOKIE_SECURE",
                 True,
             ),
+            db_pool_size=db_pool_size,
         )
 
 

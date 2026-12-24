@@ -128,7 +128,9 @@ class JobWorker:
                  artifacts: ArtifactStore | None = None,
                  logger: logging.Logger | None = None) -> None:
         self.settings = settings
-        self.database = database or Database(settings.database_url)
+        self.database = database or Database(
+            settings.database_url, pool_size=settings.db_pool_size
+        )
         self.store = store or Store(self.database)
         self.artifacts = artifacts or artifact_store_for(settings, self.database)
         self.sandbox = sandbox or make_sandbox(settings)

@@ -231,6 +231,22 @@ class ToolsTests(McpTests):
         self.assertEqual(payload["tool_access"], "controlled")
         self.assertTrue(payload["tools"])
 
+    def test_database_unavailable_returns_logged_jsonrpc_error(self) -> None:
+        from unittest.mock import patch
+
+        from core.server.db import DatabaseUnavailable
+
+        with patch.object(self.app.entitlements, "get",
+                          side_effect=DatabaseUnavailable("database unavailable")), \
+                patch("core.server.mcp_api.log_event") as log_event:
+            response = self.tools_call(self.token_for(), "agents_list", {})
+        self.assertEqual(response["status"], 200)
+        error = response["json"]["error"]
+        self.assertEqual(error["message"], "service-unavailable")
+        self.assertEqual(error["data"], {"code": "service-unavailable"})
+        logged = [call.args[2] for call in log_event.call_args_list]
+        self.assertIn("database-unavailable", logged)
+
 
 if __name__ == "__main__":
     unittest.main()

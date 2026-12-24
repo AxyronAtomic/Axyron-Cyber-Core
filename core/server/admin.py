@@ -68,7 +68,7 @@ def _settings(env_file: str | None) -> ServerSettings:
 
 
 def _services(settings: ServerSettings) -> tuple[Database, AuthService, EntitlementService]:
-    database = Database(settings.database_url)
+    database = Database(settings.database_url, pool_size=settings.db_pool_size)
     database.migrate()
     auth = AuthService(database, settings)
     entitlements = EntitlementService(database, keys_path=None, self_hosted=True)

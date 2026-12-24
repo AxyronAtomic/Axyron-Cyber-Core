@@ -23,6 +23,10 @@ class PostgresTests(unittest.TestCase):
         cls.db = Database(POSTGRES_URL)
         cls.applied = cls.db.migrate()
 
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.db.close()
+
     def test_migrations_are_idempotent(self) -> None:
         self.assertIn(self.applied, (0, 1, 2, 3))
         self.assertEqual(self.db.migrate(), 0)
@@ -62,6 +66,22 @@ class PostgresTests(unittest.TestCase):
                 (str(uuid.uuid4()), "missing-tenant", "pg@example.com", "Pg",
                  "x", "owner", "active", "2026-01-01T00:00:00+00:00"),
             )
+
+    def test_connection_pool_handles_concurrent_queries(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        pooled = Database(POSTGRES_URL, pool_size=4)
+        try:
+            def query(value: int) -> int:
+                row = pooled.query_one("SELECT ?::int AS value", (value,))
+                assert row is not None
+                return int(row["value"])
+
+            with ThreadPoolExecutor(max_workers=32) as executor:
+                results = list(executor.map(query, range(128)))
+            self.assertEqual(results, list(range(128)))
+        finally:
+            pooled.close()
 
 
 if __name__ == "__main__":

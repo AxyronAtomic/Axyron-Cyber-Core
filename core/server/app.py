@@ -25,7 +25,7 @@ from core.server.catalog import (
     show_agent,
 )
 from core.server.config import ServerSettings
-from core.server.db import Database
+from core.server.db import Database, DatabaseUnavailable
 from core.server.entitlements import (
     Entitlement,
     EntitlementError,
@@ -154,7 +154,9 @@ class ServerApp:
                  clock=None) -> None:
         self.settings = settings
         self.logger = configure_logging(settings.log_level)
-        self.db = database or Database(settings.database_url)
+        self.db = database or Database(
+            settings.database_url, pool_size=settings.db_pool_size
+        )
         if database is None:
             self.db.migrate()
         self.platform = platform
@@ -344,6 +346,12 @@ class ServerApp:
             return Response.json({"error": {
                 "code": "storage-policy-violation", "message": str(exc),
             }}, status=400)
+        if isinstance(exc, DatabaseUnavailable):
+            log_event(self.logger, 40, "database-unavailable",
+                      request_id=request.request_id, method=request.method,
+                      path=request.path,
+                      error_type=type(exc.__cause__).__name__ if exc.__cause__ else type(exc).__name__)
+            return Response.json({"error": {"code": "service-unavailable"}}, status=503)
         if isinstance(exc, ValueError):
             return Response.json({"error": {
                 "code": "invalid-request", "message": str(exc)[:200],

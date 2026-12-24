@@ -41,7 +41,17 @@ def _port(value: str, name: str) -> int:
     return port
 
 
-def _prepare() -> tuple[int, int, int, int]:
+def _api_workers() -> int:
+    raw = os.environ.get("AXYRON_SERVER_API_WORKERS", "2").strip()
+    if not raw.isdigit():
+        raise SystemExit("[entrypoint] AXYRON_SERVER_API_WORKERS must be an integer")
+    workers = int(raw)
+    if not 1 <= workers <= 8:
+        raise SystemExit("[entrypoint] AXYRON_SERVER_API_WORKERS must be between 1 and 8")
+    return workers
+
+
+def _prepare() -> tuple[int, int, int, tuple[int, ...]]:
     if os.geteuid() != 0:
         raise SystemExit("[entrypoint] must start as root to prepare the state directory")
     try:
@@ -51,9 +61,13 @@ def _prepare() -> tuple[int, int, int, int]:
     uid, gid = account.pw_uid, account.pw_gid
     edge_port = _port(os.environ.get("PORT", "8080"), "PORT")
     api_port = _port(os.environ.get("AXYRON_SERVER_PORT", "8081"), "AXYRON_SERVER_PORT")
-    if edge_port == api_port:
+    workers = _api_workers()
+    api_ports = tuple(api_port + index for index in range(workers))
+    if api_ports[-1] > 65535:
+        raise SystemExit("[entrypoint] AXYRON_SERVER_PORT range exceeds TCP port 65535")
+    if edge_port in api_ports:
         raise SystemExit(
-            "[entrypoint] PORT and AXYRON_SERVER_PORT must differ: "
+            "[entrypoint] PORT and AXYRON_SERVER_PORT range must differ: "
             "nginx is the public edge, the API stays on loopback"
         )
 
@@ -71,12 +85,13 @@ def _prepare() -> tuple[int, int, int, int]:
         path.mkdir(mode=0o700)
         os.chown(path, uid, gid)
     template = TEMPLATE.read_text(encoding="utf-8")
-    rendered = template.replace("__API_PORT__", str(api_port)).replace(
+    upstream = "\n".join(f"        server 127.0.0.1:{port};" for port in api_ports)
+    rendered = template.replace("__API_UPSTREAM__", upstream).replace(
         "__EDGE_PORT__", str(edge_port)
     )
     CONFIG_PATH.write_text(rendered, encoding="utf-8")
     os.chmod(CONFIG_PATH, 0o644)
-    return uid, gid, edge_port, api_port
+    return uid, gid, edge_port, api_ports
 
 
 def _terminate(process: subprocess.Popen[bytes] | None, *, timeout: float = 10.0) -> None:
@@ -113,7 +128,7 @@ def _wait_ready(api_port: int, api: subprocess.Popen[bytes], *,
 
 
 def main() -> int:
-    uid, gid, edge_port, api_port = _prepare()
+    uid, gid, edge_port, api_ports = _prepare()
 
     base_env = os.environ.copy()
     base_env.update(
@@ -131,20 +146,29 @@ def main() -> int:
     )
 
     print(
-        f"[entrypoint] edge_port={edge_port} api_port={api_port} "
+        f"[entrypoint] edge_port={edge_port} api_ports={list(api_ports)} "
         f"api_bind=127.0.0.1 worker_user={RUN_USER}",
         flush=True,
     )
 
     nginx: subprocess.Popen[bytes] | None = None
-    api: subprocess.Popen[bytes] | None = None
+    apis: list[subprocess.Popen[bytes]] = []
     worker: subprocess.Popen[bytes] | None = None
     stopped = False
+
+    def _all_processes() -> list[tuple[str, subprocess.Popen[bytes]]]:
+        items: list[tuple[str, subprocess.Popen[bytes]]] = []
+        if nginx is not None:
+            items.append(("nginx", nginx))
+        items.extend((f"api-{index}", process) for index, process in enumerate(apis))
+        if worker is not None:
+            items.append(("worker", worker))
+        return items
 
     def _request_stop(signum: int, _frame: object) -> None:
         nonlocal stopped
         stopped = True
-        for process in (nginx, api, worker):
+        for _, process in _all_processes():
             _terminate(process)
         raise SystemExit(128 + signum)
 
@@ -156,23 +180,28 @@ def main() -> int:
             ["nginx", "-c", str(CONFIG_PATH), "-g", "daemon off;"],
             env=base_env,
         )
-        api = subprocess.Popen(
-            [sys.executable, "-m", "core.server"],
-            cwd=str(APP_ROOT),
-            env=base_env,
-            user=uid,
-            group=gid,
-            extra_groups=[],
-        )
-        if not _wait_ready(api_port, api):
-            code = api.poll()
-            print(
-                "[entrypoint] API did not become ready; stopping container"
-                + (f" (exit code {code})" if code is not None else ""),
-                file=sys.stderr,
-                flush=True,
+        for index, api_port in enumerate(api_ports):
+            api_env = base_env.copy()
+            api_env["AXYRON_SERVER_PORT"] = str(api_port)
+            api = subprocess.Popen(
+                [sys.executable, "-m", "core.server"],
+                cwd=str(APP_ROOT),
+                env=api_env,
+                user=uid,
+                group=gid,
+                extra_groups=[],
             )
-            return code if code not in (None, 0) else 1
+            apis.append(api)
+            if not _wait_ready(api_port, api):
+                code = api.poll()
+                print(
+                    f"[entrypoint] API worker {index} on port {api_port} did not become ready; "
+                    "stopping container"
+                    + (f" (exit code {code})" if code is not None else ""),
+                    file=sys.stderr,
+                    flush=True,
+                )
+                return code if code not in (None, 0) else 1
 
         worker = subprocess.Popen(
             [sys.executable, "-m", "core.server.worker"],
@@ -183,7 +212,7 @@ def main() -> int:
             extra_groups=[],
         )
 
-        processes = (("nginx", nginx), ("api", api), ("worker", worker))
+        processes = _all_processes()
         while True:
             if stopped:
                 return 0
@@ -201,7 +230,7 @@ def main() -> int:
                     return code if code != 0 else 1
             time.sleep(0.25)
     finally:
-        for process in (nginx, api, worker):
+        for _, process in _all_processes():
             _terminate(process)
 
 

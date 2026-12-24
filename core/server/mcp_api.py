@@ -22,7 +22,9 @@ from typing import Any
 from core.server import __version__
 from core.server.app import _public_artifact, _public_job, safe_filename
 from core.server.catalog import CatalogError, list_agents, list_tools, show_agent
+from core.server.db import DatabaseUnavailable
 from core.server.http import HTTPError, Request, Response
+from core.server.logging import log_event
 from core.server.store import QuotaExceeded, StoreError
 
 _SESSION_RE = re.compile(r"^[a-f0-9]{32}$")
@@ -169,7 +171,18 @@ class McpApi:
                 if detail is not None:
                     data["detail"] = detail
             return self._error_response(rpc_id, _INTERNAL_ERROR, exc.code, data)
-        except Exception:  # noqa: BLE001 - mapped to a safe JSON-RPC error
+        except DatabaseUnavailable as exc:
+            log_event(self._app.logger, 40, "database-unavailable",
+                      request_id=request.request_id, method=request.method,
+                      path=request.path,
+                      error_type=type(exc.__cause__).__name__ if exc.__cause__ else type(exc).__name__)
+            return self._error_response(
+                rpc_id, _INTERNAL_ERROR, "service-unavailable",
+                {"code": "service-unavailable"})
+        except Exception as exc:  # noqa: BLE001 - mapped to a safe JSON-RPC error
+            log_event(self._app.logger, 40, "mcp-request-failure",
+                      request_id=request.request_id, method=request.method,
+                      path=request.path, error_type=type(exc).__name__)
             return self._error_response(rpc_id, _INTERNAL_ERROR, "internal-error")
 
     def _error_response(self, rpc_id: Any, code: int, message: str,

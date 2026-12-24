@@ -1,10 +1,12 @@
 user axyron axyron;
 worker_processes auto;
+worker_rlimit_nofile 16384;
 pid /tmp/axyron-nginx/nginx.pid;
 error_log /dev/stderr warn;
 
 events {
-    worker_connections 1024;
+    worker_connections 8192;
+    multi_accept on;
 }
 
 http {
@@ -22,8 +24,8 @@ http {
     limit_req_zone $binary_remote_addr zone=axyron_api:10m rate=300r/m;
 
     upstream axyron_api {
-        server 127.0.0.1:__API_PORT__;
-        keepalive 16;
+__API_UPSTREAM__
+        keepalive 64;
     }
 
     server {
@@ -32,6 +34,7 @@ http {
 
         server_tokens off;
         add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
+        limit_req_status 429;
 
         # Upload cap matches AXYRON_SERVER_UPLOAD_MAX_BYTES with multipart headroom.
         client_max_body_size 52m;

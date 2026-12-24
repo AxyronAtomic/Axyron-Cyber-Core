@@ -86,6 +86,16 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(db.dialect, "postgresql")
         self.assertIsNone(db.sqlite_path)
 
+    def test_postgres_pool_size_is_validated(self) -> None:
+        for bad in (0, -1, True):
+            with self.subTest(pool_size=bad):
+                with self.assertRaises(ValueError):
+                    Database("postgresql://user:pass@localhost/axyron", pool_size=bad)
+        self.assertEqual(
+            Database("postgresql://user:pass@localhost/axyron", pool_size=25)._pool_size,
+            25,
+        )
+
     def test_missing_driver_is_reported_safely(self) -> None:
         import importlib.util
 

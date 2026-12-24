@@ -7,7 +7,10 @@ configured driver.
 """
 from __future__ import annotations
 
+import queue
 import sqlite3
+import threading
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,10 +20,19 @@ from urllib.parse import unquote, urlsplit
 from core.server.config import ServerConfigError
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
+_POOL_VALIDATE_AFTER_SECONDS = 30.0
 
 
 class DatabaseError(RuntimeError):
     """Safe database failure that does not leak SQL or credentials."""
+
+
+class DatabaseUnavailable(DatabaseError):
+    """Transient database or pool failure; safe to map to HTTP 503."""
+
+
+def _is_unavailable_error(exc: BaseException) -> bool:
+    return type(exc).__name__ in {"OperationalError", "InterfaceError"}
 
 
 def _sqlite_path(url: str) -> Path:
@@ -51,7 +63,8 @@ class _Config:
 
 
 class Database:
-    def __init__(self, url: str, *, timeout_seconds: float = 30.0) -> None:
+    def __init__(self, url: str, *, timeout_seconds: float = 30.0,
+                 pool_size: int = 10, pool_timeout_seconds: float = 10.0) -> None:
         if not isinstance(url, str) or not url.strip():
             raise ServerConfigError("database URL is required")
         scheme = url.split(":", 1)[0].lower()
@@ -63,7 +76,19 @@ class Database:
             self._config = _Config("postgresql", None, url)
         else:
             raise ServerConfigError("unsupported database scheme")
+        if isinstance(pool_size, bool) or not isinstance(pool_size, int) or pool_size < 1:
+            raise ValueError("database pool size must be a positive integer")
         self._timeout = float(timeout_seconds)
+        self._pool_size = int(pool_size)
+        self._pool_timeout = float(pool_timeout_seconds)
+        self._pool_slots = (
+            threading.BoundedSemaphore(self._pool_size)
+            if self._config.dialect == "postgresql" else None
+        )
+        self._idle = (
+            queue.LifoQueue(maxsize=self._pool_size)
+            if self._config.dialect == "postgresql" else None
+        )
 
     @property
     def dialect(self) -> str:
@@ -110,6 +135,86 @@ class Database:
         return connection
 
     @staticmethod
+    def _connection_usable(connection: Any) -> bool:
+        try:
+            if getattr(connection, "closed", False):
+                return False
+            if getattr(connection, "broken", False):
+                return False
+        except Exception:
+            return False
+        return True
+
+    @staticmethod
+    def _close_connection(connection: Any) -> None:
+        try:
+            connection.close()
+        except Exception:
+            pass
+
+    def _acquire_postgres_connection(self):
+        if self._pool_slots is None or self._idle is None:
+            raise DatabaseError("PostgreSQL pool is not initialized")
+        if not self._pool_slots.acquire(timeout=self._pool_timeout):
+            raise DatabaseUnavailable("database connection pool exhausted")
+        try:
+            while True:
+                try:
+                    connection, returned_at = self._idle.get_nowait()
+                except queue.Empty:
+                    try:
+                        return self._connect()
+                    except DatabaseError:
+                        raise
+                    except Exception as exc:
+                        raise DatabaseUnavailable("database unavailable") from exc
+                if not self._connection_usable(connection):
+                    self._close_connection(connection)
+                    continue
+                if time.monotonic() - returned_at >= _POOL_VALIDATE_AFTER_SECONDS:
+                    try:
+                        cursor = connection.cursor()
+                        try:
+                            cursor.execute("SELECT 1")
+                            cursor.fetchone()
+                        finally:
+                            cursor.close()
+                        connection.rollback()
+                    except Exception:
+                        self._close_connection(connection)
+                        continue
+                return connection
+        except BaseException:
+            self._pool_slots.release()
+            raise
+
+    def _release_postgres_connection(self, connection: Any, *, discard: bool) -> None:
+        if self._pool_slots is None or self._idle is None:
+            self._close_connection(connection)
+            return
+        try:
+            if not discard and self._connection_usable(connection):
+                try:
+                    self._idle.put_nowait((connection, time.monotonic()))
+                except queue.Full:
+                    self._close_connection(connection)
+            else:
+                self._close_connection(connection)
+        finally:
+            self._pool_slots.release()
+
+    def close(self) -> None:
+        """Close idle pooled connections (used on graceful shutdown/tests)."""
+        if self._idle is None:
+            return
+        while True:
+            try:
+                connection, _ = self._idle.get_nowait()
+            except queue.Empty:
+                break
+            self._close_connection(connection)
+
+    @staticmethod
     def _adapt(sql: str) -> str:
         # Repository SQL never embeds a literal '?' character. Rewriting here
         # keeps one statement vocabulary for both backends.
@@ -117,19 +222,59 @@ class Database:
 
     def _execute(self, cursor: Any, sql: str, params: Sequence[Any]) -> Any:
         statement = sql if self._config.dialect == "sqlite" else self._adapt(sql)
-        cursor.execute(statement, tuple(params))
+        try:
+            cursor.execute(statement, tuple(params))
+        except Exception as exc:
+            if self._config.dialect == "postgresql" and _is_unavailable_error(exc):
+                raise DatabaseUnavailable("database unavailable") from exc
+            raise
         return cursor
 
     @contextmanager
     def transaction(self, *, immediate: bool = False) -> Iterator["Transaction"]:
+        if self._config.dialect == "postgresql":
+            connection = self._acquire_postgres_connection()
+            discard = False
+            try:
+                try:
+                    cursor = connection.cursor()
+                except Exception as exc:
+                    discard = True
+                    if _is_unavailable_error(exc):
+                        raise DatabaseUnavailable("database unavailable") from exc
+                    raise
+                try:
+                    if immediate:
+                        self._execute(cursor, "BEGIN", ())
+                    yield Transaction(self, connection, cursor)
+                except BaseException:
+                    try:
+                        connection.rollback()
+                    except Exception:
+                        discard = True
+                    raise
+                else:
+                    try:
+                        connection.commit()
+                    except BaseException as exc:
+                        discard = True
+                        if _is_unavailable_error(exc):
+                            raise DatabaseUnavailable("database unavailable") from exc
+                        raise
+                finally:
+                    try:
+                        cursor.close()
+                    except Exception:
+                        discard = True
+            finally:
+                self._release_postgres_connection(connection, discard=discard)
+            return
+
         connection = self._connect()
         try:
             cursor = connection.cursor()
             try:
-                if self._config.dialect == "sqlite":
-                    cursor.execute("BEGIN IMMEDIATE" if immediate else "BEGIN")
-                elif immediate:
-                    cursor.execute("BEGIN")
+                cursor.execute("BEGIN IMMEDIATE" if immediate else "BEGIN")
                 yield Transaction(self, connection, cursor)
                 connection.commit()
             except BaseException:

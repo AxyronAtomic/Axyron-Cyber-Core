@@ -318,6 +318,21 @@ class AuthApiTests(ApiTestCase):
             "starter", "professional", "advanced", "business", "business_plus", "enterprise"])
         self.assertTrue(all(plan["free_plan"] is False for plan in response["json"]["plans"]))
 
+    def test_database_unavailable_returns_logged_503(self) -> None:
+        from unittest.mock import patch
+
+        from core.server.db import DatabaseUnavailable
+
+        token = self.login()["access_token"]
+        with patch.object(self.app.entitlements, "get",
+                          side_effect=DatabaseUnavailable("database unavailable")), \
+                patch("core.server.app.log_event") as log_event:
+            response = self.http("GET", "/api/v1/agents", token=token)
+        self.assertEqual(response["status"], 503)
+        self.assertEqual(response["json"]["error"]["code"], "service-unavailable")
+        logged = [call.args[2] for call in log_event.call_args_list]
+        self.assertIn("database-unavailable", logged)
+
 
 class JobApiTests(ApiTestCase):
     def test_catalog_endpoints(self) -> None:
