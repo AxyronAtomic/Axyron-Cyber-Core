@@ -29,6 +29,11 @@ puede atestiguar el aislamiento.
 > vigentes en Fly.io antes de desplegar. Para un entorno de prueba sirve una
 > sola Machine; para producción valora réplicas, backups y presupuesto.
 
+> Si ya tienes Cyber Core funcionando en otro servidor (por ejemplo Railway) y
+> vas a migrarlo a Fly.io, sigue además
+> [docs/MIGRAR_SERVIDOR.md](docs/MIGRAR_SERVIDOR.md): incluye backup de
+> PostgreSQL, restauración, Stripe, DNS, verificación y rollback.
+
 ## 2. Requisitos
 
 - Cuenta de Fly.io con método de pago o saldo disponible.

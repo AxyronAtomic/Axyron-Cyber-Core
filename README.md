@@ -198,6 +198,7 @@ Planes disponibles: `starter`, `professional`, `advanced`, `business`, `business
 ## Despliegue
 
 - **Fly.io (recomendado para empezar)**: guía paso a paso en [DESPLIEGUE_FLY_IO.md](DESPLIEGUE_FLY_IO.md). Usa un único Fly Machine con la imagen todo-en-uno y Fly Managed Postgres.
+- **Migrar el servidor actual a otro destino**: backup, restauración de PostgreSQL, Stripe, DNS, verificación y rollback en [docs/MIGRAR_SERVIDOR.md](docs/MIGRAR_SERVIDOR.md).
 - **Railway**: instrucciones en [docs/DEPLOYMENT_STEP_BY_STEP.md](docs/DEPLOYMENT_STEP_BY_STEP.md), sección de Railway con la imagen pública de GHCR.
 - **VPS con systemd/nginx/PostgreSQL**: guía de referencia en [docs/SERVER_DEPLOYMENT.md](docs/SERVER_DEPLOYMENT.md).
 
@@ -272,6 +273,7 @@ python -m core.cli runtime-check
 ## Documentación
 
 - [Despliegue en Fly.io paso a paso](DESPLIEGUE_FLY_IO.md)
+- [Migrar Cyber Core a otro servidor](docs/MIGRAR_SERVIDOR.md)
 - [Conectar Cyber Core con Axyron Platform (opcional)](docs/CONECTAR_CON_PLATAFORMA.md)
 - [Arquitectura](docs/ARCHITECTURE.md)
 - [Seguridad](docs/SECURITY.md) y [modelo de amenazas](docs/THREAT_MODEL.md)
