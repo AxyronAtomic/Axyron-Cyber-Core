@@ -95,6 +95,7 @@ class ToolsTests(McpTests):
         "agents_list", "agents_show", "tools_catalog", "artifacts_upload",
         "jobs_create", "jobs_list", "jobs_status", "jobs_cancel",
         "artifacts_download", "approvals_list", "approvals_decide",
+        "ai_explain_finding", "ai_interpret_risk", "ai_summarize_report",
     }
 
     def test_tools_list(self) -> None:
@@ -246,6 +247,197 @@ class ToolsTests(McpTests):
         self.assertEqual(error["data"], {"code": "service-unavailable"})
         logged = [call.args[2] for call in log_event.call_args_list]
         self.assertIn("database-unavailable", logged)
+
+
+class AiToolTests(McpTests):
+    def sample_finding(self, **overrides) -> dict:
+        finding = {
+            "finding_id": "RSS-AI-1",
+            "rule_id": "rss.secret.test",
+            "category": "secret",
+            "severity": "high",
+            "confidence": "high",
+            "title": "Hardcoded credential",
+            "description": "A credential is embedded in source.",
+            "location": {
+                "type": "file", "path": "src/config.rs",
+                "start_line": 12, "end_line": 12, "column": 5,
+            },
+            "evidence": {
+                "summary": "secret value detected",
+                "snippets": [],
+                "attributes": {"fingerprint": "REDACTED"},
+            },
+            "remediation": "Remove the credential and rotate it.",
+            "references": ["https://example.test/redacted"],
+        }
+        finding.update(overrides)
+        return finding
+
+    def test_ai_explain_finding_contract_and_audit(self) -> None:
+        token = self.token_for()
+        response = self.tools_call(token, "ai_explain_finding", {
+            "finding": self.sample_finding(), "max_output_tokens": 200,
+        })
+        payload = response["json"]["result"]["structuredContent"]
+        self.assertFalse(response["json"]["result"]["isError"])
+        self.assertEqual(payload["finding_id"], "RSS-AI-1")
+        self.assertIn("Hardcoded credential", payload["explanation"])
+        self.assertIn("src/config.rs:12", payload["explanation"])
+        self.assertIn("secret value detected", payload["explanation"])
+        self.assertEqual(payload["risk_level"], "high")
+        self.assertEqual(payload["confidence"], "high")
+        self.assertIn("Remove the credential", payload["remediation"])
+        events = self.app.audit.list(self.tenant, action="ai.explain_finding")
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["resource"], "finding:RSS-AI-1")
+
+    def test_ai_interpret_risk_contract_and_factor_bounds(self) -> None:
+        token = self.token_for()
+        finding = self.sample_finding(
+            severity="critical",
+            location={"type": "url", "url": "https://example.test/path?token=secret"},
+        )
+        response = self.tools_call(token, "ai_interpret_risk", {
+            "finding": finding, "max_output_tokens": 80,
+        })
+        payload = response["json"]["result"]["structuredContent"]
+        self.assertEqual(payload["finding_id"], "RSS-AI-1")
+        self.assertEqual(payload["overall_risk"], "critical")
+        self.assertEqual(payload["confidence"], "high")
+        factors = payload["contributing_factors"]
+        self.assertTrue(1 <= len(factors) <= 8)
+        joined = " ".join(factors)
+        self.assertIn("critical severity", joined)
+        self.assertIn("external URL", joined)
+        self.assertNotIn("https://example.test", joined)
+        self.assertNotIn("?token=", joined)
+
+    def test_ai_summarize_report_contract_counts(self) -> None:
+        token = self.token_for()
+        findings = [
+            self.sample_finding(
+                finding_id="RSS-AI-1", title="Hardcoded credential",
+                severity="critical"),
+            self.sample_finding(
+                finding_id="RSS-AI-2", title="Outdated dependency",
+                category="sca", severity="high", location={"type": "package"}),
+            self.sample_finding(
+                finding_id="RSS-AI-3", title="Weak TLS config",
+                category="dast", severity="medium", location={"type": "url"}),
+        ]
+        response = self.tools_call(token, "ai_summarize_report", {
+            "total_findings": 99, "critical_count": 99, "high_count": 99,
+            "findings": findings, "max_output_tokens": 300,
+        })
+        payload = response["json"]["result"]["structuredContent"]
+        self.assertEqual(payload["total_findings"], 3)
+        self.assertEqual(payload["critical_count"], 1)
+        self.assertEqual(payload["high_count"], 1)
+        paragraph = payload["summary_paragraph"]
+        self.assertIn("3 findings", paragraph)
+        self.assertIn("1 critical", paragraph)
+        self.assertIn("1 high", paragraph)
+        self.assertIn("Hardcoded credential", paragraph)
+        self.assertIn("Remediate critical and high severity findings", paragraph)
+        events = self.app.audit.list(self.tenant, action="ai.summarize_report")
+        self.assertEqual(events[0]["resource"], "report:3-findings")
+
+    def test_ai_summarize_report_aggregate_and_empty_cases(self) -> None:
+        token = self.token_for()
+        aggregate = self.tools_call(token, "ai_summarize_report", {
+            "total_findings": 5, "critical_count": 1, "high_count": 2,
+        })["json"]["result"]["structuredContent"]
+        self.assertEqual(aggregate["total_findings"], 5)
+        self.assertEqual(aggregate["critical_count"], 1)
+        self.assertEqual(aggregate["high_count"], 2)
+        self.assertIn("5 findings", aggregate["summary_paragraph"])
+        self.assertIn("1 critical", aggregate["summary_paragraph"])
+
+        empty = self.tools_call(token, "ai_summarize_report", {
+            "findings": [],
+        })["json"]["result"]["structuredContent"]
+        self.assertEqual(empty["total_findings"], 0)
+        self.assertIn("No findings", empty["summary_paragraph"])
+
+    def test_ai_tools_reject_invalid_inputs_as_invalid_params(self) -> None:
+        token = self.token_for()
+        cases = [
+            ("ai_explain_finding", {}),
+            ("ai_explain_finding", {"finding": {"severity": "high"}}),
+            ("ai_explain_finding", {
+                "finding": self.sample_finding(severity="unknown"),
+            }),
+            ("ai_explain_finding", {
+                "finding": self.sample_finding(), "max_output_tokens": 9000,
+            }),
+            ("ai_explain_finding", {
+                "finding": self.sample_finding(), "max_output_tokens": True,
+            }),
+            ("ai_interpret_risk", {"finding": "not-an-object"}),
+            ("ai_summarize_report", {"findings": "not-an-array"}),
+            ("ai_summarize_report", {
+                "total_findings": 1, "critical_count": 1, "high_count": 1,
+            }),
+        ]
+        for name, arguments in cases:
+            with self.subTest(name=name, arguments=arguments):
+                response = self.tools_call(token, name, arguments)
+                self.assertEqual(response["json"]["error"]["code"], -32602)
+                self.assertEqual(
+                    response["json"]["error"]["data"]["code"], "invalid-field")
+
+    def test_ai_tools_require_active_paid_subscription(self) -> None:
+        tenant = self.app.auth.create_tenant("No Plan AI Tenant")
+        self.app.auth.create_local_user(
+            tenant_id=tenant, email="noaplan@example.com",
+            display_name="No Plan", password=PASSWORD, role="owner")
+        response = self.tools_call(
+            self.token_for("noaplan@example.com"),
+            "ai_explain_finding", {"finding": self.sample_finding()})
+        result = response["json"]["result"]
+        self.assertTrue(result["isError"])
+        self.assertEqual(
+            result["structuredContent"]["code"],
+            "active-paid-subscription-required")
+
+    def test_ai_input_is_bounded(self) -> None:
+        token = self.token_for()
+        response = self.tools_call(token, "ai_explain_finding", {
+            "finding": self.sample_finding(description="x" * 600_000),
+        })
+        self.assertEqual(response["json"]["error"]["code"], -32602)
+        self.assertEqual(
+            response["json"]["error"]["data"]["code"], "invalid-field")
+        self.assertIn("advisory input limit",
+                      response["json"]["error"]["message"])
+
+    def test_ai_summary_limits_finding_count(self) -> None:
+        token = self.token_for()
+        response = self.tools_call(token, "ai_summarize_report", {
+            "findings": [self.sample_finding()] * 1001,
+        })
+        self.assertEqual(response["json"]["error"]["code"], -32602)
+        self.assertIn("at most 1000",
+                      response["json"]["error"]["message"])
+
+    def test_ai_output_is_control_sanitized_and_budgeted(self) -> None:
+        token = self.token_for()
+        response = self.tools_call(token, "ai_explain_finding", {
+            "finding": self.sample_finding(
+                title="Bad\x00\x1b[31m title\x07",
+                description="line\nnext\r\ttab",
+            ),
+            "max_output_tokens": 1,
+        })
+        payload = response["json"]["result"]["structuredContent"]
+        self.assertLessEqual(len(payload["explanation"]), 128)
+        self.assertTrue(payload["explanation"])
+        for text in (payload["explanation"], payload["remediation"]):
+            self.assertNotIn("\x00", text)
+            self.assertNotIn("\x1b", text)
+            self.assertNotIn("\x07", text)
+            self.assertNotIn("\n", text)
 
 
 if __name__ == "__main__":

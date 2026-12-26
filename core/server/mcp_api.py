@@ -20,6 +20,12 @@ import secrets
 from typing import Any
 
 from core.server import __version__
+from core.server.ai_advisory import (
+    AdvisoryInputError,
+    build_finding_explanation,
+    build_report_summary,
+    build_risk_interpretation,
+)
 from core.server.app import _public_artifact, _public_job, safe_filename
 from core.server.catalog import CatalogError, list_agents, list_tools, show_agent
 from core.server.db import DatabaseUnavailable
@@ -204,7 +210,9 @@ class McpApi:
             "instructions": (
                 "Cyber Core control plane. Authenticate with the same bearer "
                 "token as the REST API. Upload a project archive with "
-                "artifacts_upload, then create jobs with jobs_create."
+                "artifacts_upload, then create jobs with jobs_create. The "
+                "ai_* tools return bounded advisory text from supplied "
+                "redacted finding/report context and never execute tools."
             ),
         }
 
@@ -385,7 +393,97 @@ class McpApi:
         return {"approval": approval}
 
 
+    # -- AI advisory tools ------------------------------------------------
+    @staticmethod
+    def _ai_payload(app: Any, principal: Any, arguments: dict[str, Any],
+                    builder: Any) -> dict[str, Any]:
+        app._entitlement(principal)
+        try:
+            return builder(arguments)
+        except AdvisoryInputError as exc:
+            raise HTTPError(400, "invalid-field", str(exc)) from None
+
+    def _ai_explain_finding(self, app: Any, principal: Any,
+                            arguments: dict[str, Any]) -> dict[str, Any]:
+        payload = self._ai_payload(
+            app, principal, arguments, build_finding_explanation)
+        app._audit(principal, action="ai.explain_finding",
+                   resource=f"finding:{payload['finding_id']}",
+                   decision="allow", reason="bounded-advisory")
+        return payload
+
+    def _ai_interpret_risk(self, app: Any, principal: Any,
+                           arguments: dict[str, Any]) -> dict[str, Any]:
+        payload = self._ai_payload(
+            app, principal, arguments, build_risk_interpretation)
+        app._audit(principal, action="ai.interpret_risk",
+                   resource=f"finding:{payload['finding_id']}",
+                   decision="allow", reason="bounded-advisory")
+        return payload
+
+    def _ai_summarize_report(self, app: Any, principal: Any,
+                             arguments: dict[str, Any]) -> dict[str, Any]:
+        payload = self._ai_payload(
+            app, principal, arguments, build_report_summary)
+        app._audit(principal, action="ai.summarize_report",
+                   resource=f"report:{payload['total_findings']}-findings",
+                   decision="allow", reason="bounded-advisory")
+        return payload
+
+
 TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "ai_explain_finding",
+        "description": (
+            "Return a bounded explanatory advisory for one redacted finding "
+            "context. The output is untrusted advice, never an action."
+        ),
+        "inputSchema": _object_schema({
+            "finding": {
+                "type": "object",
+                "description": "Redacted finding context from a scan report.",
+            },
+            "max_output_tokens": {
+                "type": "integer", "minimum": 1, "maximum": 8192, "default": 800,
+            },
+        }, required=["finding"]),
+    },
+    {
+        "name": "ai_interpret_risk",
+        "description": (
+            "Return a bounded risk interpretation and contributing factors for "
+            "one redacted finding context. The output is untrusted advice."
+        ),
+        "inputSchema": _object_schema({
+            "finding": {
+                "type": "object",
+                "description": "Redacted finding context from a scan report.",
+            },
+            "max_output_tokens": {
+                "type": "integer", "minimum": 1, "maximum": 8192, "default": 800,
+            },
+        }, required=["finding"]),
+    },
+    {
+        "name": "ai_summarize_report",
+        "description": (
+            "Summarize a scan report from bounded finding contexts or aggregate "
+            "severity counts. The output is untrusted advice, never an action."
+        ),
+        "inputSchema": _object_schema({
+            "findings": {
+                "type": "array", "maxItems": 1000,
+                "items": {"type": "object"},
+                "description": "Redacted finding contexts from the scan report.",
+            },
+            "total_findings": {"type": "integer", "minimum": 0},
+            "critical_count": {"type": "integer", "minimum": 0},
+            "high_count": {"type": "integer", "minimum": 0},
+            "max_output_tokens": {
+                "type": "integer", "minimum": 1, "maximum": 8192, "default": 800,
+            },
+        }),
+    },
     {
         "name": "agents_list",
         "description": "List the agents this subscription may run, optionally filtered by domain.",
@@ -488,4 +586,7 @@ _TOOL_HANDLERS = {
     "artifacts_download": McpApi._artifacts_download,
     "approvals_list": McpApi._approvals_list,
     "approvals_decide": McpApi._approvals_decide,
+    "ai_explain_finding": McpApi._ai_explain_finding,
+    "ai_interpret_risk": McpApi._ai_interpret_risk,
+    "ai_summarize_report": McpApi._ai_summarize_report,
 }

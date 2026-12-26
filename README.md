@@ -124,7 +124,7 @@ python3 axyron run agent.python_engineering_agent \
 
 Grupos disponibles: `login`, `logout`, `account`, `usage`, `agents`, `tools`, `run`, `jobs`, `approvals`, `devices`, `sessions`, `config` y `version`.
 
-El endpoint MCP está en `https://<tu-dominio>/mcp`, usa el mismo token bearer y el flujo `initialize` → `notifications/initialized` → `tools/list` → `tools/call`.
+El endpoint MCP está en `https://<tu-dominio>/mcp`, usa el mismo token bearer y el flujo `initialize` → `notifications/initialized` → `tools/list` → `tools/call`. También expone `ai_explain_finding`, `ai_interpret_risk` y `ai_summarize_report` para asesoramiento acotado sobre hallazgos e informes redactados; requieren suscripción de pago activa, quedan auditadas y nunca ejecutan herramientas ni modifican hallazgos.
 
 ## Configurar registro y pagos
 

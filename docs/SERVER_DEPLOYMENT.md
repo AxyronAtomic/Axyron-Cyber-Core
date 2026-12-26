@@ -496,6 +496,11 @@ Tools exposed:
 | `artifacts_download` | `artifact_id` | Issue a short-lived private download URL |
 | `approvals_list` | — (`status`, `limit`, `offset` optional) | List approval requests |
 | `approvals_decide` | `approval_id`, `approved`, `reason` | Approve or reject a pending request |
+| `ai_explain_finding` | `finding` (`max_output_tokens` optional) | Bounded advisory explanation and remediation for a redacted finding |
+| `ai_interpret_risk` | `finding` (`max_output_tokens` optional) | Bounded risk interpretation and contributing factors for a redacted finding |
+| `ai_summarize_report` | `findings` or aggregate counts (`max_output_tokens` optional) | Bounded summary of a report from redacted findings or severity counts |
+
+The `ai_*` tools validate a bounded 512 KiB input, enforce an active paid subscription and append audit events (`ai.explain_finding`, `ai.interpret_risk`, `ai.summarize_report`). They return deterministic, size-limited advisory text derived from the supplied redacted context; they do not call an external model provider, execute tools or mutate findings, and their output remains untrusted advice.
 
 Minimal Python 3.12 stdlib client (login + initialize + `tools/list` +
 `tools/call`):
